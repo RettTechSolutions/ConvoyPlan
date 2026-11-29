@@ -693,6 +693,10 @@ async def mfa_verify(
         )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Ungültiger Code")
 
+    # Der Cookie-Name kommt aus der Datenbank, nicht aus dem Token der Anfrage:
+    # ``org_slug`` stammt aus ``data.mfa_token`` und damit aus der Hand des
+    # Aufrufers (CodeQL py/cookie-injection, Alert #45).
+    cookie_slug: str | None = None
     if org_slug:
         org_result = await db.execute(select(Organization).where(Organization.slug == org_slug))
         org = org_result.scalar_one_or_none()
@@ -708,6 +712,7 @@ async def mfa_verify(
         if not membership:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
         token = create_token(str(user.id), False, str(org.id), org.slug, membership.role, user.token_version)
+        cookie_slug = org.slug
         await audit.record(
             db, audit.LOGIN_SUCCESS, request=request, actor_id=user.id,
             actor_email=user.email, org_id=org.id, detail={"scope": "org", "mfa": True},
@@ -719,7 +724,7 @@ async def mfa_verify(
             actor_email=user.email, detail={"scope": "superadmin", "mfa": True},
         )
 
-    cookies.set_session_cookie(response, token, org_slug or None)
+    cookies.set_session_cookie(response, token, cookie_slug)
     return LoginResponse(access_token=token)
 
 
