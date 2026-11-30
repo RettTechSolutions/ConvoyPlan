@@ -350,6 +350,15 @@ async def change_password(
     if not bcrypt.checkpw(data.current_password.encode(), current_user.hashed_password.encode()):
         await asyncio.sleep(0.2)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Aktuelles Passwort falsch")
+    # Slug für Cookie-Name und neues Token aus der Datenbank, nicht aus dem
+    # Token der Anfrage: der ist signiert, liegt aber in der Hand des Aufrufers
+    # (CodeQL py/cookie-injection, Alert #45 — derselbe Fluss wie in #785).
+    org_slug: str | None = None
+    if token_data.org_id:
+        org = await db.get(Organization, token_data.org_id)
+        if not org:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
+        org_slug = org.slug
     validate_password(data.new_password)
     await assert_password_not_breached(data.new_password)
     current_user.hashed_password = bcrypt.hashpw(data.new_password.encode(), bcrypt.gensalt()).decode()
@@ -363,13 +372,13 @@ async def change_password(
     new_token = create_token(
         str(current_user.id), token_data.is_superadmin,
         str(token_data.org_id) if token_data.org_id else None,
-        token_data.org_slug, token_data.role, current_user.token_version,
+        org_slug, token_data.role, current_user.token_version,
     )
     # Die Versionsnummer ist gerade gestiegen: alle anderen Sitzungen dieses
     # Kontos sind damit ungültig, auch die Cookies in anderen Organisationen.
     # Die *hier* laufende Sitzung bekommt das neue Token, sonst würde sich
     # jemand durch das Ändern seines Passworts selbst aussperren.
-    cookies.set_session_cookie(response, new_token, token_data.org_slug)
+    cookies.set_session_cookie(response, new_token, org_slug)
     return {"status": "ok", "access_token": new_token}
 
 
