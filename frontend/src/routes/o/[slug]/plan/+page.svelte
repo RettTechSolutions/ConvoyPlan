@@ -20,7 +20,7 @@
 	import { mapMode } from '$lib/stores/map';
 	import {
 		convoysApi, vehiclesApi, orgsApi, overpassApi, trafficApi, authApi, mfaApi,
-		type Convoy, type Vehicle, type Organization, type OrgMember,
+		type Convoy, type Vehicle, type Organization,
 		type FuelAnalysis, type FuelStation, type Waypoint, type RoadPreference,
 		type KanalwechselEntry, type ConvoyVehicleItem, type DurchfahrtshoeheEntry, type RouteResult, type BrueckenPruefung, type GewichtsgrenzeEntry, type FaehreEntry,
 	} from '$lib/api';
@@ -111,40 +111,6 @@
 	let importResult = $state<{ waypoints_imported: number; route_stored: boolean } | null>(null);
 	let importError = $state('');
 	let importing = $state(false);
-
-	// Org management
-	let expandedOrgId = $state<string | null>(null);
-	let orgMembers = $state<Record<string, OrgMember[]>>({});
-	let orgAddForm = $state<Record<string, { email: string; role: string }>>({});
-	let orgInviteForm = $state<Record<string, { email: string; password: string }>>({});
-	let orgInviteError = $state<Record<string, string>>({});
-
-	async function loadOrgMembers(orgId: string) {
-		try {
-			orgMembers = { ...orgMembers, [orgId]: await orgsApi.listMembers(orgId) };
-		} catch { /* ignore */ }
-	}
-
-	async function toggleOrgExpand(orgId: string) {
-		if (expandedOrgId === orgId) { expandedOrgId = null; return; }
-		expandedOrgId = orgId;
-		if (!orgAddForm[orgId]) orgAddForm = { ...orgAddForm, [orgId]: { email: '', role: 'beobachter' } };
-		if (!orgInviteForm[orgId]) orgInviteForm = { ...orgInviteForm, [orgId]: { email: '', password: '' } };
-		if (!orgMembers[orgId]) await loadOrgMembers(orgId);
-	}
-
-	async function inviteMember(orgId: string) {
-		const form = orgInviteForm[orgId];
-		if (!form?.email || !form?.password) return;
-		try {
-			await orgsApi.inviteMember(orgId, form.email, form.password);
-			orgInviteForm = { ...orgInviteForm, [orgId]: { email: '', password: '' } };
-			orgInviteError = { ...orgInviteError, [orgId]: '' };
-			await loadOrgMembers(orgId);
-		} catch (e: unknown) {
-			orgInviteError = { ...orgInviteError, [orgId]: e instanceof Error ? e.message : 'Fehler' };
-		}
-	}
 
 	// Forms
 	let showVehicleForm = $state(false);
@@ -3017,27 +2983,6 @@
 	.wp-name-input::placeholder { color: var(--text-muted); }
 	.wizard-wp-list { list-style: none; padding: 0; margin: 0; max-height: 120px; overflow-y: auto; }
 	.wizard-wp-list li { font-size: .8rem; color: var(--text-2); padding: .2rem 0; border-bottom: 1px solid var(--border); }
-
-	/* ── Org management ─────────────────────────────────────────── */
-	.org-card { background: rgba(255,255,255,.05); border-radius: 8px; margin-bottom: .5rem; overflow: hidden; }
-	.org-header { display: flex; justify-content: space-between; align-items: center; padding: .55rem .75rem; cursor: pointer; user-select: none; }
-	.org-header:hover { background: rgba(255,255,255,.05); }
-	.org-header span { font-size: .85rem; font-weight: 600; color: white; }
-	.org-header small { font-size: .72rem; color: rgba(255,255,255,.45); }
-	.org-header .expand-icon { font-size: .7rem; color: rgba(255,255,255,.4); }
-	.org-detail { padding: .5rem .75rem .75rem; border-top: 1px solid rgba(255,255,255,.08); }
-	.org-section-label { margin: 0 0 .35rem; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: rgba(255,255,255,.4); }
-	.org-convoy-row { display: flex; align-items: center; justify-content: space-between; padding: .25rem 0; font-size: .8rem; color: rgba(255,255,255,.75); border-bottom: 1px solid rgba(255,255,255,.06); }
-	.org-convoy-row:last-child { border-bottom: none; }
-	.org-member-row { display: flex; align-items: center; gap: .5rem; padding: .25rem 0; border-bottom: 1px solid rgba(255,255,255,.06); }
-	.org-member-row:last-child { border-bottom: none; }
-	.org-member-email { flex: 1; font-size: .8rem; color: rgba(255,255,255,.8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-	.org-role-select { background: var(--surface-2); border: 1px solid var(--border); color: var(--text-1); border-radius: 4px; padding: .2rem .4rem; font-size: .75rem; cursor: pointer; }
-	.org-add-member { display: flex; gap: .4rem; margin-top: .6rem; flex-wrap: wrap; }
-	.org-email-input { flex: 1; min-width: 120px; padding: .3rem .5rem; border-radius: 4px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1); font-size: .8rem; }
-	.org-email-input::placeholder { color: var(--text-muted); }
-	.invite-form { display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .3rem; }
-	.invite-form input { flex: 1; min-width: 120px; padding: .3rem .5rem; border-radius: 4px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1); font-size: .8rem; }
 
 	/* ── Mobile layout (≤ 768px) ─────────────────────────────────── */
 	@media (max-width: 768px) {
