@@ -9,15 +9,15 @@ Zahl, nach der sich die Last eines Backends am ehesten bemisst.
 Bestehende Zeilen bleiben NULL: welcher Knoten sie gemessen hat, ist nicht
 mehr zu sagen, und eine geratene Zahl wäre schlechter als keine.
 
-Revision ID: 0080
-Revises: 0079
+Revision ID: 0081
+Revises: 0080
 Create Date: 2026-12-01
 """
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0080"
-down_revision = "0079"
+revision = "0081"
+down_revision = "0080"
 branch_labels = None
 depends_on = None
 

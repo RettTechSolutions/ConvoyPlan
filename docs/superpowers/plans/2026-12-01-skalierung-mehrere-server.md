@@ -124,7 +124,7 @@ in keinem Fall verloren.
    startet `alembic upgrade head` als zweiten Prozess, während der Test die Sperre hält.
 2. **Knotenkennung**: `NODE_ID` (leer = Hostname) in `config.py`, `services/knoten.py`,
    in `/health` (`node`) und in jeder Stichprobe der Systemübersicht
-   (`system_metrics.node_id`, Migration `0080`). **Nicht** in den Logzeilen: die
+   (`system_metrics.node_id`, Migration `0081`). **Nicht** in den Logzeilen: die
    bekommen den Host vom Log-Sammler (Loki/Promtail o. ä. setzen ihn als Label), ein
    eigenes Feld wäre doppelt.
 3. **Messgröße Live-Verbindungen**: offene Tracking-WebSockets je Knoten

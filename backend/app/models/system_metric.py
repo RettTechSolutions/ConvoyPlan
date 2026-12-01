@@ -51,7 +51,7 @@ class SystemMetricSample(Base):
     interval_s: Mapped[int] = mapped_column(Integer, default=0)
     # Welcher Knoten gemessen hat (app/services/knoten.py). Host-Kennzahlen
     # gehören zu einem Server; im Verbund schreibt jeder Knoten eigene Zeilen.
-    # NULL bei Stichproben von vor 0080.
+    # NULL bei Stichproben von vor 0081.
     node_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     # ── CPU / Last ────────────────────────────────────────────────────────────

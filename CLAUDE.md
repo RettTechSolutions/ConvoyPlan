@@ -40,7 +40,7 @@ Load Balancer rechnete falsch. Umgesetzt ist nur Phase 0:
   solange alle Migrationen in **einer** Transaktion laufen — kein `autocommit_block`,
   kein `CREATE INDEX CONCURRENTLY`; wer das braucht, baut zuerst die Sperre um.
 - **`NODE_ID`** (leer = Hostname) steht in `/health` und in jeder Stichprobe der
-  Systemübersicht (`system_metrics.node_id`, Migration `0080`), dazu die offenen
+  Systemübersicht (`system_metrics.node_id`, Migration `0081`), dazu die offenen
   Tracking-WebSockets (`live_connections`).
 
 Wer neuen prozesslokalen Zustand anlegt, trägt ihn in die Bestandsaufnahme des Plans
