@@ -2431,6 +2431,7 @@
 			startPoint={selected?.start_point}
 			closuresCount={closures?.features?.length ?? 0}
 			onShowClosures={toggleClosures}
+			zeigeNutzer={!demoSession}
 		/>
 
 		<MapView

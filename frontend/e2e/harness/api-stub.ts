@@ -695,3 +695,40 @@ export const geraeteApi = {
 		tracker.splice(tracker.findIndex((x) => x.id === id), 1);
 	},
 };
+
+// ── Systemstatus (InfoPill) ─────────────────────────────────────────────────
+// `?k=infopill`: Dienste und Wetter fest, die Nutzerzahl als gestellter
+// SSE-Strom. Wie oft er geöffnet wurde, steht in `window.__nutzerStroeme` —
+// daran prüft der Test, dass die Demo gar nicht erst zählt.
+
+export const statusApi = {
+	get: async () => ({
+		checked_at: '2026-12-01T12:00:00Z',
+		backend: 'ok',
+		database: 'ok',
+		graphhopper: 'ok',
+		weather_api: { status: 'ok', latency_ms: 64 },
+		overpass_api: { status: 'ok', latency_ms: 120 },
+		autobahn_api: { status: 'ok', latency_ms: 98 },
+	}),
+};
+
+export const weatherApi = {
+	get: async () => {
+		throw new Error('in der Hülle kein Wetter');
+	},
+};
+
+export const usersApi = {
+	onlineStream: async () => {
+		const w = window as unknown as { __nutzerStroeme?: number };
+		w.__nutzerStroeme = (w.__nutzerStroeme ?? 0) + 1;
+		const strom = {
+			onmessage: null as ((e: { data: string }) => void) | null,
+			onerror: null as (() => void) | null,
+			close: () => {},
+		};
+		setTimeout(() => strom.onmessage?.({ data: JSON.stringify({ count: 3 }) }), 0);
+		return strom as unknown as EventSource;
+	},
+};
