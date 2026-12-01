@@ -20,6 +20,8 @@ const leiste = (page: Page) => page.locator('.tab-leiste .tab-bar');
 // „System" und nicht „Systemübersicht"; ein Hinweis am Reiter darf dahinter stehen.
 const systemReiter = (page: Page) => page.locator('.tab', { hasText: /^System(?!übersicht)/ });
 const titel = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+// Das Feld „Host" der SMTP-Karte — die Karte „Rückläufer (IMAP)" hat auch eins.
+const smtpKarte = (page: Page) => page.locator('.section', { has: titel(page, 'E-Mail (SMTP)') });
 
 test.describe('am Telefon', () => {
 	test.use({ viewport: TELEFON, hasTouch: true });
@@ -69,11 +71,11 @@ test.describe('am Telefon', () => {
 		await expect(smtp).toHaveAttribute('aria-expanded', 'false');
 		await expect(lizenz).toHaveAttribute('aria-expanded', 'false');
 		// Zugeklappt steht nur die Kopfzeile da.
-		await expect(page.getByLabel('Host')).toBeHidden();
+		await expect(smtpKarte(page).getByLabel('Host')).toBeHidden();
 
 		await smtp.tap();
 		await expect(smtp).toHaveAttribute('aria-expanded', 'true');
-		await expect(page.getByText('Host', { exact: true })).toBeVisible();
+		await expect(smtpKarte(page).getByText('Host', { exact: true })).toBeVisible();
 		// Die anderen bleiben zu.
 		await expect(lizenz).toHaveAttribute('aria-expanded', 'false');
 
@@ -204,8 +206,8 @@ test('am Schreibtisch starten die Karten offen', async ({ page }) => {
 	await adminBereich(page);
 	await systemReiter(page).click();
 	await expect(titel(page, 'E-Mail (SMTP)')).toHaveAttribute('aria-expanded', 'true');
-	await expect(page.getByText('Host', { exact: true })).toBeVisible();
+	await expect(smtpKarte(page).getByText('Host', { exact: true })).toBeVisible();
 	// Zuklappen geht trotzdem.
 	await titel(page, 'E-Mail (SMTP)').click();
-	await expect(page.getByText('Host', { exact: true })).toBeHidden();
+	await expect(smtpKarte(page).getByText('Host', { exact: true })).toBeHidden();
 });

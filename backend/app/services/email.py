@@ -524,6 +524,18 @@ def _smtp_connect_kwargs(cfg: dict[str, str], timeout: int = 15) -> dict:
     return smtp_kwargs
 
 
+class AdresseGesperrt(Exception):
+    """Die Adresse steht nach einem Rückläufer auf der Sperrliste."""
+
+    def __init__(self, adresse: str, status: str):
+        self.adresse = adresse
+        self.status = status
+        super().__init__(
+            f"{adresse} ist nach einem Rückläufer gesperrt (Status {status}) — "
+            "im Admin-Portal unter System → Rückläufer entsperren."
+        )
+
+
 async def _send_html_email(
     db: AsyncSession,
     recipient_email: str,
@@ -531,7 +543,17 @@ async def _send_html_email(
     html_body: str,
     app_name: str = "ConvoyPlan",
 ) -> None:
-    """Send an HTML email via the configured SMTP server."""
+    """Send an HTML email via the configured SMTP server.
+
+    Eine Adresse auf der Sperrliste (Rückläufer, `services/bounces.py`)
+    bekommt nichts mehr — jeder Versuch wäre nur ein weiterer Rückläufer.
+    """
+    from app.services import bounces
+
+    sperre = await bounces.ist_gesperrt(db, recipient_email)
+    if sperre is not None:
+        raise AdresseGesperrt(recipient_email, sperre.status)
+
     cfg = await _get_smtp_settings(db)
 
     host = cfg.get("smtp.host", "").strip()
@@ -547,6 +569,8 @@ async def _send_html_email(
     msg["Subject"] = subject
     msg["From"] = f"{from_name} <{from_email}>" if from_name else from_email
     msg["To"] = recipient_email
+    # Belegt einem späteren Rückläufer, dass die Mail von hier kam und an wen.
+    msg[bounces.KOPFZEILE] = bounces.referenz(recipient_email)
     msg.attach(MIMEText(html_body, "html", "utf-8"))
 
     async with aiosmtplib.SMTP(**_smtp_connect_kwargs(cfg)) as client:

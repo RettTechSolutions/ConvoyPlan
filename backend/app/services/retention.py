@@ -24,6 +24,7 @@ from app.models.demo_lead import DemoLead
 from app.services import audit
 from app.services import demo as demo_svc
 from app.services import email as email_svc
+from app.services import bounces
 from app.services import email_plausibel
 
 logger = logging.getLogger(__name__)
@@ -278,6 +279,11 @@ async def send_due_demo_followups(db: AsyncSession, *, limit: int = 50) -> int:
         # Was sicher nicht ankommt, gar nicht erst schicken: Jeder Versuch
         # wäre ein Bounce im Absenderpostfach. Die Adresse ruht sofort statt
         # nach drei Fehlversuchen — sie wird nicht besser.
+        sperre = await bounces.ist_gesperrt(db, lead.email)
+        if sperre is not None:
+            lead.followup_attempts = demo_svc.MAX_FOLLOWUP_ATTEMPTS
+            lead.followup_error = f"nicht zustellbar: Rückläufer {sperre.status}"
+            continue
         befund = await email_plausibel.zustellbar(lead.email)
         if not befund.ok:
             lead.followup_attempts = demo_svc.MAX_FOLLOWUP_ATTEMPTS
@@ -315,10 +321,22 @@ async def run_all(db: AsyncSession) -> dict[str, int]:
     # Vor dem Aufräumen: Wessen Sitzung abgelaufen ist, bekommt die Nachfrage.
     # Der Versand committet selbst, damit ein Fehler beim Aufräumen die bereits
     # verschickten Mails nicht erneut in die Warteschlange legt.
+    # Erst die Rückläufer: Was seit dem letzten Lauf zurückkam, ist gesperrt,
+    # bevor die nächste Nachfrage an dieselbe Adresse ginge.
+    try:
+        bounce_ergebnis = await bounces.durchgang(db)
+    except Exception:  # noqa: BLE001 — die Auswertung darf das Aufräumen nicht aufhalten
+        logger.warning("Bounce-Auswertung fehlgeschlagen", exc_info=True)
+        await db.rollback()
+        bounce_ergebnis = {"gesperrt": 0}
     followups_sent = await send_due_demo_followups(db)
 
     counts = {
         "demo_followups": followups_sent,
+        "bounces_gesperrt": bounce_ergebnis.get("gesperrt", 0),
+        "email_sperren": await bounces.alte_sperren_loeschen(
+            db, settings.retention_email_sperren_days
+        ),
         "positions": await purge_stale_positions(db, settings.retention_positions_hours),
         "position_trail": await purge_old_position_trail(
             db, settings.retention_position_trail_days

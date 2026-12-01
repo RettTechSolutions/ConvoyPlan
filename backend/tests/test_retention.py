@@ -43,11 +43,19 @@ async def test_run_all_returns_counts_and_audits(monkeypatch):
     monkeypatch.setattr("app.services.retention.audit.record", _spy)
     # Der Mailversand hat eigene Tests; hier geht es um die Zählung der Purges.
     monkeypatch.setattr("app.services.retention.send_due_demo_followups", AsyncMock(return_value=2))
+    # Ebenso die Rückläufer (tests/test_bounces.py): ein Fund, eine verfallene Sperre.
+    monkeypatch.setattr(
+        "app.services.retention.bounces.durchgang", AsyncMock(return_value={"gesperrt": 1})
+    )
+    monkeypatch.setattr(
+        "app.services.retention.bounces.alte_sperren_loeschen", AsyncMock(return_value=1)
+    )
 
     counts = await retention.run_all(db)
 
     assert counts == {
         "demo_followups": 2,
+        "bounces_gesperrt": 1, "email_sperren": 1,
         "positions": 3, "position_trail": 6, "beitraege": 2, "beitrag_codes": 1,
         "audit_logs": 0, "share_links": 2,
         "demo_sessions": 0, "demo_origins": 1, "demo_leads": 4,
@@ -82,10 +90,17 @@ async def test_run_all_skips_audit_when_nothing_deleted(monkeypatch):
 
     monkeypatch.setattr("app.services.retention.audit.record", _spy)
     monkeypatch.setattr("app.services.retention.send_due_demo_followups", AsyncMock(return_value=0))
+    monkeypatch.setattr(
+        "app.services.retention.bounces.durchgang", AsyncMock(return_value={"gesperrt": 0})
+    )
+    monkeypatch.setattr(
+        "app.services.retention.bounces.alte_sperren_loeschen", AsyncMock(return_value=0)
+    )
 
     counts = await retention.run_all(db)
     assert counts == {
         "demo_followups": 0,
+        "bounces_gesperrt": 0, "email_sperren": 0,
         "positions": 0, "position_trail": 0, "beitraege": 0, "beitrag_codes": 0,
         "audit_logs": 0, "share_links": 0,
         "demo_sessions": 0, "demo_origins": 0, "demo_leads": 0,

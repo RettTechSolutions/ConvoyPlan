@@ -902,6 +902,41 @@ export interface SmtpConfigResponse {
     configured: boolean;
 }
 
+/** IMAP-Zugang der Bounce-Auswertung (`services/bounces.py`). */
+export interface ImapConfig {
+    host: string;
+    port: number;
+    username: string;
+    /** Leer = bisheriges behalten (ohne eigenes gilt das SMTP-Passwort). */
+    password: string;
+    use_tls: 'ssl' | 'starttls' | 'false';
+    folder: string;
+}
+
+export interface ImapConfigResponse {
+    host: string;
+    port: number;
+    username: string;
+    password_set: boolean;
+    use_tls: string;
+    folder: string;
+    configured: boolean;
+    letzter_lauf: string | null;
+    letzter_fehler: string | null;
+    letzte_sperren: number | null;
+}
+
+/** Eine Adresse, die nach einem Rückläufer nichts mehr bekommt. */
+export interface EmailSperre {
+    id: string;
+    email: string;
+    status: string;
+    diagnose: string | null;
+    erstmals_at: string;
+    zuletzt_at: string;
+    anzahl: number;
+}
+
 export const adminApi = {
     listUsers: () => api.get<AdminUser[]>('/api/admin/users'),
     createUser: (data: AdminUserCreate) => api.post<AdminUser>('/api/admin/users', data),
@@ -969,6 +1004,12 @@ export const adminApi = {
     getSmtpSettings: () => api.get<SmtpConfigResponse>('/api/admin/settings/smtp'),
     saveSmtpSettings: (data: SmtpConfig) => api.put<void>('/api/admin/settings/smtp', data),
     testSmtp: () => api.post<{ status: string }>('/api/admin/settings/smtp/test', {}),
+    getImapSettings: () => api.get<ImapConfigResponse>('/api/admin/settings/imap'),
+    saveImapSettings: (data: ImapConfig) => api.put<void>('/api/admin/settings/imap', data),
+    testImap: () => api.post<{ status: string }>('/api/admin/settings/imap/test', {}),
+    imapAbrufen: () => api.post<{ gesperrt: number }>('/api/admin/settings/imap/abrufen', {}),
+    listEmailSperren: () => api.get<EmailSperre[]>('/api/admin/email-sperren'),
+    deleteEmailSperre: (id: string) => api.delete(`/api/admin/email-sperren/${id}`),
     sendUserPassword: (userId: string) => api.post<{ status: string; email: string }>(`/api/admin/users/${userId}/send-password`, {}),
     resetUserPassword: (userId: string) => api.post<{ password: string; email: string }>(`/api/admin/users/${userId}/reset-password`, {}),
     resetUserMfa: (userId: string) => api.post<{ status: string }>(`/api/admin/users/${userId}/reset-mfa`, {}),

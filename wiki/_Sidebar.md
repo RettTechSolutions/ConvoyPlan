@@ -33,4 +33,5 @@
 - [Multi-Tenancy](Multi-Tenancy)
 - [Auto-Updater](Auto-Updater)
 - [Lizenz und Demo-Modus](Lizenz-und-Demo-Modus)
+- [E-Mail-Versand und Rückläufer](E-Mail-Versand)
 - [Sicherheit und Datenschutz](Sicherheit-und-Datenschutz)

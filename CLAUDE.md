@@ -1393,6 +1393,23 @@ Server und Verbindung und bietet „Erneut versuchen", außer bei Karenzzeit und
 In Tests aus (`conftest.py`, `EMAIL_PLAUSIBILITY_CHECK`). Tests: `tests/test_email_plausibel.py`,
 `frontend/e2e/demo-einstieg.spec.ts`, `frontend/e2e/email-pruefung-beim-anlegen.spec.ts`.
 
+**Rückläufer per IMAP** (`services/bounces.py`, Tabelle `email_sperren`, Migration `0077`): Was
+die Plausibilität nicht sieht (falsches Postfach bei einem echten Anbieter), sagt nur der
+Rückläufer. Der Retention-Durchgang liest das Absenderpostfach **vor** der Demo-Nachfrage, „Jetzt
+abrufen" im Admin-Portal ebenso. Vier Regeln: **nur lesen** (`EXAMINE`, `BODY.PEEK`, Stand über
+UIDVALIDITY und letzte UID in `system_settings`; das Postfach gehört oft einem Menschen), **nur
+RFC 3464 mit `failed` und 5.x.x** (Delayed/4.x sperrt nicht), **nur zu eigenen Mails**
+(`_send_html_email` setzt `X-ConvoyPlan-Ref` = HMAC über den Empfänger aus `JWT_SECRET`; ohne
+passende Kopfzeile im Originalkopf zählt nichts — sonst sperrte eine von Hand geschriebene Mail
+oder ein gefälschter Rückläufer), **Fehler sind kein Ausfall** (`imap.letzter_fehler`, sichtbar im
+Portal). Jeder Versand fragt `bounces.ist_gesperrt` und wirft `AdresseGesperrt`; wer sie fängt,
+fängt sie **vor** `ValueError` (Admin: 409 mit Grund). Wer einen Versandweg an `_send_html_email`
+vorbei baut, verliert Sperre und Kopfzeile. IMAP-Passwort verschlüsselt (`services/crypto.py`),
+leer = behalten bzw. SMTP-Zugang; ein anderer Host, Benutzer oder Ordner setzt den Stand zurück.
+Verfall nach `RETENTION_EMAIL_SPERREN_DAYS`. Tests: `tests/test_bounces.py` (Postfix-Rückläufer,
+gestelltes IMAP, Datenbank, App), `frontend/e2e/ruecklaeufer-im-admin.spec.ts`. Anwenderdoku:
+`wiki/E-Mail-Versand.md`.
+
 ### Lizenz: Schlüssel je Instanz, Plan je Organisation
 
 Verkauft wird Betrieb, Wartung und Support, nicht Funktionen — ein Schlüssel

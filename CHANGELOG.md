@@ -25,8 +25,13 @@ ursprünglichen SemVer-Nummern.
 
 - **Marschbefehl nach FwDV 100, Anlage 4.** Das PDF folgt jetzt dem Muster der Dienstvorschrift: Kopf mit Abgangsort, -datum und -zeit, „Befehl für den Marsch in den Raum …“ und Karte; unter den Hauptziffern 1–5 die Unterpunkte der FwDV in deren Reihenfolge (u. a. Eigene Lage, Zuteilung/Unterstellung von Kräften, Marschführer/in, Schließende/r, Marschabstand, Marschüberwachung und Verkehrssicherung, Marschpausen getrennt nach Technischen Halten und Rasten, die vier Punkte der Versorgung, Platz der Führungskraft); Anlagen und Verteiler ohne Ziffer, Unterschrift mit Name und Dienststellung. Jede Hauptziffer steht auch leer da. Die Marschgeschwindigkeit nennt zusätzlich die theoretische Durchschnittsgeschwindigkeit. Beflaggung, Durchlaufpunkte, Fahrzeugmaße, Durchfahrtshöhen und Gewichtsgrenzen stehen unter „Besondere Einzelheiten je nach Lage“, die Kanalwechsel unter den Kommunikationsverbindungen. 20 neue Felder im Formular (Migration `0076`), in der Word-Vorlage und im MCP-Werkzeug `konvoi_aktualisieren`; bestehende Vorlagen bleiben gültig.
 
+### Added
+
+- **Rückläufer per IMAP auswerten.** Unter System → Rückläufer (IMAP) liest die Instanz stündlich das Absenderpostfach (nur lesend) und sperrt Adressen nach endgültigen Rückläufern (RFC 3464, Status 5.x.x) zu Mails von ConvoyPlan; an sie geht danach keine Mail mehr. Sperrliste mit Grund und „Entsperren“, Verfall nach `RETENTION_EMAIL_SPERREN_DAYS` (365). Migration `0077`.
+
 ### Fixed
 
+- **SMTP-Passwort blieb beim Speichern nicht erhalten.** Das Formular verspricht „leer lassen = nicht ändern“, das Backend überschrieb das gespeicherte Passwort aber mit dem leeren Feld.
 - **Adressprüfung auch beim Anlegen von Konten.** Superadmin („Anlegen“, „Anlegen & Einladen“) und Org-Admin („Einladen“) legen kein Konto mehr an Beispiel-, Wegwerf- oder Domains ohne Mailserver an; bei vermuteten Tippfehlern steht „Meintest du …?“ am Feld, mit „Nein, trotzdem anlegen/einladen“.
 - **Verständlichere Absage beim Demo-Start.** Statt „Bitte später nochmal versuchen“ für jeden Fehler: eine unvollständige Adresse (`max@gmx`) steht als Hinweis am Feld, Server- und Verbindungsfehler werden als solche benannt, und „Erneut versuchen“ führt zurück ins Formular.
 - **Weniger Bounces durch die Demo-Nachfrage.** Beim Demo-Start werden Beispiel- und Wegwerfdomains, `noreply@…` und Domains ohne Mailserver (DNS: MX bzw. A/AAAA, Null-MX) abgewiesen; bei Tippfehlern großer Anbieter (`gmial.com`, `gmx.dee`) fragt das Formular „Meintest du …?" und lässt sich mit „Nein, stimmt so" übergehen. Vor dem Versand der Nachfrage wird erneut geprüft — sicher unzustellbare Kontakte ruhen sofort. Abschaltbar mit `EMAIL_PLAUSIBILITY_CHECK=false`.
