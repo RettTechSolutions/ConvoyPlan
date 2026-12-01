@@ -1,9 +1,14 @@
 import asyncio
-import httpx
+import hashlib
+import json
 import logging
 import math
 import time
+from collections import OrderedDict
+
 from datetime import datetime, timezone
+
+import httpx
 
 from app.config import settings
 
@@ -35,7 +40,6 @@ async def probe() -> dict:
     meldete bis dahin jeden belegten Slot als Ausfall. ``detail`` nennt den
     Grund des letzten Fehlschlags.
     """
-    global _last_check
     if _last_check["checked_at"] is not None:
         last = datetime.fromisoformat(_last_check["checked_at"])
         if (datetime.now(timezone.utc) - last).total_seconds() < 60:
@@ -54,22 +58,13 @@ async def probe() -> dict:
                 log.warning("Overpass-Probe %s: %s", url, detail)
                 continue
             if resp.is_success:
-                _last_check = {
-                    "status": "ok",
-                    "latency_ms": round((time.monotonic() - t0) * 1000),
-                    "checked_at": datetime.now(timezone.utc).isoformat(),
-                }
+                _vermerken("ok", latency_ms=round((time.monotonic() - t0) * 1000))
                 return dict(_last_check)
             detail = f"HTTP {resp.status_code}"
             besetzt = besetzt or resp.status_code in _BESETZT
             log.warning("Overpass-Probe %s: %s", url, detail)
 
-    _last_check = {
-        "status": "busy" if besetzt else "error",
-        "latency_ms": None,
-        "checked_at": datetime.now(timezone.utc).isoformat(),
-        "detail": detail,
-    }
+    _vermerken("busy" if besetzt else "error", detail=detail)
     return dict(_last_check)
 
 
@@ -96,14 +91,112 @@ def _wartezeit(resp: httpx.Response, standard: float) -> float:
         return standard
 
 
-async def _post_overpass(query: str, timeout: float = 40.0) -> dict:
+# ── Zwischenspeicher ─────────────────────────────────────────────────
+# Dieselbe Abfrage kommt oft mehrmals: eine Route wird neu berechnet, mehrere
+# Leute öffnen denselben Konvoi, ein Tankstopp liegt nach einer Umplanung ein
+# paar Meter weiter. Jede davon kostet einen der zwei Slots dieser IP. Der
+# Schlüssel ist die Abfrage selbst (SHA-256) — gleiche Route, gleiche Abfrage.
+#
+# Gespeichert werden die rohen Bytes, nicht das geparste JSON: Aufrufer ändern
+# die Ergebnisse (``traffic._overpass_features`` setzt ``source``), und ein
+# geteiltes Objekt trüge das in den nächsten Treffer. Fehler und Abbrüche mit
+# Teilergebnis werden nie gespeichert.
+#
+# Wie lange, hängt davon ab, wie schnell sich die Daten ändern: Baustellen in
+# OSM werden eingetragen und beendet, Tankstellen und Brücken praktisch nie.
+# Im Speicher je Prozess, wie ``rate_limit`` — ein Neustart fängt leer an.
+CACHE_SPERRUNGEN_S = 15 * 60
+CACHE_TANKSTELLEN_S = 6 * 3600
+CACHE_BRUECKEN_S = 24 * 3600
+_CACHE_MAX_BYTES = 64 * 1024 * 1024
+
+_cache: OrderedDict[str, tuple[float, bytes]] = OrderedDict()
+_cache_bytes = 0
+# Läuft dieselbe Abfrage schon, warten weitere Aufrufer auf sie statt einen
+# zweiten Slot zu belegen.
+_laufend: dict[str, asyncio.Task] = {}
+
+
+def cache_leeren() -> None:
+    global _cache_bytes
+    _cache.clear()
+    _cache_bytes = 0
+    _laufend.clear()
+
+
+def _cache_lesen(schluessel: str) -> bytes | None:
+    global _cache_bytes
+    eintrag = _cache.get(schluessel)
+    if eintrag is None:
+        return None
+    ablauf, roh = eintrag
+    if ablauf <= time.monotonic():
+        del _cache[schluessel]
+        _cache_bytes -= len(roh)
+        return None
+    _cache.move_to_end(schluessel)
+    return roh
+
+
+def _cache_schreiben(schluessel: str, roh: bytes, dauer_s: float) -> None:
+    global _cache_bytes
+    if len(roh) > _CACHE_MAX_BYTES // 4:
+        return  # ein Riese verdrängte alles andere
+    alt = _cache.pop(schluessel, None)
+    if alt is not None:
+        _cache_bytes -= len(alt[1])
+    _cache[schluessel] = (time.monotonic() + dauer_s, roh)
+    _cache_bytes += len(roh)
+    while _cache_bytes > _CACHE_MAX_BYTES and _cache:
+        _, (_, verdraengt) = _cache.popitem(last=False)
+        _cache_bytes -= len(verdraengt)
+
+
+async def _post_overpass(query: str, timeout: float = 40.0, cache_s: float = 0) -> dict:
     """POST a query to Overpass, falling back through the mirror list.
 
     Eine Antwort mit ``remark: runtime error …`` ist ein Abbruch mit
     Teilergebnis (HTTP 200). Sie gilt als Fehler: eine halbe Brückenliste
     sähe aus wie „keine Brücke gefunden".
+
+    Mit ``cache_s`` wird eine erfolgreiche Antwort so lange aufbewahrt; eine
+    gleiche Abfrage, die gerade läuft, wird mitbenutzt.
+    """
+    if not cache_s:
+        return json.loads(await _abrufen(query, timeout))
+
+    schluessel = hashlib.sha256(query.encode()).hexdigest()
+    roh = _cache_lesen(schluessel)
+    if roh is not None:
+        return json.loads(roh)
+
+    aufgabe = _laufend.get(schluessel)
+    if aufgabe is None:
+        aufgabe = asyncio.ensure_future(_abrufen(query, timeout))
+        _laufend[schluessel] = aufgabe
+
+        def _fertig(t: asyncio.Task) -> None:
+            if _laufend.get(schluessel) is t:
+                del _laufend[schluessel]
+            if t.cancelled():
+                return
+            if t.exception() is None:  # liest die Ausnahme auch ab, falls niemand mehr wartet
+                _cache_schreiben(schluessel, t.result(), cache_s)
+
+        aufgabe.add_done_callback(_fertig)
+    # shield: bricht ein Aufrufer ab (Browser geschlossen), läuft die Abfrage
+    # für die anderen und für den Zwischenspeicher weiter.
+    return json.loads(await asyncio.shield(aufgabe))
+
+
+async def _abrufen(query: str, timeout: float) -> bytes:
+    """Eine Abfrage über die Spiegel; gibt den geprüften Antwortkörper zurück.
+
+    Vermerkt das Ergebnis für die Statusanzeige — hier und nicht beim Aufrufer,
+    denn ein Treffer im Zwischenspeicher sagt nichts über den Server.
     """
     last_exc: Exception | None = None
+    t0 = time.monotonic()
     async with _SLOTS, httpx.AsyncClient(timeout=timeout) as client:
         for url in OVERPASS_MIRRORS:
             for versuch in range(len(_WARTEN_S) + 1):
@@ -117,11 +210,34 @@ async def _post_overpass(query: str, timeout: float = 40.0) -> dict:
                     remark = str(data.get("remark") or "")
                     if remark.startswith("runtime error"):
                         raise OverpassUnvollstaendig(remark)
-                    return data
+                    _vermerken("ok", latency_ms=round((time.monotonic() - t0) * 1000))
+                    return resp.content
                 except Exception as exc:
                     last_exc = exc
                 break
+    besetzt = (
+        isinstance(last_exc, httpx.HTTPStatusError)
+        and last_exc.response.status_code in _BESETZT
+    )
+    _vermerken("busy" if besetzt else "error", detail=_grund(last_exc))
     raise last_exc  # type: ignore[misc]
+
+
+def _grund(exc: Exception | None) -> str | None:
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code}"
+    return type(exc).__name__ if exc else None
+
+
+def _vermerken(status: str, latency_ms: int | None = None, detail: str | None = None) -> None:
+    global _last_check
+    _last_check = {
+        "status": status,
+        "latency_ms": latency_ms,
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+    }
+    if detail:
+        _last_check["detail"] = detail
 
 
 def _closures_query(around_filter: str) -> str:
@@ -198,12 +314,15 @@ def _to_geojson(elements: list) -> dict:
 
 async def find_fuel_stations(lat: float, lon: float, radius_m: int = 3000) -> list[dict]:
     """Return nearby fuel stations sorted by distance from (lat, lon)."""
+    # Auf ~10 m gerundet: ein Tankstopp, der nach einer Umplanung ein paar
+    # Meter weiter liegt, trifft so denselben Eintrag im Zwischenspeicher.
+    # Die Entfernungen unten rechnen weiter vom genauen Punkt.
     query = f"""
 [out:json][timeout:15];
-node["amenity"="fuel"](around:{radius_m},{lat},{lon});
+node["amenity"="fuel"](around:{radius_m},{lat:.4f},{lon:.4f});
 out body;
 """
-    data = await _post_overpass(query, timeout=20.0)
+    data = await _post_overpass(query, timeout=20.0, cache_s=CACHE_TANKSTELLEN_S)
 
     import math
 
@@ -234,23 +353,7 @@ out body;
 
 
 async def _run_closures_query(query: str) -> dict:
-    global _last_check
-    t0 = time.monotonic()
-    try:
-        data = await _post_overpass(query)
-        _last_check = {
-            "status": "ok",
-            "latency_ms": round((time.monotonic() - t0) * 1000),
-            "checked_at": datetime.now(timezone.utc).isoformat(),
-        }
-    except Exception:
-        _last_check = {
-            "status": "error",
-            "latency_ms": None,
-            "checked_at": datetime.now(timezone.utc).isoformat(),
-        }
-        raise
-
+    data = await _post_overpass(query, cache_s=CACHE_SPERRUNGEN_S)
     return _to_geojson(data.get("elements", []))
 
 
@@ -276,20 +379,7 @@ async def bruecken_entlang(coordinates: list) -> list[dict]:
     """
     from app.services import bruecken as bruecken_svc
 
-    global _last_check
-    t0 = time.monotonic()
-    try:
-        data = await _post_overpass(bruecken_svc.abfrage(coordinates), timeout=100.0)
-    except Exception:
-        _last_check = {
-            "status": "error",
-            "latency_ms": None,
-            "checked_at": datetime.now(timezone.utc).isoformat(),
-        }
-        raise
-    _last_check = {
-        "status": "ok",
-        "latency_ms": round((time.monotonic() - t0) * 1000),
-        "checked_at": datetime.now(timezone.utc).isoformat(),
-    }
+    data = await _post_overpass(
+        bruecken_svc.abfrage(coordinates), timeout=100.0, cache_s=CACHE_BRUECKEN_S
+    )
     return data.get("elements", [])

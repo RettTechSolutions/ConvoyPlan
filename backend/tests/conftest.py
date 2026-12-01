@@ -93,6 +93,17 @@ def keine_adressen_pruefung():
 
 
 @pytest.fixture(autouse=True)
+def leerer_overpass_cache():
+    """Der Zwischenspeicher der Overpass-Abfragen lebt im Modul; ohne Leeren
+    bekäme ein Test die gestellte Antwort des vorigen."""
+    from app.services import overpass
+
+    overpass.cache_leeren()
+    yield
+    overpass.cache_leeren()
+
+
+@pytest.fixture(autouse=True)
 def disable_update_check():
     """Disable the GitHub release update check so the /api/version endpoint
     never hits the network during tests."""
