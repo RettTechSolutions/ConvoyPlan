@@ -58,17 +58,21 @@ pruefe() {
         ok "$stelle"
     else
         bad "$stelle"
-        diff <(echo "$erwartet") <(echo "$gefunden") \
+        diff <(printf '%s\n' "$erwartet") <(printf '%s\n' "$gefunden" | sed '/^$/d') \
             | sed -n 's/^< /       fehlt:        /p; s/^> /       ueberzaehlig: /p'
     fi
 }
 
-# block <datei> <anfang-regex> <ende-regex>  → Zeilen ab Anfang bis vor Ende
+# block <datei> <anfangszeile> <ende-regex>  → Zeilen nach der Anfangszeile bis
+# vor das Ende. Die Anfangszeile wird wörtlich verglichen, nicht als Regex:
+# Escape-Folgen in `awk -v` legt jede awk-Fassung anders aus (auf dem Runner
+# traf `\(\) \{` nichts, lokal schon), und ein Regex, der nichts trifft, sieht
+# hier aus wie „alle Images fehlen".
 block() {
     awk -v a="$2" -v e="$3" '
         drin && $0 ~ e { exit }
         drin           { print }
-        $0 ~ a         { drin = 1 }
+        $0 == a        { drin = 1 }
     ' "$1"
 }
 
@@ -87,12 +91,12 @@ ENV_EXAMPLE="$ROOT/.env.example"
 
 pruefe "docker-compose.yml: Umgebung des Updaters" \
     "$(soll "%v ${PREFIX}/%n:latest")" \
-    "$(block "$COMPOSE" '^  updater:$' '^  [a-z]|^[a-z]' \
+    "$(block "$COMPOSE" '  updater:' '^  [a-z]|^[a-z]' \
         | sed -nE "s#^ +([A-Z_]+_IMAGE): \\$\\{[A-Z_]+_IMAGE:-(${PREFIX}/[a-z]+:latest)\\}\$#\\1 \\2#p")"
 
 pruefe "update-images.sh: Kanal-Tag (_apply_channel_images)" \
     "$(soll "%v ${PREFIX}/%n:latest")" \
-    "$(block "$UPDATE" '^_apply_channel_images\(\) \{' '^\}' \
+    "$(block "$UPDATE" '_apply_channel_images() {' '^[}]' \
         | sed -nE "s#^ +export ([A-Z_]+_IMAGE)=\"\\$\\(_retag \"\\$\\{[A-Z_]+_IMAGE:-(${PREFIX}/[a-z]+:latest)\\}\".*#\\1 \\2#p")"
 
 # Die Schleife ueber die Images, deren Signatur vor dem Pull geprueft wird.
@@ -138,7 +142,7 @@ pruefe "ci.yml: Kontexte fuer den Container-Scan (changes → images)" \
 
 pruefe "ci.yml: caches-images" \
     "$(soll '%n:./%k')" \
-    "$(block "$CI" '^  caches-images:$' '^    steps:' \
+    "$(block "$CI" '  caches-images:' '^    steps:' \
         | sed -nE 's/^ +- \{ name: ([a-z]+), context: ([^ ]+) \}$/\1:\2/p')"
 
 pruefe "dependabot.yml: Base-Images" \
