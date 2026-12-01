@@ -1,6 +1,10 @@
 # Leitstellengebiete zwischen Instanzen abgleichen
 
-Stand: Überlegung, nicht umgesetzt. Bezug: Betriebsart (`INSTANCE_MODE`,
+Stand: **umgesetzt** (Teil 1 und 2, Dezember 2026). Entschieden: Funkangaben und Einreichen
+nur mit Lizenz; Gegenstelle ist `CENTRAL_URL`. Abweichungen vom Entwurf unten: kein `seit=`
+und kein ETag (der Katalog kommt vollständig, Entferntes ergibt sich aus dem Fehlen);
+`lokal_geaendert` ist ein Prüfwert je Gruppe (`zentral_hash`). Was der Code tut, steht in
+CLAUDE.md unter „Leitstellen zwischen Instanzen". Bezug: Betriebsart (`INSTANCE_MODE`,
 `services/betriebsart.py`).
 
 ## Das Problem

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { GRUNDLAGE, ORG, ORGS, BENUTZER, mockApi, planung, tab } from './kontextmenue-attrappe';
+import { GRUNDLAGE, MITGLIEDER, ORG, ORGS, SLUG, BENUTZER, mockApi, planung, tab } from './kontextmenue-attrappe';
 
 // Kartengebiet je Organisation (backend/app/services/kartengebiet.py): der
 // Betreiber schaltet Länder frei, die Planungskarte maskiert alles andere.
@@ -163,4 +163,34 @@ test('Adresssuche: ohne Kartengebiet kein Hinweis', async ({ page }) => {
 	});
 	await expect(page.getByRole('option', { name: /Salzburg/ })).toBeVisible();
 	await expect(page.getByTestId('ausgeblendet')).toHaveCount(0);
+});
+
+// Org-Admin: der Reiter zeigt, was gilt — ändern kann es nur der Betreiber.
+async function orgAdmin(page: import('@playwright/test').Page, stand: unknown) {
+	const aufrufe = await mockApi(page, {
+		...GRUNDLAGE,
+		[`GET /api/organizations/${ORG}/members`]: MITGLIEDER,
+		'GET /api/org/kartengebiet': stand,
+	});
+	await page.goto(`/o/${SLUG}/admin`, { waitUntil: 'domcontentloaded' });
+	await expect(page.getByRole('cell', { name: 'anna@example.org' })).toBeVisible();
+	await tab(page, 'Kartengebiet').click();
+	return aufrufe;
+}
+
+test('Org-Admin: freigeschaltete Länder stehen im Reiter Kartengebiet', async ({ page }) => {
+	const aufrufe = await orgAdmin(page, { laender: [AT, DE], entschieden: true, umriss: UMRISS });
+	const stand = page.getByTestId('kartengebiet-stand');
+	await expect(stand).toContainText('Österreich');
+	await expect(stand).toContainText('Deutschland');
+	await expect(page.getByText('Festgelegt vom Betreiber dieser Instanz.')).toBeVisible();
+	// Nur Anzeige: kein Knopf, kein schreibender Aufruf.
+	await expect(page.locator('.section', { has: stand }).getByRole('button', { name: /speichern|ändern/i })).toHaveCount(0);
+	expect(aufrufe).toEqual([]);
+});
+
+test('Org-Admin: Standard und ganze Region werden so genannt', async ({ page }) => {
+	await orgAdmin(page, { laender: null, entschieden: false, umriss: null });
+	await expect(page.getByTestId('kartengebiet-stand')).toContainText('Ganze Kartenregion');
+	await expect(page.getByText(/Standard dieser Instanz/)).toBeVisible();
 });

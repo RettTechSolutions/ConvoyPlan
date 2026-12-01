@@ -70,7 +70,7 @@ test('„Anpassen" legt eine eigene Fassung an und schickt die neue Rufgruppe mi
 	// Kein Import direkt in die globale.
 	await expect(dialog.getByText('GeoJSON/KML')).toHaveCount(0);
 
-	await dialog.getByRole('button', { name: '+ Rufgruppe' }).click();
+	await dialog.getByRole('button', { name: '+ Eigene Rufgruppe' }).click();
 	await dialog.getByLabel('Bezeichnung 2').fill('Konvoi');
 	await dialog.getByLabel('Rufgruppe 2', { exact: true }).fill('471');
 	await dialog.getByRole('button', { name: 'Speichern & vorschlagen' }).click();
