@@ -360,7 +360,6 @@ async def _compute_kanalwechsel(
     from app.models.leitstelle import Leitstelle
     from geoalchemy2.shape import from_shape
     from shapely.geometry import Point
-    from sqlalchemy import or_
 
     total_km = (distance_m or 0) / 1000
     if total_km <= 0:
@@ -368,7 +367,9 @@ async def _compute_kanalwechsel(
     route_geom = from_shape(route_line, srid=4326)
 
     # Nur global sichtbare Leitstellen sowie die eigenen der jeweiligen
-    # Organisation berücksichtigen.
+    # Organisation berücksichtigen — eine eigene Anpassung ersetzt dabei die
+    # globale, sonst stünden beide Anrufgruppen im Kanalwechsel.
+    from app.services.leitstellen_anpassung import sichtbar
     rows = await db.execute(
         select(
             Leitstelle.id,
@@ -384,7 +385,7 @@ async def _compute_kanalwechsel(
         )
         .where(
             Leitstelle.geometry.isnot(None),
-            or_(Leitstelle.org_id.is_(None), Leitstelle.org_id == org_id),
+            sichtbar(org_id),
             func.ST_Intersects(route_geom, Leitstelle.geometry),
         )
     )

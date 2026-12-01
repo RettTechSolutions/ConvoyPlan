@@ -2,9 +2,11 @@
     import { onDestroy, onMount } from 'svelte';
     import { saisonStore } from '$lib/saison/store';
     import { LIZENZ_GEAENDERT } from '$lib/components/LizenzAblaufHinweis.svelte';
-    import LeitstelleAreaPicker, { type AreaSelection } from '$lib/components/LeitstelleAreaPicker.svelte';
+    import type { AreaSelection } from '$lib/components/LeitstelleAreaPicker.svelte';
+    import LeitstelleDialog, { bereinigt, type LeitstelleForm } from '$lib/components/LeitstelleDialog.svelte';
     import LeitstellenOverviewMap from '$lib/components/LeitstellenOverviewMap.svelte';
     import LeitstellenTable from '$lib/components/LeitstellenTable.svelte';
+    import { aenderungText } from '$lib/leitstellen/aenderungen';
     import PasskeyVerwaltung from '$lib/components/PasskeyVerwaltung.svelte';
     import { auth } from '$lib/stores/auth';
     import { versionStore } from '$lib/stores/version.svelte';
@@ -13,7 +15,7 @@
     import TabLeiste from '$lib/components/TabLeiste.svelte';
     import { klappbar } from '$lib/klappbar/klappbar';
     import { getStreamTicket } from '$lib/api/client';
-    import { adminApi, mfaApi, leistellenApi, licenseApi, mcpAdminApi, orgPlanAdminApi, type AdminOrgPlanRow, orgModuleAdminApi, type OrgModul, type OrgModule, type OrgModulKatalog, type OrgPlanCatalogEntry, regionApi, type AdminUser, type AdminUserCreate, type AdminOrg, type Leitstelle, type LeistelleDetail, type ZusatzKanal, type LicenseStatus, type SmtpConfig, type SmtpConfigResponse, type ImapConfig, type ImapConfigResponse, type EmailSperre, type ApiKey, type ApiKeyCreated, type DemoSettings, type DemoStats, type DemoSessionInfo, type DemoLeadInfo, type DemoIpLock, type DemoIpAllowlistEntry, type RegionStatus, type RegionPhase, type McpStatus, type McpClient, type McpConnection, type McpOrgPolicy, feedbackAdminApi, type FeedbackReport, type FeedbackStats, type FeedbackStatus, type FeedbackSeverity, type FeedbackKind } from '$lib/api';
+    import { adminApi, mfaApi, leistellenApi, licenseApi, mcpAdminApi, orgPlanAdminApi, type AdminOrgPlanRow, orgModuleAdminApi, type OrgModul, type OrgModule, type OrgModulKatalog, type OrgPlanCatalogEntry, regionApi, type AdminUser, type AdminUserCreate, type AdminOrg, type Leitstelle, type LeistelleDetail, type LicenseStatus, type SmtpConfig, type SmtpConfigResponse, type ImapConfig, type ImapConfigResponse, type EmailSperre, type ApiKey, type ApiKeyCreated, type DemoSettings, type DemoStats, type DemoSessionInfo, type DemoLeadInfo, type DemoIpLock, type DemoIpAllowlistEntry, type RegionStatus, type RegionPhase, type McpStatus, type McpClient, type McpConnection, type McpOrgPolicy, feedbackAdminApi, type FeedbackReport, type FeedbackStats, type FeedbackStatus, type FeedbackSeverity, type FeedbackKind } from '$lib/api';
     import { brandingStore, applyBranding, normalizeBranding, BRANDING_DEFAULTS } from '$lib/stores/branding';
     import { brandingApi, type BrandingUpdate } from '$lib/api';
     import SuperadminLogin from '$lib/components/SuperadminLogin.svelte';
@@ -748,7 +750,9 @@
     let lsError = $state('');
     let showLsModal = $state(false);
     let editingLs = $state<LeistelleDetail | null>(null);
-    let lsForm = $state({ name: '', anrufgruppe: '', zusatz_kanaele: [] as ZusatzKanal[] });
+    let lsForm = $state<LeitstelleForm>({ name: '', anrufgruppe: '', zusatz_kanaele: [] });
+    let lsDialogFehler = $state('');
+    let lsSpeichert = $state(false);
 
     // ── Lizenz ───────────────────────────────────────────────────────────────────
     let licenseStatus = $state<LicenseStatus | null>(null);
@@ -1662,7 +1666,7 @@
             lsForm = {
                 name: editingLs.name,
                 anrufgruppe: editingLs.anrufgruppe,
-                zusatz_kanaele: [...editingLs.zusatz_kanaele],
+                zusatz_kanaele: editingLs.zusatz_kanaele.map((k) => ({ ...k })),
             };
             areaSel = null;
             editingGeo = (editingLs.geometry_geojson as GeoJSON.Geometry) ?? null;
@@ -1671,32 +1675,45 @@
         } catch { lsError = 'Leitstelle konnte nicht geladen werden'; }
     }
 
-    function addZusatzKanal() {
-        lsForm.zusatz_kanaele = [...lsForm.zusatz_kanaele, { name: '', kanal: '' }];
-    }
-
-    function removeZusatzKanal(idx: number) {
-        lsForm.zusatz_kanaele = lsForm.zusatz_kanaele.filter((_, i) => i !== idx);
+    async function importiereGrenze(file: File) {
+        if (!editingLs) return;
+        await leistellenApi.importBoundary(editingLs.id, file);
+        editingLs = await leistellenApi.get(editingLs.id);
+        editingGeo = (editingLs.geometry_geojson as GeoJSON.Geometry) ?? null;
+        areaSel = null;
+        areaPickerKey++;
+        await loadLeitstellen();
     }
 
     async function saveLs() {
-        if (!lsForm.name || !lsForm.anrufgruppe) return;
+        if (!lsForm.name.trim() || !lsForm.anrufgruppe.trim() || lsSpeichert) return;
+        lsSpeichert = true;
+        lsDialogFehler = '';
         try {
-            const payload = { ...lsForm, district_codes: areaSel ? areaSel.districtCodes : undefined };
+            const payload = { ...bereinigt(lsForm), district_codes: areaSel && !areaSel.entfernen ? areaSel.districtCodes : undefined };
             const saved = editingLs
                 ? await leistellenApi.update(editingLs.id, payload)
                 : await leistellenApi.create(payload);
             if (areaSel?.boundaryFile) {
                 await leistellenApi.importBoundary(saved.id, areaSel.boundaryFile);
             }
+            if (areaSel?.entfernen) {
+                await leistellenApi.removeBoundary(saved.id);
+            }
             showLsModal = false;
             await loadLeitstellen();
         } catch (e: unknown) {
-            lsError = e instanceof Error ? e.message : 'Fehler beim Speichern';
+            lsDialogFehler = e instanceof Error ? e.message : 'Fehler beim Speichern';
+        } finally {
+            lsSpeichert = false;
         }
     }
 
     async function approveLs(ls: Leitstelle) {
+        if (ls.basis_id && !confirm(
+            `Änderung von ${ls.proposed_by_org_name ?? 'der Organisation'} in „${ls.basis_name ?? ls.name}" übernehmen? ` +
+            'Sie gilt danach für alle Organisationen; der Vorschlag selbst entfällt.'
+        )) return;
         try {
             await leistellenApi.approve(ls.id);
             await loadLeitstellen();
@@ -3295,7 +3312,7 @@
                 <div class="section-header"><strong>Vorschläge zur Freigabe ({pendingLs.length})</strong></div>
                 <table class="user-table">
                     <thead>
-                        <tr><th>Name</th><th>Anrufgruppe</th><th>Vorgeschlagen von</th><th>Grenzen</th><th></th></tr>
+                        <tr><th>Name</th><th>Anrufgruppe</th><th>Vorgeschlagen von</th><th>Art</th><th>Grenzen</th><th></th></tr>
                     </thead>
                     <tbody>
                         {#each pendingLs as ls}
@@ -3303,6 +3320,23 @@
                                 <td>{ls.name}</td>
                                 <td><code>{ls.anrufgruppe}</code></td>
                                 <td>{ls.proposed_by_org_name ?? ls.org_name ?? '–'}</td>
+                                <td data-testid="leitstelle-vorschlag-art">
+                                    {#if ls.basis_id}
+                                        Änderung an „{ls.basis_name ?? '…'}"
+                                        {#if ls.aenderungen && ls.aenderungen.length > 0}
+                                            <ul class="ls-aenderungen">
+                                                {#each ls.aenderungen as a (a.feld)}<li>{aenderungText(a)}</li>{/each}
+                                            </ul>
+                                        {:else}
+                                            <div class="hint">keine inhaltliche Änderung</div>
+                                        {/if}
+                                        {#if ls.basis_geaendert}
+                                            <div class="hint" style="color:#f59e0b">⚠ globale seit dem Vorschlag geändert — Freigabe überschreibt das</div>
+                                        {/if}
+                                    {:else}
+                                        Neue Leitstelle
+                                    {/if}
+                                </td>
                                 <td>{ls.has_geometry ? '✓' : '✗'}</td>
                                 <td class="actions-cell">
                                     <div>
@@ -5000,80 +5034,27 @@
 
 <!-- ── Leitstelle Modal ── -->
 {#if showLsModal}
-    <div class="modal-backdrop" onclick={() => { showLsModal = false; }}>
-        <div class="modal" onclick={(e) => e.stopPropagation()}>
-            <div class="modal-header">
-                <h2>{editingLs ? 'Leitstelle bearbeiten' : 'Neue Leitstelle'}</h2>
-                <button onclick={() => { showLsModal = false; }}>✕</button>
-            </div>
-
-            <div class="modal-body">
-                <div class="ls-form">
-                    <label>Name *
-                        <input bind:value={lsForm.name} placeholder="z.B. ILS München" required />
-                    </label>
-                    <label>Anrufgruppe *
-                        <input bind:value={lsForm.anrufgruppe} placeholder="z.B. 468" required />
-                    </label>
-
-                    <div class="zusatz-section">
-                        <div class="zusatz-header">
-                            <strong>Zusatzkanäle</strong>
-                            <button class="btn-small" onclick={addZusatzKanal}>+ Hinzufügen</button>
-                        </div>
-                        {#each lsForm.zusatz_kanaele as kanal, idx}
-                            <div class="zusatz-row">
-                                <input bind:value={kanal.name} placeholder="Bezeichnung" />
-                                <input bind:value={kanal.kanal} placeholder="Kanal" />
-                                <button class="btn-small danger" onclick={() => removeZusatzKanal(idx)}>✕</button>
-                            </div>
-                        {/each}
-                    </div>
-
-                    <div class="map-section">
-                        <strong>Zuständigkeitsgebiet</strong>
-                        {#key areaPickerKey}
-                            <LeitstelleAreaPicker
-                                initialGeo={editingGeo}
-                                takenCodes={takenCodes}
-                                takenOwnerByCode={takenOwnerByCode}
-                                onchange={(s) => (areaSel = s)}
-                            />
-                        {/key}
-                        {#if editingLs}
-                            <div class="import-row">
-                                <label class="btn-small file-label">
-                                    📂 GeoJSON/KML importieren
-                                    <input
-                                        type="file"
-                                        accept=".geojson,.json,.kml"
-                                        style="display:none"
-                                        onchange={async (e) => {
-                                            const input = e.target as HTMLInputElement;
-                                            const file = input.files?.[0];
-                                            if (!file || !editingLs) return;
-                                            await leistellenApi.importBoundary(editingLs.id, file);
-                                            editingLs = await leistellenApi.get(editingLs.id);
-                                            editingGeo = (editingLs.geometry_geojson as GeoJSON.Geometry) ?? null;
-                                            areaSel = null;
-                                            areaPickerKey++;
-                                            input.value = '';
-                                            await loadLeitstellen();
-                                        }}
-                                    />
-                                </label>
-                            </div>
-                        {/if}
-                    </div>
-                </div>
-            </div>
-
-            <div class="modal-footer">
-                <button onclick={() => { showLsModal = false; }}>Abbrechen</button>
-                <button class="btn-primary" onclick={saveLs} disabled={!lsForm.name || !lsForm.anrufgruppe}>Speichern</button>
-            </div>
-        </div>
-    </div>
+    <LeitstelleDialog
+        titel={editingLs ? 'Leitstelle bearbeiten' : 'Neue Leitstelle'}
+        bind:form={lsForm}
+        bind:areaSel
+        fehler={lsDialogFehler}
+        onschliessen={() => { showLsModal = false; lsDialogFehler = ''; }}
+        initialGeo={editingGeo}
+        initialCodes={editingLs?.district_codes ?? []}
+        {takenCodes}
+        {takenOwnerByCode}
+        bestand={lsGeojson}
+        ausgenommen={editingLs ? [editingLs.id] : []}
+        importieren={editingLs ? importiereGrenze : undefined}
+        pickerKey={areaPickerKey}
+    >
+        {#snippet aktionen({ gueltig })}
+            <button type="button" class="btn-primary" onclick={saveLs} disabled={!gueltig || lsSpeichert}>
+                {lsSpeichert ? 'Speichert …' : 'Speichern'}
+            </button>
+        {/snippet}
+    </LeitstelleDialog>
 {/if}
 {:else if $auth.ready}
     <SuperadminLogin onsuccess={handleAuthenticated} />
@@ -5211,13 +5192,6 @@
     .ls-form input { padding: .5rem .75rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text-1); font-size: var(--text-sm); font-weight: 400; }
     .ls-form input::placeholder { color: var(--text-muted); }
     .ls-form input:focus { outline: none; border-color: var(--color-primary); }
-    .zusatz-section { display: flex; flex-direction: column; gap: .4rem; }
-    .zusatz-header { display: flex; justify-content: space-between; align-items: center; font-size: var(--text-sm); font-weight: 600; color: var(--text-2); }
-    .zusatz-row { display: flex; gap: .4rem; align-items: center; }
-    .zusatz-row input { flex: 1; padding: .25rem .5rem; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); color: var(--text-1); font-size: var(--text-sm); }
-    .map-section { display: flex; flex-direction: column; gap: .4rem; font-size: var(--text-sm); font-weight: 600; color: var(--text-2); }
-    .import-row { display: flex; gap: .5rem; align-items: center; font-weight: 400; }
-    .file-label { cursor: pointer; }
 
     /* Branding und E-Mail-Template liegen in denselben Karten wie die übrigen
        Reiter — nur die Eingabefelder bleiben auf Lesebreite begrenzt. */
@@ -5438,4 +5412,5 @@
 
         .update-terminal { font-size: 11px; max-height: 200px; }
     }
+    .ls-aenderungen { margin: .2rem 0 0; padding-left: 1rem; font-size: var(--text-xs); color: var(--text-2); }
 </style>

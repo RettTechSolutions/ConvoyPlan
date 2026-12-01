@@ -444,6 +444,39 @@ Tests: `tests/test_durchfahrtshoehen.py`, `tests/test_bruecken_ohne_hoehe.py`,
 `frontend/e2e/durchfahrtshoehen.spec.ts`, `frontend/e2e/gewichtsgrenzen.spec.ts`.
 Anwenderdoku: `wiki/Konvoi-Planung.md`, „Durchfahrtshöhen" und „Gewichtsgrenzen".
 
+### Leitstellen: Anpassung je Organisation, Änderung per Vorschlag
+
+Globale Leitstellen pflegt der Superadmin. Eine Organisation kann eine globale für
+sich **anpassen** (`POST /api/org/leitstellen/{id}/anpassen`, optional mit
+`einreichen`): eine org-eigene Zeile mit `basis_id` auf die globale (Migration `0078`,
+eine je Organisation und Basis, partieller Unique-Index). Regeln in
+`services/leitstellen_anpassung.py`. Drei Dinge, die man kennen muss:
+
+- **Die Anpassung verdeckt die globale, nur für diese Organisation** — `sichtbar(org_id)`
+  gilt für Liste, Karte **und** `_compute_kanalwechsel`. Sonst nennte der Kanalwechsel
+  beide Anrufgruppen. Wer einen weiteren Leser von Leitstellen baut, nimmt denselben Filter.
+- **Freigabe übernimmt, statt zu verdoppeln.** Ein `pending` mit Basis wird in die globale
+  geschrieben (`uebernehmen`) und danach gelöscht; die Antwort ist die globale. Ohne Basis
+  (neu oder Basis gelöscht, `SET NULL`) bleibt es beim alten Weg: die Zeile wird global.
+  Abgelehnt bleibt die Anpassung die Fassung der Organisation.
+- **`aktualisiert_at` setzt nur, wer Inhalt ändert** (`anpassung.geaendert`, in `_apply_update`
+  und beim Grenzimport), nicht `onupdate`: Einreichen und Ablehnen sind keine Änderung.
+  `basis_stand` gegen `aktualisiert_at` der Basis ergibt `basis_geaendert`.
+
+Der Superadmin sieht je Vorschlag `aenderungen` (`unterschiede`, Fläche per `ST_Equals`).
+Der Gebietspicker (`LeitstelleAreaPicker`) zeigt vergebene Flächen über `bestand` — das
+GeoJSON der Übersicht —, nicht nur über `takenCodes`: gezeichnete und importierte Grenzen
+haben keine Gebietsschlüssel. Die Maske ist **eine** Komponente für beide Portale
+(`LeitstelleDialog.svelte`; die Seite liefert nur die Knöpfe als Snippet). Sie schließt nicht
+per Klick daneben, stellt beim Bearbeiten die gespeicherte Auswahl wieder her
+(`initialCodes` — sonst schickte ein ergänzter Kreis nur sich selbst) und schickt das Gebiet
+nur mit, wenn es sich geändert hat (`areaSel` bleibt `null`). Entfernt wird ein Gebiet nur
+ausdrücklich (`areaSel.entfernen` → `DELETE …/boundary`, `gebiet_entfernen`); leeren allein
+heißt bei einer neuen Leitstelle nichts. Die Suche steht ohne DOM in
+`$lib/geo/gebietssuche.ts`. Tests: `tests/test_leitstellen_anpassung.py`,
+`frontend/e2e/leitstellen-anpassen.spec.ts`, `frontend/e2e/leitstellen-eingabe.spec.ts`. Anwenderdoku: `wiki/Benutzerhandbuch.md`,
+„Globale Leitstellen für die eigene Organisation anpassen".
+
 ### Marschbefehl nach FwDV 100, Anlage 4
 
 `services/pdf.py` setzt den Marschbefehl nach dem *Muster für einen Marschbefehl* der FwDV 100,
