@@ -1574,6 +1574,21 @@ export interface Leitstelle {
     proposed_by_org_id: string | null;
     proposed_by_org_name: string | null;
     review_note: string | null;
+    /** Anpassung einer globalen Leitstelle durch die eigene Organisation: deren Kennung. */
+    basis_id?: string | null;
+    basis_name?: string | null;
+    /** Die globale wurde geändert, seit die Anpassung von ihr abgeleitet ist. */
+    basis_geaendert?: boolean;
+    /** Nur an Änderungsvorschlägen: was sich gegenüber der globalen ändert. */
+    aenderungen?: LeitstelleAenderung[] | null;
+}
+
+export interface LeitstelleAenderung {
+    feld: 'name' | 'anrufgruppe' | 'zusatz_kanaele' | 'district_codes' | 'geometry' | string;
+    vorher: unknown;
+    nachher: unknown;
+    hinzu?: unknown[] | null;
+    entfernt?: unknown[] | null;
 }
 
 export interface LeistelleDetail extends Leitstelle {
@@ -2289,6 +2304,9 @@ export const orgLeistellenApi = {
         api.put<Leitstelle>(`/api/org/leitstellen/${id}`, data),
     delete: (id: string) => api.delete(`/api/org/leitstellen/${id}`),
     submit: (id: string) => api.post<Leitstelle>(`/api/org/leitstellen/${id}/submit`, {}),
+    /** Globale Leitstelle für die eigene Organisation anpassen (optional gleich einreichen). */
+    anpassen: (id: string, data: Partial<LeitstellePayload> & { einreichen?: boolean }) =>
+        api.post<Leitstelle>(`/api/org/leitstellen/${id}/anpassen`, data),
     importBoundary: (id: string, file: File) =>
         uploadFile<Leitstelle>(`/api/org/leitstellen/${id}/boundary`, file),
 };

@@ -27,10 +27,29 @@
         takenCodes?: string[];
         /** Schlüssel → Name der belegenden Leitstelle (für Tooltip). */
         takenOwnerByCode?: Record<string, string>;
+        /**
+         * Flächen der vorhandenen Leitstellen (GeoJSON der Übersichtskarte), immer
+         * als graue Ebene sichtbar. Nötig, weil `takenCodes` nur kennt, was über
+         * die Gebietsauswahl entstand — gezeichnete und importierte Grenzen haben
+         * keine Schlüssel und fehlten sonst ganz.
+         */
+        bestand?: GeoJSON.FeatureCollection | null;
+        /** Kennungen, die nicht als vergeben gelten (die gerade bearbeitete, bei einer Anpassung auch ihre Vorlage). */
+        ausgenommen?: string[];
         onchange?: (sel: AreaSelection | null) => void;
     }
 
-    let { initialGeo = null, takenCodes = [], takenOwnerByCode = {}, onchange }: Props = $props();
+    let {
+        initialGeo = null, takenCodes = [], takenOwnerByCode = {},
+        bestand = null, ausgenommen = [], onchange,
+    }: Props = $props();
+
+    let bestandFc = $derived.by((): GeoJSON.FeatureCollection => ({
+        type: 'FeatureCollection',
+        features: (bestand?.features ?? []).filter(
+            (f) => !ausgenommen.includes(String(f.properties?.id ?? '')),
+        ),
+    }));
 
     let mapContainer: HTMLDivElement | undefined;
     let map: maplibregl.Map | undefined;
@@ -172,6 +191,10 @@
             // Regionsfokus + Hell/Dunkel-Abstimmung (siehe $lib/map/region)
             addRegionMask(map!, get(themeStore));
             applyMapTheme(map!, get(themeStore));
+            // Vorhandene Leitstellen unter allem anderen, damit Auswahl und Entwurf darüber liegen.
+            map!.addSource('bestand', { type: 'geojson', data: bestandFc });
+            map!.addLayer({ id: 'bestand-fill', type: 'fill', source: 'bestand', paint: { 'fill-color': '#9ca3af', 'fill-opacity': 0.35 } });
+            map!.addLayer({ id: 'bestand-line', type: 'line', source: 'bestand', paint: { 'line-color': '#6b7280', 'line-width': 1.2, 'line-dasharray': [2, 1] } });
             map!.addSource('draft', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
             map!.addLayer({ id: 'draft-fill', type: 'fill', source: 'draft', paint: { 'fill-color': '#e74c3c', 'fill-opacity': 0.2 } });
             map!.addLayer({ id: 'draft-line', type: 'line', source: 'draft', paint: { 'line-color': '#e74c3c', 'line-width': 2 } });
@@ -207,12 +230,31 @@
             emit();
         };
         const moveHandler = (e: maplibregl.MapMouseEvent) => {
-            if (!districtMode || !map) return;
+            if (!map || drawingMode) { popup?.remove(); return; }
+            // Leitstellen unter dem Zeiger — auch die ohne Gebietsschlüssel.
+            const vergeben = map.getLayer('bestand-fill')
+                ? [...new Set(map.queryRenderedFeatures(e.point, { layers: ['bestand-fill'] })
+                    .map((f) => String(f.properties?.name ?? '')).filter(Boolean))]
+                : [];
+            if (!districtMode) {
+                if (vergeben.length === 0) { popup?.remove(); return; }
+                const node = document.createElement('div');
+                const strong = document.createElement('strong');
+                strong.textContent = vergeben.join(', ');
+                node.appendChild(strong);
+                const sub = document.createElement('div');
+                sub.className = 'ls-popup-sub';
+                sub.textContent = 'bereits vergeben';
+                node.appendChild(sub);
+                if (!popup) popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 6, className: 'ls-popup' });
+                popup.setLngLat(e.lngLat).setDOMContent(node).addTo(map);
+                return;
+            }
             const feats = map.queryRenderedFeatures(e.point, { layers: ['districts-fill'] });
             const f = feats[0];
             if (!f) { popup?.remove(); return; }
             const props = f.properties as unknown as DistrictProps;
-            const owner = takenOwnerByCode[props.code];
+            const owner = takenOwnerByCode[props.code] ?? (vergeben.length ? vergeben.join(', ') : undefined);
             // Build via DOM/textContent — owner (Leitstellenname) is free text.
             const node = document.createElement('div');
             const strong = document.createElement('strong');
@@ -245,6 +287,12 @@
         if (mapReady && map?.getLayer('districts-taken')) map.setFilter('districts-taken', districtFilter(codes));
     });
 
+    // Vorhandene Leitstellen nachziehen, wenn die Liste neu geladen wird.
+    $effect(() => {
+        const fc = bestandFc;
+        if (mapReady) (map?.getSource('bestand') as maplibregl.GeoJSONSource | undefined)?.setData(fc);
+    });
+
     // Karte folgt dem Hell-/Dunkel-Design der App
     $effect(() => {
         const theme = $themeStore;
@@ -261,12 +309,15 @@
     </button>
     <button type="button" class="btn-small" onclick={reset}>↺ Zurücksetzen</button>
 </div>
-<div class="poly-map" bind:this={mapContainer}></div>
+<div class="poly-map" bind:this={mapContainer} data-testid="leitstelle-gebiet-karte" data-vergeben={bestandFc.features.length}></div>
+{#if bestandFc.features.length > 0}
+    <p class="poly-hint poly-legende"><span class="swatch"></span> grau gestrichelt = bereits vergeben ({bestandFc.features.length} Leitstellen)</p>
+{/if}
 {#if loadError}
     <p class="poly-hint err">{loadError}</p>
 {:else if districtMode}
     <p class="poly-hint">
-        Gebiet anklicken zum Hinzufügen/Entfernen — Landkreis (DE), Bezirk (AT) oder Kanton (CH){selectedDistricts.length ? ` · ${selectedDistricts.length} ausgewählt` : ''}{takenCodes.length ? ' · grau = bereits vergeben' : ''} · Grenzen: {DISTRICTS_ATTRIBUTION}
+        Gebiet anklicken zum Hinzufügen/Entfernen — Landkreis (DE), Bezirk (AT) oder Kanton (CH){selectedDistricts.length ? ` · ${selectedDistricts.length} ausgewählt` : ''}{takenCodes.length || bestandFc.features.length ? ' · grau = bereits vergeben' : ''} · Grenzen: {DISTRICTS_ATTRIBUTION}
     </p>
 {/if}
 
@@ -275,6 +326,8 @@
     .poly-map { height: 280px; border-radius: 6px; overflow: hidden; border: 1px solid var(--border); }
     .poly-hint { margin: .35rem 0 0; font-size: .72rem; font-weight: 400; color: var(--text-1); opacity: .65; }
     .poly-hint.err { color: #e74c3c; opacity: 1; }
+    .poly-legende { display: flex; align-items: center; gap: .35rem; }
+    .swatch { display: inline-block; width: .9rem; height: .6rem; background: rgba(156, 163, 175, .35); border: 1px dashed #6b7280; }
     .btn-small {
         padding: .35rem .6rem; font-size: .8rem; border-radius: 6px; cursor: pointer;
         border: 1px solid var(--border); background: var(--surface, #1e2a3a); color: var(--text-1, #e5e7eb);

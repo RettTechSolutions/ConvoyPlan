@@ -5,6 +5,7 @@
     import LeitstelleAreaPicker, { type AreaSelection } from '$lib/components/LeitstelleAreaPicker.svelte';
     import LeitstellenOverviewMap from '$lib/components/LeitstellenOverviewMap.svelte';
     import LeitstellenTable from '$lib/components/LeitstellenTable.svelte';
+    import { aenderungText } from '$lib/leitstellen/aenderungen';
     import PasskeyVerwaltung from '$lib/components/PasskeyVerwaltung.svelte';
     import { auth } from '$lib/stores/auth';
     import { versionStore } from '$lib/stores/version.svelte';
@@ -1697,6 +1698,10 @@
     }
 
     async function approveLs(ls: Leitstelle) {
+        if (ls.basis_id && !confirm(
+            `Änderung von ${ls.proposed_by_org_name ?? 'der Organisation'} in „${ls.basis_name ?? ls.name}" übernehmen? ` +
+            'Sie gilt danach für alle Organisationen; der Vorschlag selbst entfällt.'
+        )) return;
         try {
             await leistellenApi.approve(ls.id);
             await loadLeitstellen();
@@ -3295,7 +3300,7 @@
                 <div class="section-header"><strong>Vorschläge zur Freigabe ({pendingLs.length})</strong></div>
                 <table class="user-table">
                     <thead>
-                        <tr><th>Name</th><th>Anrufgruppe</th><th>Vorgeschlagen von</th><th>Grenzen</th><th></th></tr>
+                        <tr><th>Name</th><th>Anrufgruppe</th><th>Vorgeschlagen von</th><th>Art</th><th>Grenzen</th><th></th></tr>
                     </thead>
                     <tbody>
                         {#each pendingLs as ls}
@@ -3303,6 +3308,23 @@
                                 <td>{ls.name}</td>
                                 <td><code>{ls.anrufgruppe}</code></td>
                                 <td>{ls.proposed_by_org_name ?? ls.org_name ?? '–'}</td>
+                                <td data-testid="leitstelle-vorschlag-art">
+                                    {#if ls.basis_id}
+                                        Änderung an „{ls.basis_name ?? '…'}"
+                                        {#if ls.aenderungen && ls.aenderungen.length > 0}
+                                            <ul class="ls-aenderungen">
+                                                {#each ls.aenderungen as a (a.feld)}<li>{aenderungText(a)}</li>{/each}
+                                            </ul>
+                                        {:else}
+                                            <div class="hint">keine inhaltliche Änderung</div>
+                                        {/if}
+                                        {#if ls.basis_geaendert}
+                                            <div class="hint" style="color:#f59e0b">⚠ globale seit dem Vorschlag geändert — Freigabe überschreibt das</div>
+                                        {/if}
+                                    {:else}
+                                        Neue Leitstelle
+                                    {/if}
+                                </td>
                                 <td>{ls.has_geometry ? '✓' : '✗'}</td>
                                 <td class="actions-cell">
                                     <div>
@@ -5037,6 +5059,8 @@
                                 initialGeo={editingGeo}
                                 takenCodes={takenCodes}
                                 takenOwnerByCode={takenOwnerByCode}
+                                bestand={lsGeojson}
+                                ausgenommen={editingLs ? [editingLs.id] : []}
                                 onchange={(s) => (areaSel = s)}
                             />
                         {/key}
@@ -5438,4 +5462,5 @@
 
         .update-terminal { font-size: 11px; max-height: 200px; }
     }
+    .ls-aenderungen { margin: .2rem 0 0; padding-left: 1rem; font-size: var(--text-xs); color: var(--text-2); }
 </style>

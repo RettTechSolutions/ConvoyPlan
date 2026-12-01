@@ -157,14 +157,22 @@
     }
 
     function leitstelleEintraege(ls: Leitstelle): Eintraege {
-        if (!isOwn(ls)) return [{ titel: `${ls.name} (global)` }, kopieren('Anrufgruppe kopieren', ls.anrufgruppe)];
+        if (!isOwn(ls)) return [
+            { titel: `${ls.name} (global)` },
+            { label: 'Für uns anpassen…', icon: '✎', aktion: () => openAnpassenLs(ls) },
+            kopieren('Anrufgruppe kopieren', ls.anrufgruppe),
+        ];
         return [
             { titel: ls.name },
             { label: 'Bearbeiten…', icon: '✎', aktion: () => openEditLs(ls) },
-            (ls.status === 'local' || ls.status === 'rejected') && { label: 'Zur Freigabe senden', icon: '📤', aktion: () => submitLs(ls) },
+            (ls.status === 'local' || ls.status === 'rejected') && {
+                label: ls.basis_id ? 'Als Änderung vorschlagen' : 'Zur Freigabe senden', icon: '📤', aktion: () => submitLs(ls),
+            },
             kopieren('Anrufgruppe kopieren', ls.anrufgruppe),
             TRENNER,
-            { label: 'Löschen', icon: '✕', gefahr: true, aktion: () => deleteLs(ls) },
+            ls.basis_id
+                ? { label: 'Zurück zum zentralen Stand', icon: '↺', gefahr: true, aktion: () => deleteLs(ls) }
+                : { label: 'Löschen', icon: '✕', gefahr: true, aktion: () => deleteLs(ls) },
         ];
     }
 
@@ -197,6 +205,10 @@
     let showLsModal = $state(false);
     let editingLs = $state<LeistelleDetail | null>(null);
     let lsForm = $state({ name: '', anrufgruppe: '', zusatz_kanaele: [] as ZusatzKanal[] });
+    // Globale Leitstelle, die gerade für die eigene Organisation angepasst wird.
+    // Dann ist `editingLs` die globale (nur Vorlage) und Speichern legt die Anpassung an.
+    let anpassenVon = $state<Leitstelle | null>(null);
+    let lsSpeichert = $state(false);
 
     // ── Leitstellen: Gebiets-Picker & Übersicht ─────────────────────────────────
     let areaSel = $state<AreaSelection | null>(null);
@@ -228,6 +240,7 @@
 
     function openCreateLs() {
         editingLs = null;
+        anpassenVon = null;
         lsForm = { name: '', anrufgruppe: '', zusatz_kanaele: [] };
         areaSel = null;
         editingGeo = null;
@@ -235,7 +248,13 @@
         showLsModal = true;
     }
 
+    async function openAnpassenLs(ls: Leitstelle) {
+        await openEditLs(ls);
+        if (showLsModal) anpassenVon = ls;
+    }
+
     async function openEditLs(ls: Leitstelle) {
+        anpassenVon = null;
         try {
             editingLs = await orgLeistellenApi.get(ls.id);
             lsForm = {
@@ -258,25 +277,45 @@
         lsForm.zusatz_kanaele = lsForm.zusatz_kanaele.filter((_, i) => i !== idx);
     }
 
-    async function saveLs() {
-        if (!lsForm.name || !lsForm.anrufgruppe) return;
+    /** Darf das Formular gleich einreichen? Nicht, was schon eingereicht ist. */
+    let lsKannEinreichen = $derived(
+        !!anpassenVon || !editingLs || editingLs.status === 'local' || editingLs.status === 'rejected'
+    );
+
+    async function saveLs(einreichen = false) {
+        if (!lsForm.name || !lsForm.anrufgruppe || lsSpeichert) return;
+        lsSpeichert = true;
         try {
             const payload = { ...lsForm, district_codes: areaSel ? areaSel.districtCodes : undefined };
-            const saved = editingLs
-                ? await orgLeistellenApi.update(editingLs.id, payload)
-                : await orgLeistellenApi.create(payload);
+            let saved: Leitstelle;
+            if (anpassenVon) {
+                saved = await orgLeistellenApi.anpassen(anpassenVon.id, { ...payload, einreichen });
+            } else {
+                saved = editingLs
+                    ? await orgLeistellenApi.update(editingLs.id, payload)
+                    : await orgLeistellenApi.create(payload);
+            }
             if (areaSel?.boundaryFile) {
                 await orgLeistellenApi.importBoundary(saved.id, areaSel.boundaryFile);
             }
+            if (einreichen && !anpassenVon && (saved.status === 'local' || saved.status === 'rejected')) {
+                await orgLeistellenApi.submit(saved.id);
+            }
             showLsModal = false;
+            anpassenVon = null;
             await loadLeitstellen();
         } catch (e: unknown) {
             lsError = e instanceof Error ? e.message : 'Fehler beim Speichern';
+        } finally {
+            lsSpeichert = false;
         }
     }
 
     async function submitLs(ls: Leitstelle) {
-        if (!confirm(`„${ls.name}" als Vorschlag an den Superadmin senden? Nach Freigabe ist die Leitstelle für alle Organisationen sichtbar.`)) return;
+        const frage = ls.basis_id
+            ? `Eure Fassung von „${ls.basis_name ?? ls.name}" als Änderung vorschlagen? Nach Freigabe gilt sie für alle Organisationen dieser Instanz.`
+            : `„${ls.name}" als Vorschlag an den Superadmin senden? Nach Freigabe ist die Leitstelle für alle Organisationen sichtbar.`;
+        if (!confirm(frage)) return;
         try {
             await orgLeistellenApi.submit(ls.id);
             await loadLeitstellen();
@@ -286,7 +325,10 @@
     }
 
     async function deleteLs(ls: Leitstelle) {
-        if (!confirm(`${ls.name} wirklich löschen?`)) return;
+        const frage = ls.basis_id
+            ? `Eure Anpassung von „${ls.basis_name ?? ls.name}" verwerfen? Danach gilt wieder der zentrale Stand.`
+            : `${ls.name} wirklich löschen?`;
+        if (!confirm(frage)) return;
         try {
             await orgLeistellenApi.delete(ls.id);
             await loadLeitstellen();
@@ -782,7 +824,7 @@
             <div class="section" use:klappbar={'org-leitstellen-karte'}>
                 <div class="section-header"><strong>Übersicht</strong></div>
                 <LeitstellenOverviewMap geojson={lsGeojson} />
-                <p class="hint" style="margin:.4rem 0 0">Blau = global · Rot = org-eigen</p>
+                <p class="hint" style="margin:.4rem 0 0">Blau = global · Rot = org-eigen bzw. eure Anpassung</p>
             </div>
         {/if}
 
@@ -797,15 +839,23 @@
                     {#if isOwn(ls)}
                         <div>
                             {#if ls.status === 'local' || ls.status === 'rejected'}
-                                <button class="btn-small primary" onclick={() => submitLs(ls)}>📤 Senden</button>
+                                <button class="btn-small primary" onclick={() => submitLs(ls)}
+                                    title={ls.basis_id ? 'Als Änderung an der globalen Leitstelle vorschlagen' : 'Zur Freigabe senden'}>📤 {ls.basis_id ? 'Vorschlagen' : 'Senden'}</button>
                             {:else if ls.status === 'pending'}
                                 <span class="hint">wartet auf Freigabe</span>
                             {/if}
-                            <button class="btn-small" onclick={() => openEditLs(ls)}>✎</button>
-                            <button class="btn-small danger" onclick={() => deleteLs(ls)}>✕</button>
+                            <button class="btn-small" onclick={() => openEditLs(ls)} title="Bearbeiten">✎</button>
+                            {#if ls.basis_id}
+                                <button class="btn-small danger" onclick={() => deleteLs(ls)} title="Zurück zum zentralen Stand">↺</button>
+                            {:else}
+                                <button class="btn-small danger" onclick={() => deleteLs(ls)} title="Löschen">✕</button>
+                            {/if}
                         </div>
                     {:else}
-                        <span class="hint">global</span>
+                        <div>
+                            <button class="btn-small" onclick={() => openAnpassenLs(ls)}
+                                title="Eigene Fassung anlegen — Rufgruppen ergänzen, Gebiet ändern, optional als Änderung vorschlagen">✎ Anpassen</button>
+                        </div>
                     {/if}
                 {/snippet}
             </LeitstellenTable>
@@ -1160,11 +1210,23 @@
     <div class="modal-backdrop" onclick={() => { showLsModal = false; }}>
         <div class="modal" onclick={(e) => e.stopPropagation()}>
             <div class="modal-header">
-                <h2>{editingLs ? 'Leitstelle bearbeiten' : 'Neue Leitstelle'}</h2>
+                <h2>{anpassenVon ? `„${anpassenVon.name}" anpassen` : editingLs ? 'Leitstelle bearbeiten' : 'Neue Leitstelle'}</h2>
                 <button onclick={() => { showLsModal = false; }}>✕</button>
             </div>
 
             <div class="modal-body">
+                {#if anpassenVon}
+                    <p class="hint ls-anpassen-hinweis">
+                        Ihr legt eine eigene Fassung dieser globalen Leitstelle an. Sie gilt nur für eure
+                        Organisation — in der Liste, auf der Karte und beim Kanalwechsel — und lässt sich
+                        jederzeit verwerfen. Eingereicht prüft der Betreiber eure Änderung für alle.
+                    </p>
+                {:else if editingLs?.basis_id && editingLs.basis_geaendert}
+                    <p class="hint ls-anpassen-hinweis">
+                        ⚠ Die globale Leitstelle wurde geändert, seit ihr diese Fassung angelegt habt.
+                        Wer den neuen Stand will, verwirft die Anpassung (↺) und passt neu an.
+                    </p>
+                {/if}
                 <div class="ls-form">
                     <label>Name *
                         <input bind:value={lsForm.name} placeholder="z.B. ILS München" required />
@@ -1194,10 +1256,12 @@
                                 initialGeo={editingGeo}
                                 takenCodes={takenCodes}
                                 takenOwnerByCode={takenOwnerByCode}
+                                bestand={lsGeojson}
+                                ausgenommen={[editingLs?.id, editingLs?.basis_id].filter((x): x is string => !!x)}
                                 onchange={(s) => (areaSel = s)}
                             />
                         {/key}
-                        {#if editingLs}
+                        {#if editingLs && !anpassenVon}
                             <div class="import-row">
                                 <label class="btn-small file-label">
                                     📂 GeoJSON/KML importieren
@@ -1227,7 +1291,15 @@
 
             <div class="modal-footer">
                 <button onclick={() => { showLsModal = false; }}>Abbrechen</button>
-                <button class="btn-primary" onclick={saveLs} disabled={!lsForm.name || !lsForm.anrufgruppe}>Speichern</button>
+                {#if lsKannEinreichen}
+                    <button onclick={() => saveLs(true)} disabled={!lsForm.name || !lsForm.anrufgruppe || lsSpeichert}
+                        title={anpassenVon || editingLs?.basis_id ? 'Für euch speichern und dem Betreiber als Änderung vorschlagen' : 'Speichern und dem Betreiber zur globalen Freigabe vorschlagen'}>
+                        Speichern &amp; vorschlagen
+                    </button>
+                {/if}
+                <button class="btn-primary" onclick={() => saveLs()} disabled={!lsForm.name || !lsForm.anrufgruppe || lsSpeichert}>
+                    {anpassenVon ? 'Für uns speichern' : 'Speichern'}
+                </button>
             </div>
         </div>
     </div>
@@ -1289,6 +1361,7 @@
     .modal-body { padding: 1rem; overflow-y: auto; overscroll-behavior: contain; flex: 1; min-height: 0; }
     .modal-footer { padding: .75rem 1rem; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: .5rem; }
     .ls-form { display: flex; flex-direction: column; gap: .75rem; }
+    .ls-anpassen-hinweis { margin: 0 0 .75rem; line-height: 1.4; }
     .ls-form label { display: flex; flex-direction: column; gap: .3rem; font-size: var(--text-sm); font-weight: 600; color: var(--text-2); }
     .ls-form input { padding: .5rem .75rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text-1); font-size: var(--text-sm); font-weight: 400; }
     .ls-form input::placeholder { color: var(--text-muted); }

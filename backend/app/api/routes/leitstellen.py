@@ -6,8 +6,9 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from geoalchemy2.shape import from_shape, to_shape
 from shapely.geometry import shape, mapping, Polygon
 from shapely.ops import unary_union
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.api.deps import require_superadmin
 from app.database import get_db
@@ -16,8 +17,9 @@ from app.models.organization import Organization
 from app.models.user import User
 from app.schemas.leitstelle import (
     LeistelleCreate, LeistelleUpdate, LeistelleReject,
-    LeistelleResponse, LeistelleDetailResponse, ZusatzKanal,
+    LeistelleResponse, LeistelleDetailResponse, LeitstelleAenderung, ZusatzKanal,
 )
+from app.services import leitstellen_anpassung as anpassung
 
 router = APIRouter(prefix="/leitstellen", tags=["leitstellen"])
 
@@ -34,7 +36,12 @@ async def org_name_map(db: AsyncSession, ids) -> dict[uuid.UUID, str]:
     return {r.id: r.name for r in rows.all()}
 
 
-def to_response(ls: Leitstelle, org_names: dict[uuid.UUID, str] | None = None) -> LeistelleResponse:
+def to_response(
+    ls: Leitstelle,
+    org_names: dict[uuid.UUID, str] | None = None,
+    basis: Leitstelle | None = None,
+    aenderungen: list[dict] | None = None,
+) -> LeistelleResponse:
     org_names = org_names or {}
     kanaele = [ZusatzKanal(**k) for k in (ls.zusatz_kanaele or [])]
     return LeistelleResponse(
@@ -50,11 +57,19 @@ def to_response(ls: Leitstelle, org_names: dict[uuid.UUID, str] | None = None) -
         proposed_by_org_id=ls.proposed_by_org_id,
         proposed_by_org_name=org_names.get(ls.proposed_by_org_id) if ls.proposed_by_org_id else None,
         review_note=ls.review_note,
+        basis_id=ls.basis_id,
+        basis_name=basis.name if basis is not None else None,
+        basis_geaendert=anpassung.basis_veraltet(ls, basis),
+        aenderungen=[LeitstelleAenderung(**a) for a in aenderungen] if aenderungen is not None else None,
     )
 
 
 def to_detail_response(ls: Leitstelle, org_names: dict[uuid.UUID, str] | None = None) -> LeistelleDetailResponse:
     base = to_response(ls, org_names)
+    return _mit_geometrie(ls, base)
+
+
+def _mit_geometrie(ls: Leitstelle, base: LeistelleResponse) -> LeistelleDetailResponse:
     geojson = None
     if ls.geometry is not None:
         try:
@@ -64,10 +79,53 @@ def to_detail_response(ls: Leitstelle, org_names: dict[uuid.UUID, str] | None = 
     return LeistelleDetailResponse(**base.model_dump(), geometry_geojson=geojson)
 
 
+async def _basen(db: AsyncSession, items: list[Leitstelle]) -> dict[uuid.UUID, Leitstelle]:
+    ids = {ls.basis_id for ls in items if ls.basis_id}
+    if not ids:
+        return {}
+    rows = await db.execute(select(Leitstelle).where(Leitstelle.id.in_(ids)))
+    return {b.id: b for b in rows.scalars().all()}
+
+
+async def geometrie_gleich(db: AsyncSession, a_id: uuid.UUID, b_id: uuid.UUID) -> bool:
+    """Gleiche Fläche? `ST_Equals`, nicht die Bytes — die Reihenfolge der
+    Stützpunkte ist für den Kanalwechsel egal. Beide leer zählt als gleich."""
+    a, b = aliased(Leitstelle), aliased(Leitstelle)
+    row = (await db.execute(
+        select(
+            func.ST_Equals(a.geometry, b.geometry),
+            a.geometry.is_(None),
+            b.geometry.is_(None),
+        ).where(a.id == a_id, b.id == b_id)
+    )).one_or_none()
+    if row is None:
+        return True
+    gleich, a_leer, b_leer = row
+    if a_leer or b_leer:
+        return a_leer and b_leer
+    return bool(gleich)
+
+
 async def responses_for(db: AsyncSession, items: list[Leitstelle]) -> list[LeistelleResponse]:
+    basen = await _basen(db, items)
     ids = {ls.org_id for ls in items} | {ls.proposed_by_org_id for ls in items}
     names = await org_name_map(db, ids)
-    return [to_response(ls, names) for ls in items]
+    aus = []
+    for ls in items:
+        basis = basen.get(ls.basis_id) if ls.basis_id else None
+        aenderungen = None
+        if basis is not None and ls.status == "pending":
+            aenderungen = anpassung.unterschiede(basis, ls, await geometrie_gleich(db, basis.id, ls.id))
+        aus.append(to_response(ls, names, basis, aenderungen))
+    return aus
+
+
+async def response_for(db: AsyncSession, ls: Leitstelle) -> LeistelleResponse:
+    return (await responses_for(db, [ls]))[0]
+
+
+async def detail_for(db: AsyncSession, ls: Leitstelle) -> LeistelleDetailResponse:
+    return _mit_geometrie(ls, await response_for(db, ls))
 
 
 def geojson_feature_collection(items: list[Leitstelle], org_names: dict[uuid.UUID, str] | None = None) -> dict:
@@ -123,8 +181,7 @@ async def get_leitstelle(
     _: User = Depends(require_superadmin),
 ):
     ls = await _get_or_404(db, leitstelle_id)
-    names = await org_name_map(db, {ls.org_id, ls.proposed_by_org_id})
-    return to_detail_response(ls, names)
+    return await detail_for(db, ls)
 
 
 @router.post("/", response_model=LeistelleResponse, status_code=201)
@@ -158,8 +215,7 @@ async def update_leitstelle(
     _apply_update(ls, data)
     await db.commit()
     await db.refresh(ls)
-    names = await org_name_map(db, {ls.org_id, ls.proposed_by_org_id})
-    return to_response(ls, names)
+    return await response_for(db, ls)
 
 
 @router.delete("/{leitstelle_id}", status_code=204)
@@ -179,20 +235,32 @@ async def approve_leitstelle(
     db: AsyncSession = Depends(get_db),
     _: User = Depends(require_superadmin),
 ):
-    """Einen org-Vorschlag freigeben: die Leitstelle wird global und
-    superadmin-verwaltet (org_id wird gelöst, Herkunft bleibt erhalten)."""
+    """Einen org-Vorschlag freigeben.
+
+    Eine neue Leitstelle wird global und superadmin-verwaltet (org_id wird
+    gelöst, Herkunft bleibt erhalten). Ein Änderungsvorschlag zu einer globalen
+    wird in diese übernommen und danach gelöscht; die Antwort ist die globale.
+    """
     ls = await _get_or_404(db, leitstelle_id)
     if ls.status != "pending":
         raise HTTPException(status_code=409, detail="Leitstelle ist kein offener Vorschlag")
+    basis = await db.get(Leitstelle, ls.basis_id) if ls.basis_id else None
+    if basis is not None and basis.status == "global":
+        anpassung.uebernehmen(basis, ls)
+        await db.delete(ls)
+        await db.commit()
+        await db.refresh(basis)
+        return await response_for(db, basis)
     ls.status = "global"
+    ls.basis_id = None
+    ls.basis_stand = None
     if ls.org_id and not ls.proposed_by_org_id:
         ls.proposed_by_org_id = ls.org_id
     ls.org_id = None
     ls.review_note = None
     await db.commit()
     await db.refresh(ls)
-    names = await org_name_map(db, {ls.proposed_by_org_id})
-    return to_response(ls, names)
+    return await response_for(db, ls)
 
 
 @router.post("/{leitstelle_id}/reject", response_model=LeistelleResponse)
@@ -210,8 +278,7 @@ async def reject_leitstelle(
     ls.review_note = data.note
     await db.commit()
     await db.refresh(ls)
-    names = await org_name_map(db, {ls.org_id, ls.proposed_by_org_id})
-    return to_response(ls, names)
+    return await response_for(db, ls)
 
 
 @router.post("/{leitstelle_id}/boundary", response_model=LeistelleDetailResponse)
@@ -224,10 +291,10 @@ async def import_boundary(
     ls = await _get_or_404(db, leitstelle_id)
     poly = await _read_boundary_file(file)
     ls.geometry = from_shape(poly, srid=4326)
+    anpassung.geaendert(ls)
     await db.commit()
     await db.refresh(ls)
-    names = await org_name_map(db, {ls.org_id, ls.proposed_by_org_id})
-    return to_detail_response(ls, names)
+    return await detail_for(db, ls)
 
 
 # ── Internal helpers ───────────────────────────────────────────────────────────
@@ -249,6 +316,7 @@ def _apply_update(ls: Leitstelle, data: LeistelleUpdate) -> None:
         ls.zusatz_kanaele = [k.model_dump() for k in data.zusatz_kanaele]
     if data.district_codes is not None:
         ls.district_codes = data.district_codes
+    anpassung.geaendert(ls)
 
 
 _MAX_BOUNDARY_BYTES = 5 * 1024 * 1024  # 5 MB hard cap for KML/GeoJSON uploads

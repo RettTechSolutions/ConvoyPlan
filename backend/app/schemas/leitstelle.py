@@ -1,5 +1,5 @@
 import uuid
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import BaseModel, Field
 
@@ -34,8 +34,26 @@ class LeistelleUpdate(BaseModel):
     district_codes: list[DistrictCode] | None = None
 
 
+class LeistelleAnpassen(LeistelleUpdate):
+    """Globale Leitstelle für die eigene Organisation anpassen.
+
+    Ohne Felder entsteht eine unveränderte Kopie. `einreichen` legt sie gleich
+    als Änderungsvorschlag vor — „für uns speichern" und „vorschlagen" in einem.
+    """
+    einreichen: bool = False
+
+
 class LeistelleReject(BaseModel):
     note: str | None = Field(default=None, max_length=500)
+
+
+class LeitstelleAenderung(BaseModel):
+    """Ein Feld, das ein Änderungsvorschlag an der globalen Leitstelle ändert."""
+    feld: str
+    vorher: Any = None
+    nachher: Any = None
+    hinzu: list[Any] | None = None
+    entfernt: list[Any] | None = None
 
 
 class LeistelleResponse(BaseModel):
@@ -51,6 +69,13 @@ class LeistelleResponse(BaseModel):
     proposed_by_org_id: uuid.UUID | None = None
     proposed_by_org_name: str | None = None
     review_note: str | None = None
+    # Anpassung einer globalen Leitstelle (siehe services/leitstellen_anpassung.py)
+    basis_id: uuid.UUID | None = None
+    basis_name: str | None = None
+    # Die globale wurde geändert, seit die Anpassung von ihr abgeleitet ist.
+    basis_geaendert: bool = False
+    # Nur an Vorschlägen mit Basis: was sich gegenüber der globalen ändert.
+    aenderungen: list[LeitstelleAenderung] | None = None
 
     model_config = {"from_attributes": True}
 
