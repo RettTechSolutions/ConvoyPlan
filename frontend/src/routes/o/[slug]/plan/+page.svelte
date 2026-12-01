@@ -19,12 +19,13 @@
 	import { activeConvoy, activeRoute, convoys } from '$lib/stores/convoy';
 	import { mapMode } from '$lib/stores/map';
 	import {
-		convoysApi, vehiclesApi, orgsApi, overpassApi, trafficApi, authApi, mfaApi,
+		convoysApi, vehiclesApi, orgsApi, overpassApi, trafficApi, authApi, mfaApi, kartengebietApi,
 		type Convoy, type Vehicle, type Organization,
 		type FuelAnalysis, type FuelStation, type Waypoint, type RoadPreference,
 		type KanalwechselEntry, type ConvoyVehicleItem, type DurchfahrtshoeheEntry, type RouteResult, type BrueckenPruefung, type GewichtsgrenzeEntry, type FaehreEntry,
 	} from '$lib/api';
 	import { MAX_JE_ROLLE, formatStaerke, gesamt, sollAus } from '$lib/tracking/staerke';
+	import { loadPlanungsUmriss } from '$lib/map/region';
 
 	// svelte-dnd-action keys items by a top-level `id`; ConvoyVehicleItem has none,
 	// so we attach the vehicle id for the march-order drag list.
@@ -2447,6 +2448,7 @@
 			flowGeojson={showFlow ? flow : null}
 			onMapClick={handleMapClick}
 			onMapMove={handleMapMove}
+			umrissLaden={() => loadPlanungsUmriss(kartengebietApi.get)}
 		/>
 	</main>
 </div>
