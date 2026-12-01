@@ -269,3 +269,125 @@ async def test_probe_ausfall_nennt_den_grund(monkeypatch):
     check = await overpass_svc.probe()
     assert check["status"] == "error"
     assert check["detail"] == "ConnectError"
+
+
+# ── Zwischenspeicher ─────────────────────────────────────────────────
+
+
+class _ZaehlClient(_MockClient):
+    """Zählt die Anfragen ans Netz; antwortet wie ``_MockClient``."""
+
+    anfragen = 0
+    status = 200
+    bremse: "asyncio.Event | None" = None
+
+    async def post(self, url, data=None, headers=None):
+        _ZaehlClient.anfragen += 1
+        if _ZaehlClient.bremse is not None:
+            await _ZaehlClient.bremse.wait()
+        if _ZaehlClient.status != 200:
+            return httpx.Response(_ZaehlClient.status, request=httpx.Request("POST", url))
+        return await super().post(url, data=data, headers=headers)
+
+
+@pytest.fixture
+def zaehler(monkeypatch):
+    monkeypatch.setattr(overpass_svc.httpx, "AsyncClient", _ZaehlClient)
+    monkeypatch.setattr(overpass_svc, "_WARTEN_S", ())
+    _ZaehlClient.anfragen = 0
+    _ZaehlClient.status = 200
+    _ZaehlClient.bremse = None
+    return _ZaehlClient
+
+
+_ROUTE = [(11.0, 48.0), (11.1, 48.1)]
+
+
+async def test_gleiche_route_fragt_overpass_nur_einmal(zaehler):
+    erste = await get_closures_along_route(_ROUTE)
+    zweite = await get_closures_along_route(_ROUTE)
+    assert zaehler.anfragen == 1
+    assert zweite == erste
+
+
+async def test_treffer_ist_eine_eigene_kopie(zaehler):
+    """traffic._overpass_features schreibt in die Features — ein geteiltes
+    Objekt trüge das in den nächsten Treffer."""
+    erste = await get_closures_along_route(_ROUTE)
+    erste["features"][0]["properties"]["source"] = "verändert"
+    zweite = await get_closures_along_route(_ROUTE)
+    assert "source" not in zweite["features"][0]["properties"]
+
+
+async def test_andere_route_fragt_neu(zaehler):
+    await get_closures_along_route(_ROUTE)
+    await get_closures_along_route([(11.0, 48.0), (11.2, 48.2)])
+    assert zaehler.anfragen == 2
+
+
+async def test_fehler_wird_nicht_gespeichert(zaehler):
+    zaehler.status = 429
+    with pytest.raises(httpx.HTTPStatusError):
+        await get_closures_along_route(_ROUTE)
+    assert overpass_svc.last_check()["status"] == "busy"
+    zaehler.status = 200
+    await get_closures_along_route(_ROUTE)
+    assert zaehler.anfragen == 2
+
+
+async def test_abgelaufener_eintrag_fragt_neu(zaehler, monkeypatch):
+    jetzt = [1000.0]
+    monkeypatch.setattr(overpass_svc.time, "monotonic", lambda: jetzt[0])
+    await get_closures_along_route(_ROUTE)
+    jetzt[0] += overpass_svc.CACHE_SPERRUNGEN_S + 1
+    await get_closures_along_route(_ROUTE)
+    assert zaehler.anfragen == 2
+
+
+async def test_gleichzeitige_gleiche_abfragen_teilen_sich_einen_slot(zaehler):
+    import asyncio
+
+    zaehler.bremse = asyncio.Event()
+    a = asyncio.create_task(get_closures_along_route(_ROUTE))
+    b = asyncio.create_task(get_closures_along_route(_ROUTE))
+    await asyncio.sleep(0.01)
+    zaehler.bremse.set()
+    ra, rb = await asyncio.gather(a, b)
+    assert zaehler.anfragen == 1
+    assert ra == rb
+    assert ra is not rb
+
+
+async def test_abbruch_eines_wartenden_laesst_die_abfrage_weiterlaufen(zaehler):
+    import asyncio
+
+    zaehler.bremse = asyncio.Event()
+    a = asyncio.create_task(get_closures_along_route(_ROUTE))
+    await asyncio.sleep(0.01)
+    a.cancel()
+    zaehler.bremse.set()
+    await asyncio.sleep(0.01)
+    await get_closures_along_route(_ROUTE)
+    assert zaehler.anfragen == 1
+
+
+async def test_treffer_aendert_den_status_nicht(zaehler):
+    """Ein Treffer sagt nichts über den Server — sonst stünde „ok, 0 ms" da."""
+    await get_closures_along_route(_ROUTE)
+    vorher = overpass_svc.last_check()
+    await get_closures_along_route(_ROUTE)
+    assert overpass_svc.last_check() == vorher
+
+
+async def test_tankstellen_ein_paar_meter_weiter_treffen_den_speicher(zaehler):
+    await overpass_svc.find_fuel_stations(48.123401, 11.5)
+    await overpass_svc.find_fuel_stations(48.123419, 11.5)
+    assert zaehler.anfragen == 1
+
+
+def test_speicher_ist_gedeckelt(monkeypatch):
+    monkeypatch.setattr(overpass_svc, "_CACHE_MAX_BYTES", 100)
+    for i in range(10):
+        overpass_svc._cache_schreiben(f"k{i}", b"x" * 20, 60)
+    assert overpass_svc._cache_bytes <= 100
+    assert "k9" in overpass_svc._cache and "k0" not in overpass_svc._cache

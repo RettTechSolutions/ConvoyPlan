@@ -406,6 +406,12 @@ verworfen. Drei Regeln, die man kennen muss:
   höchstens zwei zugleich laufen und fragt einen besetzten Server (429/503/504) nach
   einer Pause erneut, bevor es zum Spiegel geht. Ein `remark: runtime error` (Abbruch,
   HTTP 200, halbe Liste) ist ein Fehler — sonst stünde „keine Brücke gefunden" da.
+- **Gleiche Abfrage, eine Anfrage.** `_post_overpass(cache_s=…)` bewahrt Antworten auf
+  (Sperrungen 15 min, Tankstellen 6 h, Brücken 24 h; Schlüssel ist die Abfrage, Tankstellen
+  auf ~10 m gerundet) und hängt eine gleiche, gerade laufende Abfrage an die erste an.
+  Gespeichert werden Bytes, jeder Treffer ist ein neues Objekt — `traffic` schreibt in die
+  Features. Fehler und Teilergebnisse nie. Den Status (`last_check`) setzt nur ein echter
+  Abruf, sonst stünde ein Treffer als „ok, 0 ms" da. Tests: `tests/test_overpass.py`.
 
 **Gewichtsgrenzen** gehen denselben Weg (`services/gewichtsgrenzen.py`,
 `routes.gewichtsgrenzen`, Migration `0059`, `GewichtsGrenzen.svelte`), samt
