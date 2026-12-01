@@ -27,12 +27,45 @@ verschiedene Antworten:
 | Viele gleichzeitige Nutzer/WebSockets | Backend-Replikate mit gemeinsamem Zustand — Phase 2 | groß |
 | Ausfallsicherheit (ein Host darf sterben) | Phase 2 + Datenbank-HA + Routing doppelt — Phase 3 | groß |
 
-**Empfehlung:** Zuerst messen (Systemübersicht hat die Zahlen: `SYSTEM_METRICS_*`,
-Container-Stats). Ein Backend-Prozess mit asyncio trägt bei diesem Lastprofil sehr
-viel; der Engpass ist erfahrungsgemäß GraphHopper (Import 10 GB Heap für Österreich,
-DACH deutlich mehr). Phase 1 löst das ohne Eingriff in die Anwendungslogik. Phase 2
-erst, wenn die Messung sagt, dass das Backend selbst limitiert — oder wenn
-Ausfallsicherheit vertraglich zugesagt werden soll.
+**Entschieden (2026-12-01): mehr Last und Ausfallsicherheit.** Damit sind alle drei
+Phasen gesetzt, Phase 3 ist kein „bei Bedarf" mehr. Gemessen wird trotzdem zuerst
+(Systemübersicht: `SYSTEM_METRICS_*`, Container-Stats) — nicht um zu entscheiden *ob*,
+sondern um die Knoten richtig zu bemessen. Der Engpass ist erfahrungsgemäß GraphHopper
+(Import 10 GB Heap für Österreich, DACH deutlich mehr), nicht das Backend.
+
+### Was „ausfallsicher" heißt, muss vorher in Zahlen stehen
+
+Ohne Ziel lässt sich nichts dimensionieren. Vorschlag als Ausgangspunkt:
+
+| Ereignis | Ziel |
+|---|---|
+| Ein beliebiger Host fällt aus | Anmeldung, Planung, Live-Tracking nach ≤ 60 s wieder da; Clients verbinden selbst neu |
+| Datenbank-Primary fällt aus | automatisches Failover ≤ 30 s; **kein** Verlust bestätigter Schreibvorgänge (RPO 0) |
+| Routing-Host fällt aus | Routing läuft auf dem zweiten weiter, ohne Unterbrechung |
+| Update | keine Unterbrechung (rollierend) |
+| Rechenzentrum fällt aus | **nicht** abgedeckt — Backup in zweitem Standort, Wiederanlauf in Stunden |
+
+RPO 0 heißt synchrone Replikation (Patroni `synchronous_mode`): jede Transaktion wartet
+auf die Replika. Bei < 1 ms zwischen den Hosts unkritisch, zwischen Rechenzentren nicht —
+deshalb ist der letzte Punkt bewusst ausgenommen. Wer RZ-Ausfall abdecken will, zahlt
+mit Latenz bei jedem Schreiben oder mit RPO > 0.
+
+### Mindestens drei Hosts
+
+Zwei Server sind **keine** Ausfallsicherheit. Fällt bei zweien die Verbindung aus,
+kann keiner entscheiden, ob er allein weitermachen darf (Split-Brain): entweder beide
+schreiben (Datenverlust beim Zusammenführen) oder keiner (Ausfall). etcd, Patroni und
+Valkey-Sentinel brauchen deshalb ein Quorum aus drei. Mindesttopologie:
+
+| Host | Rollen | Bemessung (Anhalt, nach Phase 0 anpassen) |
+|---|---|---|
+| node-1, node-2, node-3 | `app` (Backend, Frontend, Caddy), etcd, PostGIS (Patroni), Valkey + Sentinel | gleich groß, je 8–16 vCPU, 32 GB |
+| routing-1, routing-2 | `routing` (GraphHopper, osmium) | RAM nach Region: Import-Heap + Seitencache des Graphen |
+| — | Object Storage des Anbieters (`/uploads`), Load Balancer des Anbieters | gemietet |
+
+Fünf Maschinen plus zwei gemietete Dienste. Kleiner geht es nur, wenn GraphHopper auf
+node-1/2 mitläuft — dann frisst ein Import dort den RAM, den Datenbank und Backend
+im Fehlerfall brauchen. Nicht empfohlen.
 
 ## Zielbild
 
@@ -142,8 +175,9 @@ Verbindungsabbruch ein `SIGBUS`.
 
 ### 1d Datenbank auf eigenem Host
 
-- PostGIS auf eigenem Host oder Managed (Hetzner/IONOS/… mit PostGIS-Unterstützung
-  prüfen). `retention` läuft weiter genau einmal, als Container beim Backend.
+- PostGIS nicht auf *einen* eigenen Host, sondern gleich als Patroni-Cluster auf
+  node-1..3 (Begründung in Phase 3) — oder Managed mit Failover (Anbieter auf
+  PostGIS-Version und Erweiterungen prüfen). `retention` läuft weiter genau einmal, als Container beim Backend.
 - Backups: heute Sache der Installation; im Verbund ein eigener Punkt (pgBackRest
   oder Snapshot des Anbieters), mit Wiederherstellungsprobe.
 
@@ -256,8 +290,8 @@ für den Anfang: **kein PgBouncer**.
 - **NFS/Hetzner Storage Box** gemountet als `/uploads`. Null Codeänderung, aber ein
   weiterer Single Point of Failure und langsam bei vielen kleinen Dateien.
 
-Empfehlung: **NFS für den Start**, die Schnittstelle trotzdem einziehen, wenn ohnehin
-an der Stelle gearbeitet wird. Bilder der Aktionsseite liegen als `bytea` in der
+Empfehlung: **gleich die Schnittstelle mit Object Storage.** NFS wäre nur ein
+Zwischenschritt, und mit Ausfallsicherheit als Ziel (Phase 3) fliegt er wieder raus. Bilder der Aktionsseite liegen als `bytea` in der
 Datenbank und sind nicht betroffen.
 
 ### Edge und WebSockets
@@ -291,27 +325,53 @@ Das ist der Punkt, an dem Phase 2 am ehesten scheitert, wenn man ihn unterschät
 
 ## Phase 3 — Ausfallsicherheit
 
-Nur, wenn sie zugesagt wird. Dann:
+Gesetzt (siehe Ziele oben). Teile davon ziehen nach vorn, damit nichts zweimal
+umgezogen wird:
 
-- **PostGIS-HA**: Patroni mit etcd (3 Knoten) oder Managed mit Failover. Streaming-
-  Replika allein ist Datensicherung, keine Hochverfügbarkeit.
-- **Valkey**: Sentinel (3) oder akzeptieren, dass sein Ausfall nur Live-Broadcast und
-  Belegung trifft (siehe Rückfall oben). Für den Anfang: Letzteres.
+- **PostGIS-HA**: Patroni mit etcd auf node-1..3, `synchronous_mode` für RPO 0, oder
+  Managed mit Failover. Streaming-Replika allein ist Datensicherung, keine
+  Hochverfügbarkeit. **Schon in 1d so aufsetzen** — eine Einzel-DB auslagern und ein
+  halbes Jahr später auf Patroni umziehen ist zweimal Datenmigration mit Ausfallfenster.
+  Das Backend spricht die DB über die Patroni-REST-Prüfung an (HAProxy auf jedem
+  App-Knoten, Port für „Primary"), nicht über eine feste Adresse. Nach dem Failover
+  brechen offene Verbindungen ab: der SQLAlchemy-Pool braucht `pool_pre_ping`, und
+  die Advisory-Locks (Telegram, Leader) fallen mit der Verbindung — das ist gewollt,
+  ein anderer Knoten übernimmt.
+- **Valkey**: Sentinel auf node-1..3, Client mit Sentinel-Erkennung. Der Rückfall aus
+  Phase 2 (Belegung fällt offen, Positionen landen trotzdem in der DB) bleibt für die
+  Sekunden des Failovers nötig.
+- **Dateien**: NFS ist ein Single Point of Failure, mit Ausfallsicherheit als Ziel also
+  raus. `/uploads` geht in den **Object Storage des Anbieters** (S3-kompatibel,
+  intern repliziert); die Schnittstelle `ablage` aus Phase 2 ist damit Pflicht, nicht
+  Kür. Betroffen: Logos, Videos der Aktionsseite samt `aufraeumen` und
+  Organisations-Export, Bildschirmfotos der Meldungen, Zertifikate (`/certs`).
+  Firmware-Images bleiben je Knoten lokal (Cache).
 - **Routing doppelt**: zwei GraphHopper-Hosts. Den Graphen **nicht** auf jedem bauen
   (Stunden, 10+ GB Heap), sondern einmal bauen und das fertige Verzeichnis verteilen —
   das Format ist bei MMAP und RAM_STORE identisch, und der Fingerprint sagt, ob es
   passt. Ein Regionswechsel wird damit verbundweit: bauen, verteilen, nacheinander
   tauschen. Das berührt `switch-region.sh` und die Fälle in `test_switch_region.sh`
   grundlegend und ist ein eigener Plan.
-- **Edge doppelt**: zwei Caddy mit Floating-IP oder DNS-Failover; Zertifikate in
-  gemeinsamem Speicher (Caddy unterstützt Storage-Module, sonst NFS für `caddy_data`).
+  Für den Regelbetrieb heißt das: **beide Routing-Hosts tragen Last** (Caddy oder das
+  Backend verteilt über eine Liste in `GRAPHHOPPER_URL`), ein Host im Neuaufbau wird
+  aus der Liste genommen — dieselbe Regel wie `graphhopper-deploy.sh`, nur verbundweit.
+- **Edge**: Load Balancer des Anbieters im TCP-Modus vor den Caddys auf node-1..3,
+  Gesundheitsprüfung auf `/health`. Kein eigener Floating-IP-Bau mit keepalived — der
+  LB des Anbieters ist selbst redundant, eigener Bau wäre eine weitere Stelle, die
+  ausfallen kann. Die drei Caddys teilen ihren Zertifikatsspeicher (Storage-Modul auf
+  Valkey oder S3); Caddy koordiniert ACME dann selbst, nur einer erneuert.
+- **Backups trotzdem**: Replikation schützt vor Hardware, nicht vor `DELETE` ohne
+  `WHERE`. pgBackRest mit WAL-Archiv in einen zweiten Standort, Wiederherstellung
+  vierteljährlich proben — ein nie zurückgespieltes Backup ist eine Hoffnung.
+- **Ausfall üben**: Vor Zusage an Kunden einmal je Host hart abschalten (Strom, nicht
+  `docker stop`) und die Ziele oben nachmessen.
 
 ## Reihenfolge und grober Aufwand
 
 | Schritt | Inhalt | Risiko |
 |---|---|---|
 | 0 | Messen, Migrations-Lock, `NODE_ID` | gering, nützt sofort |
-| 1a/1d | WireGuard, DB auslagern | gering |
+| 1a/1d | WireGuard, DB auslagern — gleich als Patroni-Cluster auf node-1..3 | mittel |
 | 1b | GraphHopper-Host, Graph-Status über HTTP, Updater-Rolle `routing` | mittel — vier Stellen mit eigenen Tests |
 | 1c | Medien, Overpass | gering |
 | 2.1 | Store-Schnittstelle + Vertragstests, In-Memory-Fassung (keine Verhaltensänderung) | gering |
@@ -319,7 +379,7 @@ Nur, wenn sie zugesagt wird. Dann:
 | 2.3 | Leader-Lock für Schleifen, Anwesenheit verbundweit | mittel |
 | 2.4 | `/uploads` geteilt, Edge-Caddy, `FORWARDED_ALLOW_IPS` | mittel |
 | 2.5 | Rollierende Updates, expand/contract als Regel und CI-Prüfung | hoch |
-| 3 | HA für DB, Routing, Edge | hoch, nur bei Bedarf |
+| 3 | Valkey-Sentinel, Object Storage, Routing doppelt, Anbieter-LB, Backups, Ausfallprobe | hoch |
 
 ## Tests, die es dafür braucht
 
@@ -334,7 +394,8 @@ Nur, wenn sie zugesagt wird. Dann:
 
 ## Offene Entscheidungen (Hersteller, nicht Code)
 
-1. Wird Ausfallsicherheit verkauft? Davon hängt ab, ob Phase 3 überhaupt kommt.
+1. ~~Wird Ausfallsicherheit verkauft?~~ Ja (2026-12-01). Offen bleibt, ob die Ziele
+   in der Tabelle oben so passen — sie gehören in den Vertrag, also vorher festlegen.
 2. Datenstandort: Alle Knoten in Deutschland/EU, ein Anbieter oder verteilt? Bestimmt
    Latenz zwischen DB und App (Ziel < 2 ms, also ein Rechenzentrum).
 3. Managed-Datenbank oder selbst betrieben? Managed nimmt Phase 3 für die DB ab,
