@@ -345,6 +345,8 @@ export interface DemoContact {
 	email: string;
 	first_name?: string;
 	last_name?: string;
+	/** Tippfehler-Vorschlag gesehen und ausgeschlagen („stimmt so"). */
+	email_bestaetigt?: boolean;
 }
 
 export interface DemoSessionResult {

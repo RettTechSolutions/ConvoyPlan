@@ -101,8 +101,27 @@ Durchgang.
 |---|---|
 | Schalter **Admin** → **Demo** → „Nachfrage nach Sitzungsende" aus (bzw. `DEMO_FOLLOWUP_ENABLED=false`) | kein Versand |
 | Kein SMTP konfiguriert | kein Versand, kein gezählter Versuch |
+| Domain nimmt sicher keine Mail an (kein Mailserver, Beispiel- oder Wegwerfdomain) | kein Versuch; die Adresse ruht sofort (Vermerk „nicht zustellbar: …") |
 | Postfach unzustellbar | Fehler wird vermerkt, Durchgang läuft weiter; nach **3** Versuchen ruht die Adresse |
 | Adresse hat abbestellt | kein Versand — auch nicht nach einer späteren Demo |
+
+**Plausibilitätsprüfung der Adresse.** Schon beim Demo-Start weist das
+Formular Adressen ab, an die die Nachfrage nie ankäme — sonst landet sie Tage
+später als „Undelivered Mail Returned to Sender" im Absenderpostfach:
+
+- **Beispieldomains** (`example.com`, `test.de`, `.local`, …) und **Wegwerfdienste**
+  (Mailinator, Trashmail, …), dazu `noreply@…`;
+- **Tippfehler bei großen Anbietern** (`gmial.com`, `gmx.dee`, `tonline.de`):
+  das Formular fragt „Meintest du …?" — übernehmen oder mit „Nein, stimmt so"
+  ausschlagen, denn auch eine ähnlich klingende Domain kann echt sein;
+- **Domains ohne Mailserver** (kein MX-Eintrag und keine Adresse im DNS).
+
+Ob das Postfach selbst existiert, lässt sich von außen nicht verlässlich prüfen;
+ein Tippfehler *vor* dem `@` kann weiter bouncen. Bei einer DNS-Störung geht die
+Adresse durch — niemandem wird die Demo verweigert, weil ein Resolver hängt. Vor
+dem Versand wird erneut geprüft, so dass auch ältere Kontakte keinen Bounce mehr
+erzeugen. Abschalten (nur für Instanzen ohne DNS nach außen):
+`EMAIL_PLAUSIBILITY_CHECK=false`.
 
 **Einwilligung und Widerspruch.** Es gibt kein Opt-in-Häkchen beim Start; das
 Formular weist stattdessen auf die einmalige Nachfrage hin. Dafür trägt jede

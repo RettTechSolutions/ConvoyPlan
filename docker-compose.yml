@@ -56,6 +56,8 @@ services:
       QUOTA_GEOCODE_DEMO_PER_HOUR: ${QUOTA_GEOCODE_DEMO_PER_HOUR:-100}
       QUOTA_TRAFFIC_PER_HOUR: ${QUOTA_TRAFFIC_PER_HOUR:-600}
       QUOTA_TRAFFIC_DEMO_PER_HOUR: ${QUOTA_TRAFFIC_DEMO_PER_HOUR:-100}
+      # Plausibilitätsprüfung der Demo-Adresse (DNS) — siehe .env.example.
+      EMAIL_PLAUSIBILITY_CHECK: ${EMAIL_PLAUSIBILITY_CHECK:-true}
       GRAPHHOPPER_URL: http://graphhopper:8989
       # Frist einer Routenanfrage in Sekunden. Ohne CH rechnet GraphHopper
       # lange Routen über mehrere Länder deutlich länger als die früheren 30 s.
@@ -180,6 +182,7 @@ services:
       APP_BASE_URL: https://${DOMAIN:-localhost}
       DEMO_FOLLOWUP_ENABLED: ${DEMO_FOLLOWUP_ENABLED:-true}
       DEMO_FOLLOWUP_CONTACT_URL: ${DEMO_FOLLOWUP_CONTACT_URL:-https://convoyplan.de/#kontakt}
+      EMAIL_PLAUSIBILITY_CHECK: ${EMAIL_PLAUSIBILITY_CHECK:-true}
     depends_on:
       db:
         condition: service_healthy

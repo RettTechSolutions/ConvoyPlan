@@ -172,6 +172,11 @@ class Settings(BaseSettings):
     # Ziel der beiden Schaltflächen in der Nachfrage-Mail (Fragen stellen /
     # gemeinsame Sitzung vereinbaren).
     demo_followup_contact_url: str = "https://convoyplan.de/#kontakt"
+    # Plausibilitätsprüfung der Adresse beim Demo-Start und vor der
+    # Nachfrage-Mail (services/email_plausibel.py): Platzhalter, Wegwerf-
+    # adressen, Tippfehler bei großen Anbietern, Domain ohne Mailserver (DNS).
+    # Abschalten nur, wenn die Instanz kein DNS nach außen hat.
+    email_plausibility_check: bool = True
 
     # Data retention (DSGVO Art. 5(1)(e)). Run by the `retention` cron container.
     retention_enabled: bool = True
