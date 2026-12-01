@@ -66,13 +66,13 @@ test('„Anpassen" legt eine eigene Fassung an und schickt die neue Rufgruppe mi
 
 	const dialog = page.locator('.modal');
 	await expect(dialog.getByRole('heading')).toHaveText('„ILS Oberland" anpassen');
-	await expect(dialog.getByPlaceholder('z.B. 468')).toHaveValue('468');
+	await expect(dialog.getByLabel('Anrufgruppe')).toHaveValue('468');
 	// Kein Import direkt in die globale.
-	await expect(dialog.getByText('GeoJSON/KML importieren')).toHaveCount(0);
+	await expect(dialog.getByText('GeoJSON/KML')).toHaveCount(0);
 
-	await dialog.getByRole('button', { name: '+ Hinzufügen' }).click();
-	await dialog.getByPlaceholder('Bezeichnung').last().fill('Konvoi');
-	await dialog.getByPlaceholder('Kanal').last().fill('471');
+	await dialog.getByRole('button', { name: '+ Rufgruppe' }).click();
+	await dialog.getByLabel('Bezeichnung 2').fill('Konvoi');
+	await dialog.getByLabel('Rufgruppe 2', { exact: true }).fill('471');
 	await dialog.getByRole('button', { name: 'Speichern & vorschlagen' }).click();
 	await expect(dialog).toBeHidden();
 
@@ -89,7 +89,7 @@ test('„Für uns speichern" reicht nichts ein', async ({ page }) => {
 	const aufrufe = await orgLeitstellen(page, [leitstelle(GLOBAL_ID)]);
 	await zeile(page, 'ILS Oberland').getByRole('button', { name: '✎ Anpassen' }).click();
 	const dialog = page.locator('.modal');
-	await dialog.getByPlaceholder('z.B. 468').fill('470');
+	await dialog.getByLabel('Anrufgruppe').fill('470');
 	await dialog.getByRole('button', { name: 'Für uns speichern' }).click();
 	await expect(dialog).toBeHidden();
 	const post = aufrufe.find((a) => a.pfad.endsWith('/anpassen'));

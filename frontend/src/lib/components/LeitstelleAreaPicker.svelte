@@ -20,9 +20,16 @@
         loadDistricts, districtSubtitle, DISTRICTS_ATTRIBUTION,
         type DistrictFeature, type DistrictProps,
     } from '$lib/geo/districts';
+    import { suchen } from '$lib/geo/gebietssuche';
 
     interface Props {
         initialGeo?: GeoJSON.Geometry | null;
+        /**
+         * Gespeicherte Gebietsschlüssel der bearbeiteten Leitstelle. Sie werden als
+         * Auswahl wiederhergestellt — sonst müsste, wer einen Kreis ergänzt, alle
+         * anderen neu anklicken.
+         */
+        initialCodes?: string[];
         /** Gebietsschlüssel, die bereits durch andere Leitstellen belegt sind. */
         takenCodes?: string[];
         /** Schlüssel → Name der belegenden Leitstelle (für Tooltip). */
@@ -40,7 +47,7 @@
     }
 
     let {
-        initialGeo = null, takenCodes = [], takenOwnerByCode = {},
+        initialGeo = null, initialCodes = [], takenCodes = [], takenOwnerByCode = {},
         bestand = null, ausgenommen = [], onchange,
     }: Props = $props();
 
@@ -56,12 +63,26 @@
     let mapReady = false;
     let popup: maplibregl.Popup | undefined;
 
+    // Zwei Arten, ein Gebiet anzugeben. Gebiete sind der Normalfall und deshalb
+    // gleich aktiv; Zeichnen ist die Ausnahme für Zuständigkeiten ohne Verwaltungsgrenze.
+    type Modus = 'gebiete' | 'zeichnen';
+    let modus = $state<Modus>('gebiete');
     let polygonCoords = $state<[number, number][]>([]);
-    let drawingMode = $state(false);
-    let districtMode = $state(false);
-    let selectedDistricts = $state<string[]>([]);
-    let districtsByCode: Record<string, DistrictFeature> = {};
+    let zeichnetGerade = $state(false);
+    // svelte-ignore state_referenced_locally — nur der Anfangswert, danach gehört die Auswahl dem Picker.
+    let selectedDistricts = $state<string[]>([...initialCodes]);
+    let districtsByCode = $state<Record<string, DistrictFeature>>({});
     let loadError = $state('');
+
+    // Suche
+    let suche = $state('');
+    let markiert = $state(0);
+    let alleGebiete = $derived(Object.values(districtsByCode).map((f) => f.properties));
+    let treffer = $derived(suchen(alleGebiete, suche));
+
+    function vergebenAn(code: string): string | undefined {
+        return takenOwnerByCode[code];
+    }
 
     function emit() {
         if (selectedDistricts.length > 0) {
@@ -69,7 +90,7 @@
             const fc = { type: 'FeatureCollection', features };
             const blob = new Blob([JSON.stringify(fc)], { type: 'application/json' });
             onchange?.({ districtCodes: selectedDistricts, boundaryFile: new File([blob], 'districts.geojson', { type: 'application/json' }) });
-        } else if (!drawingMode && polygonCoords.length >= 3) {
+        } else if (!zeichnetGerade && polygonCoords.length >= 3) {
             const closed: [number, number][] = [...polygonCoords, polygonCoords[0]];
             const geo = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [closed] }, properties: {} };
             const blob = new Blob([JSON.stringify(geo)], { type: 'application/json' });
@@ -107,7 +128,7 @@
             src.setData({ type: 'FeatureCollection', features: [] });
             return;
         }
-        if (drawingMode) {
+        if (zeichnetGerade) {
             src.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: polygonCoords }, properties: {} } as GeoJSON.Feature);
         } else {
             const closed: [number, number][] = [...polygonCoords, polygonCoords[0]];
@@ -130,7 +151,7 @@
             if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v);
         }
         const canvas = map.getCanvas();
-        if (canvas) canvas.style.cursor = visible ? 'pointer' : '';
+        if (canvas) canvas.style.cursor = visible ? 'pointer' : 'crosshair';
         if (!visible) popup?.remove();
     }
 
@@ -144,30 +165,72 @@
         map.addLayer({ id: 'districts-selected', type: 'fill', source: 'districts', filter: districtFilter(selectedDistricts), paint: { 'fill-color': '#e74c3c', 'fill-opacity': 0.35 } }, before);
     }
 
-    async function toggleDistrictMode() {
-        if (districtMode) { districtMode = false; setDistrictPickVisible(false); return; }
+    async function gebieteLaden() {
         try {
             const { fc, byCode } = await loadDistricts();
             districtsByCode = byCode;
             ensureDistrictLayers(fc);
+            updateDistrictSelected();
+            setDistrictPickVisible(modus === 'gebiete');
         } catch (e: unknown) {
             loadError = e instanceof Error ? e.message : 'Gebietsdaten konnten nicht geladen werden';
-            return;
         }
-        drawingMode = false;
-        districtMode = true;
+    }
+
+    function modusWaehlen(m: Modus) {
+        modus = m;
+        zeichnetGerade = m === 'zeichnen' && polygonCoords.length === 0;
+        setDistrictPickVisible(m === 'gebiete');
+    }
+
+    function umschalten(code: string) {
+        selectedDistricts = selectedDistricts.includes(code)
+            ? selectedDistricts.filter((c) => c !== code)
+            : [...selectedDistricts, code];
+        // Ein gewähltes Gebiet ersetzt ein gezeichnetes Polygon (und die alte Grenze).
+        if (polygonCoords.length) { polygonCoords = []; }
+        updateDraft();
         updateDistrictSelected();
-        setDistrictPickVisible(true);
+        emit();
     }
 
-    function toggleDrawing() {
-        drawingMode = !drawingMode;
-        if (drawingMode) { districtMode = false; setDistrictPickVisible(false); }
+    function hinzufuegen(g: DistrictProps) {
+        if (!selectedDistricts.includes(g.code)) umschalten(g.code);
+        suche = '';
+        markiert = 0;
+        const f = districtsByCode[g.code];
+        const bb = f ? bboxOf(f.geometry) : null;
+        if (bb && map) map.fitBounds(bb, { padding: 40, maxZoom: 9, duration: 400 });
     }
 
-    function reset() {
+    function sucheTaste(e: KeyboardEvent) {
+        if (e.key === 'ArrowDown') { e.preventDefault(); markiert = Math.min(markiert + 1, treffer.length - 1); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); markiert = Math.max(markiert - 1, 0); }
+        else if (e.key === 'Enter') {
+            // Nie das Formular abschicken, während gesucht wird.
+            e.preventDefault();
+            const g = treffer[markiert];
+            if (g) hinzufuegen(g);
+        } else if (e.key === 'Escape' && suche) { e.stopPropagation(); suche = ''; }
+    }
+
+    function zeichnenNeu() {
         polygonCoords = [];
-        drawingMode = false;
+        zeichnetGerade = true;
+        updateDraft();
+        emit();
+    }
+
+    function zeichnenFertig() {
+        if (polygonCoords.length < 3) return;
+        zeichnetGerade = false;
+        updateDraft();
+        emit();
+    }
+
+    function leeren() {
+        polygonCoords = [];
+        zeichnetGerade = modus === 'zeichnen';
         selectedDistricts = [];
         updateDistrictSelected();
         updateDraft();
@@ -184,7 +247,8 @@
                 layers: [{ id: 'osm', type: 'raster', source: 'osm' }],
             },
             center: [10.5, 48.5],
-            zoom: 6,
+            zoom: 5.5,
+            doubleClickZoom: false,
         });
 
         wennStilBereit(map, () => {
@@ -200,43 +264,41 @@
             map!.addLayer({ id: 'draft-line', type: 'line', source: 'draft', paint: { 'line-color': '#e74c3c', 'line-width': 2 } });
             mapReady = true;
             if (initialGeo) {
-                updateDraft(initialGeo);
+                // Mit wiederhergestellter Auswahl zeigt die Auswahlebene das Gebiet;
+                // der Entwurf bliebe sonst stehen, wenn jemand einen Kreis abwählt.
+                if (selectedDistricts.length === 0) updateDraft(initialGeo);
                 const bb = bboxOf(initialGeo);
-                if (bb) map!.fitBounds(bb, { padding: 40 });
+                if (bb) map!.fitBounds(bb, { padding: 40, duration: 0 });
             }
+            void gebieteLaden();
         });
 
         const clickHandler = (e: maplibregl.MapMouseEvent) => {
-            if (districtMode) {
+            if (modus === 'gebiete') {
+                if (!map!.getLayer('districts-fill')) return;
                 const feats = map!.queryRenderedFeatures(e.point, { layers: ['districts-fill'] });
                 const code = feats[0]?.properties?.code as string | undefined;
-                if (!code) return;
-                selectedDistricts = selectedDistricts.includes(code)
-                    ? selectedDistricts.filter((c) => c !== code)
-                    : [...selectedDistricts, code];
-                updateDistrictSelected();
-                emit();
+                if (code) umschalten(code);
                 return;
             }
-            if (!drawingMode) return;
+            if (!zeichnetGerade) return;
+            if (selectedDistricts.length) { selectedDistricts = []; updateDistrictSelected(); }
             polygonCoords = [...polygonCoords, [e.lngLat.lng, e.lngLat.lat]];
             updateDraft();
         };
         const dblClickHandler = (e: maplibregl.MapMouseEvent) => {
-            if (!drawingMode || polygonCoords.length < 3) return;
+            if (!zeichnetGerade || polygonCoords.length < 3) return;
             e.preventDefault();
-            drawingMode = false;
-            updateDraft();
-            emit();
+            zeichnenFertig();
         };
         const moveHandler = (e: maplibregl.MapMouseEvent) => {
-            if (!map || drawingMode) { popup?.remove(); return; }
+            if (!map || zeichnetGerade) { popup?.remove(); return; }
             // Leitstellen unter dem Zeiger — auch die ohne Gebietsschlüssel.
             const vergeben = map.getLayer('bestand-fill')
                 ? [...new Set(map.queryRenderedFeatures(e.point, { layers: ['bestand-fill'] })
                     .map((f) => String(f.properties?.name ?? '')).filter(Boolean))]
                 : [];
-            if (!districtMode) {
+            if (modus !== 'gebiete' || !map.getLayer('districts-fill')) {
                 if (vergeben.length === 0) { popup?.remove(); return; }
                 const node = document.createElement('div');
                 const strong = document.createElement('strong');
@@ -277,6 +339,7 @@
         map.on('click', clickHandler);
         map.on('dblclick', dblClickHandler);
         map.on('mousemove', moveHandler);
+        map.on('mouseout', () => popup?.remove());
     });
 
     onDestroy(() => { popup?.remove(); map?.remove(); map = undefined; });
@@ -300,39 +363,138 @@
     });
 </script>
 
-<div class="poly-controls">
-    <button type="button" class="btn-small" class:active={drawingMode} onclick={toggleDrawing}>
-        {drawingMode ? '✓ Zeichnen aktiv (Doppelklick = fertig)' : '✏ Polygon zeichnen'}
-    </button>
-    <button type="button" class="btn-small" class:active={districtMode} onclick={toggleDistrictMode}>
-        {districtMode ? '✓ Gebietsauswahl aktiv' : '🗺 Gebiet wählen'}
-    </button>
-    <button type="button" class="btn-small" onclick={reset}>↺ Zurücksetzen</button>
-</div>
-<div class="poly-map" bind:this={mapContainer} data-testid="leitstelle-gebiet-karte" data-vergeben={bestandFc.features.length}></div>
-{#if bestandFc.features.length > 0}
-    <p class="poly-hint poly-legende"><span class="swatch"></span> grau gestrichelt = bereits vergeben ({bestandFc.features.length} Leitstellen)</p>
-{/if}
-{#if loadError}
-    <p class="poly-hint err">{loadError}</p>
-{:else if districtMode}
-    <p class="poly-hint">
-        Gebiet anklicken zum Hinzufügen/Entfernen — Landkreis (DE), Bezirk (AT) oder Kanton (CH){selectedDistricts.length ? ` · ${selectedDistricts.length} ausgewählt` : ''}{takenCodes.length || bestandFc.features.length ? ' · grau = bereits vergeben' : ''} · Grenzen: {DISTRICTS_ATTRIBUTION}
+<div class="picker">
+    <div class="modi" role="radiogroup" aria-label="Art der Gebietsangabe">
+        <button type="button" role="radio" aria-checked={modus === 'gebiete'} class:active={modus === 'gebiete'}
+            onclick={() => modusWaehlen('gebiete')}>🗺 Gebiete auswählen</button>
+        <button type="button" role="radio" aria-checked={modus === 'zeichnen'} class:active={modus === 'zeichnen'}
+            onclick={() => modusWaehlen('zeichnen')}>✏ Fläche zeichnen</button>
+    </div>
+
+    {#if modus === 'gebiete'}
+        <div class="suche">
+            <input
+                type="search"
+                placeholder="Landkreis, Stadt, Bezirk oder Kanton suchen …"
+                aria-label="Gebiet suchen"
+                autocomplete="off"
+                bind:value={suche}
+                oninput={() => (markiert = 0)}
+                onkeydown={sucheTaste}
+                disabled={alleGebiete.length === 0}
+            />
+            {#if treffer.length > 0}
+                <ul class="treffer" role="listbox" aria-label="Gefundene Gebiete">
+                    {#each treffer as g, i (g.code)}
+                        <li role="option" aria-selected={i === markiert}>
+                            <button type="button" class:markiert={i === markiert}
+                                onmouseenter={() => (markiert = i)} onclick={() => hinzufuegen(g)}>
+                                <span class="t-name">{selectedDistricts.includes(g.code) ? '✓ ' : ''}{g.name}</span>
+                                <span class="t-sub">{districtSubtitle(g)}{vergebenAn(g.code) ? ` · vergeben an ${vergebenAn(g.code)}` : ''}</span>
+                            </button>
+                        </li>
+                    {/each}
+                </ul>
+            {:else if suche.trim().length >= 2 && alleGebiete.length > 0}
+                <p class="poly-hint">Kein Gebiet gefunden.</p>
+            {/if}
+        </div>
+    {:else}
+        <div class="zeichnen-leiste">
+            {#if zeichnetGerade}
+                <span class="poly-hint">Punkte in die Karte klicken · Doppelklick oder „Fertig" schließt die Fläche ({polygonCoords.length} Punkte)</span>
+                <button type="button" class="btn-small" onclick={zeichnenFertig} disabled={polygonCoords.length < 3}>✓ Fertig</button>
+            {:else}
+                <span class="poly-hint">{polygonCoords.length >= 3 ? 'Fläche gezeichnet.' : 'Eigene Grenze, wenn die Zuständigkeit keiner Verwaltungsgrenze folgt.'}</span>
+                <button type="button" class="btn-small" onclick={zeichnenNeu}>{polygonCoords.length ? 'Neu zeichnen' : 'Zeichnen beginnen'}</button>
+            {/if}
+        </div>
+    {/if}
+
+    <div class="poly-map" bind:this={mapContainer} data-testid="leitstelle-gebiet-karte" data-vergeben={bestandFc.features.length}></div>
+
+    {#if modus === 'gebiete' && selectedDistricts.length > 0}
+        <div class="auswahl" aria-label="Gewählte Gebiete">
+            {#each selectedDistricts as code (code)}
+                {@const g = districtsByCode[code]?.properties}
+                <span class="chip" class:warn={!!vergebenAn(code)} title={vergebenAn(code) ? `auch vergeben an ${vergebenAn(code)}` : (g ? districtSubtitle(g) : code)}>
+                    {#if vergebenAn(code)}⚠ {/if}{g?.name ?? code}
+                    <button type="button" aria-label={`${g?.name ?? code} entfernen`} onclick={() => umschalten(code)}>×</button>
+                </span>
+            {/each}
+            <button type="button" class="link" onclick={leeren}>alle entfernen</button>
+        </div>
+    {/if}
+
+    <p class="poly-hint poly-legende">
+        {#if bestandFc.features.length > 0}<span class="swatch"></span> grau gestrichelt = bereits vergeben ({bestandFc.features.length} Leitstellen) ·{/if}
+        <span class="swatch rot"></span> rot = dieses Gebiet
+        {#if modus === 'zeichnen' && polygonCoords.length > 0} · <button type="button" class="link" onclick={leeren}>Fläche verwerfen</button>{/if}
     </p>
-{/if}
+    {#if loadError}
+        <p class="poly-hint err">{loadError}</p>
+    {:else if modus === 'gebiete'}
+        <p class="poly-hint">Suchen oder in der Karte anklicken, erneuter Klick entfernt. Grenzen: {DISTRICTS_ATTRIBUTION}</p>
+    {/if}
+</div>
 
 <style>
-    .poly-controls { display: flex; gap: .4rem; font-weight: 400; flex-wrap: wrap; margin-bottom: .4rem; }
-    .poly-map { height: 280px; border-radius: 6px; overflow: hidden; border: 1px solid var(--border); }
-    .poly-hint { margin: .35rem 0 0; font-size: .72rem; font-weight: 400; color: var(--text-1); opacity: .65; }
+    .picker { display: flex; flex-direction: column; gap: .45rem; font-weight: 400; }
+    .modi { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; align-self: flex-start; }
+    .modi button {
+        padding: .35rem .7rem; font-size: .8rem; border: none; cursor: pointer;
+        background: var(--surface-2, #1e2a3a); color: var(--text-2, #cbd5e1);
+    }
+    .modi button + button { border-left: 1px solid var(--border); }
+    .modi button.active { background: var(--color-primary, #e74c3c); color: #fff; }
+
+    .suche { position: relative; }
+    .suche input {
+        width: 100%; box-sizing: border-box; padding: .5rem .75rem; border: 1px solid var(--border); border-radius: 6px;
+        background: var(--surface-2); color: var(--text-1); font-size: var(--text-sm);
+    }
+    .suche input:focus { outline: none; border-color: var(--color-primary); }
+    .treffer {
+        position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 2px); margin: 0; padding: .2rem 0;
+        list-style: none; background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, .35); max-height: 260px; overflow-y: auto;
+    }
+    .treffer button {
+        display: flex; flex-direction: column; align-items: flex-start; width: 100%; padding: .35rem .7rem;
+        background: none; border: none; text-align: left; cursor: pointer; color: var(--text-1);
+    }
+    .treffer button.markiert { background: var(--surface-2); }
+    .t-name { font-size: var(--text-sm); }
+    .t-sub { font-size: .72rem; color: var(--text-muted); }
+
+    .zeichnen-leiste { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+
+    .poly-map { height: clamp(260px, 45vh, 420px); border-radius: 6px; overflow: hidden; border: 1px solid var(--border); }
+
+    .auswahl { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; }
+    .chip {
+        display: inline-flex; align-items: center; gap: .25rem; padding: .1rem .2rem .1rem .55rem;
+        border-radius: 999px; background: rgba(231, 76, 60, .18); border: 1px solid rgba(231, 76, 60, .5);
+        font-size: .78rem; color: var(--text-1);
+    }
+    .chip.warn { background: rgba(245, 158, 11, .18); border-color: rgba(245, 158, 11, .6); }
+    .chip button {
+        border: none; background: none; color: var(--text-2); cursor: pointer; font-size: .95rem; line-height: 1;
+        padding: 0 .3rem; border-radius: 999px;
+    }
+    .chip button:hover { color: var(--text-1); background: rgba(255, 255, 255, .08); }
+    .link { border: none; background: none; color: var(--text-muted); text-decoration: underline; cursor: pointer; font-size: .75rem; padding: 0; }
+
+    .poly-hint { margin: 0; font-size: .72rem; font-weight: 400; color: var(--text-1); opacity: .65; }
     .poly-hint.err { color: #e74c3c; opacity: 1; }
-    .poly-legende { display: flex; align-items: center; gap: .35rem; }
+    .poly-legende { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
     .swatch { display: inline-block; width: .9rem; height: .6rem; background: rgba(156, 163, 175, .35); border: 1px dashed #6b7280; }
+    .swatch.rot { background: rgba(231, 76, 60, .3); border: 1px solid #e74c3c; }
     .btn-small {
         padding: .35rem .6rem; font-size: .8rem; border-radius: 6px; cursor: pointer;
         border: 1px solid var(--border); background: var(--surface, #1e2a3a); color: var(--text-1, #e5e7eb);
     }
-    .btn-small.active { background: var(--color-primary, #e74c3c); color: #fff; border-color: transparent; }
+    .btn-small:disabled { opacity: .5; cursor: default; }
     /* Hover-Tooltip lesbar im Dark-Theme (sonst erbt der Text helle Farbe auf weißem Grund) */
     :global(.ls-popup .maplibregl-popup-content) {
         background: #1e2a3a;

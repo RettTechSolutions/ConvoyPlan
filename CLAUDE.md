@@ -466,8 +466,13 @@ eine je Organisation und Basis, partieller Unique-Index). Regeln in
 Der Superadmin sieht je Vorschlag `aenderungen` (`unterschiede`, Fläche per `ST_Equals`).
 Der Gebietspicker (`LeitstelleAreaPicker`) zeigt vergebene Flächen über `bestand` — das
 GeoJSON der Übersicht —, nicht nur über `takenCodes`: gezeichnete und importierte Grenzen
-haben keine Gebietsschlüssel. Tests: `tests/test_leitstellen_anpassung.py`,
-`frontend/e2e/leitstellen-anpassen.spec.ts`. Anwenderdoku: `wiki/Benutzerhandbuch.md`,
+haben keine Gebietsschlüssel. Die Maske ist **eine** Komponente für beide Portale
+(`LeitstelleDialog.svelte`; die Seite liefert nur die Knöpfe als Snippet). Sie schließt nicht
+per Klick daneben, stellt beim Bearbeiten die gespeicherte Auswahl wieder her
+(`initialCodes` — sonst schickte ein ergänzter Kreis nur sich selbst) und schickt das Gebiet
+nur mit, wenn es sich geändert hat (`areaSel` bleibt `null`). Die Suche steht ohne DOM in
+`$lib/geo/gebietssuche.ts`. Tests: `tests/test_leitstellen_anpassung.py`,
+`frontend/e2e/leitstellen-anpassen.spec.ts`, `frontend/e2e/leitstellen-eingabe.spec.ts`. Anwenderdoku: `wiki/Benutzerhandbuch.md`,
 „Globale Leitstellen für die eigene Organisation anpassen".
 
 ### Marschbefehl nach FwDV 100, Anlage 4
