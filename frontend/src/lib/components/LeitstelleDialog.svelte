@@ -7,6 +7,9 @@
         zusatz_kanaele: ZusatzKanal[];
     }
 
+    /** Die Rufgruppen, die fast jede Leitstelle hat — als Schnellwahl im Dialog. */
+    export const STANDARD_RUFGRUPPEN = ['Rettungsdienst', 'Feuerwehr', 'Bevölkerungsschutz'] as const;
+
     /** Für den Server: Leerzeichen weg, leere Rufgruppenzeilen weg. */
     export function bereinigt(f: LeitstelleForm): LeitstelleForm {
         return {
@@ -84,11 +87,22 @@
         onschliessen();
     }
 
-    async function rufgruppeHinzufuegen() {
-        form.zusatz_kanaele = [...form.zusatz_kanaele, { name: '', kanal: '' }];
+    /** Neue Zeile; mit Bezeichnung (Schnellwahl) geht der Fokus gleich auf den Kanal. */
+    async function rufgruppeHinzufuegen(name = '') {
+        form.zusatz_kanaele = [...form.zusatz_kanaele, { name, kanal: '' }];
         await tick();
-        const felder = rufgruppenListe?.querySelectorAll<HTMLInputElement>('input[data-feld="name"]');
+        const feld = name ? 'kanal' : 'name';
+        const felder = rufgruppenListe?.querySelectorAll<HTMLInputElement>(`input[data-feld="${feld}"]`);
         felder?.[felder.length - 1]?.focus();
+    }
+
+    let vorhanden = $derived(new Set(form.zusatz_kanaele.map((k) => k.name.trim().toLowerCase())));
+
+    function schnellwahl(e: Event) {
+        const auswahl = e.target as HTMLSelectElement;
+        const name = auswahl.value;
+        auswahl.value = '';
+        if (name) void rufgruppeHinzufuegen(name);
     }
 
     function rufgruppeEntfernen(idx: number) {
@@ -145,7 +159,7 @@
 
             <fieldset class="rufgruppen">
                 <legend>
-                    Weitere Rufgruppen <span class="feldhilfe">optional — z.B. Betriebsgruppe, Konvoigruppe</span>
+                    Weitere Rufgruppen <span class="feldhilfe">optional — z.B. Rettungsdienst, Feuerwehr, Bevölkerungsschutz</span>
                 </legend>
                 {#if form.zusatz_kanaele.length > 0}
                     <div class="rg-kopf" aria-hidden="true"><span>Bezeichnung</span><span>Rufgruppe / Kanal</span><span></span></div>
@@ -153,15 +167,26 @@
                 <div class="rg-liste" bind:this={rufgruppenListe}>
                     {#each form.zusatz_kanaele as kanal, idx (idx)}
                         <div class="rg-zeile">
-                            <input data-feld="name" bind:value={kanal.name} placeholder="z.B. Betrieb" aria-label={`Bezeichnung ${idx + 1}`} />
-                            <input bind:value={kanal.kanal} placeholder="z.B. 469" aria-label={`Rufgruppe ${idx + 1}`}
+                            <input data-feld="name" bind:value={kanal.name} placeholder="z.B. Feuerwehr" aria-label={`Bezeichnung ${idx + 1}`} list="rg-standard" />
+                            <input data-feld="kanal" bind:value={kanal.kanal} placeholder="z.B. 469" aria-label={`Rufgruppe ${idx + 1}`}
                                 class:fehlt={luecken.includes(idx)} onkeydown={(e) => kanalTaste(e, idx)} />
                             <button type="button" class="btn-small danger" aria-label={`Rufgruppe ${idx + 1} entfernen`} onclick={() => rufgruppeEntfernen(idx)}>✕</button>
                         </div>
                     {/each}
                 </div>
                 {#if luecken.length > 0}<p class="feldfehler">Bei {luecken.length === 1 ? 'einer Rufgruppe fehlt' : `${luecken.length} Rufgruppen fehlt`} der Kanal.</p>{/if}
-                <button type="button" class="btn-small rg-neu" onclick={rufgruppeHinzufuegen}>+ Rufgruppe</button>
+                <datalist id="rg-standard">
+                    {#each STANDARD_RUFGRUPPEN as name (name)}<option value={name}></option>{/each}
+                </datalist>
+                <div class="rg-neu">
+                    <select class="btn-small rg-schnellwahl" aria-label="Standard-Rufgruppe hinzufügen" onchange={schnellwahl}>
+                        <option value="">+ Standard-Rufgruppe …</option>
+                        {#each STANDARD_RUFGRUPPEN as name (name)}
+                            <option value={name} disabled={vorhanden.has(name.toLowerCase())}>{name}{vorhanden.has(name.toLowerCase()) ? ' ✓' : ''}</option>
+                        {/each}
+                    </select>
+                    <button type="button" class="btn-small" onclick={() => rufgruppeHinzufuegen()}>+ Eigene Rufgruppe</button>
+                </div>
             </fieldset>
 
             <fieldset class="gebiet">
@@ -223,7 +248,8 @@
     .rg-kopf span { font-size: .7rem; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); }
     .rg-liste { display: flex; flex-direction: column; gap: .35rem; }
     .rg-zeile input { padding: .35rem .6rem; }
-    .rg-neu { align-self: flex-start; }
+    .rg-neu { display: flex; gap: .4rem; flex-wrap: wrap; align-self: flex-start; }
+    .rg-schnellwahl { font-family: inherit; }
 
     .btn-small { padding: .35rem .6rem; font-size: .8rem; border-radius: 6px; cursor: pointer; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1); }
     .btn-small.danger { color: #f87171; }
