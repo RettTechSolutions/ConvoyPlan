@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 from typing import Annotated, Any
 
 from pydantic import BaseModel, Field
@@ -76,6 +77,13 @@ class LeistelleResponse(BaseModel):
     basis_geaendert: bool = False
     # Nur an Vorschlägen mit Basis: was sich gegenüber der globalen ändert.
     aenderungen: list[LeitstelleAenderung] | None = None
+    # Abgleich zwischen Instanzen (services/leitstellen_abgleich.py)
+    zentral_id: uuid.UUID | None = None
+    zentral_stand: datetime | None = None
+    zentral_einreichung: str | None = None
+    zentral_hinweis: str | None = None
+    # Hosting-Server: Vorschlag einer anderen Instanz — deren Adresse
+    herkunft: str | None = None
 
     model_config = {"from_attributes": True}
 

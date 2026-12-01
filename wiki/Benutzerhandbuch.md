@@ -260,7 +260,7 @@ Leitstellen definieren Zuständigkeitsbereiche. Bei der Routenberechnung werden 
 
 1. **Admin-Bereich** öffnen → Reiter **Leitstellen**.
 2. **Neue Leitstelle** klicken.
-3. Name und Anrufgruppe eintragen, bei Bedarf **+ Rufgruppe** für weitere Gruppen (Betrieb, Konvoi …). Enter im Kanal-Feld legt die nächste Zeile an; leere Zeilen werden nicht gespeichert, eine Bezeichnung ohne Kanal hält das Speichern auf.
+3. Name und Anrufgruppe eintragen, bei Bedarf weitere Rufgruppen: **+ Standard-Rufgruppe** bietet Rettungsdienst, Feuerwehr und Bevölkerungsschutz zur Schnellwahl (der Cursor steht danach gleich im Kanal), **+ Eigene Rufgruppe** eine freie Zeile. Enter im Kanal-Feld legt die nächste Zeile an; leere Zeilen werden nicht gespeichert, eine Bezeichnung ohne Kanal hält das Speichern auf.
 4. Zuständigkeitsgebiet angeben. Zwei Wege:
    - **Gebiete auswählen** (Standard) – Landkreis, Stadt, Bezirk oder Kanton **suchen** (Enter übernimmt den ersten Treffer) oder in der Karte anklicken: Landkreise und kreisfreie Städte (Deutschland), politische Bezirke (Österreich), Kantone (Schweiz) sowie Liechtenstein. Die Auswahl steht unter der Karte als Liste und lässt sich dort mit × wieder entfernen. Der Tooltip nennt Name, Bundesland bzw. Land und ggf. die Leitstelle, die es schon belegt. Beim Bearbeiten ist die gespeicherte Auswahl wieder da – zum Ergänzen genügt der neue Kreis.
    - **Fläche zeichnen** – freie Grenze direkt auf der Karte, für Zuständigkeiten, die keiner Verwaltungsgrenze folgen; Doppelklick oder **Fertig** schließt die Fläche.
@@ -291,6 +291,20 @@ Was danach passiert:
 Ändert der Betreiber den zentralen Eintrag, nachdem ihr ihn angepasst habt, steht an eurer Fassung „zentral geändert". Wer den neuen Stand will, verwirft die eigene und passt neu an.
 
 > **Hinweis:** Ein freigegebener Vorschlag ist für alle Organisationen dieser Instanz sichtbar. Rufgruppenpläne im BOS-Digitalfunk sind vielerorts *VS – Nur für den Dienstgebrauch*; schlagt nur vor, was alle Organisationen der Instanz sehen dürfen. Was nur euch betrifft, bleibt mit **Für uns speichern** bei euch.
+
+### Zentraler Leitstellen-Katalog (selbst gehostete Instanzen)
+
+Eine selbst gehostete Instanz holt die gepflegten Leitstellen vom Hersteller-Server – einmal kurz nach dem Start und danach täglich, im Admin-Bereich unter **Leitstellen → Zentraler Katalog** auch auf Knopfdruck (**Jetzt abgleichen**).
+
+- **Ohne Lizenz** kommen Name und Gebiet. Anrufgruppe und Rufgruppen tragt ihr selbst ein; spätere Gebietsänderungen der Zentrale kommen trotzdem an.
+- **Mit Lizenz** kommen auch Anrufgruppe und Rufgruppen.
+- **Eigene Änderungen werden nicht überschrieben.** Ändert die Zentrale einen Eintrag, den ihr auch geändert habt, steht er unter *Konflikte*: **Zentral übernehmen** oder **Eigenen behalten**.
+- **Nichts wird gedoppelt.** Überschneidet sich ein zentraler Eintrag mit einer eigenen Leitstelle, wird er nicht übernommen und unter *Nicht übernommen* genannt.
+- Übernommene Leitstellen tragen die Marke **zentral**. Die Angaben sind gepflegt, aber nicht amtlich – prüft sie vor dem Einsatz.
+
+**Beim Hersteller einreichen** (📤 an einer globalen Leitstelle, nur mit Lizenz): Nach der Prüfung steht sie im Katalog für alle lizenzierten Instanzen, mit Anrufgruppe und Rufgruppen. Reicht nur ein, was dort stehen darf – Rufgruppenpläne sind vielerorts nur für den Dienstgebrauch. Den Stand (eingereicht, abgelehnt mit Grund) zeigt die Liste nach dem nächsten Abgleich.
+
+Ohne Weg nach außen (Behördennetz) setzt ihr `CENTRAL_URL=` leer; dann gibt es keinen Abgleich.
 
 ---
 

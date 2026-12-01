@@ -51,6 +51,10 @@ _EXEMPT_PREFIXES = (
     # /api/admin/feedback und bleibt lesend (GET geht ohnehin durch) und
     # ansonsten lizenzpflichtig.
     "/api/feedback",
+    # Leitstellen aus dem zentralen Katalog holen: Gerade eine frische Instanz
+    # im Demo-Modus braucht Gebiete, und Name und Gebiet liefert der Katalog
+    # auch ohne Lizenz. Einreichen ist lizenzpflichtig und liegt nicht hier.
+    "/api/leitstellen/abgleich",
     "/api/license/",
     "/api/setup",
     # Fahrer-Link, und darunter auch die Weiterleitung eines Trackers über BLE

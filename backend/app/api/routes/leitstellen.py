@@ -61,6 +61,11 @@ def to_response(
         basis_name=basis.name if basis is not None else None,
         basis_geaendert=anpassung.basis_veraltet(ls, basis),
         aenderungen=[LeitstelleAenderung(**a) for a in aenderungen] if aenderungen is not None else None,
+        zentral_id=ls.zentral_id,
+        zentral_stand=ls.zentral_stand,
+        zentral_einreichung=ls.zentral_einreichung,
+        zentral_hinweis=ls.zentral_hinweis,
+        herkunft=(ls.herkunft_url or ls.herkunft_instanz) if ls.herkunft_instanz else None,
     )
 
 

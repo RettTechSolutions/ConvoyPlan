@@ -1585,6 +1585,34 @@ export interface Leitstelle {
     basis_geaendert?: boolean;
     /** Nur an Änderungsvorschlägen: was sich gegenüber der globalen ändert. */
     aenderungen?: LeitstelleAenderung[] | null;
+    /** Abgleich zwischen Instanzen: Kennung im zentralen Katalog, Stand der Übernahme. */
+    zentral_id?: string | null;
+    zentral_stand?: string | null;
+    /** Einreichung beim Hersteller: offen, abgelehnt, erledigt. */
+    zentral_einreichung?: 'offen' | 'abgelehnt' | 'erledigt' | null;
+    zentral_hinweis?: string | null;
+    /** Hosting-Server: Adresse der Instanz, von der ein Vorschlag kam. */
+    herkunft?: string | null;
+}
+
+export interface LeitstellenAbgleichErgebnis {
+    zeit: string;
+    fehler: string | null;
+    lizenziert?: boolean;
+    katalog?: number;
+    neu?: number;
+    aktualisiert?: number;
+    entfernt?: number;
+    geloest?: string[];
+    unveraendert?: number;
+    konflikte?: { id: string; name: string; gruppen: ('gebiet' | 'funk')[]; zentral_name: string; zentral_stand: string }[];
+    kollisionen?: { name: string; mit: string[] }[];
+}
+
+export interface LeitstellenAbgleichStatus {
+    aktiv: boolean;
+    zentrale: string | null;
+    ergebnis: LeitstellenAbgleichErgebnis | null;
 }
 
 export interface LeitstelleAenderung {
@@ -2341,6 +2369,12 @@ export const leistellenApi = {
         uploadFile<Leitstelle>(`/api/leitstellen/${id}/boundary`, file),
     /** Fläche und Gebietsschlüssel entfernen — die Leitstelle fällt aus jedem Kanalwechsel. */
     removeBoundary: (id: string) => api.delete<LeistelleDetail>(`/api/leitstellen/${id}/boundary`),
+    // Abgleich mit dem zentralen Katalog (selbst gehostet)
+    abgleich: () => api.get<LeitstellenAbgleichStatus>('/api/leitstellen/abgleich'),
+    abgleichStarten: () => api.post<LeitstellenAbgleichStatus>('/api/leitstellen/abgleich', {}),
+    zentralUebernehmen: (id: string) => api.post<LeitstellenAbgleichStatus>(`/api/leitstellen/${id}/zentral-uebernehmen`, {}),
+    zentralBehalten: (id: string) => api.post<LeitstellenAbgleichStatus>(`/api/leitstellen/${id}/zentral-behalten`, {}),
+    zentralEinreichen: (id: string) => api.post<Leitstelle>(`/api/leitstellen/${id}/zentral-einreichen`, {}),
 };
 
 export const orgLeistellenApi = {
