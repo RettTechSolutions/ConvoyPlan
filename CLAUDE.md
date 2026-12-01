@@ -1372,7 +1372,7 @@ Oberfläche nicht ansieht: der abgeschickte Aufruf enthält die Felder, die der
 Ausklapper „Was mitgeschickt wird" nennt — und kein Feld mehr. Anwenderdoku:
 `wiki/Meldungen.md`.
 
-### Demo-Adresse: geprüft, bevor die Nachfrage-Mail bouncet
+### E-Mail-Adressen: geprüft, bevor eine Mail bouncet
 
 Die Nachfrage-Mail nach einer Demo ging an Adressen mit Tippfehlern, Platzhaltern und
 Domains ohne Mailserver; jede kam als Bounce ins Absenderpostfach. `services/email_plausibel.py`
@@ -1383,8 +1383,15 @@ die 422 (`reason: "email"`) trägt `vorschlag`, „Nein, stimmt so" schickt `ema
 Eine DNS-Störung lässt die Adresse durch. `send_due_demo_followups` prüft vor jedem Versand
 erneut (`zustellbar`, ohne Tippfehler-Vermutung) und legt Unzustellbares sofort still. Ob das
 Postfach existiert, prüft niemand — `RCPT TO` am fremden Server bringt einen auf Sperrlisten.
+Dieselbe Prüfung gilt, wo ein Konto entsteht (`pruefen_oder_abweisen`: Superadmin
+`POST /api/admin/users`, Org-Einladung `…/members/invite`, `POST /api/auth/register`); die
+Ersteinrichtung bleibt außen vor, sie läuft womöglich ohne DNS nach außen. Wer einen weiteren
+Weg zum Anlegen baut, ruft sie dort mit. Im Frontend zeigt `$lib/email-pruefung/EmailHinweis.svelte`
+den Befund am Feld, nicht in der Fehlerleiste; eine 422 ohne Begründung (FastAPIs Feldprüfung,
+`max@gmx`) heißt dort „keine vollständige Adresse". Die Demo-Absage unterscheidet Eingabe,
+Server und Verbindung und bietet „Erneut versuchen", außer bei Karenzzeit und abgeschalteter Demo.
 In Tests aus (`conftest.py`, `EMAIL_PLAUSIBILITY_CHECK`). Tests: `tests/test_email_plausibel.py`,
-`frontend/e2e/demo-einstieg.spec.ts`.
+`frontend/e2e/demo-einstieg.spec.ts`, `frontend/e2e/email-pruefung-beim-anlegen.spec.ts`.
 
 ### Lizenz: Schlüssel je Instanz, Plan je Organisation
 

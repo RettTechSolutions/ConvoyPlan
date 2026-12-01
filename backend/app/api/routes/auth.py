@@ -306,6 +306,7 @@ async def register(
     existing = await db.execute(select(User).where(User.email == data.email))
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Email already registered")
+    await email_plausibel.pruefen_oder_abweisen(data.email, bestaetigt=data.email_bestaetigt)
     validate_password(data.password)
     await assert_password_not_breached(data.password)
     user = User(
@@ -809,15 +810,7 @@ async def _adresse_pruefen(data: DemoSessionRequest, request: Request, db: Async
         db, "demo.session.rejected", request=request,
         detail={"reason": "email", "grund": befund.grund},
     )
-    raise HTTPException(
-        status_code=422,
-        detail={
-            "message": befund.meldung,
-            "reason": "email",
-            "grund": befund.grund,
-            "vorschlag": befund.vorschlag,
-        },
-    )
+    raise HTTPException(status_code=422, detail=email_plausibel.als_detail(befund))
 
 
 class DemoSessionResponse(BaseModel):

@@ -51,6 +51,7 @@ from app.services.update_check import (
 )
 from app.services import demo as demo_svc
 from app.services import email as email_svc
+from app.services import email_plausibel
 from app.services import traffic_flow as traffic_flow_svc
 from app.services.email import build_login_url, save_smtp_settings, send_password_email, test_smtp_connection
 from app.services.password import assert_password_not_breached, generate_password, validate_password
@@ -106,6 +107,7 @@ async def create_user(
     existing = await db.execute(select(User).where(User.email == data.email))
     if existing.scalar_one_or_none():
         raise HTTPException(400, "Email already registered")
+    await email_plausibel.pruefen_oder_abweisen(data.email, bestaetigt=data.email_bestaetigt)
 
     # Resolve the optional org membership target before creating anything, so
     # a bad org_id fails cleanly instead of leaving an orphaned user behind.

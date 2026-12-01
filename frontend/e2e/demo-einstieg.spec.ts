@@ -202,3 +202,70 @@ test.describe('Demo-Start mit unplausibler Adresse', () => {
 		await expect(hinweis).toHaveCount(0);
 	});
 });
+
+/**
+ * Die Zusage: **die Absage sagt, wo es klemmt — und ist keine Sackgasse.**
+ *
+ * Gemeldet war „Demo konnte nicht gestartet werden. Bitte später nochmal
+ * versuchen." ohne jeden Hinweis. Der Text stand für *jeden* Fehler ohne
+ * Begründung, auch für eine Adresse ohne Endung (`max@gmx`): Der Browser
+ * lässt sie durch, das Backend lehnt sie mit einer Feldliste ab, und
+ * „später" ändert daran nichts.
+ */
+test.describe('Demo-Start: verständliche Absage', () => {
+	async function mitAntwort(page: Page, antwort: (route: import('@playwright/test').Route) => Promise<void>) {
+		await ohneAnmeldung(page);
+		await page.route('**/api/auth/demo-session', antwort);
+		await page.goto('/demo', { waitUntil: 'domcontentloaded' });
+		await expect(page.locator('#demo-email')).toBeVisible();
+	}
+
+	test('unvollständige Adresse: Hinweis am Feld, das Formular bleibt', async ({ page }) => {
+		await mitAntwort(page, (route) =>
+			route.fulfill({
+				status: 422,
+				json: { detail: [{ loc: ['body', 'email'], msg: 'value is not a valid email address', type: 'value_error' }] },
+			}),
+		);
+		await page.fill('#demo-email', 'max@gmx');
+		await page.click('.submit-btn');
+
+		await expect(page.locator('#demo-email-fehler')).toContainText('keine vollständige E-Mail-Adresse');
+		await expect(page.locator('#demo-email')).toHaveValue('max@gmx');
+		await expect(page.locator('.error')).toHaveCount(0);
+	});
+
+	test('Serverfehler: sagt es so und führt mit „Erneut versuchen" zurück ins Formular', async ({ page }) => {
+		await mitAntwort(page, (route) => route.fulfill({ status: 500, body: 'Internal Server Error' }));
+		await page.fill('#demo-email', 'max@feuerwehr.de');
+		await page.click('.submit-btn');
+
+		await expect(page.locator('.error')).toContainText('auf dem Server ein Fehler');
+		await page.getByRole('button', { name: /Erneut versuchen/ }).click();
+		await expect(page.locator('#demo-email')).toHaveValue('max@feuerwehr.de');
+	});
+
+	test('keine Verbindung: sagt es so', async ({ page }) => {
+		await mitAntwort(page, (route) => route.abort('internetdisconnected'));
+		await page.fill('#demo-email', 'max@feuerwehr.de');
+		await page.click('.submit-btn');
+
+		await expect(page.locator('.error')).toContainText('nicht erreichbar');
+		await expect(page.getByRole('button', { name: /Erneut versuchen/ })).toBeVisible();
+	});
+
+	test('Karenzzeit: kein „Erneut versuchen", dafür der Zeitpunkt', async ({ page }) => {
+		const ab = new Date(Date.now() + 3600_000).toISOString();
+		await mitAntwort(page, (route) =>
+			route.fulfill({
+				status: 429,
+				json: { detail: { message: 'Pro IP-Adresse ist alle 24 Stunden eine Demo-Sitzung möglich.', reason: 'ip_cooldown', retry_at: ab } },
+			}),
+		);
+		await page.fill('#demo-email', 'max@feuerwehr.de');
+		await page.click('.submit-btn');
+
+		await expect(page.locator('.retry')).toContainText('Wieder möglich ab');
+		await expect(page.getByRole('button', { name: /Erneut versuchen/ })).toHaveCount(0);
+	});
+});

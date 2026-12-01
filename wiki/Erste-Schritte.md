@@ -34,6 +34,12 @@ Als Organisations-**Admin** kannst du weitere Nutzer einladen:
 
 Der eingeladene Nutzer erhält Zugriff auf alle Konvois der Organisation entsprechend seiner Rolle.
 
+Die Adresse wird beim Anlegen geprüft: An Beispiel- und Wegwerfdomains oder an eine
+Domain ohne Mailserver legt ConvoyPlan kein Konto an — dort käme weder die Einladung
+noch eine spätere Mail an. Sieht die Domain nach einem Tippfehler bei einem großen
+Anbieter aus (`gmial.com`), steht unter dem Feld „Meintest du …?": den Vorschlag
+übernehmen oder mit **Nein, trotzdem einladen** bei der eingegebenen Adresse bleiben.
+
 ---
 
 ## Oberfläche im Überblick

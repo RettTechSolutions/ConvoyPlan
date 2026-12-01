@@ -23,6 +23,8 @@
     import QRCode from 'qrcode';
     import { benutzerListe, orgsSortiert, umschalten, STANDARD_SORTIERUNG, type BenutzerSortierung, type BenutzerSpalte } from '$lib/admin/benutzerliste';
     import { reiterMerken } from '$lib/reiter-merken.svelte';
+    import EmailHinweis from '$lib/email-pruefung/EmailHinweis.svelte';
+    import { emailBefund, istFeldpruefung, UNVOLLSTAENDIG, type EmailBefund } from '$lib/email-pruefung/befund';
 
     // ── Auth gate ──────────────────────────────────────────────────────────────
     // /admin is self-gated: when not logged in as a superadmin we render the
@@ -199,6 +201,11 @@
     let newUser = $state({ email: '', first_name: '', last_name: '', is_superadmin: false, org_id: '', org_role: 'beobachter' });
     let createOrgs = $state<AdminOrg[]>([]);
     let createAndEmailWorking = $state(false);
+    // Abgewiesene Adresse beim Anlegen (services/email_plausibel.py): Hinweis am
+    // Feld statt in der Fehlerleiste, beim Tippfehler mit Vorschlag. Gemerkt
+    // wird, welcher Knopf es war — „Trotzdem anlegen" wiederholt genau den.
+    let emailHinweis = $state<EmailBefund | null>(null);
+    let letzteAnlage: 'anlegen' | 'einladen' = 'anlegen';
 
     /** Load orgs for the create-user org dropdown (once). */
     async function loadCreateOrgs() {
@@ -373,17 +380,19 @@
 
     function resetCreateForm() {
         newUser = { email: '', first_name: '', last_name: '', is_superadmin: false, org_id: '', org_role: 'beobachter' };
+        emailHinweis = null;
         showCreateForm = false;
     }
 
     /** Build the createUser payload, omitting the optional org fields when none picked. */
-    function createUserPayload(): AdminUserCreate {
+    function createUserPayload(bestaetigt = false): AdminUserCreate {
         const payload: AdminUserCreate = {
             email: newUser.email,
             first_name: newUser.first_name,
             last_name: newUser.last_name,
             is_superadmin: newUser.is_superadmin,
         };
+        if (bestaetigt) payload.email_bestaetigt = true;
         if (newUser.org_id) {
             payload.org_id = newUser.org_id;
             payload.org_role = newUser.org_role;
@@ -391,28 +400,46 @@
         return payload;
     }
 
-    async function createUser() {
+    /** True, wenn der Fehler die Adresse betraf und am Feld steht. */
+    function adresseAbgewiesen(e: unknown): boolean {
+        const befund = emailBefund(e);
+        if (befund) { emailHinweis = befund; return true; }
+        if (istFeldpruefung(e)) { emailHinweis = { message: UNVOLLSTAENDIG, vorschlag: null }; return true; }
+        return false;
+    }
+
+    async function createUser(bestaetigt = false) {
+        letzteAnlage = 'anlegen';
+        emailHinweis = null;
         try {
-            await adminApi.createUser(createUserPayload());
+            await adminApi.createUser(createUserPayload(bestaetigt));
             resetCreateForm();
             await loadUsers();
         } catch (e: unknown) {
+            if (adresseAbgewiesen(e)) return;
             error = e instanceof Error ? e.message : 'Fehler beim Erstellen';
         }
     }
 
-    async function createAndEmailUser() {
+    async function createAndEmailUser(bestaetigt = false) {
+        letzteAnlage = 'einladen';
+        emailHinweis = null;
         createAndEmailWorking = true;
         try {
-            const created = await adminApi.createUser(createUserPayload());
+            const created = await adminApi.createUser(createUserPayload(bestaetigt));
             await adminApi.sendUserPassword(created.id);
             resetCreateForm();
             await loadUsers();
         } catch (e: unknown) {
+            if (adresseAbgewiesen(e)) return;
             error = e instanceof Error ? e.message : 'Fehler beim Erstellen oder E-Mail-Versand';
         } finally {
             createAndEmailWorking = false;
         }
+    }
+
+    function anlageWiederholen(bestaetigt: boolean) {
+        void (letzteAnlage === 'einladen' ? createAndEmailUser(bestaetigt) : createUser(bestaetigt));
     }
 
     // ── Kontextmenüs: dieselben Aktionen wie die Knöpfe in der Zeile ──
@@ -2168,7 +2195,26 @@
                         <input placeholder="Vorname" type="text" bind:value={newUser.first_name} autocomplete="off" />
                         <input placeholder="Nachname" type="text" bind:value={newUser.last_name} autocomplete="off" />
                     </div>
-                    <input placeholder="E-Mail *" type="email" bind:value={newUser.email} required />
+                    <input
+                        id="neuer-benutzer-email"
+                        placeholder="E-Mail *"
+                        type="email"
+                        bind:value={newUser.email}
+                        required
+                        aria-invalid={emailHinweis ? 'true' : undefined}
+                        aria-describedby={emailHinweis ? 'neuer-benutzer-email-hinweis' : undefined}
+                        oninput={() => (emailHinweis = null)}
+                    />
+                    {#if emailHinweis}
+                        <EmailHinweis
+                            id="neuer-benutzer-email-hinweis"
+                            meldung={emailHinweis.message}
+                            vorschlag={emailHinweis.vorschlag}
+                            neinLabel="Nein, trotzdem anlegen"
+                            onja={() => { newUser.email = emailHinweis?.vorschlag ?? newUser.email; anlageWiederholen(false); }}
+                            onnein={() => anlageWiederholen(true)}
+                        />
+                    {/if}
                     <div class="org-input-row">
                         <select bind:value={newUser.org_id} class="org-select">
                             <option value="">Organisation (optional)…</option>
@@ -2198,7 +2244,7 @@
                         <button
                             type="button"
                             class="btn-invite"
-                            onclick={createAndEmailUser}
+                            onclick={() => createAndEmailUser()}
                             disabled={createAndEmailWorking || !smtpConfig?.configured}
                             title={smtpConfig?.configured ? 'Anlegen & Zugangsdaten per E-Mail senden' : 'SMTP zuerst unter System → E-Mail konfigurieren'}
                         >

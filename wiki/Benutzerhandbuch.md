@@ -282,6 +282,12 @@ Organisationen ermöglichen die mandantenfähige Nutzung: jede Organisation hat 
 1. Organisation öffnen → **Mitglied einladen**.
 2. E-Mail-Adresse eingeben und Rolle wählen.
 
+Die Adresse wird beim Anlegen geprüft: An Beispiel- und Wegwerfdomains oder an eine
+Domain ohne Mailserver legt ConvoyPlan kein Konto an — dort käme weder die Einladung
+noch eine spätere Mail an. Sieht die Domain nach einem Tippfehler bei einem großen
+Anbieter aus (`gmial.com`), steht unter dem Feld „Meintest du …?": den Vorschlag
+übernehmen oder mit **Nein, trotzdem einladen** bei der eingegebenen Adresse bleiben.
+
 ### Rollen
 
 | Rolle | Vergabe durch |

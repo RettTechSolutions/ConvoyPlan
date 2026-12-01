@@ -19,6 +19,8 @@
     import { orgBrandingApi, orgMcpApi, type BrandingUpdate, type OrgMcpPolicy, type OrgMcpConnection } from '$lib/api';
     import { orgModuleApi, type OrgModul, type OrgModule } from '$lib/api';
     import { reiterMerken } from '$lib/reiter-merken.svelte';
+    import EmailHinweis from '$lib/email-pruefung/EmailHinweis.svelte';
+    import { emailBefund, istFeldpruefung, UNVOLLSTAENDIG, type EmailBefund } from '$lib/email-pruefung/befund';
 
     // ── Slug ─────────────────────────────────────────────────────────────────
     const slug = $derived((page.params as Record<string, string>).slug);
@@ -85,6 +87,7 @@
     let inviteForm = $state({ email: '', first_name: '', last_name: '', password: '', role: 'beobachter' });
     let inviteWorking = $state(false);
     let showInviteForm = $state(false);
+    let inviteEmailHinweis = $state<EmailBefund | null>(null);
 
     async function loadMembers() {
         if (!$orgStore?.org_id) return;
@@ -107,12 +110,16 @@
         } finally { addMemberWorking = false; }
     }
 
-    async function inviteMember() {
+    async function inviteMember(bestaetigt = false) {
         if (!$orgStore?.org_id || !inviteForm.email || !inviteForm.password) return;
         inviteWorking = true;
         membersError = '';
+        inviteEmailHinweis = null;
         try {
-            await orgsApi.inviteMember($orgStore.org_id, inviteForm.email, inviteForm.password, inviteForm.first_name, inviteForm.last_name);
+            await orgsApi.inviteMember(
+                $orgStore.org_id, inviteForm.email, inviteForm.password,
+                inviteForm.first_name, inviteForm.last_name, bestaetigt,
+            );
             // After invite, also set the role if not default
             if (inviteForm.role !== 'beobachter') {
                 const fresh = await orgsApi.listMembers($orgStore.org_id);
@@ -123,7 +130,11 @@
             showInviteForm = false;
             await loadMembers();
         } catch (e: unknown) {
-            membersError = e instanceof Error ? e.message : 'Fehler beim Einladen';
+            // Abgewiesene Adresse: Hinweis am Feld, nicht in der Fehlerleiste.
+            const befund = emailBefund(e);
+            if (befund) inviteEmailHinweis = befund;
+            else if (istFeldpruefung(e)) inviteEmailHinweis = { message: UNVOLLSTAENDIG, vorschlag: null };
+            else membersError = e instanceof Error ? e.message : 'Fehler beim Einladen';
         } finally { inviteWorking = false; }
     }
 
@@ -665,7 +676,15 @@
                     <div class="invite-row">
                         <input type="text" placeholder="Vorname" bind:value={inviteForm.first_name} />
                         <input type="text" placeholder="Nachname" bind:value={inviteForm.last_name} />
-                        <input type="email" placeholder="E-Mail *" bind:value={inviteForm.email} />
+                        <input
+                            id="einladen-email"
+                            type="email"
+                            placeholder="E-Mail *"
+                            bind:value={inviteForm.email}
+                            aria-invalid={inviteEmailHinweis ? 'true' : undefined}
+                            aria-describedby={inviteEmailHinweis ? 'einladen-email-hinweis' : undefined}
+                            oninput={() => (inviteEmailHinweis = null)}
+                        />
                         <input type="password" placeholder="Passwort *" bind:value={inviteForm.password} autocomplete="new-password" />
                         <select bind:value={inviteForm.role}>
                             <option value="beobachter">Beobachter</option>
@@ -673,11 +692,23 @@
                             <option value="planer">Planer</option>
                             <option value="admin">Admin</option>
                         </select>
-                        <button class="btn-small" onclick={inviteMember} disabled={inviteWorking || !inviteForm.email || !inviteForm.password}>
+                        <button class="btn-small" onclick={() => inviteMember()} disabled={inviteWorking || !inviteForm.email || !inviteForm.password}>
                             {inviteWorking ? '…' : 'Einladen'}
                         </button>
                         <button class="btn-small" onclick={() => (showInviteForm = false)}>✕</button>
                     </div>
+                    {#if inviteEmailHinweis}
+                        <div class="einladen-hinweis">
+                            <EmailHinweis
+                                id="einladen-email-hinweis"
+                                meldung={inviteEmailHinweis.message}
+                                vorschlag={inviteEmailHinweis.vorschlag}
+                                neinLabel="Nein, trotzdem einladen"
+                                onja={() => { inviteForm.email = inviteEmailHinweis?.vorschlag ?? inviteForm.email; void inviteMember(); }}
+                                onnein={() => inviteMember(true)}
+                            />
+                        </div>
+                    {/if}
                 </div>
             {/if}
 
@@ -1292,6 +1323,8 @@
     .btn-secondary:hover { background: var(--surface-2); }
 
     /* Mitglieder tab */
+    /* Der Hinweis zieht sich sonst mit -0.5rem an die Zeile darüber. */
+    .einladen-hinweis { margin-top: 1rem; }
     .invite-section { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: .75rem; margin-bottom: .75rem; max-width: var(--admin-field, 34rem); }
     .invite-label { margin: 0 0 .5rem; font-size: var(--text-xs); color: var(--text-muted); }
     .invite-row { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }

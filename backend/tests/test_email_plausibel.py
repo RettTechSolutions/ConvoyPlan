@@ -276,3 +276,84 @@ async def test_vermuteter_tippfehler_haelt_den_versand_nicht_auf(monkeypatch, pr
     monkeypatch.setattr("app.services.retention.email_svc.send_demo_followup_email", sender)
 
     assert await retention.send_due_demo_followups(AsyncMock()) == 1
+
+
+# ── Konto anlegen ─────────────────────────────────────────────────────────────
+#
+# Dieselbe Prüfung, wo ein Konto entsteht: Superadmin („Anlegen & Einladen"
+# schickt die Zugangsdaten sofort hinterher) und Einladung durch den
+# Org-Admin. Ein Konto an einer Adresse, an die nichts ankommt, erreicht
+# niemand — und jede Mail daran kommt als Bounce zurück.
+
+def _db_ohne_bestand():
+    from unittest.mock import MagicMock
+
+    db = AsyncMock()
+    leer = MagicMock()
+    leer.scalar_one_or_none.return_value = None
+    db.execute.return_value = leer
+    return db
+
+
+async def _anlegen(monkeypatch, pfad, body):
+    from app.api.deps import get_current_user, require_superadmin
+    from app.models.user import User
+
+    db = _db_ohne_bestand()
+
+    async def _db():
+        yield db
+
+    admin = User(email="admin@feuerwehr.de", is_superadmin=True)
+    monkeypatch.setattr(
+        "app.api.routes.organizations._get_org_admin", AsyncMock(return_value=object())
+    )
+    app.dependency_overrides[get_db] = _db
+    app.dependency_overrides[require_superadmin] = lambda: admin
+    app.dependency_overrides[get_current_user] = lambda: admin
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            resp = await client.post(pfad, json=body)
+    finally:
+        app.dependency_overrides.clear()
+    return resp, db
+
+
+_PFADE = [
+    "/api/admin/users",
+    "/api/organizations/00000000-0000-0000-0000-000000000001/members/invite",
+]
+
+
+@pytest.mark.parametrize("pfad", _PFADE)
+async def test_konto_an_tippfehler_bekommt_vorschlag(monkeypatch, pruefung_an, mailserver, pfad):
+    resp, db = await _anlegen(
+        monkeypatch, pfad, {"email": "max@gmial.com", "password": "x" * 20}
+    )
+
+    assert resp.status_code == 422
+    detail = resp.json()["detail"]
+    assert detail["reason"] == "email"
+    assert detail["vorschlag"] == "max@gmail.com"
+    # Nichts angelegt.
+    db.add.assert_not_called()
+    db.commit.assert_not_awaited()
+
+
+@pytest.mark.parametrize("pfad", _PFADE)
+async def test_konto_ohne_mailserver_auch_bestaetigt_nicht(monkeypatch, pruefung_an, mailserver, pfad):
+    mailserver["feuerwer.de"] = False
+    resp, db = await _anlegen(
+        monkeypatch, pfad,
+        {"email": "max@feuerwer.de", "password": "x" * 20, "email_bestaetigt": True},
+    )
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"]["grund"] == "kein_mailserver"
+    db.add.assert_not_called()
+
+
+async def test_bestaetigter_vorschlag_kommt_an_der_pruefung_vorbei(pruefung_an, mailserver):
+    """Was hinter der Prüfung kommt (Passwort, Datenbank), prüfen die Tests der
+    Benutzerverwaltung; hier zählt nur, dass „trotzdem anlegen" durchgeht."""
+    await ep.pruefen_oder_abweisen("max@gnx.de", bestaetigt=True)

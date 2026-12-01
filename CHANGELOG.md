@@ -27,6 +27,8 @@ ursprünglichen SemVer-Nummern.
 
 ### Fixed
 
+- **Adressprüfung auch beim Anlegen von Konten.** Superadmin („Anlegen“, „Anlegen & Einladen“) und Org-Admin („Einladen“) legen kein Konto mehr an Beispiel-, Wegwerf- oder Domains ohne Mailserver an; bei vermuteten Tippfehlern steht „Meintest du …?“ am Feld, mit „Nein, trotzdem anlegen/einladen“.
+- **Verständlichere Absage beim Demo-Start.** Statt „Bitte später nochmal versuchen“ für jeden Fehler: eine unvollständige Adresse (`max@gmx`) steht als Hinweis am Feld, Server- und Verbindungsfehler werden als solche benannt, und „Erneut versuchen“ führt zurück ins Formular.
 - **Weniger Bounces durch die Demo-Nachfrage.** Beim Demo-Start werden Beispiel- und Wegwerfdomains, `noreply@…` und Domains ohne Mailserver (DNS: MX bzw. A/AAAA, Null-MX) abgewiesen; bei Tippfehlern großer Anbieter (`gmial.com`, `gmx.dee`) fragt das Formular „Meintest du …?" und lässt sich mit „Nein, stimmt so" übergehen. Vor dem Versand der Nachfrage wird erneut geprüft — sicher unzustellbare Kontakte ruhen sofort. Abschaltbar mit `EMAIL_PLAUSIBILITY_CHECK=false`.
 - **Geleerte Marschbefehl-Felder werden gelöscht.** Das Formular schickte ein geleertes Feld als `null`, das Backend verwarf es, und der alte Text blieb stehen.
 

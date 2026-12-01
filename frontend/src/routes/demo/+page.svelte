@@ -4,12 +4,16 @@
     import { authApi } from '$lib/api';
     import { demoFailure, formatRetryAt } from '$lib/demo-error';
     import AppLogo from '$lib/components/AppLogo.svelte';
+    import EmailHinweis from '$lib/email-pruefung/EmailHinweis.svelte';
 
     // 'checking' → Demo-Verfügbarkeit wird geprüft, 'form' → Kontaktangabe,
     // 'starting' → Umgebung wird angelegt, 'error' → Absage mit Begründung.
     let phase = $state<'checking' | 'form' | 'starting' | 'error'>('checking');
     let error = $state('');
     let retryAt = $state<Date | null>(null);
+    // Ob „Erneut versuchen" etwas bringt (nicht bei Karenzzeit, nicht bei
+    // abgeschalteter Demo) — sonst wäre die Absage eine Sackgasse.
+    let retry = $state(false);
     let sessionHours = $state(24);
 
     let email = $state('');
@@ -72,6 +76,7 @@
             }
             error = failure.message;
             retryAt = failure.retryAt;
+            retry = failure.retry;
             phase = 'error';
         }
     }
@@ -92,6 +97,12 @@
             <p class="error">{error}</p>
             {#if retryAt}
                 <p class="retry">Wieder möglich ab {formatRetryAt(retryAt)}</p>
+            {/if}
+            {#if retry}
+                <!-- Zurück ins Formular, die Eingaben bleiben stehen. -->
+                <button type="button" class="submit-btn erneut" onclick={() => { retry = false; phase = 'form'; }}>
+                    ↻ Erneut versuchen
+                </button>
             {/if}
             <a href="/" class="back-link">Zur Startseite →</a>
         {:else if phase === 'starting'}
@@ -119,19 +130,13 @@
                     oninput={() => { emailFehler = ''; vorschlag = null; }}
                 />
                 {#if emailFehler}
-                    <div id="demo-email-fehler" class="email-fehler" role="alert">
-                        <p>{emailFehler}</p>
-                        {#if vorschlag}
-                            <div class="vorschlag-knoepfe">
-                                <button type="button" class="vorschlag-ja" onclick={vorschlagUebernehmen}>
-                                    Ja, {vorschlag}
-                                </button>
-                                <button type="button" class="vorschlag-nein" onclick={() => anlegen(true)}>
-                                    Nein, stimmt so
-                                </button>
-                            </div>
-                        {/if}
-                    </div>
+                    <EmailHinweis
+                        id="demo-email-fehler"
+                        meldung={emailFehler}
+                        {vorschlag}
+                        onja={vorschlagUebernehmen}
+                        onnein={() => anlegen(true)}
+                    />
                 {/if}
 
                 <div class="name-row">
@@ -231,36 +236,6 @@
         border-color: var(--color-primary);
     }
     input[aria-invalid='true'] { border-color: var(--color-primary); }
-    .email-fehler {
-        margin: -.5rem 0 .85rem;
-        font-size: var(--text-sm);
-        color: var(--color-primary);
-    }
-    .email-fehler p { margin: 0; }
-    .vorschlag-knoepfe {
-        display: flex;
-        flex-wrap: wrap;
-        gap: .5rem;
-        margin-top: .5rem;
-    }
-    .vorschlag-knoepfe button {
-        padding: .4rem .7rem;
-        border-radius: 6px;
-        font-size: var(--text-sm);
-        cursor: pointer;
-        overflow-wrap: anywhere;
-    }
-    .vorschlag-ja {
-        border: 1px solid var(--color-primary);
-        background: var(--color-primary);
-        color: #fff;
-        font-weight: 600;
-    }
-    .vorschlag-nein {
-        border: 1px solid var(--border);
-        background: transparent;
-        color: var(--text-2);
-    }
     .name-row {
         display: flex;
         gap: .75rem;
@@ -278,6 +253,7 @@
         font-weight: 600;
         cursor: pointer;
     }
+    .submit-btn.erneut { margin: 0 0 1rem; }
     .submit-btn:hover { background: var(--color-primary-hover, var(--color-primary)); }
     .privacy {
         margin: 1rem 0 0;

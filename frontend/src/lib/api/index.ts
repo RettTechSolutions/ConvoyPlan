@@ -595,9 +595,13 @@ export const orgsApi = {
 	/** Alle Daten der Organisation als ZIP (nur Admins, nur mit Anmeldung). */
 	exportData: (orgId: string, slug: string) =>
 		downloadFile(`/api/organizations/${orgId}/export`, exportDateiname(slug)),
-	inviteMember: (orgId: string, email: string, password: string, firstName?: string, lastName?: string) =>
+	inviteMember: (
+		orgId: string, email: string, password: string, firstName?: string, lastName?: string,
+		emailBestaetigt?: boolean,
+	) =>
 		api.post(`/api/organizations/${orgId}/members/invite`, {
 			email, password, first_name: firstName || undefined, last_name: lastName || undefined,
+			email_bestaetigt: emailBestaetigt || undefined,
 		}),
 };
 
@@ -815,6 +819,8 @@ export interface AdminUser {
 
 export interface AdminUserCreate {
     email: string;
+    /** Tippfehler-Vorschlag der Adressprüfung ausgeschlagen („trotzdem anlegen"). */
+    email_bestaetigt?: boolean;
     /** Optional — when omitted the backend generates a strong random password. */
     password?: string;
     first_name?: string;

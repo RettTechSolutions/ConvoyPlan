@@ -53,6 +53,9 @@ class NameFieldsMixin(BaseModel):
 class UserCreate(BaseModel):
     email: NormalizedEmailStr
     password: str
+    # Tippfehler-Vorschlag der Plausibilitätsprüfung gesehen und ausgeschlagen
+    # (services/email_plausibel.py). Übergeht nur die Vermutung.
+    email_bestaetigt: bool = False
 
 
 class UserResponse(BaseModel):
@@ -74,6 +77,9 @@ class Token(BaseModel):
 
 class AdminUserCreate(NameFieldsMixin):
     email: NormalizedEmailStr
+    # Tippfehler-Vorschlag der Plausibilitätsprüfung gesehen und ausgeschlagen
+    # (services/email_plausibel.py). Übergeht nur die Vermutung.
+    email_bestaetigt: bool = False
     # Optional: when omitted, the backend generates a strong random password.
     # The invite flow ("Anlegen & Einladen") sends fresh credentials by email,
     # so admins no longer need to pick a password up front.
@@ -116,6 +122,9 @@ class AdminUserResponse(BaseModel):
 class InviteUserRequest(NameFieldsMixin):
     email: NormalizedEmailStr
     password: str
+    # Tippfehler-Vorschlag der Plausibilitätsprüfung gesehen und ausgeschlagen
+    # (services/email_plausibel.py). Übergeht nur die Vermutung.
+    email_bestaetigt: bool = False
 
 
 class PasswordChangeRequest(BaseModel):
