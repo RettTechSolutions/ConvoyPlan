@@ -1,7 +1,18 @@
 import { ApiError } from '$lib/api/client';
+import { emailBefund, istFeldpruefung, UNVOLLSTAENDIG } from '$lib/email-pruefung/befund';
 
-/** Angezeigt, wenn das Backend keine verwertbare Begründung geliefert hat. */
-const GENERIC = 'Demo konnte nicht gestartet werden. Bitte später nochmal versuchen.';
+/**
+ * Angezeigt, wenn das Backend geantwortet hat, aber ohne verwertbare
+ * Begründung. Früher stand hier für *jeden* Fehler „bitte später nochmal
+ * versuchen" — auch bei einer Adresse ohne Endung, bei der „später" nichts
+ * ändert.
+ */
+const GENERIC = 'Die Demo konnte nicht gestartet werden.';
+const SERVERFEHLER =
+	'Beim Anlegen der Demo-Umgebung ist auf dem Server ein Fehler aufgetreten. ' +
+	'Bitte in ein paar Minuten erneut versuchen.';
+const KEINE_VERBINDUNG =
+	'Der Server ist gerade nicht erreichbar. Bitte die Internetverbindung prüfen und erneut versuchen.';
 
 export interface DemoFailure {
 	/** Begründung im Klartext — direkt anzeigbar. */
@@ -9,27 +20,34 @@ export interface DemoFailure {
 	/** Zeitpunkt, ab dem wieder eine Demo möglich ist (nur bei der IP-Karenzzeit). */
 	retryAt: Date | null;
 	/**
-	 * Die Adresse wurde abgewiesen (Platzhalter, Wegwerfadresse, kein
-	 * Mailserver, vermuteter Tippfehler). Das ist korrigierbar — die Seite
+	 * Die Adresse wurde abgewiesen (unvollständig, Platzhalter, Wegwerfadresse,
+	 * kein Mailserver, vermuteter Tippfehler). Das ist korrigierbar — die Seite
 	 * bleibt deshalb im Formular, statt auf die Absage zu wechseln.
 	 */
 	email: boolean;
 	/** Vollständige Adresse mit korrigierter Domain, nur beim Tippfehler. */
 	vorschlag: string | null;
+	/**
+	 * Ob „Erneut versuchen" etwas bringen kann. Nicht bei der Karenzzeit (der
+	 * Zeitpunkt steht daneben) und nicht bei abgeschalteter Demo (503 mit Text).
+	 */
+	retry: boolean;
 }
 
 /**
  * Warum der Demo-Start fehlgeschlagen ist — in der Sprache des Besuchers.
  *
- * Das Backend begründet die Ablehnung bereits im Klartext (Demo abgeschaltet,
- * IP-Karenzzeit noch nicht abgelaufen, zu viele Versuche), diese Begründung
- * wurde bislang aber verschluckt und durch „bitte später nochmal versuchen"
- * ersetzt — ein Ratschlag, der bei einer 24-Stunden-Karenzzeit ins Leere läuft.
- * Nur Texte, die tatsächlich aus einer Antwort des Backends stammen, werden
- * durchgereicht; ein Netzwerk- oder Parserfehler landet beim Standardtext.
+ * Eine Begründung des Backends wird unverändert gezeigt (Demo abgeschaltet,
+ * IP-Karenzzeit, zu viele Versuche, abgewiesene Adresse). Ohne Begründung
+ * wird wenigstens unterschieden, *wo* es klemmt: an der Eingabe (422 aus der
+ * Feldprüfung), am Server (5xx) oder an der Verbindung (gar keine Antwort).
  */
 export function demoFailureReason(err: unknown): string {
-	return err instanceof ApiError && err.detail ? err.detail : GENERIC;
+	if (!(err instanceof ApiError)) return KEINE_VERBINDUNG;
+	if (err.detail) return err.detail;
+	if (istFeldpruefung(err)) return UNVOLLSTAENDIG;
+	if (err.status >= 500) return SERVERFEHLER;
+	return `${GENERIC} (HTTP ${err.status})`;
 }
 
 /**
@@ -41,12 +59,15 @@ export function demoFailureReason(err: unknown): string {
 export function demoFailure(err: unknown): DemoFailure {
 	const raw = err instanceof ApiError ? err.data?.retry_at : null;
 	const parsed = typeof raw === 'string' ? new Date(raw) : null;
-	const data = err instanceof ApiError ? err.data : null;
+	const retryAt = parsed && !Number.isNaN(parsed.getTime()) ? parsed : null;
+	const befund = emailBefund(err);
+	const abgeschaltet = err instanceof ApiError && err.status === 503 && !!err.detail;
 	return {
 		message: demoFailureReason(err),
-		retryAt: parsed && !Number.isNaN(parsed.getTime()) ? parsed : null,
-		email: data?.reason === 'email',
-		vorschlag: typeof data?.vorschlag === 'string' ? data.vorschlag : null,
+		retryAt,
+		email: befund !== null || istFeldpruefung(err),
+		vorschlag: befund?.vorschlag ?? null,
+		retry: retryAt === null && !abgeschaltet,
 	};
 }
 

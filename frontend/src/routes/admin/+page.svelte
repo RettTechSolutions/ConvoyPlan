@@ -13,7 +13,7 @@
     import TabLeiste from '$lib/components/TabLeiste.svelte';
     import { klappbar } from '$lib/klappbar/klappbar';
     import { getStreamTicket } from '$lib/api/client';
-    import { adminApi, mfaApi, leistellenApi, licenseApi, mcpAdminApi, orgPlanAdminApi, type AdminOrgPlanRow, orgModuleAdminApi, type OrgModul, type OrgModule, type OrgModulKatalog, type OrgPlanCatalogEntry, regionApi, type AdminUser, type AdminUserCreate, type AdminOrg, type Leitstelle, type LeistelleDetail, type ZusatzKanal, type LicenseStatus, type SmtpConfig, type SmtpConfigResponse, type ApiKey, type ApiKeyCreated, type DemoSettings, type DemoStats, type DemoSessionInfo, type DemoLeadInfo, type DemoIpLock, type DemoIpAllowlistEntry, type RegionStatus, type RegionPhase, type McpStatus, type McpClient, type McpConnection, type McpOrgPolicy, feedbackAdminApi, type FeedbackReport, type FeedbackStats, type FeedbackStatus, type FeedbackSeverity, type FeedbackKind } from '$lib/api';
+    import { adminApi, mfaApi, leistellenApi, licenseApi, mcpAdminApi, orgPlanAdminApi, type AdminOrgPlanRow, orgModuleAdminApi, type OrgModul, type OrgModule, type OrgModulKatalog, type OrgPlanCatalogEntry, regionApi, type AdminUser, type AdminUserCreate, type AdminOrg, type Leitstelle, type LeistelleDetail, type ZusatzKanal, type LicenseStatus, type SmtpConfig, type SmtpConfigResponse, type ImapConfig, type ImapConfigResponse, type EmailSperre, type ApiKey, type ApiKeyCreated, type DemoSettings, type DemoStats, type DemoSessionInfo, type DemoLeadInfo, type DemoIpLock, type DemoIpAllowlistEntry, type RegionStatus, type RegionPhase, type McpStatus, type McpClient, type McpConnection, type McpOrgPolicy, feedbackAdminApi, type FeedbackReport, type FeedbackStats, type FeedbackStatus, type FeedbackSeverity, type FeedbackKind } from '$lib/api';
     import { brandingStore, applyBranding, normalizeBranding, BRANDING_DEFAULTS } from '$lib/stores/branding';
     import { brandingApi, type BrandingUpdate } from '$lib/api';
     import SuperadminLogin from '$lib/components/SuperadminLogin.svelte';
@@ -23,6 +23,8 @@
     import QRCode from 'qrcode';
     import { benutzerListe, orgsSortiert, umschalten, STANDARD_SORTIERUNG, type BenutzerSortierung, type BenutzerSpalte } from '$lib/admin/benutzerliste';
     import { reiterMerken } from '$lib/reiter-merken.svelte';
+    import EmailHinweis from '$lib/email-pruefung/EmailHinweis.svelte';
+    import { emailBefund, istFeldpruefung, UNVOLLSTAENDIG, type EmailBefund } from '$lib/email-pruefung/befund';
 
     // ── Auth gate ──────────────────────────────────────────────────────────────
     // /admin is self-gated: when not logged in as a superadmin we render the
@@ -199,6 +201,11 @@
     let newUser = $state({ email: '', first_name: '', last_name: '', is_superadmin: false, org_id: '', org_role: 'beobachter' });
     let createOrgs = $state<AdminOrg[]>([]);
     let createAndEmailWorking = $state(false);
+    // Abgewiesene Adresse beim Anlegen (services/email_plausibel.py): Hinweis am
+    // Feld statt in der Fehlerleiste, beim Tippfehler mit Vorschlag. Gemerkt
+    // wird, welcher Knopf es war — „Trotzdem anlegen" wiederholt genau den.
+    let emailHinweis = $state<EmailBefund | null>(null);
+    let letzteAnlage: 'anlegen' | 'einladen' = 'anlegen';
 
     /** Load orgs for the create-user org dropdown (once). */
     async function loadCreateOrgs() {
@@ -231,7 +238,7 @@
         await loadUsers();
         await loadLeitstellen();
         await loadBranding();
-        await Promise.all([loadGithubTokenStatus(), loadTrafficKeys(), loadUpdateStatus(), loadUpdateChannel(), loadUpdateMode(), loadMfaStatus(), loadSmtpSettings(), loadDemoSettings(), loadFeedbackStats()]);
+        await Promise.all([loadGithubTokenStatus(), loadTrafficKeys(), loadUpdateStatus(), loadUpdateChannel(), loadUpdateMode(), loadMfaStatus(), loadSmtpSettings(), loadImap(), loadDemoSettings(), loadFeedbackStats()]);
         await loadRegionStatus();
         startRegionStatusPolling();
     }
@@ -373,17 +380,19 @@
 
     function resetCreateForm() {
         newUser = { email: '', first_name: '', last_name: '', is_superadmin: false, org_id: '', org_role: 'beobachter' };
+        emailHinweis = null;
         showCreateForm = false;
     }
 
     /** Build the createUser payload, omitting the optional org fields when none picked. */
-    function createUserPayload(): AdminUserCreate {
+    function createUserPayload(bestaetigt = false): AdminUserCreate {
         const payload: AdminUserCreate = {
             email: newUser.email,
             first_name: newUser.first_name,
             last_name: newUser.last_name,
             is_superadmin: newUser.is_superadmin,
         };
+        if (bestaetigt) payload.email_bestaetigt = true;
         if (newUser.org_id) {
             payload.org_id = newUser.org_id;
             payload.org_role = newUser.org_role;
@@ -391,28 +400,46 @@
         return payload;
     }
 
-    async function createUser() {
+    /** True, wenn der Fehler die Adresse betraf und am Feld steht. */
+    function adresseAbgewiesen(e: unknown): boolean {
+        const befund = emailBefund(e);
+        if (befund) { emailHinweis = befund; return true; }
+        if (istFeldpruefung(e)) { emailHinweis = { message: UNVOLLSTAENDIG, vorschlag: null }; return true; }
+        return false;
+    }
+
+    async function createUser(bestaetigt = false) {
+        letzteAnlage = 'anlegen';
+        emailHinweis = null;
         try {
-            await adminApi.createUser(createUserPayload());
+            await adminApi.createUser(createUserPayload(bestaetigt));
             resetCreateForm();
             await loadUsers();
         } catch (e: unknown) {
+            if (adresseAbgewiesen(e)) return;
             error = e instanceof Error ? e.message : 'Fehler beim Erstellen';
         }
     }
 
-    async function createAndEmailUser() {
+    async function createAndEmailUser(bestaetigt = false) {
+        letzteAnlage = 'einladen';
+        emailHinweis = null;
         createAndEmailWorking = true;
         try {
-            const created = await adminApi.createUser(createUserPayload());
+            const created = await adminApi.createUser(createUserPayload(bestaetigt));
             await adminApi.sendUserPassword(created.id);
             resetCreateForm();
             await loadUsers();
         } catch (e: unknown) {
+            if (adresseAbgewiesen(e)) return;
             error = e instanceof Error ? e.message : 'Fehler beim Erstellen oder E-Mail-Versand';
         } finally {
             createAndEmailWorking = false;
         }
+    }
+
+    function anlageWiederholen(bestaetigt: boolean) {
+        void (letzteAnlage === 'einladen' ? createAndEmailUser(bestaetigt) : createUser(bestaetigt));
     }
 
     // ── Kontextmenüs: dieselben Aktionen wie die Knöpfe in der Zeile ──
@@ -1491,6 +1518,67 @@
         }
     }
 
+    // ── Rückläufer (IMAP) ────────────────────────────────────────────────────
+    // Die Auswertung läuft stündlich im Retention-Durchgang; hier Zugang, Stand,
+    // ein Abruf von Hand und die Sperrliste (services/bounces.py).
+    let imapConfig = $state<ImapConfigResponse | null>(null);
+    let imapForm = $state<ImapConfig>({
+        host: '', port: 993, username: '', password: '', use_tls: 'ssl', folder: 'INBOX',
+    });
+    let imapArbeitet = $state<'' | 'speichern' | 'testen' | 'abrufen'>('');
+    let imapError = $state('');
+    let imapSuccess = $state('');
+    let emailSperren = $state<EmailSperre[]>([]);
+
+    async function loadImap() {
+        try {
+            const [cfg, sperren] = await Promise.all([adminApi.getImapSettings(), adminApi.listEmailSperren()]);
+            imapConfig = cfg;
+            emailSperren = sperren;
+            imapForm = {
+                host: cfg.host, port: cfg.port, username: cfg.username, password: '',
+                use_tls: cfg.use_tls as ImapConfig['use_tls'], folder: cfg.folder,
+            };
+        } catch { /* ignore */ }
+    }
+
+    async function imapAktion(art: 'speichern' | 'testen' | 'abrufen') {
+        imapArbeitet = art;
+        imapError = '';
+        imapSuccess = '';
+        try {
+            if (art === 'speichern') {
+                await adminApi.saveImapSettings(imapForm);
+                imapSuccess = 'IMAP-Einstellungen gespeichert.';
+            } else if (art === 'testen') {
+                await adminApi.testImap();
+                imapSuccess = 'Anmeldung am Postfach erfolgreich ✓';
+            } else {
+                const { gesperrt } = await adminApi.imapAbrufen();
+                imapSuccess = gesperrt === 0
+                    ? 'Postfach gelesen — keine neuen Rückläufer.'
+                    : `Postfach gelesen — ${gesperrt} Adresse${gesperrt === 1 ? '' : 'n'} gesperrt.`;
+            }
+            await loadImap();
+            setTimeout(() => { imapSuccess = ''; }, 5000);
+        } catch (e: unknown) {
+            imapError = e instanceof Error ? e.message : 'Fehler';
+            await loadImap();
+        } finally {
+            imapArbeitet = '';
+        }
+    }
+
+    async function entsperren(sperre: EmailSperre) {
+        if (!confirm(`${sperre.email} wieder anschreiben? Kommt erneut ein Rückläufer, wird die Adresse wieder gesperrt.`)) return;
+        try {
+            await adminApi.deleteEmailSperre(sperre.id);
+            emailSperren = emailSperren.filter((s) => s.id !== sperre.id);
+        } catch (e: unknown) {
+            imapError = e instanceof Error ? e.message : 'Entsperren fehlgeschlagen';
+        }
+    }
+
     // ── Send-password / Reset-password per user ─────────────────────────────
     let sendingPasswordFor = $state<string | null>(null);
     let sendPasswordResult = $state<Record<string, 'ok' | 'error'>>({});
@@ -2168,7 +2256,26 @@
                         <input placeholder="Vorname" type="text" bind:value={newUser.first_name} autocomplete="off" />
                         <input placeholder="Nachname" type="text" bind:value={newUser.last_name} autocomplete="off" />
                     </div>
-                    <input placeholder="E-Mail *" type="email" bind:value={newUser.email} required />
+                    <input
+                        id="neuer-benutzer-email"
+                        placeholder="E-Mail *"
+                        type="email"
+                        bind:value={newUser.email}
+                        required
+                        aria-invalid={emailHinweis ? 'true' : undefined}
+                        aria-describedby={emailHinweis ? 'neuer-benutzer-email-hinweis' : undefined}
+                        oninput={() => (emailHinweis = null)}
+                    />
+                    {#if emailHinweis}
+                        <EmailHinweis
+                            id="neuer-benutzer-email-hinweis"
+                            meldung={emailHinweis.message}
+                            vorschlag={emailHinweis.vorschlag}
+                            neinLabel="Nein, trotzdem anlegen"
+                            onja={() => { newUser.email = emailHinweis?.vorschlag ?? newUser.email; anlageWiederholen(false); }}
+                            onnein={() => anlageWiederholen(true)}
+                        />
+                    {/if}
                     <div class="org-input-row">
                         <select bind:value={newUser.org_id} class="org-select">
                             <option value="">Organisation (optional)…</option>
@@ -2198,7 +2305,7 @@
                         <button
                             type="button"
                             class="btn-invite"
-                            onclick={createAndEmailUser}
+                            onclick={() => createAndEmailUser()}
                             disabled={createAndEmailWorking || !smtpConfig?.configured}
                             title={smtpConfig?.configured ? 'Anlegen & Zugangsdaten per E-Mail senden' : 'SMTP zuerst unter System → E-Mail konfigurieren'}
                         >
@@ -4601,6 +4708,103 @@
                 </button>
             </div>
         </div>
+
+        <!-- ── Rückläufer (IMAP) ── -->
+        <div class="section" use:klappbar={'system-ruecklaeufer'}>
+            <div class="section-header">
+                <strong>Rückläufer (IMAP)</strong>
+                {#if emailSperren.length > 0}
+                    <span class="kopf-status">{emailSperren.length} gesperrt</span>
+                {/if}
+            </div>
+            <p class="hint">
+                Liest stündlich das Absenderpostfach und sperrt Adressen, die mit „Undelivered Mail
+                Returned to Sender" endgültig zurückgekommen sind — an sie geht danach keine Mail mehr.
+                Das Postfach wird nur gelesen: nichts wird markiert, verschoben oder gelöscht. Gezählt
+                werden nur Rückläufer zu Mails von ConvoyPlan.
+            </p>
+
+            {#if imapError}
+                <div class="error-bar">{imapError} <button onclick={() => imapError = ''}>✕</button></div>
+            {/if}
+            {#if imapSuccess}
+                <div class="success-bar">{imapSuccess}</div>
+            {/if}
+
+            <div class="smtp-grid">
+                <label class="smtp-label">Host
+                    <input id="imap-host" type="text" bind:value={imapForm.host} placeholder="imap.example.com" autocomplete="off" />
+                </label>
+                <label class="smtp-label smtp-port">Port
+                    <input type="number" bind:value={imapForm.port} min="1" max="65535" />
+                </label>
+                <label class="smtp-label">Sicherheit
+                    <select bind:value={imapForm.use_tls}>
+                        <option value="ssl">SSL/TLS (Port 993)</option>
+                        <option value="starttls">STARTTLS (Port 143)</option>
+                        <option value="false">Kein TLS (unsicher)</option>
+                    </select>
+                </label>
+                <label class="smtp-label">Ordner
+                    <input type="text" bind:value={imapForm.folder} placeholder="INBOX" />
+                </label>
+                <label class="smtp-label">Benutzername
+                    <input type="text" bind:value={imapForm.username} placeholder="leer = wie SMTP" autocomplete="off" />
+                </label>
+                <label class="smtp-label">
+                    Passwort {#if imapConfig?.password_set}<span class="hint">(gesetzt — leer lassen = nicht ändern)</span>{:else}<span class="hint">(leer = wie SMTP)</span>{/if}
+                    <input type="password" bind:value={imapForm.password} autocomplete="new-password"
+                           placeholder={imapConfig?.password_set ? '••••••••' : 'Passwort'} />
+                </label>
+            </div>
+
+            {#if imapConfig?.configured}
+                <p class="hint imap-stand">
+                    {#if imapConfig.letzter_fehler}
+                        ⚠ Letzter Abruf {imapConfig.letzter_lauf ? fmtDate(imapConfig.letzter_lauf) : ''} fehlgeschlagen: {imapConfig.letzter_fehler}
+                    {:else if imapConfig.letzter_lauf}
+                        Zuletzt gelesen {fmtDate(imapConfig.letzter_lauf)}{#if imapConfig.letzte_sperren} — {imapConfig.letzte_sperren} neu gesperrt{/if}.
+                    {:else}
+                        Noch nicht gelesen — der erste Durchgang sieht die letzten 30 Tage durch.
+                    {/if}
+                </p>
+            {/if}
+
+            <div style="margin-top:1rem; display:flex; gap:.5rem; flex-wrap:wrap;">
+                <button class="btn-primary" onclick={() => imapAktion('speichern')} disabled={imapArbeitet !== ''}>
+                    {imapArbeitet === 'speichern' ? '…' : 'Speichern'}
+                </button>
+                <button class="btn-secondary" onclick={() => imapAktion('testen')} disabled={imapArbeitet !== '' || !imapConfig?.configured}>
+                    {imapArbeitet === 'testen' ? 'Teste…' : 'Verbindung testen'}
+                </button>
+                <button class="btn-secondary" onclick={() => imapAktion('abrufen')} disabled={imapArbeitet !== '' || !imapConfig?.configured}>
+                    {imapArbeitet === 'abrufen' ? 'Lese…' : 'Jetzt abrufen'}
+                </button>
+            </div>
+
+            <p class="imap-liste-titel"><strong>Gesperrte Adressen</strong></p>
+            {#if emailSperren.length === 0}
+                <p class="hint">Keine — bisher ist keine Mail endgültig zurückgekommen.</p>
+            {:else}
+                <table class="user-table sperr-tabelle">
+                    <thead>
+                        <tr><th>Adresse</th><th>Grund</th><th>Zuletzt</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                        {#each emailSperren as sperre (sperre.id)}
+                            <tr>
+                                <td>{sperre.email}</td>
+                                <td title={sperre.diagnose ?? ''}>
+                                    {sperre.status}{#if sperre.diagnose}<span class="hint"> — {sperre.diagnose}</span>{/if}
+                                </td>
+                                <td class="hint">{fmtDate(sperre.zuletzt_at)}{#if sperre.anzahl > 1} ({sperre.anzahl}×){/if}</td>
+                                <td><button class="btn-small" onclick={() => entsperren(sperre)}>Entsperren</button></td>
+                            </tr>
+                        {/each}
+                    </tbody>
+                </table>
+            {/if}
+        </div>
     {/if}
 </div>
 
@@ -5159,6 +5363,9 @@
     .qr-img { border-radius: 6px; border: 4px solid white; }
     .mfa-secret-box { display: flex; flex-direction: column; gap: .5rem; }
     .mfa-secret { display: block; font-size: 13px; letter-spacing: .08em; word-break: break-all; background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: .4rem .6rem; }
+    .imap-stand { margin-top: .75rem; }
+    .imap-liste-titel { margin: 1.25rem 0 .5rem; }
+    .sperr-tabelle td { overflow-wrap: anywhere; }
     .smtp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; max-width: var(--admin-field, 34rem); }
     @media (max-width: 600px) { .smtp-grid { grid-template-columns: 1fr; } }
     .smtp-port { grid-column: span 1; }

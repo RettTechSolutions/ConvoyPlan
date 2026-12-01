@@ -171,6 +171,7 @@ services:
       RETENTION_SHARE_LINKS_DAYS: ${RETENTION_SHARE_LINKS_DAYS:-30}
       RETENTION_POSITION_TRAIL_DAYS: ${RETENTION_POSITION_TRAIL_DAYS:-45}
       RETENTION_DEMO_LEADS_DAYS: ${RETENTION_DEMO_LEADS_DAYS:-180}
+      RETENTION_EMAIL_SPERREN_DAYS: ${RETENTION_EMAIL_SPERREN_DAYS:-365}
       # MCP/OAuth: die Karenz für tote Refresh-Tokens und die Frist, nach der
       # eine Registrierung ohne Tokens und ohne Codes verschwindet. Ohne diese
       # beiden Zeilen ließen sich die Werte zwar in .env setzen, kämen aber nie

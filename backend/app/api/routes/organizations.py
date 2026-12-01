@@ -17,6 +17,7 @@ from app.database import get_db
 from app.models.organization import Organization, UserOrganization, _slugify
 from app.models.user import User
 from app.schemas.user import InviteUserRequest, NormalizedEmail, UserResponse
+from app.services import email_plausibel
 from app.services import org_kontingent
 from app.services import org_export
 from app.services.email import send_org_membership_email
@@ -340,6 +341,7 @@ async def invite_member(
     existing = await db.execute(select(User).where(User.email == data.email))
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Email already registered")
+    await email_plausibel.pruefen_oder_abweisen(data.email, bestaetigt=data.email_bestaetigt)
 
     # Enforce the same password policy as every other user-creation path.
     validate_password(data.password)

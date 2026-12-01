@@ -102,6 +102,7 @@ Durchgang.
 | Schalter **Admin** → **Demo** → „Nachfrage nach Sitzungsende" aus (bzw. `DEMO_FOLLOWUP_ENABLED=false`) | kein Versand |
 | Kein SMTP konfiguriert | kein Versand, kein gezählter Versuch |
 | Domain nimmt sicher keine Mail an (kein Mailserver, Beispiel- oder Wegwerfdomain) | kein Versuch; die Adresse ruht sofort (Vermerk „nicht zustellbar: …") |
+| Adresse nach einem Rückläufer gesperrt ([E-Mail-Versand](E-Mail-Versand#rückläufer-imap-unzustellbare-adressen-sperren)) | kein Versuch; die Adresse ruht sofort |
 | Postfach unzustellbar | Fehler wird vermerkt, Durchgang läuft weiter; nach **3** Versuchen ruht die Adresse |
 | Adresse hat abbestellt | kein Versand — auch nicht nach einer späteren Demo |
 

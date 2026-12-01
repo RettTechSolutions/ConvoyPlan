@@ -595,9 +595,13 @@ export const orgsApi = {
 	/** Alle Daten der Organisation als ZIP (nur Admins, nur mit Anmeldung). */
 	exportData: (orgId: string, slug: string) =>
 		downloadFile(`/api/organizations/${orgId}/export`, exportDateiname(slug)),
-	inviteMember: (orgId: string, email: string, password: string, firstName?: string, lastName?: string) =>
+	inviteMember: (
+		orgId: string, email: string, password: string, firstName?: string, lastName?: string,
+		emailBestaetigt?: boolean,
+	) =>
 		api.post(`/api/organizations/${orgId}/members/invite`, {
 			email, password, first_name: firstName || undefined, last_name: lastName || undefined,
+			email_bestaetigt: emailBestaetigt || undefined,
 		}),
 };
 
@@ -815,6 +819,8 @@ export interface AdminUser {
 
 export interface AdminUserCreate {
     email: string;
+    /** Tippfehler-Vorschlag der Adressprüfung ausgeschlagen („trotzdem anlegen"). */
+    email_bestaetigt?: boolean;
     /** Optional — when omitted the backend generates a strong random password. */
     password?: string;
     first_name?: string;
@@ -896,6 +902,41 @@ export interface SmtpConfigResponse {
     configured: boolean;
 }
 
+/** IMAP-Zugang der Bounce-Auswertung (`services/bounces.py`). */
+export interface ImapConfig {
+    host: string;
+    port: number;
+    username: string;
+    /** Leer = bisheriges behalten (ohne eigenes gilt das SMTP-Passwort). */
+    password: string;
+    use_tls: 'ssl' | 'starttls' | 'false';
+    folder: string;
+}
+
+export interface ImapConfigResponse {
+    host: string;
+    port: number;
+    username: string;
+    password_set: boolean;
+    use_tls: string;
+    folder: string;
+    configured: boolean;
+    letzter_lauf: string | null;
+    letzter_fehler: string | null;
+    letzte_sperren: number | null;
+}
+
+/** Eine Adresse, die nach einem Rückläufer nichts mehr bekommt. */
+export interface EmailSperre {
+    id: string;
+    email: string;
+    status: string;
+    diagnose: string | null;
+    erstmals_at: string;
+    zuletzt_at: string;
+    anzahl: number;
+}
+
 export const adminApi = {
     listUsers: () => api.get<AdminUser[]>('/api/admin/users'),
     createUser: (data: AdminUserCreate) => api.post<AdminUser>('/api/admin/users', data),
@@ -963,6 +1004,12 @@ export const adminApi = {
     getSmtpSettings: () => api.get<SmtpConfigResponse>('/api/admin/settings/smtp'),
     saveSmtpSettings: (data: SmtpConfig) => api.put<void>('/api/admin/settings/smtp', data),
     testSmtp: () => api.post<{ status: string }>('/api/admin/settings/smtp/test', {}),
+    getImapSettings: () => api.get<ImapConfigResponse>('/api/admin/settings/imap'),
+    saveImapSettings: (data: ImapConfig) => api.put<void>('/api/admin/settings/imap', data),
+    testImap: () => api.post<{ status: string }>('/api/admin/settings/imap/test', {}),
+    imapAbrufen: () => api.post<{ gesperrt: number }>('/api/admin/settings/imap/abrufen', {}),
+    listEmailSperren: () => api.get<EmailSperre[]>('/api/admin/email-sperren'),
+    deleteEmailSperre: (id: string) => api.delete(`/api/admin/email-sperren/${id}`),
     sendUserPassword: (userId: string) => api.post<{ status: string; email: string }>(`/api/admin/users/${userId}/send-password`, {}),
     resetUserPassword: (userId: string) => api.post<{ password: string; email: string }>(`/api/admin/users/${userId}/reset-password`, {}),
     resetUserMfa: (userId: string) => api.post<{ status: string }>(`/api/admin/users/${userId}/reset-mfa`, {}),

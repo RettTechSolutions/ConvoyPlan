@@ -38,6 +38,7 @@ from dataclasses import dataclass
 import dns.asyncresolver
 import dns.exception
 import dns.resolver
+from fastapi import HTTPException
 
 from app.config import settings
 
@@ -168,18 +169,17 @@ def statisch_pruefen(adresse: str, *, bestaetigt: bool = False) -> Befund:
     if "." not in domain or tld in _RESERVIERTE_TLDS or domain in PLATZHALTER:
         return Befund(
             False, "platzhalter",
-            f"„{domain}“ ist eine Beispieldomain — dort kommt keine Mail an. "
-            "Bitte eine Adresse angeben, die du liest.",
+            f"„{domain}“ ist eine Beispieldomain — dort kommt keine Mail an.",
         )
     if domain in WEGWERF or any(domain.endswith("." + w) for w in WEGWERF):
         return Befund(
             False, "wegwerf",
-            "Wegwerfadressen nehmen wir nicht an — bitte eine Adresse angeben, die du liest.",
+            f"„{domain}“ ist ein Wegwerf-Postfach — die Adresse ist bald nicht mehr erreichbar.",
         )
     if lokal in _NIEMAND_LIEST:
         return Befund(
             False, "niemand_liest",
-            f"An „{lokal}@…“ liest niemand mit. Bitte eine Adresse angeben, die du liest.",
+            f"An „{lokal}@…“ liest niemand mit.",
         )
     if not bestaetigt:
         vorschlag = tippfehler_vorschlag(domain)
@@ -259,6 +259,33 @@ async def pruefen(adresse: str, *, bestaetigt: bool = False) -> Befund:
     if await domain_nimmt_mail_an(domain) is False:
         return _kein_mailserver(domain)
     return OK
+
+
+def als_detail(befund: Befund) -> dict:
+    """Körper der 422 für eine abgewiesene Adresse — derselbe an jeder Stelle.
+
+    `reason: "email"` sagt dem Formular, dass es korrigierbar ist (dort
+    bleiben, Hinweis am Feld); `vorschlag` gibt es nur beim Tippfehler, und
+    nur dann hilft ein erneuter Aufruf mit `email_bestaetigt`.
+    """
+    return {
+        "message": befund.meldung,
+        "reason": "email",
+        "grund": befund.grund,
+        "vorschlag": befund.vorschlag,
+    }
+
+
+async def pruefen_oder_abweisen(adresse: str, *, bestaetigt: bool = False) -> None:
+    """Für Stellen, die ein Konto anlegen: 422 mit `als_detail`, sonst nichts.
+
+    Angelegt wird ein Konto, damit an diese Adresse Zugangsdaten und Hinweise
+    gehen — eine Adresse, an die nichts ankommt, legt ein Konto an, das
+    niemand je erreicht, und jede Mail daran kommt als Bounce zurück.
+    """
+    befund = await pruefen(adresse, bestaetigt=bestaetigt)
+    if not befund.ok:
+        raise HTTPException(status_code=422, detail=als_detail(befund))
 
 
 async def zustellbar(adresse: str) -> Befund:

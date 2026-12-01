@@ -122,6 +122,10 @@ def _mail_setup(monkeypatch, *, enabled=True, smtp=True):
     monkeypatch.setattr(
         "app.services.retention.email_svc.is_smtp_configured", AsyncMock(return_value=smtp)
     )
+    # Ohne Datenbank: keine Adresse steht auf der Sperrliste der Rückläufer.
+    monkeypatch.setattr(
+        "app.services.retention.bounces.ist_gesperrt", AsyncMock(return_value=None)
+    )
 
 
 @pytest.mark.asyncio

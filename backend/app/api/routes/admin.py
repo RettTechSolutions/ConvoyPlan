@@ -3,6 +3,7 @@ import logging
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 import bcrypt
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -20,6 +21,7 @@ from app.models.convoy import Convoy
 from app.models.demo_ip_allowlist import DemoIpAllowlistEntry
 from app.models.demo_lead import DemoLead
 from app.models.demo_origin import DemoOrigin
+from app.models.email_sperre import EmailSperre
 from app.models.organization import Organization, UserOrganization
 from app.models.passkey import Passkey
 from app.models.settings import SystemSetting
@@ -51,6 +53,8 @@ from app.services.update_check import (
 )
 from app.services import demo as demo_svc
 from app.services import email as email_svc
+from app.services import bounces
+from app.services import email_plausibel
 from app.services import traffic_flow as traffic_flow_svc
 from app.services.email import build_login_url, save_smtp_settings, send_password_email, test_smtp_connection
 from app.services.password import assert_password_not_breached, generate_password, validate_password
@@ -106,6 +110,7 @@ async def create_user(
     existing = await db.execute(select(User).where(User.email == data.email))
     if existing.scalar_one_or_none():
         raise HTTPException(400, "Email already registered")
+    await email_plausibel.pruefen_oder_abweisen(data.email, bestaetigt=data.email_bestaetigt)
 
     # Resolve the optional org membership target before creating anything, so
     # a bad org_id fails cleanly instead of leaving an orphaned user behind.
@@ -1613,15 +1618,20 @@ async def update_smtp_settings(
     db: AsyncSession = Depends(get_db),
     _: User = Depends(require_superadmin),
 ):
-    await save_smtp_settings(db, {
+    werte = {
         "smtp.host": data.host,
         "smtp.port": str(data.port),
         "smtp.username": data.username,
-        "smtp.password": data.password,
         "smtp.from_email": data.from_email,
         "smtp.from_name": data.from_name,
         "smtp.use_tls": data.use_tls,
-    })
+    }
+    # Das Formular verspricht „leer lassen = nicht ändern" und schickt das
+    # Passwort deshalb leer, solange niemand eines eintippt. Bis hierher löschte
+    # jedes Speichern ohne neues Passwort das gespeicherte.
+    if data.password:
+        werte["smtp.password"] = data.password
+    await save_smtp_settings(db, werte)
 
 
 @router.post("/settings/smtp/test")
@@ -1633,6 +1643,157 @@ async def smtp_test(
     if not result["ok"]:
         raise HTTPException(400, result["error"])
     return {"status": "ok"}
+
+
+# ── Rückläufer (IMAP) ─────────────────────────────────────────────────────────
+#
+# Die Auswertung selbst läuft im Retention-Durchgang (stündlich,
+# services/bounces.py); hier stehen Zugang, Stand, ein Abruf von Hand und die
+# Sperrliste.
+
+
+class ImapConfig(BaseModel):
+    host: str = ""
+    port: int = 993
+    username: str = ""
+    # Leer = bisheriges behalten (bzw. das SMTP-Passwort, wenn keines gesetzt ist).
+    password: str = ""
+    use_tls: Literal["ssl", "starttls", "false"] = "ssl"
+    folder: str = "INBOX"
+
+
+class ImapConfigResponse(BaseModel):
+    host: str
+    port: int
+    username: str
+    password_set: bool
+    use_tls: str
+    folder: str
+    configured: bool
+    letzter_lauf: str | None
+    letzter_fehler: str | None
+    letzte_sperren: int | None
+
+
+class EmailSperreResponse(BaseModel):
+    id: uuid.UUID
+    email: str
+    status: str
+    diagnose: str | None
+    erstmals_at: datetime
+    zuletzt_at: datetime
+    anzahl: int
+
+    model_config = {"from_attributes": True}
+
+
+@router.get("/settings/imap", response_model=ImapConfigResponse)
+async def get_imap_settings(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_superadmin),
+):
+    result = await db.execute(
+        select(SystemSetting).where(SystemSetting.key.in_(bounces.IMAP_SCHLUESSEL + bounces.STAND_SCHLUESSEL))
+    )
+    rows = {r.key: r.value for r in result.scalars().all()}
+    use_tls = rows.get("imap.use_tls", "ssl") or "ssl"
+    try:
+        letzte = int(rows["imap.letzte_sperren"]) if rows.get("imap.letzte_sperren") else None
+    except ValueError:
+        letzte = None
+    return ImapConfigResponse(
+        host=rows.get("imap.host", ""),
+        port=int(rows.get("imap.port") or (993 if use_tls == "ssl" else 143)),
+        username=rows.get("imap.username", ""),
+        password_set=bool(rows.get("imap.password", "")),
+        use_tls=use_tls,
+        folder=rows.get("imap.folder", "") or "INBOX",
+        configured=bool(rows.get("imap.host", "").strip()),
+        letzter_lauf=rows.get("imap.letzter_lauf") or None,
+        letzter_fehler=rows.get("imap.letzter_fehler") or None,
+        letzte_sperren=letzte,
+    )
+
+
+@router.put("/settings/imap", status_code=204)
+async def update_imap_settings(
+    data: ImapConfig,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(require_superadmin),
+):
+    await bounces.einstellungen_speichern(db, {
+        "imap.host": data.host.strip(),
+        "imap.port": str(data.port),
+        "imap.username": data.username.strip(),
+        "imap.use_tls": data.use_tls,
+        "imap.folder": data.folder.strip() or "INBOX",
+    }, data.password or None)
+    await audit.record(
+        db, "settings.imap.updated", request=request, actor_id=current.id,
+        actor_email=current.email, detail={"host": data.host.strip() or None},
+    )
+
+
+@router.post("/settings/imap/test")
+async def imap_test(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_superadmin),
+):
+    z = await bounces.zugang(db)
+    if z is None:
+        raise HTTPException(400, "Kein IMAP-Host konfiguriert")
+    try:
+        await asyncio.to_thread(bounces.verbindung_testen, z)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(400, bounces.fehlertext(exc))
+    return {"status": "ok"}
+
+
+@router.post("/settings/imap/abrufen")
+async def imap_abrufen(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_superadmin),
+):
+    """Ein Durchgang sofort statt beim nächsten Retention-Lauf."""
+    ergebnis = await bounces.durchgang(db)
+    if not ergebnis["konfiguriert"]:
+        raise HTTPException(400, "Kein IMAP-Host konfiguriert")
+    if ergebnis["fehler"]:
+        raise HTTPException(502, ergebnis["fehler"])
+    return {"gesperrt": ergebnis["gesperrt"]}
+
+
+@router.get("/email-sperren", response_model=list[EmailSperreResponse])
+async def list_email_sperren(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_superadmin),
+):
+    result = await db.execute(select(EmailSperre).order_by(EmailSperre.zuletzt_at.desc()))
+    return result.scalars().all()
+
+
+@router.delete("/email-sperren/{sperre_id}", status_code=204)
+async def delete_email_sperre(
+    sperre_id: uuid.UUID,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(require_superadmin),
+):
+    """Entsperren: Postfach wieder da, Tippfehler im Konto korrigiert.
+
+    Kommt danach wieder ein Rückläufer, wird die Adresse erneut gesperrt.
+    """
+    sperre = await db.get(EmailSperre, sperre_id)
+    if sperre is None:
+        raise HTTPException(404, "Nicht gefunden")
+    adresse = sperre.email
+    await db.delete(sperre)
+    await db.commit()
+    await audit.record(
+        db, "email.sperre.removed", request=request, actor_id=current.id,
+        actor_email=current.email, detail={"email": adresse},
+    )
 
 
 # ── Send password email ───────────────────────────────────────────────────────
@@ -1675,6 +1836,10 @@ async def send_user_password(
             password=new_password,
             login_url=login_url,
         )
+    except email_svc.AdresseGesperrt as e:
+        # Vor ValueError: Die Sperre ist kein Konfigurationsfehler, und der
+        # Superadmin soll lesen, warum und wo er sie aufhebt.
+        raise HTTPException(409, str(e))
     except ValueError as e:
         logger.warning("Password email validation error: %s", e)
         raise HTTPException(400, "E-Mail-Konfiguration ungültig")

@@ -190,6 +190,9 @@ class Settings(BaseSettings):
     # weil daran die Nachfrage und ein etwaiges Vertriebsgespräch hängen — aber
     # nicht dauerhaft.
     retention_demo_leads_days: int = 180
+    # Gesperrte Adressen nach Rückläufern (services/bounces.py): so lange nach
+    # dem letzten Rückläufer, dann wird die Adresse wieder angeschrieben.
+    retention_email_sperren_days: int = 365
     # Rotierte und widerrufene Refresh-Tokens des MCP-Servers. Sie bleiben
     # absichtlich eine Weile stehen, nachdem sie tot sind: nur solange erkennt
     # die Wiederverwendungserkennung ein gestohlenes Token als Diebstahlsignal
