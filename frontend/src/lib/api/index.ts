@@ -1395,6 +1395,8 @@ export interface SystemOverview {
         last_sample_at: string | null;
         raw_retention_days: number;
         daily_retention_days: number;
+        /** Knoten, der geantwortet hat (`NODE_ID`, sonst Hostname). */
+        node_id: string;
     };
     host: HostMetrics;
     docker: DockerReport;
@@ -1420,6 +1422,8 @@ export interface SystemOverview {
         unique_demo_users_today: number;
         unique_admin_users_today: number;
         logins_24h: number;
+        /** Offene Tracking-WebSockets dieses Knotens. */
+        live_connections: number;
     };
 }
 

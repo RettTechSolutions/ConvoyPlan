@@ -72,6 +72,9 @@ services:
       # Entscheidet über Standards, nicht über Funktionen — siehe
       # backend/app/services/betriebsart.py.
       INSTANCE_MODE: ${INSTANCE_MODE:-selfhost}
+      # Name dieses Servers im Verbund mehrerer (backend/app/services/knoten.py).
+      # Leer = Hostname des Containers.
+      NODE_ID: ${NODE_ID:-}
       # Zentraler Server des Herstellers. Selbst gehostete Instanzen leiten
       # Meldungen aus der Anwendung (Fehler, Wünsche) dorthin weiter. Leer =
       # keine Weiterleitung, etwa für eine Instanz ohne Weg nach außen.

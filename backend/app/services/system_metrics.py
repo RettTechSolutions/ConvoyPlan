@@ -34,7 +34,8 @@ from app.models.convoy import Convoy
 from app.models.organization import Organization
 from app.models.system_metric import SystemMetricDaily, SystemMetricSample, UserActivityDay
 from app.models.user import User
-from app.services import activity, audit, docker_stats, host_metrics
+from app.services import activity, audit, docker_stats, host_metrics, knoten
+from app.services.tracking import tracking_manager
 
 logger = logging.getLogger(__name__)
 
@@ -182,6 +183,7 @@ async def collect_sample(db: AsyncSession) -> SystemMetricSample:
     sample = SystemMetricSample(
         captured_at=now,
         interval_s=interval,
+        node_id=knoten.node_id(),
         cpu_percent=host["cpu_percent"],
         cpu_count=host["cpu_count"],
         load1=host["load1"],
@@ -223,6 +225,7 @@ async def collect_sample(db: AsyncSession) -> SystemMetricSample:
         request_errors=counters.errors,
         avg_response_ms=counters.avg_response_ms,
         active_convoys=await _active_convoys(db),
+        live_connections=tracking_manager.anzahl_verbindungen(),
         disks=host["disks"],
         containers=[c.as_dict() for c in docker.containers] if docker.available else None,
     )
@@ -323,6 +326,7 @@ async def live_snapshot(db: AsyncSession) -> dict[str, Any]:
             "last_sample_at": _state.sampled_at.isoformat() if _state.sampled_at else None,
             "raw_retention_days": settings.system_metrics_retention_days,
             "daily_retention_days": settings.system_metrics_daily_retention_days,
+            "node_id": knoten.node_id(),
         },
         "host": host,
         "docker": docker.as_dict(),
@@ -337,6 +341,7 @@ async def live_snapshot(db: AsyncSession) -> dict[str, Any]:
             "unique_demo_users_today": demo_users_today,
             "unique_admin_users_today": admin_users_today,
             "logins_24h": logins_24h,
+            "live_connections": tracking_manager.anzahl_verbindungen(),
         },
     }
 
@@ -363,6 +368,7 @@ _GAUGE_FIELDS = (
     "active_users",
     "active_demo_users",
     "avg_response_ms",
+    "live_connections",
 )
 
 # Zähler: über ein Zeitfenster aufsummiert. Würden sie gemittelt, zeigte
@@ -424,6 +430,7 @@ async def query_series(
                 func.max(SystemMetricSample.mem_percent).label("mem_percent_max"),
                 func.max(SystemMetricSample.active_users).label("active_users_max"),
                 func.max(SystemMetricSample.psi_io_avg10).label("psi_io_max"),
+                func.max(SystemMetricSample.live_connections).label("live_connections_max"),
             )
             .where(SystemMetricSample.captured_at >= start, SystemMetricSample.captured_at <= end)
             .group_by(bucket)
@@ -436,7 +443,13 @@ async def query_series(
             point = {"t": mapping["bucket"].isoformat() if mapping["bucket"] else None, "samples": mapping["samples"]}
             for f in _SERIES_FIELDS:
                 point[f] = _round(mapping[f])
-            for extra in ("cpu_percent_max", "mem_percent_max", "active_users_max", "psi_io_max"):
+            for extra in (
+                "cpu_percent_max",
+                "mem_percent_max",
+                "active_users_max",
+                "psi_io_max",
+                "live_connections_max",
+            ):
                 point[extra] = _round(mapping[extra])
             points.append(point)
         return {"resolution": "hour", "from": start.isoformat(), "to": end.isoformat(), "points": points}
@@ -501,6 +514,8 @@ def _daily_point(row: SystemMetricDaily) -> dict[str, Any]:
         "requests": row.requests,
         "request_errors": row.request_errors,
         "avg_response_ms": _round(row.avg_response_ms),
+        "live_connections": _round(row.live_connections_avg),
+        "live_connections_max": row.live_connections_max,
     }
 
 
@@ -599,6 +614,8 @@ async def rollup_day(db: AsyncSession, day: date) -> SystemMetricDaily | None:
                 func.sum(SystemMetricSample.requests).label("requests"),
                 func.sum(SystemMetricSample.request_errors).label("request_errors"),
                 func.avg(SystemMetricSample.avg_response_ms).label("avg_response_ms"),
+                func.avg(SystemMetricSample.live_connections).label("live_connections_avg"),
+                func.max(SystemMetricSample.live_connections).label("live_connections_max"),
             ).where(SystemMetricSample.captured_at >= start, SystemMetricSample.captured_at < end)
         )
     ).one()
@@ -635,6 +652,7 @@ _INT_FIELDS = {
     "logins",
     "requests",
     "request_errors",
+    "live_connections_max",
 }
 
 
