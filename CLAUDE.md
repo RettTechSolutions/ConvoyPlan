@@ -477,6 +477,45 @@ heißt bei einer neuen Leitstelle nichts. Die Suche steht ohne DOM in
 `frontend/e2e/leitstellen-anpassen.spec.ts`, `frontend/e2e/leitstellen-eingabe.spec.ts`. Anwenderdoku: `wiki/Benutzerhandbuch.md`,
 „Globale Leitstellen für die eigene Organisation anpassen".
 
+### Leitstellen zwischen Instanzen: Katalog holen, Vorschläge einreichen
+
+Eine frische, selbst gehostete Instanz hat keine Leitstelle; der Hosting-Server (`CENTRAL_URL`,
+derselbe wie für die Meldungen) hat den gepflegten Bestand. Beide Seiten in **einem** Code,
+die Betriebsart entscheidet: `GET /api/leitstellen/katalog` und `POST /api/leitstellen/eingang`
+gibt es nur bei `INSTANCE_MODE=hosting` (sonst 404), den Abgleich (`/api/leitstellen/abgleich`,
+täglich und auf Knopfdruck, `abgleich_loop`) nur selbst gehostet. Router
+`api/routes/leitstellen_zentrale.py` hängt **vor** `leitstellen` (sonst fängt `/{leitstelle_id}`
+`/katalog` ab). Entscheidungen ohne Netz und Datenbank in `services/leitstellen_abgleich.py`,
+Ausführung in `services/leitstellen_abgleich_lauf.py`, Migration `0079`. Plan:
+`docs/superpowers/plans/2026-10-09-leitstellen-abgleich.md`.
+
+- **Funkangaben und Einreichen nur mit Lizenz** (Entscheidung des Herstellers: Rufgruppenpläne
+  sind vielerorts VS-NfD). Die Instanz schickt `X-ConvoyPlan-Instanz` und, wenn gültig,
+  `X-ConvoyPlan-Lizenz`; der Hosting-Server prüft die Signatur (`validate_license`, gebunden an
+  die Instanzkennung). Ohne: Name und Gebiet, `anrufgruppe`/`zusatz_kanaele` sind `null` — nicht
+  leer, leer hieße „keine".
+- **Zwei Prüfwerte statt `lokal_geaendert`** (`zentral_hash` = `<gebiet>:<funk>`, `-` = nie
+  übernommen): Lokale Änderung wird am Inhalt erkannt, kein Bearbeitungsweg muss etwas setzen.
+  Getrennt, weil eine Instanz ohne Lizenz ihre Anrufgruppen selbst einträgt — ein gemeinsamer
+  Wert hielte damit jede spätere Gebietsänderung der Zentrale auf. Konflikte werden gemeldet,
+  nie still aufgelöst (`zentral-uebernehmen`, `zentral-behalten`); `zentral_stand` rückt nur
+  ohne Konflikt vor, sonst verschwände er beim nächsten Lauf.
+- **Nichts doppeln, nichts verlieren**: Ein neuer Eintrag, der sich mit einer eigenen
+  unverknüpften Leitstelle überschneidet (Schlüssel oder > 5 % Fläche), wird ausgelassen und
+  gemeldet. Ein leerer Katalog entfernt nichts. Zentral entfernt und lokal geändert: gelöst,
+  nicht gelöscht.
+- **Einreichen** ist der Vorschlagsweg der Organisationen über die Instanzgrenze: auf dem
+  Hosting-Server `pending` mit `herkunft_*` statt Organisation, mit `zentral_id` als
+  Änderungsvorschlag (`basis_id`, dieselbe Freigabe wie bei den Anpassungen). Rückmeldung ohne
+  Rückkanal: Der Katalog nennt der Instanz den Stand ihrer Einreichungen; eine freigegebene neue
+  wird beim nächsten Abgleich verknüpft (vor dem Planen, sonst kollidierte sie mit sich selbst).
+  Den Vertrag `LeitstelleEingang` (`extra="forbid"`) nur erweitern — alte Instanzen schicken weiter.
+
+Tests: `tests/test_leitstellen_abgleich.py` (Regeln), `tests/test_leitstellen_abgleich_instanzen.py`
+(beide Seiten durch die App, echte Ed25519-Signaturen, gestellter Hosting-Server),
+`frontend/e2e/leitstellen-abgleich.spec.ts`. Anwenderdoku: `wiki/Benutzerhandbuch.md`,
+„Zentraler Leitstellen-Katalog".
+
 ### Marschbefehl nach FwDV 100, Anlage 4
 
 `services/pdf.py` setzt den Marschbefehl nach dem *Muster für einen Marschbefehl* der FwDV 100,
@@ -1311,7 +1350,7 @@ Selbsthoster ist ausdrücklich nicht gewollt: doppelte Tests, auseinanderlaufend
 Migrationen. **Der Hosting-Server braucht `INSTANCE_MODE=hosting` in seiner `.env`**,
 sonst fehlen dort Agenten-Auskunft und Annahme, und neue Organisationen bekommen
 alle Module. Abgleich der Leitstellen zwischen
-Instanzen: `docs/superpowers/plans/2026-10-09-leitstellen-abgleich.md`.
+Instanzen: siehe „Leitstellen zwischen Instanzen" oben.
 
 ### Auskunft für Agenten (llms.txt, Well-Known, Markdown)
 

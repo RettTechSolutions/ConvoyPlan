@@ -163,6 +163,15 @@
     <tr use:kontextmenue={() => kontext?.(ls) ?? []}>
         <td>
             {ls.name}
+            {#if ls.zentral_id}
+                <span class="zentral-marke" data-testid="leitstelle-zentral"
+                    title={`Zentral gepflegt${ls.zentral_stand ? `, Stand ${new Date(ls.zentral_stand).toLocaleDateString('de-DE')}` : ''} — vor dem Einsatz prüfen`}>zentral</span>
+            {/if}
+            {#if ls.zentral_einreichung === 'offen'}
+                <div class="basis-hinweis">beim Hersteller eingereicht</div>
+            {:else if ls.zentral_einreichung === 'abgelehnt'}
+                <div class="basis-hinweis basis-veraltet" title={ls.zentral_hinweis ?? ''}>vom Hersteller abgelehnt{ls.zentral_hinweis ? `: ${ls.zentral_hinweis}` : ''}</div>
+            {/if}
             {#if ls.basis_id}
                 <div class="basis-hinweis" data-testid="leitstelle-anpassung">
                     {ls.status === 'pending' || ls.status === 'rejected' ? 'Änderung an' : 'Anpassung von'} „{ls.basis_name ?? '…'}"
@@ -212,6 +221,8 @@
     .ls-badge.ls-local { background: #334155; color: #cbd5e1; }
     .ls-badge.ls-pending { background: #78350f; color: #fde68a; }
     .ls-badge.ls-rejected { background: #7f1d1d; color: #fecaca; }
+    .zentral-marke { display: inline-block; margin-left: .35rem; padding: 0 .35rem; border-radius: 8px; font-size: .68rem;
+        border: 1px solid var(--border); color: var(--text-muted); vertical-align: middle; }
     .basis-hinweis { font-size: var(--text-xs); color: var(--text-muted); margin-top: .15rem; }
     .basis-veraltet { color: #f59e0b; }
     .reject-note { font-size: var(--text-xs); color: var(--text-muted); margin-top: .15rem; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

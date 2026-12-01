@@ -7,6 +7,7 @@
     import LeitstellenOverviewMap from '$lib/components/LeitstellenOverviewMap.svelte';
     import LeitstellenTable from '$lib/components/LeitstellenTable.svelte';
     import { aenderungText } from '$lib/leitstellen/aenderungen';
+    import LeitstellenAbgleich from '$lib/components/LeitstellenAbgleich.svelte';
     import PasskeyVerwaltung from '$lib/components/PasskeyVerwaltung.svelte';
     import { auth } from '$lib/stores/auth';
     import { versionStore } from '$lib/stores/version.svelte';
@@ -15,7 +16,7 @@
     import TabLeiste from '$lib/components/TabLeiste.svelte';
     import { klappbar } from '$lib/klappbar/klappbar';
     import { getStreamTicket } from '$lib/api/client';
-    import { adminApi, mfaApi, leistellenApi, licenseApi, mcpAdminApi, orgPlanAdminApi, type AdminOrgPlanRow, orgModuleAdminApi, type OrgModul, type OrgModule, type OrgModulKatalog, type OrgPlanCatalogEntry, regionApi, type AdminUser, type AdminUserCreate, type AdminOrg, type Leitstelle, type LeistelleDetail, type LicenseStatus, type SmtpConfig, type SmtpConfigResponse, type ImapConfig, type ImapConfigResponse, type EmailSperre, type ApiKey, type ApiKeyCreated, type DemoSettings, type DemoStats, type DemoSessionInfo, type DemoLeadInfo, type DemoIpLock, type DemoIpAllowlistEntry, type RegionStatus, type RegionPhase, type McpStatus, type McpClient, type McpConnection, type McpOrgPolicy, feedbackAdminApi, type FeedbackReport, type FeedbackStats, type FeedbackStatus, type FeedbackSeverity, type FeedbackKind } from '$lib/api';
+    import { adminApi, mfaApi, leistellenApi, licenseApi, mcpAdminApi, orgPlanAdminApi, type AdminOrgPlanRow, orgModuleAdminApi, type OrgModul, type OrgModule, type OrgModulKatalog, type OrgPlanCatalogEntry, regionApi, type AdminUser, type AdminUserCreate, type AdminOrg, type Leitstelle, type LeistelleDetail, type LeitstellenAbgleichStatus, type LicenseStatus, type SmtpConfig, type SmtpConfigResponse, type ImapConfig, type ImapConfigResponse, type EmailSperre, type ApiKey, type ApiKeyCreated, type DemoSettings, type DemoStats, type DemoSessionInfo, type DemoLeadInfo, type DemoIpLock, type DemoIpAllowlistEntry, type RegionStatus, type RegionPhase, type McpStatus, type McpClient, type McpConnection, type McpOrgPolicy, feedbackAdminApi, type FeedbackReport, type FeedbackStats, type FeedbackStatus, type FeedbackSeverity, type FeedbackKind } from '$lib/api';
     import { brandingStore, applyBranding, normalizeBranding, BRANDING_DEFAULTS } from '$lib/stores/branding';
     import { brandingApi, type BrandingUpdate } from '$lib/api';
     import SuperadminLogin from '$lib/components/SuperadminLogin.svelte';
@@ -488,6 +489,7 @@
             ls.status === 'pending' && { label: 'Freigeben', icon: '✓', aktion: () => approveLs(ls) },
             ls.status === 'pending' && { label: 'Ablehnen', icon: '✕', aktion: () => rejectLs(ls) },
             $auth.is_superadmin && { label: 'Bearbeiten…', icon: '✎', aktion: () => openEditLs(ls) },
+            $auth.is_superadmin && kannEinreichen(ls) && { label: 'Beim Hersteller einreichen…', icon: '📤', aktion: () => zentralEinreichen(ls) },
             kopieren('Anrufgruppe kopieren', ls.anrufgruppe),
             TRENNER,
             $auth.is_superadmin && { label: 'Löschen', icon: '✕', gefahr: true, aktion: () => deleteLs(ls) },
@@ -1649,7 +1651,33 @@
             leitstellen = await leistellenApi.list();
             lsGeojson = await leistellenApi.geojson();
         } catch { lsError = 'Leitstellen konnten nicht geladen werden'; }
+        try { abgleich = await leistellenApi.abgleich(); } catch { abgleich = null; }
     }
+
+    // Abgleich mit dem zentralen Katalog (nur selbst gehostet aktiv)
+    let abgleich = $state<LeitstellenAbgleichStatus | null>(null);
+    async function abgleichAktualisiert(s: LeitstellenAbgleichStatus) {
+        abgleich = s;
+        await loadLeitstellen();
+    }
+
+    async function zentralEinreichen(ls: Leitstelle) {
+        const frage = (ls.zentral_id
+            ? `Eure Änderungen an „${ls.name}" dem Hersteller vorschlagen?`
+            : `„${ls.name}" beim Hersteller einreichen?`)
+            + ' Nach der Prüfung steht sie im zentralen Katalog — mit Anrufgruppe und Rufgruppen für alle lizenzierten Instanzen.'
+            + ' Reicht nur ein, was dort stehen darf (Rufgruppenpläne sind vielerorts nur für den Dienstgebrauch).';
+        if (!confirm(frage)) return;
+        try {
+            await leistellenApi.zentralEinreichen(ls.id);
+            await loadLeitstellen();
+        } catch (e: unknown) {
+            lsError = e instanceof Error ? e.message : 'Einreichen fehlgeschlagen';
+        }
+    }
+
+    const kannEinreichen = (ls: Leitstelle) =>
+        !!abgleich?.aktiv && ls.status === 'global' && !ls.org_id && ls.zentral_einreichung !== 'offen';
 
     function openCreateLs() {
         editingLs = null;
@@ -3307,6 +3335,10 @@
             </div>
         {/if}
 
+        {#if abgleich?.aktiv && $auth.is_superadmin}
+            <LeitstellenAbgleich status={abgleich} onaktualisiert={abgleichAktualisiert} />
+        {/if}
+
         {#if pendingLs.length > 0}
             <div class="section">
                 <div class="section-header"><strong>Vorschläge zur Freigabe ({pendingLs.length})</strong></div>
@@ -3319,7 +3351,7 @@
                             <tr use:kontextmenue={() => leitstelleEintraege(ls)}>
                                 <td>{ls.name}</td>
                                 <td><code>{ls.anrufgruppe}</code></td>
-                                <td>{ls.proposed_by_org_name ?? ls.org_name ?? '–'}</td>
+                                <td>{ls.proposed_by_org_name ?? ls.org_name ?? (ls.herkunft ? `Instanz ${ls.herkunft}` : '–')}</td>
                                 <td data-testid="leitstelle-vorschlag-art">
                                     {#if ls.basis_id}
                                         Änderung an „{ls.basis_name ?? '…'}"
@@ -3364,6 +3396,9 @@
                 {#snippet actions(ls)}
                     {#if $auth.is_superadmin}
                         <div>
+                            {#if kannEinreichen(ls)}
+                                <button class="btn-small" onclick={() => zentralEinreichen(ls)} title="Beim Hersteller einreichen">📤</button>
+                            {/if}
                             <button class="btn-small" onclick={() => openEditLs(ls)}>✎</button>
                             <button class="btn-small danger" onclick={() => deleteLs(ls)}>✕</button>
                         </div>

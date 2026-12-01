@@ -31,6 +31,11 @@ class Leitstelle(Base):
             "uq_leitstellen_org_basis", "org_id", "basis_id",
             unique=True, postgresql_where=text("basis_id IS NOT NULL"),
         ),
+        # Eine Einreichung je Instanz und lokaler Kennung (wiederholbar).
+        Index(
+            "uq_leitstellen_herkunft", "herkunft_instanz", "herkunft_id",
+            unique=True, postgresql_where=text("herkunft_instanz IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -67,6 +72,21 @@ class Leitstelle(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    # ── Abgleich zwischen Instanzen (Migration 0079, services/leitstellen_abgleich.py)
+    # Selbst gehostet: Verknüpfung mit dem zentralen Katalog. `zentral_hash` ist der
+    # Inhalt, wie er zuletzt übernommen wurde — weicht der heutige ab, wurde lokal
+    # geändert, und der Abgleich überschreibt nicht.
+    zentral_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True, unique=True)
+    zentral_stand: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    zentral_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Einreichung beim Hersteller: "offen", "abgelehnt", "erledigt"; Hinweis bei Ablehnung.
+    zentral_einreichung: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    zentral_hinweis: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Hosting-Server: woher ein eingereichter Vorschlag kommt (statt proposed_by_org_id).
+    herkunft_instanz: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    herkunft_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    herkunft_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
     # Gesetzt von jeder Stelle, die Inhalt ändert (leitstellen_anpassung.geaendert),
     # nicht per onupdate: eine Statusänderung (Einreichen, Ablehnen) ist keine
     # inhaltliche, und sie soll Anpassungen anderer nicht als veraltet markieren.

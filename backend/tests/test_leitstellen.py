@@ -29,6 +29,9 @@ def _make_ls(**kw):
     ls.basis_id = kw.get("basis_id", None)
     ls.basis_stand = kw.get("basis_stand", None)
     ls.aktualisiert_at = kw.get("aktualisiert_at", None)
+    for feld in ("zentral_id", "zentral_stand", "zentral_einreichung", "zentral_hinweis",
+                 "herkunft_instanz", "herkunft_id", "herkunft_url"):
+        setattr(ls, feld, kw.get(feld, None))
     ls.created_at = MagicMock()
     return ls
 
