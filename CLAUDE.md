@@ -412,6 +412,13 @@ verworfen. Drei Regeln, die man kennen muss:
   Gespeichert werden Bytes, jeder Treffer ist ein neues Objekt — `traffic` schreibt in die
   Features. Fehler und Teilergebnisse nie. Den Status (`last_check`) setzt nur ein echter
   Abruf, sonst stünde ein Treffer als „ok, 0 ms" da. Tests: `tests/test_overpass.py`.
+- **Lange Routen in Abschnitten, mit kurzem Timeout.** Overpass reserviert nach dem
+  *angesagten* Timeout; eine Abfrage mit `timeout:90` wird unter Last zuerst abgewiesen.
+  Brücken (`bruecken.abfragen`, 400 Punkte, 25 s) und Sperrungen entlang der Route
+  (`overpass.abschnitte`, 50 Punkte, 20 s) gehen deshalb als einzelne Abfragen mit einem
+  Punkt Überlappung, **nacheinander** (der zweite Slot bleibt frei), je Abschnitt im
+  Zwischenspeicher, zusammengeführt ohne Doppelte. Scheitert einer, scheitert alles —
+  eine halbe Liste sähe aus wie „nichts gefunden".
 
 **Gewichtsgrenzen** gehen denselben Weg (`services/gewichtsgrenzen.py`,
 `routes.gewichtsgrenzen`, Migration `0059`, `GewichtsGrenzen.svelte`), samt

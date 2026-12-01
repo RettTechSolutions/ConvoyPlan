@@ -391,3 +391,94 @@ def test_speicher_ist_gedeckelt(monkeypatch):
         overpass_svc._cache_schreiben(f"k{i}", b"x" * 20, 60)
     assert overpass_svc._cache_bytes <= 100
     assert "k9" in overpass_svc._cache and "k0" not in overpass_svc._cache
+
+
+# ── Lange Routen in Abschnitten ──────────────────────────────────────
+
+
+def test_abschnitte_ueberlappen_um_einen_punkt():
+    assert overpass_svc.abschnitte([1, 2, 3], 5) == [[1, 2, 3]]
+    assert overpass_svc.abschnitte(list(range(7)), 3) == [[0, 1, 2, 3], [3, 4, 5, 6]]
+    assert overpass_svc.abschnitte(list(range(8)), 3) == [[0, 1, 2, 3], [3, 4, 5, 6], [6, 7]]
+
+
+class _AbschnittClient(_MockClient):
+    """Merkt sich jede Abfrage und wie viele gleichzeitig liefen; jede Antwort
+    enthält dasselbe Element — es liegt im Überlapp."""
+
+    abfragen: list[str] = []
+    laufend = 0
+    hoechstens = 0
+    scheitern_bei: int | None = None
+
+    async def post(self, url, data=None, headers=None):
+        import asyncio
+
+        cls = _AbschnittClient
+        cls.abfragen.append(data["data"])
+        cls.laufend += 1
+        cls.hoechstens = max(cls.hoechstens, cls.laufend)
+        await asyncio.sleep(0)
+        cls.laufend -= 1
+        if cls.scheitern_bei == len(cls.abfragen):
+            raise httpx.ConnectTimeout("timeout")
+        return httpx.Response(
+            200,
+            json={"elements": [
+                {"type": "way", "id": 7, "geometry": [{"lat": 48.0, "lon": 11.0}, {"lat": 48.1, "lon": 11.1}],
+                 "tags": {"bridge": "yes"}},
+                {"type": "way", "id": 100 + len(cls.abfragen),
+                 "geometry": [{"lat": 48.0, "lon": 11.0}, {"lat": 48.1, "lon": 11.1}],
+                 "tags": {"bridge": "yes"}},
+            ]},
+            request=httpx.Request("POST", url),
+        )
+
+
+@pytest.fixture
+def abschnitt(monkeypatch):
+    monkeypatch.setattr(overpass_svc.httpx, "AsyncClient", _AbschnittClient)
+    _AbschnittClient.abfragen = []
+    _AbschnittClient.laufend = _AbschnittClient.hoechstens = 0
+    _AbschnittClient.scheitern_bei = None
+    return _AbschnittClient
+
+
+# ~330 km Nord-Süd: _sample_route lässt ~150 Punkte übrig, also drei Abschnitte.
+_LANG = [(11.0, 47.0 + i * 0.003) for i in range(1000)]
+
+
+async def test_lange_route_fragt_sperrungen_in_abschnitten_mit_kurzem_timeout(abschnitt):
+    fc = await get_closures_along_route(_LANG)
+    assert len(abschnitt.abfragen) == 3
+    assert all(f"[timeout:{overpass_svc.SPERRUNGEN_TIMEOUT_S}]" in q for q in abschnitt.abfragen)
+    ids = [f["properties"]["osm_id"] for f in fc["features"]]
+    assert ids.count(7) == 1  # im Überlapp gefunden, einmal gezählt
+    assert len(ids) == 4
+
+
+async def test_abschnitte_laufen_nacheinander(abschnitt):
+    """Der zweite Slot der IP bleibt für Tankstellen und Sperrungen frei."""
+    await overpass_svc.bruecken_entlang([[11.0 + (i % 2) * 0.001, 47.0 + i * 0.001] for i in range(1000)])
+    assert len(abschnitt.abfragen) == 3
+    assert abschnitt.hoechstens == 1
+
+
+async def test_scheitert_ein_abschnitt_scheitert_die_suche(abschnitt, monkeypatch):
+    """Eine halbe Liste sähe aus wie „keine Brücke" auf dem Rest der Strecke."""
+    monkeypatch.setattr(overpass_svc, "_WARTEN_S", ())
+    abschnitt.scheitern_bei = 2
+    with pytest.raises(httpx.ConnectTimeout):
+        await overpass_svc.bruecken_entlang([[11.0 + (i % 2) * 0.001, 47.0 + i * 0.001] for i in range(1000)])
+
+
+async def test_gescheiterter_abschnitt_kostet_beim_naechsten_versuch_nur_sich_selbst(abschnitt, monkeypatch):
+    monkeypatch.setattr(overpass_svc, "_WARTEN_S", ())
+    route = [[11.0 + (i % 2) * 0.001, 47.0 + i * 0.001] for i in range(1000)]
+    abschnitt.scheitern_bei = 2
+    with pytest.raises(httpx.ConnectTimeout):
+        await overpass_svc.bruecken_entlang(route)
+    abschnitt.scheitern_bei = None
+    vorher = len(abschnitt.abfragen)
+    await overpass_svc.bruecken_entlang(route)
+    assert len(abschnitt.abfragen) - vorher == 2  # der erste kam aus dem Zwischenspeicher
