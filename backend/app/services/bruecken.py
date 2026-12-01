@@ -40,9 +40,12 @@ from app.services import route_steps as route_steps_svc
 # weicht höchstens ~5 m ab; eine kreuzende Brücke liegt auf der echten Linie.
 KORRIDOR_M = 25
 _VEREINFACHUNG_GRAD = 0.00005
-# Stützpunkte je around-Filter — eine Abfrage mit Tausenden Punkten in einem
-# Filter lehnen manche Overpass-Spiegel ab.
+# Stützpunkte je Abfrage. Früher je around-Filter in *einer* Abfrage mit
+# 90 s Timeout; jetzt eine Abfrage je Stück mit kurzem, ehrlichem Timeout
+# (siehe overpass.py, „Lange Routen in Abschnitten"). Ein schmaler Korridor
+# um 400 Punkte ist für Overpass wenig Arbeit.
 _STUECK = 400
+TIMEOUT_S = 25
 
 # Kreuzungen näher beieinander sind ein Bauwerk (zwei Richtungsfahrbahnen,
 # mehrere Gleise).
@@ -64,16 +67,20 @@ SCHNELLSTRASSEN = {"motorway", "trunk"}
 _FUSSWEGE = {"footway", "path", "cycleway", "pedestrian", "steps", "bridleway"}
 
 
-def abfrage(coords: list) -> str:
-    """Overpass-QL: alle Brückenwege im Korridor um die Route ``[[lon, lat], …]``."""
+def abfragen(coords: list) -> list[str]:
+    """Overpass-QL je Abschnitt: Brückenwege im Korridor um die Route ``[[lon, lat], …]``."""
+    from app.services.overpass import abschnitte
+
     linie = LineString([c[:2] for c in coords]).simplify(_VEREINFACHUNG_GRAD)
-    punkte = list(linie.coords)
-    filter_ = []
-    for i in range(0, max(len(punkte) - 1, 1), _STUECK):
-        stueck = punkte[i:i + _STUECK + 1]  # ein Punkt Überlappung, keine Lücke
+    out = []
+    for stueck in abschnitte(list(linie.coords), _STUECK):  # ein Punkt Überlappung, keine Lücke
         kette = ",".join(f"{lat:.6f},{lon:.6f}" for lon, lat in stueck)
-        filter_.append(f'  way["bridge"]["bridge"!="no"](around:{KORRIDOR_M},{kette});')
-    return "[out:json][timeout:90];\n(\n" + "\n".join(filter_) + "\n);\nout tags geom;\n"
+        out.append(
+            f"[out:json][timeout:{TIMEOUT_S}];\n"
+            f'way["bridge"]["bridge"!="no"](around:{KORRIDOR_M},{kette});\n'
+            "out tags geom;\n"
+        )
+    return out
 
 
 def schnellstrassen(road_class_details: list, coords: list) -> list[list[int]]:

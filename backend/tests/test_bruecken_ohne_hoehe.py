@@ -158,17 +158,20 @@ def test_unbrauchbare_elemente_werden_uebergangen(element):
 
 
 def test_die_abfrage_sucht_brueckenwege_im_korridor_in_lat_lon():
-    q = br.abfrage(COORDS)
+    [q] = br.abfragen(COORDS)  # eine gerade Linie wird auf Anfang und Ende vereinfacht
     assert f'way["bridge"]["bridge"!="no"](around:{br.KORRIDOR_M},47.800000,11.000000,' in q
     assert "out tags geom;" in q
-    # Eine gerade Linie wird auf Anfang und Ende vereinfacht.
-    assert q.count("way[") == 1
 
 
-def test_lange_routen_werden_in_stuecken_abgefragt():
+def test_lange_routen_werden_in_einzelnen_abfragen_mit_kurzem_timeout_gesucht():
     zickzack = [[11.0 + (i % 2) * 0.001, 47.0 + i * 0.001] for i in range(1000)]
-    q = br.abfrage(zickzack)
-    assert q.count("way[") == 3  # 999 Strecken, je 400
+    qs = br.abfragen(zickzack)
+    assert len(qs) == 3  # 999 Strecken, je 400
+    assert all(f"[timeout:{br.TIMEOUT_S}]" in q for q in qs)
+    # Lückenlos: der letzte Punkt eines Abschnitts ist der erste des nächsten.
+    letzter = qs[0].split("(around:")[1].split(")")[0].split(",")[-2:]
+    erster = qs[1].split("(around:")[1].split(")")[0].split(",")[1:3]
+    assert letzter == erster
 
 
 def test_schnellstrassen_aus_road_class():

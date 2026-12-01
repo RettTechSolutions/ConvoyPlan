@@ -240,10 +240,10 @@ def _vermerken(status: str, latency_ms: int | None = None, detail: str | None = 
         _last_check["detail"] = detail
 
 
-def _closures_query(around_filter: str) -> str:
+def _closures_query(around_filter: str, timeout_s: int = 25) -> str:
     # Focused only on actual construction/road-works — access=no is far too broad
     return f"""
-[out:json][timeout:25];
+[out:json][timeout:{timeout_s}];
 (
   way["highway"="construction"]({around_filter});
   way["highway"]["construction"~"."]({around_filter});
@@ -353,7 +353,7 @@ out body;
 
 
 async def _run_closures_query(query: str) -> dict:
-    data = await _post_overpass(query, cache_s=CACHE_SPERRUNGEN_S)
+    data = await _post_overpass(query, timeout=35.0, cache_s=CACHE_SPERRUNGEN_S)
     return _to_geojson(data.get("elements", []))
 
 
@@ -361,25 +361,74 @@ async def get_closures(lat: float, lon: float, radius_m: int = 15000) -> dict:
     return await _run_closures_query(_build_query(lat, lon, radius_m))
 
 
+# ── Lange Routen in Abschnitten ──────────────────────────────────────
+# Eine einzige Abfrage über die ganze Route musste ein großes Timeout ansagen
+# (Brücken 90 s), und nach dem angesagten Timeout reserviert Overpass vorab:
+# unter Last wird so eine Abfrage zuerst abgewiesen, auch wenn sie schnell
+# gewesen wäre. Abschnitte mit kurzem Timeout kommen eher durch, landen je
+# einzeln im Zwischenspeicher und laufen nacheinander — so bleibt der zweite
+# Slot der IP für Sperrungen und Tankstellen frei.
+SPERRUNGEN_PUNKTE_JE_ABSCHNITT = 50
+SPERRUNGEN_TIMEOUT_S = 20
+
+
+def abschnitte(punkte: list, je: int) -> list[list]:
+    """``punkte`` in Stücke zu höchstens ``je + 1`` Punkten, je einer Überlappung.
+
+    Die Überlappung schließt die Lücke zwischen zwei Abschnitten; was dort
+    liegt, steht in beiden Antworten und wird beim Zusammenführen einmal gezählt.
+    """
+    if len(punkte) <= je + 1:
+        return [punkte]
+    return [punkte[i:i + je + 1] for i in range(0, len(punkte) - 1, je)]
+
+
+def _ohne_doppelte(elemente: list[dict]) -> list[dict]:
+    gesehen: set[tuple] = set()
+    out = []
+    for el in elemente:
+        schluessel = (el.get("type"), el.get("id"))
+        if schluessel in gesehen:
+            continue
+        gesehen.add(schluessel)
+        out.append(el)
+    return out
+
+
 async def get_closures_along_route(
     coordinates: list[tuple[float, float]], corridor_m: int = 2000
 ) -> dict:
-    """Closures within ``corridor_m`` of a route given as [(lon, lat), ...] (GeoJSON order)."""
+    """Closures within ``corridor_m`` of a route given as [(lon, lat), ...] (GeoJSON order).
+
+    Scheitert ein Abschnitt, scheitert die Abfrage: eine halbe Liste sähe aus
+    wie „keine Sperrung" auf dem Rest der Strecke.
+    """
     latlon = [(lat, lon) for lon, lat in coordinates]
     sampled = _sample_route(latlon)
-    coord_str = ",".join(f"{lat:.5f},{lon:.5f}" for lat, lon in sampled)
-    return await _run_closures_query(_closures_query(f"around:{corridor_m},{coord_str}"))
+    elemente: list[dict] = []
+    for stueck in abschnitte(sampled, SPERRUNGEN_PUNKTE_JE_ABSCHNITT):
+        coord_str = ",".join(f"{lat:.5f},{lon:.5f}" for lat, lon in stueck)
+        query = _closures_query(f"around:{corridor_m},{coord_str}", SPERRUNGEN_TIMEOUT_S)
+        data = await _post_overpass(
+            query, timeout=SPERRUNGEN_TIMEOUT_S + 10.0, cache_s=CACHE_SPERRUNGEN_S
+        )
+        elemente.extend(data.get("elements", []))
+    return _to_geojson(_ohne_doppelte(elemente))
 
 
 async def bruecken_entlang(coordinates: list) -> list[dict]:
     """Brückenwege im schmalen Korridor um die Route ``[[lon, lat], …]``.
 
-    Die Abfrage baut ``services/bruecken.py``; hier wird nur geholt, über
-    dieselben Spiegel und mit demselben Statusvermerk wie die Sperrungen.
+    Die Abfragen baut ``services/bruecken.py`` (eine je Abschnitt); hier werden
+    sie nacheinander geholt und zusammengeführt. Scheitert ein Abschnitt,
+    scheitert die Suche — eine halbe Brückenliste sähe aus wie „keine Brücke".
     """
     from app.services import bruecken as bruecken_svc
 
-    data = await _post_overpass(
-        bruecken_svc.abfrage(coordinates), timeout=100.0, cache_s=CACHE_BRUECKEN_S
-    )
-    return data.get("elements", [])
+    elemente: list[dict] = []
+    for query in bruecken_svc.abfragen(coordinates):
+        data = await _post_overpass(
+            query, timeout=bruecken_svc.TIMEOUT_S + 10.0, cache_s=CACHE_BRUECKEN_S
+        )
+        elemente.extend(data.get("elements", []))
+    return _ohne_doppelte(elemente)
