@@ -1504,6 +1504,44 @@ Tests: `tests/test_org_module.py` (Regel ohne Datenbank, dann je Modul die
 Wirkung), `frontend/e2e/org-module.spec.ts`. Anwenderdoku:
 `wiki/Lizenz-und-Demo-Modus.md`, „Module je Organisation".
 
+### Kartengebiet je Organisation: der Graph bleibt, gesperrt wird je Org
+
+Der Graph umfasst die ganze geladene Region; **in welchen Ländern** eine
+Organisation planen darf, entscheidet der Superadmin (`services/kartengebiet.py`,
+Tabellen `organization_kartengebiete` und `kartengebiet_umrisse`, Migration `0078`,
+Portal: **Organisationen**, Spalte *Kartengebiet*). Länder sind die Kinder eines
+Kontinents im Geofabrik-Index ohne Zusammenfassungen wie `europe/dach` (erkannt an
+den ISO-Codes); freischaltbar ist, was zu ≥ 15 % in der Region liegt.
+
+- **Keine Zeile heißt Standard der Betriebsart**: `hosting` Deutschland, `selfhost`
+  die ganze Region, Demo immer die ganze Region. `laender` NULL in einer Zeile ist
+  ausdrücklich „ganze Region". Anders als bei den Modulen schreibt die Migration für
+  Bestandsorganisationen **nichts** — so entschieden: auch sie sind auf dem
+  Hosting-Server nach dem Update auf Deutschland beschränkt.
+- **Streng, Punkte und Strecke.** `kartengebiet_routes.durchsetzen` prüft in
+  `calculate_route` Start, Ziel und Wegpunkte (422 mit Namen) und gibt das Gebiet
+  weiter; `routing._payload` hängt es als `areas` ins Custom Model, ein Feature je
+  Polygon (MultiPolygon nimmt nicht jede GraphHopper-Fassung), und setzt außerhalb
+  aller `multiply_by: 0` (hebt nur an, verträgt sich mit LM). Gegen einen echten
+  GraphHopper ist das nur im Betrieb geprüft, nicht in der CI. Setzen
+  von Start/Ziel/Wegpunkt (`convoys._gebiet_pruefen`, auch über MCP) prüft ebenfalls,
+  aber **nicht streng**: ist das Gebiet nicht bestimmbar, lässt es durch, die
+  Berechnung antwortet dann 503. Wer einen weiteren Weg baut, der Punkte setzt oder
+  routet, zieht die Prüfung mit.
+- **Umrisse liegen in der Datenbank**, vereinfacht (`SPEICHER_TOLERANZ`). Geprüft
+  wird gegen das um `PRUEF_PUFFER` geweitete Gebiet, die Routingfläche ist um
+  `ROUTING_PUFFER` geweitet — größer, sonst bestünde ein Punkt die Prüfung und
+  GraphHopper fände ihn trotzdem außerhalb. Fehlt ein Umriss, wird er aus dem Index
+  nachgeladen (eigene Sitzung, der Aufrufer ist mitten in einer Anfrage).
+- **Nur die Planungskarte** maskiert das Gebiet (`loadPlanungsUmriss` in
+  `$lib/map/region.ts`); Tracking, Fahrer- und Share-Link bleiben beim Regionsumriss,
+  Positionen werden nie gesperrt. Kein Export (`NICHT_EXPORTIERT`, Entscheidung des
+  Betreibers wie die Module).
+
+Tests: `tests/test_kartengebiet.py` (Regel, Länderliste, Geometrie, Payload, dann durch
+die App), `frontend/e2e/kartengebiet.spec.ts`. Anwenderdoku:
+`wiki/Lizenz-und-Demo-Modus.md`, „Kartengebiet je Organisation".
+
 ### Passkeys: Domain, einmalige Challenge, kein TOTP danach
 
 Anmelden geht auch per WebAuthn. Die Regeln stehen in `app/services/passkey.py`,

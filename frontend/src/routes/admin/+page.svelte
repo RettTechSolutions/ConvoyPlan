@@ -13,7 +13,7 @@
     import TabLeiste from '$lib/components/TabLeiste.svelte';
     import { klappbar } from '$lib/klappbar/klappbar';
     import { getStreamTicket } from '$lib/api/client';
-    import { adminApi, mfaApi, leistellenApi, licenseApi, mcpAdminApi, orgPlanAdminApi, type AdminOrgPlanRow, orgModuleAdminApi, type OrgModul, type OrgModule, type OrgModulKatalog, type OrgPlanCatalogEntry, regionApi, type AdminUser, type AdminUserCreate, type AdminOrg, type Leitstelle, type LeistelleDetail, type ZusatzKanal, type LicenseStatus, type SmtpConfig, type SmtpConfigResponse, type ImapConfig, type ImapConfigResponse, type EmailSperre, type ApiKey, type ApiKeyCreated, type DemoSettings, type DemoStats, type DemoSessionInfo, type DemoLeadInfo, type DemoIpLock, type DemoIpAllowlistEntry, type RegionStatus, type RegionPhase, type McpStatus, type McpClient, type McpConnection, type McpOrgPolicy, feedbackAdminApi, type FeedbackReport, type FeedbackStats, type FeedbackStatus, type FeedbackSeverity, type FeedbackKind } from '$lib/api';
+    import { adminApi, mfaApi, leistellenApi, licenseApi, mcpAdminApi, orgPlanAdminApi, type AdminOrgPlanRow, orgModuleAdminApi, kartengebietAdminApi, type AdminKartengebietZeile, type KartengebietAuswahl, type OrgModul, type OrgModule, type OrgModulKatalog, type OrgPlanCatalogEntry, regionApi, type AdminUser, type AdminUserCreate, type AdminOrg, type Leitstelle, type LeistelleDetail, type ZusatzKanal, type LicenseStatus, type SmtpConfig, type SmtpConfigResponse, type ImapConfig, type ImapConfigResponse, type EmailSperre, type ApiKey, type ApiKeyCreated, type DemoSettings, type DemoStats, type DemoSessionInfo, type DemoLeadInfo, type DemoIpLock, type DemoIpAllowlistEntry, type RegionStatus, type RegionPhase, type McpStatus, type McpClient, type McpConnection, type McpOrgPolicy, feedbackAdminApi, type FeedbackReport, type FeedbackStats, type FeedbackStatus, type FeedbackSeverity, type FeedbackKind } from '$lib/api';
     import { brandingStore, applyBranding, normalizeBranding, BRANDING_DEFAULTS } from '$lib/stores/branding';
     import { brandingApi, type BrandingUpdate } from '$lib/api';
     import SuperadminLogin from '$lib/components/SuperadminLogin.svelte';
@@ -543,7 +543,73 @@
             [orgs, users] = await Promise.all([adminApi.listOrgs(), users.length ? Promise.resolve(users) : adminApi.listUsers()]);
         } catch { orgsError = 'Organisationen konnten nicht geladen werden'; }
         finally { orgsLoading = false; }
-        await loadModule();
+        await Promise.all([loadModule(), loadKartengebiete()]);
+    }
+
+    // ── Kartengebiet je Organisation ──
+    // Regeln: backend/app/services/kartengebiet.py. Außerhalb der freigegebenen
+    // Länder lehnt das Backend Wegpunkte ab, und die Route verlässt das Gebiet
+    // nicht. Die Auswahl (Länder der geladenen Region) holt das Backend aus dem
+    // Geofabrik-Index — erst beim Öffnen des Dialogs, nicht mit der Liste.
+    let kartengebiete = $state<Record<string, AdminKartengebietZeile>>({});
+    let gebietOrg = $state<AdminOrg | null>(null);
+    let gebietAuswahl = $state<KartengebietAuswahl | null>(null);
+    let gebietModus = $state<'standard' | 'alle' | 'laender'>('standard');
+    let gebietLaender = $state<string[]>([]);
+    let gebietLaedt = $state(false);
+    let gebietSpeichert = $state(false);
+    let gebietFehler = $state('');
+
+    async function loadKartengebiete() {
+        try {
+            const zeilen = await kartengebietAdminApi.list();
+            kartengebiete = Object.fromEntries(zeilen.map((z) => [z.organization_id, z]));
+        } catch (e: unknown) {
+            orgsError = e instanceof Error ? e.message : 'Kartengebiete konnten nicht geladen werden.';
+        }
+    }
+
+    function gebietText(z: AdminKartengebietZeile | undefined): string {
+        if (!z) return '–';
+        if (z.laender === null) return 'ganze Region';
+        const namen = z.laender.map((l) => l.name);
+        return namen.length > 3 ? `${namen.slice(0, 3).join(', ')} +${namen.length - 3}` : namen.join(', ');
+    }
+
+    async function gebietOeffnen(org: AdminOrg) {
+        gebietOrg = org;
+        gebietFehler = '';
+        const z = kartengebiete[org.id];
+        gebietModus = !z?.entschieden ? 'standard' : z.laender === null ? 'alle' : 'laender';
+        gebietLaender = z?.laender?.map((l) => l.pfad) ?? [];
+        if (gebietAuswahl) return;
+        gebietLaedt = true;
+        try {
+            gebietAuswahl = await kartengebietAdminApi.auswahl();
+        } catch (e: unknown) {
+            gebietFehler = e instanceof Error ? e.message : 'Länder der Region konnten nicht geladen werden.';
+        } finally {
+            gebietLaedt = false;
+        }
+    }
+
+    async function gebietSpeichern() {
+        if (!gebietOrg) return;
+        gebietSpeichert = true;
+        gebietFehler = '';
+        try {
+            const werte =
+                gebietModus === 'standard' ? { standard: true }
+                : gebietModus === 'alle' ? { laender: null }
+                : { laender: gebietLaender };
+            const zeile = await kartengebietAdminApi.set(gebietOrg.id, werte);
+            kartengebiete = { ...kartengebiete, [zeile.organization_id]: zeile };
+            gebietOrg = null;
+        } catch (e: unknown) {
+            gebietFehler = e instanceof Error ? e.message : 'Kartengebiet konnte nicht gespeichert werden.';
+        } finally {
+            gebietSpeichert = false;
+        }
     }
 
     // ── Module je Organisation ──
@@ -2490,6 +2556,7 @@
                             <th>Inhaber</th>
                             <th>Mitglieder</th>
                             <th title="Klick schaltet ein Modul für diese Organisation frei oder sperrt es">Module</th>
+                            <th title="Länder, in denen die Organisation planen darf">Kartengebiet</th>
                             <th></th>
                         </tr>
                     </thead>
@@ -2497,7 +2564,7 @@
                         {#each sortedOrgs as org, i}
                             {#if org.is_demo && (i === 0 || !sortedOrgs[i - 1].is_demo)}
                                 <tr class="group-divider-row">
-                                    <td colspan="6">▶ Demo-Sitzungen ({demoOrgCount}) — temporär, werden automatisch gelöscht</td>
+                                    <td colspan="7">▶ Demo-Sitzungen ({demoOrgCount}) — temporär, werden automatisch gelöscht</td>
                                 </tr>
                             {/if}
                             <tr class:demo-row={org.is_demo} use:kontextmenue={() => orgEintraege(org)}>
@@ -2521,6 +2588,20 @@
                                         {/each}
                                     {/if}
                                 </td>
+                                <td class="module-cell" data-testid="kartengebiet-{org.slug}">
+                                    {#if org.is_demo}
+                                        <span class="hint" title="Demo-Organisationen planen in der ganzen Region">ganze Region</span>
+                                    {:else}
+                                        <button
+                                            class="modul-chip an"
+                                            title="Kartengebiet ändern"
+                                            onclick={() => gebietOeffnen(org)}
+                                        >🗺 {gebietText(kartengebiete[org.id])}</button>
+                                        {#if kartengebiete[org.id] && !kartengebiete[org.id].entschieden}
+                                            <span class="hint" title="Keine Entscheidung — es gilt der Standard dieser Instanz">(Standard)</span>
+                                        {/if}
+                                    {/if}
+                                </td>
                                 <td class="actions-cell">
                                     <div>
                                         <button class="btn-small" onclick={() => openEditOrgModal(org)} title="Inhaber ändern">✎</button>
@@ -2531,7 +2612,7 @@
                             </tr>
                         {/each}
                         {#if orgs.length === 0}
-                            <tr><td colspan="6" class="hint" style="text-align:center">Keine Organisationen vorhanden.</td></tr>
+                            <tr><td colspan="7" class="hint" style="text-align:center">Keine Organisationen vorhanden.</td></tr>
                         {/if}
                     </tbody>
                 </table>
@@ -4963,6 +5044,67 @@
     </div>
 {/if}
 
+<!-- ── Kartengebiet einer Organisation ── -->
+{#if gebietOrg}
+    <div class="modal-backdrop" onclick={() => (gebietOrg = null)}>
+        <div class="modal" style="max-width:480px" role="dialog" aria-label="Kartengebiet" onclick={(e) => e.stopPropagation()}>
+            <div class="modal-header">
+                <h2>Kartengebiet — {gebietOrg.name}</h2>
+                <button onclick={() => (gebietOrg = null)}>✕</button>
+            </div>
+            <div class="modal-body">
+                {#if gebietFehler}
+                    <div class="error-bar" style="margin-bottom:.75rem">{gebietFehler} <button onclick={() => (gebietFehler = '')}>✕</button></div>
+                {/if}
+                <p class="hint" style="margin-top:0">
+                    Außerhalb der freigegebenen Länder lehnt die Instanz Start, Ziel und Wegpunkte ab, und
+                    die Route verlässt das Gebiet nicht — auch nicht für eine Abkürzung durchs Nachbarland.
+                    Live-Tracking ist davon nicht betroffen.
+                </p>
+                <div class="ls-form">
+                    <label class="radio-zeile">
+                        <input type="radio" bind:group={gebietModus} value="standard" />
+                        Standard dieser Instanz
+                        ({gebietAuswahl ? (gebietAuswahl.standard ? gebietAuswahl.standard.map((l) => l.name).join(', ') : 'ganze Region') : '…'})
+                    </label>
+                    <label class="radio-zeile">
+                        <input type="radio" bind:group={gebietModus} value="alle" />
+                        Ganze geladene Region
+                    </label>
+                    <label class="radio-zeile">
+                        <input type="radio" bind:group={gebietModus} value="laender" />
+                        Nur diese Länder:
+                    </label>
+                </div>
+                {#if gebietLaedt}
+                    <p class="hint">Lade Länder der Region…</p>
+                {:else if gebietAuswahl}
+                    <div class="gebiet-laender" class:aus={gebietModus !== 'laender'}>
+                        {#each gebietAuswahl.laender as land (land.pfad)}
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    value={land.pfad}
+                                    bind:group={gebietLaender}
+                                    disabled={gebietModus !== 'laender'}
+                                />
+                                {land.name}
+                            </label>
+                        {/each}
+                    </div>
+                {/if}
+            </div>
+            <div class="modal-footer">
+                <button onclick={() => (gebietOrg = null)}>Abbrechen</button>
+                <button class="btn-primary" onclick={gebietSpeichern}
+                    disabled={gebietSpeichert || (gebietModus === 'laender' && gebietLaender.length === 0)}>
+                    {gebietSpeichert ? 'Speichern…' : 'Speichern'}
+                </button>
+            </div>
+        </div>
+    </div>
+{/if}
+
 <!-- ── Edit Org Owner Modal ── -->
 {#if showEditOrgModal && editingOrg}
     <div class="modal-backdrop" onclick={() => (showEditOrgModal = false)}>
@@ -5339,6 +5481,10 @@
     .modul-chip { margin: .1rem .2rem .1rem 0; padding: .15rem .45rem; font-size: var(--text-xs); border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-muted); cursor: pointer; }
     .modul-chip.an { color: var(--text); border-color: var(--color-primary); }
     .modul-chip:disabled { opacity: .5; cursor: wait; }
+    .ls-form .radio-zeile { flex-direction: row; align-items: center; gap: .4rem; font-weight: 400; }
+    .gebiet-laender { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: .25rem .75rem; margin: .25rem 0 0 1.4rem; max-height: 16rem; overflow-y: auto; }
+    .gebiet-laender.aus { opacity: .5; }
+    .gebiet-laender label { display: flex; align-items: center; gap: .35rem; font-size: var(--text-sm); }
     .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid rgba(255,255,255,.3); border-top-color: white; border-radius: 50%; animation: spin .7s linear infinite; vertical-align: middle; margin-right: .3rem; }
     .update-terminal {
         margin-top: .75rem;

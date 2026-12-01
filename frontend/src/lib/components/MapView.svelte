@@ -23,7 +23,7 @@
 	import { konvoiAusschnitt } from '$lib/map/konvoiAusschnitt';
 	import { haltegrundText } from '$lib/route/haltegrund';
 	import type { Waypoint, VehiclePosition } from '$lib/api';
-	import type { Geometry, Feature, FeatureCollection } from 'geojson';
+	import type { Geometry, Feature, FeatureCollection, MultiPolygon } from 'geojson';
 	import { positionsZeile, type BlasenZeile } from '$lib/tracking/fahrzeugblase';
 
 	interface Props {
@@ -58,6 +58,8 @@
 		 * bleibt es beim Verhalten des Browsers.
 		 */
 		onKontextmenue?: (ort: KartenKontext) => void;
+		/** Umriss für die Maske statt der Region (Planung: Kartengebiet der Organisation). */
+		umrissLaden?: () => Promise<Feature<MultiPolygon>>;
 		/**
 		 * Route mit der Maus greifen und auf eine andere Straße ziehen, wie bei
 		 * Google Maps: *griff* ist die Stelle auf der Linie, *ziel* die, an der
@@ -90,6 +92,7 @@
 		onKontextmenue,
 		onRouteZiehen,
 		routeZiehenNachbarn,
+		umrissLaden,
 	}: Props = $props();
 
 	const DEFAULT_MARKER_COLOR = '#e74c3c';
@@ -202,7 +205,7 @@
 			// Umriss kommt vom Backend und folgt damit einem Regionswechsel im
 			// Admin-Panel (siehe $lib/map/region). Zuerst hinzugefügt, damit
 			// Route, Sperrungen und Marker darüber liegen.
-			addRegionMask(map, get(themeStore));
+			addRegionMask(map, get(themeStore), umrissLaden);
 			applyMapTheme(map, get(themeStore));
 
 			// Live-Verkehrslage (Flow) — zuunterst, damit Route und Sperrungen
