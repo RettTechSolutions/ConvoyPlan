@@ -101,3 +101,104 @@ test.describe('Demo-Einstieg ohne Anmeldung', () => {
 		expect(instanz.pfade).not.toContain('/admin');
 	});
 });
+
+/**
+ * Die Zusage: **eine Adresse, an die die Nachfrage-Mail nie ankäme, wird am
+ * Formular korrigiert — nicht Tage später als Bounce im Absenderpostfach.**
+ *
+ * Abgewiesen wird im Backend (`services/email_plausibel.py`). Hier geht es um
+ * das, was der Besucher davon hat: Er bleibt im Formular, sieht den Grund und
+ * bei einem vermuteten Tippfehler den Vorschlag — und kann ihn ausschlagen,
+ * denn `gnx.de` könnte echt sein.
+ */
+test.describe('Demo-Start mit unplausibler Adresse', () => {
+	type Aufruf = { email: string; email_bestaetigt?: boolean };
+
+	async function mitPruefung(page: Page): Promise<Aufruf[]> {
+		await ohneAnmeldung(page);
+		const aufrufe: Aufruf[] = [];
+		await page.route('**/api/auth/demo-session', async (route) => {
+			const body = route.request().postDataJSON() as Aufruf;
+			aufrufe.push(body);
+			if (body.email === 'max@gmial.com' || (body.email === 'max@gnx.de' && !body.email_bestaetigt)) {
+				const vorschlag = body.email === 'max@gmial.com' ? 'max@gmail.com' : 'max@gmx.de';
+				await route.fulfill({
+					status: 422,
+					json: {
+						detail: {
+							message: `Meintest du ${vorschlag}?`,
+							reason: 'email',
+							grund: 'tippfehler',
+							vorschlag,
+						},
+					},
+				});
+				return;
+			}
+			if (body.email === 'max@test.de') {
+				await route.fulfill({
+					status: 422,
+					json: {
+						detail: {
+							message: '„test.de“ ist eine Beispieldomain — dort kommt keine Mail an.',
+							reason: 'email',
+							grund: 'platzhalter',
+							vorschlag: null,
+						},
+					},
+				});
+				return;
+			}
+			// Angenommen: Danach wäre die Demo offen — das Ziel interessiert hier nicht.
+			await route.fulfill({ status: 503, json: { detail: 'angenommen' } });
+		});
+		await page.goto('/demo', { waitUntil: 'domcontentloaded' });
+		await expect(page.locator('#demo-email')).toBeVisible();
+		return aufrufe;
+	}
+
+	test('Tippfehler: Vorschlag übernehmen schickt die korrigierte Adresse', async ({ page }) => {
+		const aufrufe = await mitPruefung(page);
+
+		await page.fill('#demo-email', 'max@gmial.com');
+		await page.click('.submit-btn');
+
+		const hinweis = page.locator('#demo-email-fehler');
+		await expect(hinweis).toContainText('Meintest du max@gmail.com?');
+		// Im Formular geblieben, die Eingabe steht noch da.
+		await expect(page.locator('#demo-email')).toHaveValue('max@gmial.com');
+		await expect(page.locator('#demo-email')).toHaveAttribute('aria-invalid', 'true');
+
+		await hinweis.getByRole('button', { name: 'Ja, max@gmail.com' }).click();
+
+		await expect.poll(() => aufrufe.length).toBe(2);
+		expect(aufrufe[1].email).toBe('max@gmail.com');
+		expect(aufrufe[1].email_bestaetigt).toBeFalsy();
+	});
+
+	test('Tippfehler: „Nein, stimmt so“ schickt dieselbe Adresse mit Bestätigung', async ({ page }) => {
+		const aufrufe = await mitPruefung(page);
+
+		await page.fill('#demo-email', 'max@gnx.de');
+		await page.click('.submit-btn');
+		await page.getByRole('button', { name: 'Nein, stimmt so' }).click();
+
+		await expect.poll(() => aufrufe.length).toBe(2);
+		expect(aufrufe[1]).toMatchObject({ email: 'max@gnx.de', email_bestaetigt: true });
+		await expect(page.locator('.error')).toContainText('angenommen');
+	});
+
+	test('Platzhalter: Grund am Feld, kein Vorschlag, Tippen räumt den Hinweis weg', async ({ page }) => {
+		await mitPruefung(page);
+
+		await page.fill('#demo-email', 'max@test.de');
+		await page.click('.submit-btn');
+
+		const hinweis = page.locator('#demo-email-fehler');
+		await expect(hinweis).toContainText('Beispieldomain');
+		await expect(hinweis.getByRole('button')).toHaveCount(0);
+
+		await page.locator('#demo-email').pressSequentially('x');
+		await expect(hinweis).toHaveCount(0);
+	});
+});

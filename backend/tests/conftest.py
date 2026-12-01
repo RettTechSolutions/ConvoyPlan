@@ -82,6 +82,17 @@ def keine_link_vorschau():
 
 
 @pytest.fixture(autouse=True)
+def keine_adressen_pruefung():
+    """Keine DNS-Abfragen für E-Mail-Adressen — die Tests benutzen
+    `example.org` und laufen ohne Netz. Tests der Prüfung schalten sie wieder
+    an und stellen den Resolver."""
+    previous = settings.email_plausibility_check
+    settings.email_plausibility_check = False
+    yield
+    settings.email_plausibility_check = previous
+
+
+@pytest.fixture(autouse=True)
 def disable_update_check():
     """Disable the GitHub release update check so the /api/version endpoint
     never hits the network during tests."""

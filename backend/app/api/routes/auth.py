@@ -28,6 +28,7 @@ from app.schemas.user import (
 )
 from app.services import audit
 from app.services import demo as demo_svc
+from app.services import email_plausibel
 from app.services import geoip
 from app.services.crypto import decrypt_secret, encrypt_secret
 from app.services.email import build_login_url, send_password_email
@@ -788,6 +789,35 @@ class DemoSessionRequest(NameFieldsMixin):
     """
 
     email: NormalizedEmailStr
+    # Der Besucher hat den Tippfehler-Vorschlag gesehen und ausgeschlagen
+    # („stimmt so"). Übergeht nur die Vermutung, nicht die übrigen Prüfungen.
+    email_bestaetigt: bool = False
+
+
+async def _adresse_pruefen(data: DemoSessionRequest, request: Request, db: AsyncSession) -> None:
+    """Weist eine Adresse ab, an die die Nachfrage-Mail nie ankäme.
+
+    Vor jeder Sitzung und vor der IP-Karenzzeit: Ein Tippfehler soll den
+    Besucher nicht seine einzige Demo des Tages kosten. Die Antwort trägt
+    `reason: "email"`, damit die Seite im Formular bleibt statt auf die
+    Fehlerseite zu wechseln, und bei einem Tippfehler den Vorschlag.
+    """
+    befund = await email_plausibel.pruefen(data.email, bestaetigt=data.email_bestaetigt)
+    if befund.ok:
+        return
+    await audit.record(
+        db, "demo.session.rejected", request=request,
+        detail={"reason": "email", "grund": befund.grund},
+    )
+    raise HTTPException(
+        status_code=422,
+        detail={
+            "message": befund.meldung,
+            "reason": "email",
+            "grund": befund.grund,
+            "vorschlag": befund.vorschlag,
+        },
+    )
 
 
 class DemoSessionResponse(BaseModel):
@@ -861,6 +891,8 @@ async def create_demo_session(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Der Demo-Modus ist derzeit abgeschaltet. Bitte eine persönliche Vorführung anfragen.",
         )
+
+    await _adresse_pruefen(data, request, db)
 
     client_ip = audit.client_ip(request)
     cooldown_hours = await demo_svc.get_demo_ip_cooldown_hours(db)

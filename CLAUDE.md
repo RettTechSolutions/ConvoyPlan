@@ -1372,6 +1372,20 @@ Oberfläche nicht ansieht: der abgeschickte Aufruf enthält die Felder, die der
 Ausklapper „Was mitgeschickt wird" nennt — und kein Feld mehr. Anwenderdoku:
 `wiki/Meldungen.md`.
 
+### Demo-Adresse: geprüft, bevor die Nachfrage-Mail bouncet
+
+Die Nachfrage-Mail nach einer Demo ging an Adressen mit Tippfehlern, Platzhaltern und
+Domains ohne Mailserver; jede kam als Bounce ins Absenderpostfach. `services/email_plausibel.py`
+weist beim Demo-Start ab, was sicher nicht ankommt (Beispiel-/Wegwerfdomains, `noreply@`,
+kein MX und keine A/AAAA, Null-MX), **vor** der IP-Karenzzeit — ein Tippfehler kostet nicht
+die Demo des Tages. Ein vermuteter Tippfehler bei großen Anbietern ist nur eine Vermutung:
+die 422 (`reason: "email"`) trägt `vorschlag`, „Nein, stimmt so" schickt `email_bestaetigt`.
+Eine DNS-Störung lässt die Adresse durch. `send_due_demo_followups` prüft vor jedem Versand
+erneut (`zustellbar`, ohne Tippfehler-Vermutung) und legt Unzustellbares sofort still. Ob das
+Postfach existiert, prüft niemand — `RCPT TO` am fremden Server bringt einen auf Sperrlisten.
+In Tests aus (`conftest.py`, `EMAIL_PLAUSIBILITY_CHECK`). Tests: `tests/test_email_plausibel.py`,
+`frontend/e2e/demo-einstieg.spec.ts`.
+
 ### Lizenz: Schlüssel je Instanz, Plan je Organisation
 
 Verkauft wird Betrieb, Wartung und Support, nicht Funktionen — ein Schlüssel

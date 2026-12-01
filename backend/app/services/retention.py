@@ -24,6 +24,7 @@ from app.models.demo_lead import DemoLead
 from app.services import audit
 from app.services import demo as demo_svc
 from app.services import email as email_svc
+from app.services import email_plausibel
 
 logger = logging.getLogger(__name__)
 
@@ -274,6 +275,15 @@ async def send_due_demo_followups(db: AsyncSession, *, limit: int = 50) -> int:
 
     sent = 0
     for lead in leads:
+        # Was sicher nicht ankommt, gar nicht erst schicken: Jeder Versuch
+        # wäre ein Bounce im Absenderpostfach. Die Adresse ruht sofort statt
+        # nach drei Fehlversuchen — sie wird nicht besser.
+        befund = await email_plausibel.zustellbar(lead.email)
+        if not befund.ok:
+            lead.followup_attempts = demo_svc.MAX_FOLLOWUP_ATTEMPTS
+            lead.followup_error = f"nicht zustellbar: {befund.grund}"
+            logger.info("Demo-Nachfrage an %s übersprungen: %s", lead.email, befund.grund)
+            continue
         try:
             await email_svc.send_demo_followup_email(
                 db,

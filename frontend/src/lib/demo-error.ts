@@ -8,6 +8,14 @@ export interface DemoFailure {
 	message: string;
 	/** Zeitpunkt, ab dem wieder eine Demo möglich ist (nur bei der IP-Karenzzeit). */
 	retryAt: Date | null;
+	/**
+	 * Die Adresse wurde abgewiesen (Platzhalter, Wegwerfadresse, kein
+	 * Mailserver, vermuteter Tippfehler). Das ist korrigierbar — die Seite
+	 * bleibt deshalb im Formular, statt auf die Absage zu wechseln.
+	 */
+	email: boolean;
+	/** Vollständige Adresse mit korrigierter Domain, nur beim Tippfehler. */
+	vorschlag: string | null;
 }
 
 /**
@@ -33,9 +41,12 @@ export function demoFailureReason(err: unknown): string {
 export function demoFailure(err: unknown): DemoFailure {
 	const raw = err instanceof ApiError ? err.data?.retry_at : null;
 	const parsed = typeof raw === 'string' ? new Date(raw) : null;
+	const data = err instanceof ApiError ? err.data : null;
 	return {
 		message: demoFailureReason(err),
 		retryAt: parsed && !Number.isNaN(parsed.getTime()) ? parsed : null,
+		email: data?.reason === 'email',
+		vorschlag: typeof data?.vorschlag === 'string' ? data.vorschlag : null,
 	};
 }
 

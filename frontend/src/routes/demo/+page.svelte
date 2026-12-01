@@ -15,6 +15,11 @@
     let email = $state('');
     let firstName = $state('');
     let lastName = $state('');
+    // Abgewiesene Adresse: Hinweis am Feld, bei einem vermuteten Tippfehler mit
+    // Vorschlag. Die Nachfrage-Mail ging sonst an `gmial.com` und kam als
+    // Bounce zurück, ohne dass der Besucher je davon erfuhr.
+    let emailFehler = $state('');
+    let vorschlag = $state<string | null>(null);
 
     onMount(async () => {
         try {
@@ -32,20 +37,39 @@
         }
     });
 
-    async function start(event: SubmitEvent) {
+    function start(event: SubmitEvent) {
         event.preventDefault();
+        void anlegen(false);
+    }
+
+    function vorschlagUebernehmen() {
+        if (!vorschlag) return;
+        email = vorschlag;
+        void anlegen(false);
+    }
+
+    async function anlegen(bestaetigt: boolean) {
+        emailFehler = '';
+        vorschlag = null;
         phase = 'starting';
         try {
             const result = await authApi.createDemoSession({
                 email: email.trim(),
                 first_name: firstName.trim() || undefined,
                 last_name: lastName.trim() || undefined,
+                email_bestaetigt: bestaetigt || undefined,
             });
             // Die Demo-Sitzung liegt bereits als HttpOnly-Cookie vor; der
             // Org-Wächter im Ziel-Layout liest sie über /api/auth/me.
             goto(`/o/${result.org_slug}/plan${result.resumed ? '?resumed=1' : ''}`, { replaceState: true });
         } catch (err) {
             const failure = demoFailure(err);
+            if (failure.email) {
+                emailFehler = failure.message;
+                vorschlag = failure.vorschlag;
+                phase = 'form';
+                return;
+            }
             error = failure.message;
             retryAt = failure.retryAt;
             phase = 'error';
@@ -90,7 +114,25 @@
                     required
                     autocomplete="email"
                     placeholder="name@organisation.de"
+                    aria-invalid={emailFehler ? 'true' : undefined}
+                    aria-describedby={emailFehler ? 'demo-email-fehler' : undefined}
+                    oninput={() => { emailFehler = ''; vorschlag = null; }}
                 />
+                {#if emailFehler}
+                    <div id="demo-email-fehler" class="email-fehler" role="alert">
+                        <p>{emailFehler}</p>
+                        {#if vorschlag}
+                            <div class="vorschlag-knoepfe">
+                                <button type="button" class="vorschlag-ja" onclick={vorschlagUebernehmen}>
+                                    Ja, {vorschlag}
+                                </button>
+                                <button type="button" class="vorschlag-nein" onclick={() => anlegen(true)}>
+                                    Nein, stimmt so
+                                </button>
+                            </div>
+                        {/if}
+                    </div>
+                {/if}
 
                 <div class="name-row">
                     <div>
@@ -187,6 +229,37 @@
     input:focus {
         outline: none;
         border-color: var(--color-primary);
+    }
+    input[aria-invalid='true'] { border-color: var(--color-primary); }
+    .email-fehler {
+        margin: -.5rem 0 .85rem;
+        font-size: var(--text-sm);
+        color: var(--color-primary);
+    }
+    .email-fehler p { margin: 0; }
+    .vorschlag-knoepfe {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .5rem;
+        margin-top: .5rem;
+    }
+    .vorschlag-knoepfe button {
+        padding: .4rem .7rem;
+        border-radius: 6px;
+        font-size: var(--text-sm);
+        cursor: pointer;
+        overflow-wrap: anywhere;
+    }
+    .vorschlag-ja {
+        border: 1px solid var(--color-primary);
+        background: var(--color-primary);
+        color: #fff;
+        font-weight: 600;
+    }
+    .vorschlag-nein {
+        border: 1px solid var(--border);
+        background: transparent;
+        color: var(--text-2);
     }
     .name-row {
         display: flex;

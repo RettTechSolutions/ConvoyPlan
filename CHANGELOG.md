@@ -27,6 +27,7 @@ ursprünglichen SemVer-Nummern.
 
 ### Fixed
 
+- **Weniger Bounces durch die Demo-Nachfrage.** Beim Demo-Start werden Beispiel- und Wegwerfdomains, `noreply@…` und Domains ohne Mailserver (DNS: MX bzw. A/AAAA, Null-MX) abgewiesen; bei Tippfehlern großer Anbieter (`gmial.com`, `gmx.dee`) fragt das Formular „Meintest du …?" und lässt sich mit „Nein, stimmt so" übergehen. Vor dem Versand der Nachfrage wird erneut geprüft — sicher unzustellbare Kontakte ruhen sofort. Abschaltbar mit `EMAIL_PLAUSIBILITY_CHECK=false`.
 - **Geleerte Marschbefehl-Felder werden gelöscht.** Das Formular schickte ein geleertes Feld als `null`, das Backend verwarf es, und der alte Text blieb stehen.
 
 
