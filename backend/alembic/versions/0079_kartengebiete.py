@@ -10,16 +10,16 @@ Betreiber weitere Länder freischaltet.
 ``kartengebiet_umrisse`` bleibt leer; gefüllt wird beim ersten Bedarf aus dem
 Geofabrik-Index.
 
-Revision ID: 0078
-Revises: 0077
+Revision ID: 0079
+Revises: 0078
 Create Date: 2026-12-01
 """
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0078"
-down_revision = "0077"
+revision = "0079"
+down_revision = "0078"
 branch_labels = None
 depends_on = None
 

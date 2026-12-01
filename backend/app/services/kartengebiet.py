@@ -7,7 +7,7 @@ nicht jede Organisation mitbucht. Der Superadmin schaltet deshalb Länder frei.
 
 **Keine Zeile heißt Standard der Betriebsart** (``standard``): auf dem
 Hosting-Server Deutschland, selbst gehostet die ganze Region — wie bei den
-Modulen (``org_module.py``), mit einem Unterschied: Die Migration (``0078``)
+Modulen (``org_module.py``), mit einem Unterschied: Die Migration (``0079``)
 schreibt für Bestandsorganisationen **nichts**. So entschieden: Auch wer schon
 auf dem Hosting-Server plant, ist nach dem Update auf Deutschland beschränkt.
 Demo-Organisationen haben die ganze Region, sie sind zum Zeigen da.

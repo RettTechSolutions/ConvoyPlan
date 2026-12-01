@@ -3,12 +3,18 @@
 An organization sees global Leitstellen (approved / superadmin-managed) plus its
 own. Org admins can create org-local Leitstellen, edit/delete their own, and
 submit them as proposals to become global (reviewed by the superadmin).
+
+Globale Leitstellen kann eine Organisation für sich **anpassen**
+(`POST /{id}/anpassen`): Die Anpassung verdeckt die globale nur für sie und
+lässt sich als Änderungsvorschlag einreichen. Löschen der Anpassung heißt
+„zurück zum zentralen Stand". Regeln: app/services/leitstellen_anpassung.py.
 """
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from geoalchemy2.shape import from_shape
-from sqlalchemy import or_, select
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import OrgCtx, get_org_context
@@ -16,13 +22,14 @@ from app.api.guards import ROLE_ORDER
 from app.database import get_db
 from app.models.leitstelle import Leitstelle
 from app.schemas.leitstelle import (
-    LeistelleCreate, LeistelleUpdate,
+    LeistelleAnpassen, LeistelleCreate, LeistelleUpdate,
     LeistelleResponse, LeistelleDetailResponse,
 )
 from app.api.routes.leitstellen import (
-    to_response, to_detail_response, responses_for,
+    response_for, detail_for, responses_for,
     geojson_feature_collection, org_name_map, _apply_update, _read_boundary_file,
 )
+from app.services import leitstellen_anpassung as anpassung
 
 router = APIRouter(prefix="/org/leitstellen", tags=["leitstellen"])
 
@@ -33,8 +40,8 @@ def _require_admin(role: str) -> None:
 
 
 def _visible_filter(org_id: uuid.UUID):
-    # Global (approved) Leitstellen plus this org's own.
-    return or_(Leitstelle.status == "global", Leitstelle.org_id == org_id)
+    # Globale (ohne die selbst angepassten) plus die eigenen.
+    return anpassung.sichtbar(org_id)
 
 
 async def _get_visible(db: AsyncSession, leitstelle_id: uuid.UUID, org_id: uuid.UUID) -> Leitstelle:
@@ -86,8 +93,7 @@ async def get_leitstelle(
 ):
     _, org, _role = ctx
     ls = await _get_visible(db, leitstelle_id, org.id)
-    names = await org_name_map(db, {ls.org_id, ls.proposed_by_org_id})
-    return to_detail_response(ls, names)
+    return await detail_for(db, ls)
 
 
 @router.post("/", response_model=LeistelleResponse, status_code=201)
@@ -109,7 +115,7 @@ async def create_leitstelle(
     db.add(ls)
     await db.commit()
     await db.refresh(ls)
-    return to_response(ls, {org.id: org.name})
+    return await response_for(db, ls)
 
 
 @router.put("/{leitstelle_id}", response_model=LeistelleResponse)
@@ -126,7 +132,7 @@ async def update_leitstelle(
     _apply_update(ls, data)
     await db.commit()
     await db.refresh(ls)
-    return to_response(ls, {org.id: org.name})
+    return await response_for(db, ls)
 
 
 @router.delete("/{leitstelle_id}", status_code=204)
@@ -156,12 +162,67 @@ async def submit_leitstelle(
     _ensure_owned(ls, org.id)
     if ls.status not in ("local", "rejected"):
         raise HTTPException(status_code=409, detail="Leitstelle wurde bereits eingereicht")
-    ls.status = "pending"
-    ls.proposed_by_org_id = org.id
-    ls.review_note = None
+    _einreichen(ls, org.id)
     await db.commit()
     await db.refresh(ls)
-    return to_response(ls, {org.id: org.name})
+    return await response_for(db, ls)
+
+
+def _einreichen(ls: Leitstelle, org_id: uuid.UUID) -> None:
+    ls.status = "pending"
+    ls.proposed_by_org_id = org_id
+    ls.review_note = None
+
+
+@router.post("/{leitstelle_id}/anpassen", response_model=LeistelleResponse, status_code=201)
+async def anpassen(
+    leitstelle_id: uuid.UUID,
+    data: LeistelleAnpassen,
+    ctx: OrgCtx = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+):
+    """Eine globale Leitstelle für die eigene Organisation anpassen.
+
+    Legt eine org-eigene Fassung an, die die globale für diese Organisation
+    verdeckt, übernimmt die mitgeschickten Änderungen und reicht sie mit
+    `einreichen` gleich als Änderungsvorschlag ein. Gibt es schon eine
+    Anpassung, ist das ein 409 — bearbeitet wird dann sie.
+    """
+    _, org, role = ctx
+    _require_admin(role)
+    basis = await _get_visible(db, leitstelle_id, org.id)
+    if basis.status != "global":
+        raise HTTPException(status_code=409, detail="Nur globale Leitstellen lassen sich anpassen")
+    ls = anpassung.kopie(basis, org.id)
+    _apply_update(ls, data)
+    if data.einreichen:
+        _einreichen(ls, org.id)
+    db.add(ls)
+    try:
+        await db.commit()
+    except IntegrityError:
+        # Zwei gleichzeitige Klicks — die Sichtbarkeitsprüfung oben ließ beide durch.
+        await db.rollback()
+        raise HTTPException(status_code=409, detail="Diese Leitstelle wurde bereits angepasst")
+    await db.refresh(ls)
+    return await response_for(db, ls)
+
+
+@router.delete("/{leitstelle_id}/boundary", response_model=LeistelleDetailResponse)
+async def remove_boundary(
+    leitstelle_id: uuid.UUID,
+    ctx: OrgCtx = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+):
+    """Zuständigkeitsgebiet der eigenen Leitstelle (oder Anpassung) entfernen."""
+    _, org, role = ctx
+    _require_admin(role)
+    ls = await _get_visible(db, leitstelle_id, org.id)
+    _ensure_owned(ls, org.id)
+    anpassung.gebiet_entfernen(ls)
+    await db.commit()
+    await db.refresh(ls)
+    return await detail_for(db, ls)
 
 
 @router.post("/{leitstelle_id}/boundary", response_model=LeistelleDetailResponse)
@@ -177,6 +238,7 @@ async def import_boundary(
     _ensure_owned(ls, org.id)
     poly = await _read_boundary_file(file)
     ls.geometry = from_shape(poly, srid=4326)
+    anpassung.geaendert(ls)
     await db.commit()
     await db.refresh(ls)
-    return to_detail_response(ls, {org.id: org.name})
+    return await detail_for(db, ls)
