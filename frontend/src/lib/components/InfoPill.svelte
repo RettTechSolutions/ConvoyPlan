@@ -6,9 +6,16 @@
     startPoint?: { lat: number; lon: number } | null;
     closuresCount?: number;
     onShowClosures?: () => void;
+    /**
+     * „Aktive Nutzer" zeigen. In der Demo aus: Jede Demo-Sitzung hat ihre
+     * eigene Organisation mit genau einem Nutzer — die Zahl wäre immer 1 und
+     * sagt dem Interessenten nichts. Ausgeblendet wird auch nicht gezählt
+     * (keine SSE-Verbindung).
+     */
+    zeigeNutzer?: boolean;
   }
 
-  let { startPoint = null, closuresCount = 0, onShowClosures }: Props = $props();
+  let { startPoint = null, closuresCount = 0, onShowClosures, zeigeNutzer = true }: Props = $props();
 
   let status = $state<StatusResponse | null>(null);
   let weather = $state<WeatherResponse | null>(null);
@@ -66,7 +73,7 @@
   onMount(() => {
     fetchStatus();
     pollInterval = setInterval(fetchStatus, 30_000);
-    connectSSE();
+    if (zeigeNutzer) connectSSE();
   });
 
   onDestroy(() => {
@@ -132,8 +139,10 @@
       <span class="dot {svcColor(status?.autobahn_api?.status)}" title="Autobahn-API"></span>
     </span>
 
-    <span class="pill-sep">·</span>
-    <span class="pill-users" title="Gerade online in eurer Organisation">👥 {onlineCount}</span>
+    {#if zeigeNutzer}
+      <span class="pill-sep">·</span>
+      <span class="pill-users" title="Gerade online in eurer Organisation">👥 {onlineCount}</span>
+    {/if}
 
     {#if closuresCount > 0}
       <span class="pill-sep">·</span>
@@ -234,6 +243,7 @@
             {/if}
           </div>
 
+          {#if zeigeNutzer}
           <div class="users-block">
             <div class="col-label">Aktive Nutzer</div>
             <div class="users-count">
@@ -242,6 +252,7 @@
               <span class="users-label">in eurer Organisation online</span>
             </div>
           </div>
+          {/if}
         </div>
       </div>
 

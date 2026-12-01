@@ -19,6 +19,7 @@
 	import { routeHinweise } from '$lib/route/hinweise';
 	import HaltVermerk from '$lib/components/HaltVermerk.svelte';
 	import RegionCard from '$lib/components/RegionCard.svelte';
+	import InfoPill from '$lib/components/InfoPill.svelte';
 	import type { BrueckenPruefung, DurchfahrtshoeheEntry, FuelAnalysis, GewichtsgrenzeEntry } from '$lib/api';
 	import { feedbackStore } from '$lib/stores/feedback';
 	import Kontextmenue from '$lib/kontextmenue/Kontextmenue.svelte';
@@ -192,6 +193,9 @@
 			<li data-testid="kontrollpunkt">KP 2 – Kirchheimer Dreieck <HaltVermerk eintraege={undefined} haltMin={0} /></li>
 		</ul>
 	</div>
+{:else if welche === 'infopill'}
+	<!-- Systemstatus der Planung; `&demo=1` wie in einer Demo-Organisation. -->
+	<InfoPill zeigeNutzer={new URLSearchParams(location.search).get('demo') !== '1'} />
 {:else if welche === 'region'}
 	<div class="admin-flaeche"><RegionCard /></div>
 {:else if welche === 'konvoi'}
