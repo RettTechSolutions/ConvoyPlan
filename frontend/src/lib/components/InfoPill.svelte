@@ -133,7 +133,7 @@
     </span>
 
     <span class="pill-sep">·</span>
-    <span class="pill-users">👥 {onlineCount}</span>
+    <span class="pill-users" title="Gerade online in eurer Organisation">👥 {onlineCount}</span>
 
     {#if closuresCount > 0}
       <span class="pill-sep">·</span>
@@ -239,7 +239,7 @@
             <div class="users-count">
               <span class="users-ico">👥</span>
               <span class="users-num">{onlineCount}</span>
-              <span class="users-label">gerade online</span>
+              <span class="users-label">in eurer Organisation online</span>
             </div>
           </div>
         </div>

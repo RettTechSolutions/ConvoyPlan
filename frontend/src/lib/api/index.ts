@@ -625,6 +625,8 @@ export const statusApi = {
 // Passes a short-lived stream ticket as a query param (EventSource cannot set
 // headers) so the backend can dedupe by user — reloads/extra tabs don't inflate
 // the count — without exposing the long-lived access token in the URL.
+// Gezählt wird nur die Organisation aus dem Ticket; ohne Ticket antwortet das
+// Backend 401 (keine instanzweite Zahl mehr).
 export const usersApi = {
 	onlineStream: async (): Promise<EventSource> => {
 		const ticket = await getStreamTicket();

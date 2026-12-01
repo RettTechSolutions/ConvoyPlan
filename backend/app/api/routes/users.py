@@ -1,64 +1,72 @@
+"""„Gerade online" in der Planungsansicht — je Organisation.
+
+Gezählt wird, wer eine offene SSE-Verbindung hält, und zwar nur innerhalb der
+Organisation aus dem Stream-Ticket. Bis 2026-12 war die Zahl instanzweit: auf
+dem Hosting-Server sah jede Organisation, wie viele Leute *anderer*
+Organisationen gerade planen, und anonyme Verbindungen zählten mit. Beides ist
+eine Auskunft über fremde Mandanten und gehört nicht in die Planungsansicht.
+
+Deshalb: ohne gültiges Ticket mit ``org_id`` keine Verbindung (401), Zählung
+und Benachrichtigung je ``org_id``.
+"""
+
 import asyncio
 import json
 import uuid
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 
 from app.api.deps import decode_stream_token
 
 router = APIRouter(prefix="/users", tags=["users"])
 
-# Identity (user id) -> set of that user's active SSE connection queues.
-# A user counts as "online" while they hold at least one open connection, so
-# extra tabs or page reloads collapse onto the same identity instead of
-# inflating the count.
-_connections: dict[str, set[asyncio.Queue]] = {}
-# Every connection's queue, used purely to fan out count updates.
-_listeners: set[asyncio.Queue] = set()
+# Organisation -> Benutzer -> offene Verbindungen dieses Benutzers. Ein Benutzer
+# zählt, solange er mindestens eine Verbindung hält; weitere Tabs oder ein
+# Neuladen fallen auf dieselbe Identität zusammen.
+_connections: dict[uuid.UUID, dict[uuid.UUID, set[asyncio.Queue]]] = {}
 
 
-def _identity(token: str | None) -> str:
-    """Resolve a stable identity for a connection.
-
-    Authenticated users are keyed by their user id, so multiple tabs and page
-    reloads collapse to a single online user. Connections without a valid token
-    fall back to a random per-connection id."""
-    if token:
-        try:
-            td = decode_stream_token(token)
-            return f"user:{td.user_id}"
-        except HTTPException:
-            # Invalid/expired/mfa_pending token: treat this connection as anonymous.
-            pass
-    return f"anon:{uuid.uuid4()}"
+def _org_and_user(token: str | None) -> tuple[uuid.UUID, uuid.UUID]:
+    unauthorized = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Not authenticated",
+    )
+    if not token:
+        raise unauthorized
+    td = decode_stream_token(token)  # wirft selbst 401
+    if td.org_id is None:
+        # Superadmin im Admin-Portal o. Ä.: keine Organisation, keine Zahl.
+        raise unauthorized
+    return td.org_id, td.user_id
 
 
-def _online_count() -> int:
-    return len(_connections)
+def online_count(org_id: uuid.UUID) -> int:
+    return len(_connections.get(org_id, {}))
 
 
-async def _broadcast() -> None:
-    msg = f"data: {json.dumps({'count': _online_count()})}\n\n"
-    for q in list(_listeners):
-        await q.put(msg)
+async def _broadcast(org_id: uuid.UUID) -> None:
+    msg = f"data: {json.dumps({'count': online_count(org_id)})}\n\n"
+    for queues in list(_connections.get(org_id, {}).values()):
+        for q in list(queues):
+            await q.put(msg)
 
 
 @router.get("/online")
 async def online_users(token: str | None = Query(default=None)) -> StreamingResponse:
-    identity = _identity(token)
+    org_id, user_id = _org_and_user(token)
     queue: asyncio.Queue = asyncio.Queue()
-    _listeners.add(queue)
-    conns = _connections.setdefault(identity, set())
+    org_conns = _connections.setdefault(org_id, {})
+    conns = org_conns.setdefault(user_id, set())
     is_newly_online = not conns
     conns.add(queue)
-    # Only a user coming online (not a reconnecting one) changes the count.
+    # Nur ein neu hinzukommender Benutzer ändert die Zahl, kein Reconnect.
     if is_newly_online:
-        await _broadcast()
+        await _broadcast(org_id)
 
     async def stream():
         try:
-            yield f"data: {json.dumps({'count': _online_count()})}\n\n"
+            yield f"data: {json.dumps({'count': online_count(org_id)})}\n\n"
             while True:
                 try:
                     msg = await asyncio.wait_for(queue.get(), timeout=30.0)
@@ -68,14 +76,16 @@ async def online_users(token: str | None = Query(default=None)) -> StreamingResp
         except (GeneratorExit, asyncio.CancelledError):
             pass
         finally:
-            _listeners.discard(queue)
-            remaining = _connections.get(identity)
+            org = _connections.get(org_id)
+            remaining = org.get(user_id) if org is not None else None
             if remaining is not None:
                 remaining.discard(queue)
-                # User is fully offline only once their last connection closes.
+                # Offline erst, wenn die letzte Verbindung zu ist.
                 if not remaining:
-                    del _connections[identity]
-                    await _broadcast()
+                    del org[user_id]
+                    if not org:
+                        del _connections[org_id]
+                    await _broadcast(org_id)
 
     return StreamingResponse(
         stream(),
