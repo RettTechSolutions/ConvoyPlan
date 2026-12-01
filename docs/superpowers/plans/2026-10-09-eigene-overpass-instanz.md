@@ -1,5 +1,8 @@
 # Eigene Overpass-Instanz — optionaler Dienst neben GraphHopper
 
+Stand: Plan, nicht umgesetzt. Entworfen 2026-10-09, auf den Stand vom 2026-12-01
+gebracht (Abschnitt 0). Bezug: `services/overpass.py`, Regionswechsel, Betriebsart.
+
 Anlass: Die Brückensuche meldete „OpenStreetMap-Dienst nicht erreichbar"
 (RettTechSolutions/ConvoyPlan#608). Ein Teil davon war hausgemacht: drei
 gleichzeitige Abfragen gegen zwei Slots je IP. Behoben ist das mit #608. Übrig
@@ -23,6 +26,38 @@ machen kann und in welcher Reihenfolge gebaut wird.
 
 ---
 
+## 0. Was sich seit Oktober geändert hat
+
+Drei Änderungen am Overpass-Zugriff (Dezember 2026) verschieben, was die eigene
+Instanz leisten muss, und bauen zwei neue Fallen ein:
+
+| Änderung | Wirkung auf diesen Plan |
+|---|---|
+| **Status `busy`** (#792): 429/503/504 heißt „ausgelastet", nicht „ausgefallen"; `detail` nennt den Grund; die Probe fragt die Spiegel wie die Abfragen | Abschnitt 6/8: Die Anzeige muss zusätzlich sagen, *welcher* Server geantwortet hat. `detail` ist der Ort dafür. |
+| **Zwischenspeicher** (#795): Antworten je Abfrage im Speicher, Sperrungen 15 min, Tankstellen 6 h, Brücken 24 h; gleiche laufende Abfragen gebündelt | **Neue Falle**, Abschnitt 6: Eine leere Antwort einer eigenen Instanz mit falscher Region landet sonst 24 h im Speicher. |
+| **Abschnitte mit kurzem Timeout** (#796): lange Routen als Folge kleiner Abfragen, **nacheinander**, damit der zweite Slot frei bleibt | Abschnitt 6: Die Reihenfolge-Regel gilt der öffentlichen Instanz. Gegen die eigene dürfen Abschnitte parallel laufen. |
+
+Der Zwischenspeicher nimmt der öffentlichen Instanz den größten Teil der
+*wiederholten* Last ab. An den drei Gründen oben ändert er nichts: Ersatz gibt es
+weiterhin nicht, die Route geht weiterhin hinaus, und *verschiedene* Routen
+mehrerer Organisationen teilen sich weiterhin zwei Slots. Der Plan bleibt deshalb
+nötig, auf dem Hosting-Server mehr als bei einer einzelnen Selbsthoster-Instanz.
+
+Außerdem:
+
+- **Sechs Images, nicht fünf.** `medien` ist dazugekommen (Videos der
+  Aktionsseite). `overpass` wäre das **siebte**. CLAUDE.md nennt für ein siebtes
+  Image die Stellen `kontexte` und `caches-images` in `ci.yml` zusätzlich zu den
+  Stellen aus Abschnitt 9.
+- **Geofabrik-Pfade** (November 2026): Jede Region liegt in einem eigenen
+  Verzeichnis (`europe/germany/berlin/berlin-latest.osm.pbf`). Wo die
+  Replikations-Diffs (`-updates/`) jetzt liegen, ist **nicht geprüft**. Das
+  gehört in den Spike (Abschnitt 11, Schritt 1). Der Regionspfad bleibt gleich;
+  die Adresse wird gebildet wie in `geofabrik.pbf_url`, nicht nachgebaut.
+- **Spiegel**: In `services/overpass.py` steht seit Oktober nur noch
+  `overpass-api.de` als Vorgabe. An der Lage hat sich nichts gebessert.
+
+
 ## 1. Ausgangslage
 
 | Was | Wo | Bedeutung hier |
@@ -30,8 +65,8 @@ machen kann und in welcher Reihenfolge gebaut wird.
 | PBF der Region | Volume `osm_data`, Datei aus `/data/osm/.region` | liegt schon da, wird **nicht** ein zweites Mal geladen |
 | Regionswechsel | `switch-region.sh`, Staging unter `/data/graph/.staging` | Vorbild für den Neuaufbau ohne Ausfall |
 | Vollständigkeit | `edges` bei GraphHopper, **nicht** der Fingerprint | dieselbe Lehre wie am 2026-09-19 |
-| Overpass im Backend | `services/overpass.py`, `OVERPASS_URLS` (#608) | nur die Liste ändert sich |
-| Images | fünf, je an fünf Stellen verdrahtet | ein sechstes heißt: alle fünf Stellen |
+| Overpass im Backend | `services/overpass.py`, `OVERPASS_URLS` (#608), Zwischenspeicher (#795), Abschnitte (#796) | Liste, Slots und Speicher werden je Server |
+| Images | sechs (mit `medien`), je an mehreren Stellen verdrahtet | ein siebtes heißt: alle Stellen, siehe Abschnitt 9 |
 
 Compose kennt **keine Profile**, und das ist Absicht
 (`docs/superpowers/specs/2026-09-20-zwei-hosts-design.md`, Abschnitt 3):
@@ -146,6 +181,29 @@ zeigt das Admin-Portal (Abschnitt 8).
 - **Slots je Server**, nicht global: die Semaphore aus #608 gilt der
   öffentlichen Instanz. Die eigene verträgt mehr (`OVERPASS_RATE_LIMIT` im
   Image). Also ein Slot-Zähler je Host, Anzahl aus einer Tabelle mit Vorgabe 2.
+  Heute sitzen Semaphore (`_SLOTS`) und Spiegel-Schleife zusammen in `_abrufen`.
+  Die Semaphore muss deshalb **in** die Schleife, je URL, nicht darum herum.
+- **Abschnitte parallel nur gegen die eigene Instanz.** `bruecken_entlang` und
+  `get_closures_along_route` arbeiten ihre Abschnitte nacheinander ab (#796),
+  damit der zweite öffentliche Slot frei bleibt. Gegen die eigene Instanz ist das
+  nur langsam: dort dürfen sie bis zur Slot-Zahl des Hosts gleichzeitig laufen.
+  Wer das umstellt, hält die Regel „scheitert einer, scheitert alles" bei.
+- **Der Zwischenspeicher darf keine Antwort einer unpassenden Instanz
+  aufbewahren.** Das ist die neue Falle aus Abschnitt 0. Antwortet die eigene
+  Instanz mit der *alten* Region (Wechsel läuft, Import noch nicht fertig), ist
+  die Antwort leer und sieht aus wie „keine Brücke". Landet sie im Speicher,
+  steht sie dort 24 h, auch nachdem die neue Region längst importiert ist. Zwei
+  Regeln:
+  1. Was die Regionsprüfung unten nicht besteht, wird gar nicht erst gefragt.
+     Es geht zur nächsten URL oder es kommt `503` (siehe oben).
+  2. Der Schlüssel des Speichers bekommt den Stand der Quelle dazu: Region und
+     `osm3s.timestamp_osm_base` der eigenen Instanz (aus `status.json`), bei der
+     öffentlichen eine feste Kennung. Ein Regionswechsel oder ein neuer
+     Import-Stand macht damit alle alten Einträge unerreichbar, ohne dass jemand
+     den Speicher leeren muss. Sie fallen nach ihrer Frist oder per LRU heraus.
+- **Der Status vermerkt, wer geantwortet hat.** `_vermerken` setzt heute nur
+  `status`, `latency_ms`, `detail`. Dazu kommt `quelle` (`eigene` oder Host der
+  öffentlichen). Ein Treffer im Speicher ändert den Status weiterhin nicht (#795).
 - **Leer ist nicht „nichts gefunden", solange gebaut wird.** Der Entrypoint
   schreibt seinen Zustand nach `/db/status.json` (`betrieb`, `import`,
   `aktualisiert`, `fehler`, Region, Stand). Das Backend liest ihn über einen
@@ -179,24 +237,30 @@ zeigt das Admin-Portal (Abschnitt 8).
   (dockerproxy). Dazu eine Zeile „Overpass: eigene Instanz · Stand <Zeit> ·
   Region <Name>" bzw. „Import läuft seit …".
 - **InfoPill / öffentliche Statusseite**: „Sperren (Overpass)" bleibt, mit
-  dem Zusatz *eigene* oder *öffentlich*.
+  dem Zusatz *eigene* oder *öffentlich* aus `quelle` (Abschnitt 6). Die
+  öffentliche Statusseite nennt keine Anbieter (siehe `status.py`). Dort bleibt
+  es bei *eingeschränkt*/*ausgefallen*; ein laufender Import der eigenen Instanz
+  ist dort `degraded` mit Grund, wie beim Graph-Neuaufbau (`graph_aufbau.py`).
 
-## 9. Updater und CI — das sechste Image
+## 9. Updater und CI — das siebte Image
 
-Alle Stellen, an denen die fünf Images heute stehen, bekommen `overpass` dazu:
+Alle Stellen, an denen die sechs Images heute stehen, bekommen `overpass` dazu:
 
 - `docker-compose.yml`: Dienst, Volume `overpass_db`, Env auch beim Updater
   (`OVERPASS_IMAGE`, `OVERPASS_LOCAL`)
 - `update-images.sh`: `_apply_channel_images`, cosign-Schleife
 - `env-kanal.sh`: das Muster der `*_IMAGE`-Zeilen. Test
   `test_env_kanal.sh` zieht mit.
-- `ci.yml`: Trivy-Matrix
+- `ci.yml`: Trivy-Matrix, dazu `kontexte` im Job `changes` (Ausgabe `images`,
+  Test `.github/workflows/tests/test_ci_aenderungen.sh`) und `caches-images`
 - `release.yml`, `nightly-images.yml`: Metadaten, `build-or-reuse`, LTS-Retag,
   Signatur
 - `install.sh`/`install.ps1`: `OVERPASS_IMAGE` im `.env`-Heredoc
 
 Ein Shell-Test zählt die Images an allen Stellen. Heute hält die Disziplin das
-zusammen. Bei sechs Stellen mal sechs Images reicht das nicht mehr.
+zusammen. Bei sieben Images an jeweils mehreren Stellen reicht das nicht mehr.
+Den Test lieber **vor** dem siebten Image bauen (Abschnitt 11, Schritt 2a): dann
+prüft er zuerst die sechs vorhandenen, und ein Fehler dort ist ein eigener Fund.
 
 ## 10. Tests, die zählen
 
@@ -204,11 +268,11 @@ zusammen. Bei sechs Stellen mal sechs Images reicht das nicht mehr.
 |---|---|
 | `docker/overpass/tests/test_entrypoint_zustand.sh` | Fingerprint ohne `.fertig` → neu; `.staging`-Torso → weg; `OVERPASS_LOCAL=false` → schläft, rührt `/db` nicht an; Wipe trifft keine Punktdateien |
 | `…/test_entrypoint_wechsel.sh` | alte DB bedient während des Imports, Tausch erst nach `.fertig` |
-| `backend/tests/test_overpass.py` | Slots je Host; fremde Region → nächste URL; Zustand `import` → nächste URL |
+| `backend/tests/test_overpass.py` | Slots je Host; fremde Region → nächste URL; Zustand `import` → nächste URL; Abschnitte parallel nur gegen die eigene Instanz; **neuer Import-Stand → kein Treffer aus dem alten Speicher**; eine Antwort der unpassenden Instanz wird nie gespeichert |
 | `backend/tests/test_overpass_eigene_instanz.py` | `/api/status` unterscheidet eigene/öffentliche; ohne Ersatz und mit bauender Instanz kommt `503` mit Grund, nie eine leere Liste |
 | `frontend/e2e/durchfahrtshoehen.spec.ts` | „baut gerade neu" statt „nicht erreichbar" |
 | Installer-Test | ohne Antwort auf die Ersatzfrage steht nur die eigene URL in `.env` |
-| Image-Zähltest (Abschnitt 9) | sechs Images an allen Stellen |
+| Image-Zähltest (Abschnitt 9) | sieben Images an allen Stellen |
 
 Alle Entscheidungen im Entrypoint stehen in einer eigenen Datei
 (`decide.sh`-Muster), prüfbar ohne Docker, ohne Overpass, ohne PBF.
@@ -217,14 +281,20 @@ Alle Entscheidungen im Entrypoint stehen in einer eigenen Datei
 
 1. **Spike, nichts davon wird gemergt.** DACH-PBF in `wiktorn/overpass-api`
    importieren, direkt per Pipe. Messen: Importdauer, Spitzen-RAM, Größe der
-   DB, Antwortzeit der Brückenabfrage für München→Berlin. Prüfen, ob die
-   Geofabrik-Diffs zur Nummer im PBF-Kopf passen. Ergebnis als Tabelle in
-   dieses Dokument.
+   DB, Antwortzeit der Brückenabfrage für München→Berlin (heute ein Abschnitt
+   je 400 Punkte, siehe #796, also mehrere Abfragen). Prüfen, ob es die
+   Geofabrik-Diffs **im neuen Verzeichnisschema** gibt und ob sie zur Nummer im
+   PBF-Kopf passen. Ergebnis als Tabelle in dieses Dokument.
 2. Image + Entrypoint + Shell-Tests (Abschnitte 3, 4, 10), noch ohne Compose.
+   2a. Vorab und unabhängig davon: den Image-Zähltest für die sechs
+   vorhandenen Images (Abschnitt 9). Er lässt sich sofort mergen.
 3. Compose-Dienst ruhend (`OVERPASS_LOCAL=false`), Updater, CI, Release
    (Abschnitt 9). Ab hier zieht jede Installation das Image, aber nichts
    ändert sich.
-4. Backend: Slots je Host, Zustand lesen, Region prüfen (Abschnitt 6).
+4. Backend: Slots je Host, Zustand lesen, Region prüfen, Schlüssel des
+   Zwischenspeichers um den Stand der Quelle erweitern, `quelle` im Status
+   (Abschnitt 6). Die Regionsprüfung und die Speicherregel kommen in
+   **denselben** PR: einzeln wäre jede halb.
 5. Diffs bzw. wöchentlicher Neuaufbau (Abschnitt 5).
 6. Installer, Regionsvorschau, Oberfläche, Wiki (`wiki/Verkehrsdaten.md`,
    `wiki/Installation-und-Setup.md`) (Abschnitte 7, 8).
@@ -239,3 +309,16 @@ Alle Entscheidungen im Entrypoint stehen in einer eigenen Datei
   gibt.
 - **Lizenz**: Overpass API ist AGPL, wie ConvoyPlan. Ein eigenes Image auf
   dieser Basis ist unproblematisch, der Quelltext-Verweis gehört ins Label.
+- **Hosting-Server zuerst?** Dort ist der Nutzen am größten (viele
+  Organisationen, eine IP), und Platte und RAM sind eher da als bei einem
+  kleinen Selbsthoster. Es spricht viel dafür, die eigene Instanz dort nach
+  Schritt 4 von Hand einzuschalten und Erfahrung zu sammeln, bevor der
+  Installer sie anbietet (Schritt 6). Ob `INSTANCE_MODE=hosting` den Standard
+  von `OVERPASS_LOCAL` umstellt, wie bei der Agenten-Auskunft: eher **nein**.
+  Ein stundenlanger Import nach einem Update, ohne dass jemand gefragt wurde,
+  wäre eine Überraschung, auch auf dem eigenen Server.
+- **Mehrere Backend-Prozesse**: Der Zwischenspeicher liegt je Prozess im
+  Speicher. Heute läuft ein uvicorn-Prozess. Kommen mehrere dazu, teilen sie
+  weder Speicher noch Slot-Zähler. Mit eigener Instanz und mehr Slots fällt das
+  kaum ins Gewicht, ohne eigene Instanz verdoppelt es die Last auf die zwei
+  öffentlichen Slots.
