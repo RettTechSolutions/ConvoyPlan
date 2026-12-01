@@ -46,6 +46,12 @@ class Settings(BaseSettings):
     # a dev placeholder for local runs.
     app_version: str = "0.0.0-dev"
 
+    # Name dieses Knotens im Verbund mehrerer Server (app/services/knoten.py).
+    # Leer = Hostname, im Container also die Container-ID. Auf einer
+    # Einzelinstanz egal; im Verbund fest setzen, sonst heißt der Knoten nach
+    # jedem Neuanlegen des Containers anders.
+    node_id: str = ""
+
     # Periodically check the GitHub releases API for a newer version so the UI
     # can show an "update available" hint. Fails open (no hint) when GitHub is
     # unreachable, so it is safe in offline/air-gapped deployments. Disabled in

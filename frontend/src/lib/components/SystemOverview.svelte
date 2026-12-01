@@ -379,6 +379,9 @@
                         ({num(overview.usage.unique_demo_users_today)} heute)
                         · {num(overview.usage.active_admin_users)} Admin
                     </span>
+                    <span class="tile-sub">
+                        {num(overview.usage.live_connections)} Live-Verbindungen (Tracking)
+                    </span>
                 </div>
 
                 <div class="tile">
@@ -417,6 +420,7 @@
                         Host-Laufzeit · letzte Messung {time(overview.collector.last_sample_at)}
                         · alle {Math.round(overview.collector.interval_s / 60)} Min.
                     </span>
+                    <span class="tile-sub">Knoten {overview.collector.node_id}</span>
                 </div>
             </div>
 
@@ -564,6 +568,13 @@
                     { key: 'active_users', label: 'Gleichzeitig aktiv' },
                     { key: 'active_demo_users', label: 'davon Demo' },
                 ]}
+                decimals={0}
+                {dateAxis}
+            />
+            <MetricChart
+                title="Live-Verbindungen (Tracking)"
+                {points}
+                series={[{ key: 'live_connections', label: 'Offene WebSockets' }]}
                 decimals={0}
                 {dateAxis}
             />

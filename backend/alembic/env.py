@@ -2,7 +2,7 @@ import asyncio
 import os
 from logging.config import fileConfig
 
-from sqlalchemy import pool
+from sqlalchemy import pool, text
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
@@ -32,6 +32,19 @@ def run_migrations_offline() -> None:
 def do_run_migrations(connection):
     context.configure(connection=connection, target_metadata=target_metadata)
     with context.begin_transaction():
+        # Nur einer migriert. Starten mehrere Backends zugleich (Verbund,
+        # oder ein Neustart überlappt einen anderen), wartet jedes weitere hier,
+        # bis das erste fertig ist, und liest danach den neuen Stand — der Stand
+        # in alembic_version wird erst *nach* diesem Aufruf gelesen.
+        # Transaktionsgebunden: frei mit dem Commit oder Rollback, ohne
+        # Freigabe von Hand, auch wenn eine Migration scheitert. Das trägt nur,
+        # solange alle
+        # Migrationen in *einer* Transaktion laufen (kein autocommit_block,
+        # keine Transaktion je Migration) — test_mehrere_knoten_vorbereitung.py
+        # hält das.
+        from app.services.knoten import MIGRATIONEN
+
+        connection.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": MIGRATIONEN})
         context.run_migrations()
 
 

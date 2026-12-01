@@ -49,6 +49,10 @@ class SystemMetricSample(Base):
     # Abstand zur vorherigen Stichprobe in Sekunden — macht Raten (Bytes/s,
     # Requests/s) auch dann korrekt, wenn der Collector mal ausgesetzt hat.
     interval_s: Mapped[int] = mapped_column(Integer, default=0)
+    # Welcher Knoten gemessen hat (app/services/knoten.py). Host-Kennzahlen
+    # gehören zu einem Server; im Verbund schreibt jeder Knoten eigene Zeilen.
+    # NULL bei Stichproben von vor 0078.
+    node_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     # ── CPU / Last ────────────────────────────────────────────────────────────
     cpu_percent: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -107,6 +111,9 @@ class SystemMetricSample(Base):
     request_errors: Mapped[int] = mapped_column(Integer, default=0)
     avg_response_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
     active_convoys: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Offene Live-Verbindungen (Tracking-WebSockets) dieses Knotens — die Zahl,
+    # die bei mehreren Backends über Pub/Sub verteilt werden muss.
+    live_connections: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     # ── Details ───────────────────────────────────────────────────────────────
     # `disks`:      [{"path", "total_bytes", "used_bytes", "free_bytes", "percent"}]
@@ -161,6 +168,8 @@ class SystemMetricDaily(Base):
     requests: Mapped[int | None] = mapped_column(Integer, nullable=True)
     request_errors: Mapped[int | None] = mapped_column(Integer, nullable=True)
     avg_response_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    live_connections_avg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    live_connections_max: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class UserActivityDay(Base):

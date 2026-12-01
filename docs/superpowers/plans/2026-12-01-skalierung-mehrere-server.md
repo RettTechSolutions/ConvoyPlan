@@ -59,13 +59,14 @@ Valkey-Sentinel brauchen deshalb ein Quorum aus drei. Mindesttopologie:
 
 | Host | Rollen | Bemessung (Anhalt, nach Phase 0 anpassen) |
 |---|---|---|
-| node-1, node-2, node-3 | `app` (Backend, Frontend, Caddy), etcd, PostGIS (Patroni), Valkey + Sentinel | gleich groß, je 8–16 vCPU, 32 GB |
+| node-1, node-2, node-3 | `app` (Backend, Frontend, Caddy), Valkey + Sentinel | gleich groß; Größe nach Lastprofil |
 | routing-1, routing-2 | `routing` (GraphHopper, osmium) | RAM nach Region: Import-Heap + Seitencache des Graphen |
-| — | Object Storage des Anbieters (`/uploads`), Load Balancer des Anbieters | gemietet |
+| — | IONOS DBaaS PostgreSQL (Primary + 2 Standby), Object Storage, Network Load Balancer | gemietet |
 
-Fünf Maschinen plus zwei gemietete Dienste. Kleiner geht es nur, wenn GraphHopper auf
-node-1/2 mitläuft — dann frisst ein Import dort den RAM, den Datenbank und Backend
-im Fehlerfall brauchen. Nicht empfohlen.
+Fünf Maschinen plus drei gemietete Dienste. Kleiner geht es nur, wenn GraphHopper auf
+node-1/2 mitläuft — dann frisst ein Import dort den RAM, den Backend und Valkey im
+Fehlerfall brauchen. Nicht empfohlen. Das Quorum der Datenbank stellt bei IONOS-DBaaS
+der Anbieter; das für Valkey-Sentinel braucht weiter drei eigene Knoten.
 
 ## Zielbild
 
@@ -113,15 +114,60 @@ in keinem Fall verloren.
 
 ## Phase 0 — Messen und Vorbereiten (ohne Verteilung)
 
-1. **Lastprofil festhalten**: Spitzen bei WebSockets (`tracking_manager`), Routing-Dauer,
-   Heap von GraphHopper, DB-Verbindungen. Grundlage ist die Systemübersicht; fehlt eine
-   Zahl (z. B. offene WebSockets je Knoten), kommt sie als Kennzahl dazu.
-2. **Migrations-Lock**: `alembic/env.py` nimmt vor `run_migrations` ein
-   `pg_advisory_lock` (fester Schlüssel). Schadet im Einzelbetrieb nicht und ist
-   Voraussetzung für alles Weitere. Test: zwei parallele `alembic upgrade head` gegen
-   eine Datenbank, einer wartet.
-3. **Knotenkennung**: `NODE_ID` (Standard: Hostname) in `config.py`, in Logs,
-   Systemübersicht und `/health`. Ohne sie ist jeder Fehler im Verbund unauffindbar.
+**Umgesetzt (2026-12-01).**
+
+1. **Migrations-Lock**: `alembic/env.py` nimmt in der Migrationstransaktion
+   `pg_advisory_xact_lock(knoten.MIGRATIONEN)`. Ein zweiter Lauf wartet und findet danach
+   nichts mehr zu tun. Trägt nur, solange alle Migrationen in einer Transaktion laufen
+   (kein `autocommit_block`, kein `CREATE INDEX CONCURRENTLY`) — der Test schlägt an,
+   sobald eine Migration das bricht. Test: `tests/test_mehrere_knoten_vorbereitung.py`
+   startet `alembic upgrade head` als zweiten Prozess, während der Test die Sperre hält.
+2. **Knotenkennung**: `NODE_ID` (leer = Hostname) in `config.py`, `services/knoten.py`,
+   in `/health` (`node`) und in jeder Stichprobe der Systemübersicht
+   (`system_metrics.node_id`, Migration `0078`). **Nicht** in den Logzeilen: die
+   bekommen den Host vom Log-Sammler (Loki/Promtail o. ä. setzen ihn als Label), ein
+   eigenes Feld wäre doppelt.
+3. **Messgröße Live-Verbindungen**: offene Tracking-WebSockets je Knoten
+   (`live_connections`, Stunden- und Tagesmaximum), in der Systemübersicht als Kachelzeile
+   und Verlauf. Das ist die Zahl, an der sich Phase 2 bemisst.
+
+Offen aus Phase 0: das **Lastprofil** selbst. Es braucht ein paar Wochen Betrieb mit der
+neuen Messgröße, idealerweise mit einer großen Übung oder einem Hilfskonvoi darin.
+Ohne diese Zahlen sind die Bemessungen unten Schätzungen.
+
+## Anbieter: IONOS Cloud
+
+Entschieden (2026-12-01). Was IONOS fertig liefert und was das am Plan ändert
+(Stand der Doku Dezember 2026 — vor der Bestellung am eigenen Vertrag prüfen):
+
+| Baustein | IONOS-Angebot | Folge für den Plan |
+|---|---|---|
+| Datenbank | **DBaaS PostgreSQL** 14–18, PostGIS 3.5 als Erweiterung, 1 Primary + bis 4 Standby, Replikation „Strictly Synchronous", Backups in Object Storage (1–365 Tage) | Patroni/etcd **entfällt**, RPO 0 über „Strictly Synchronous" |
+| Dateien | **Object Storage**, S3-kompatibel, Replikation zwischen Regionen | `/uploads` dorthin, zweite Region als Backup-Ziel |
+| Edge | **Managed Network Load Balancer** (redundant; Round Robin, Least Connection, Source IP) | statt eigener Floating-IP; TCP-Modus vor den Caddys |
+| Rechner | Cloud-Server in einem Rechenzentrum (z. B. Frankfurt) | node-1..3, routing-1/2 |
+| Valkey | Managed In-Memory-Angebot — **nicht geprüft** | sonst selbst auf node-1..3 mit Sentinel |
+
+Prüfpunkte vor dem Umzug der Datenbank:
+
+- **Kein Superuser** auf DBaaS. `0001_initial` ruft `CREATE EXTENSION IF NOT EXISTS
+  postgis` — im Cluster vorher anlegen, dann ist die Zeile wirkungslos. Jede künftige
+  Migration mit Superuser-Befehlen (`ALTER SYSTEM`, Rollen, weitere Erweiterungen)
+  bricht dort; das gehört als Regel neben expand/contract.
+- **Advisory Locks** (Migration, Telegram, künftige Leader) gehen an DBaaS ohne
+  Weiteres, solange kein Pooler im Transaction-Modus dazwischensitzt.
+- **Failover-Verhalten**: Wie schnell der Endpunkt nach einem Primary-Ausfall wieder
+  schreibt und ob offene Verbindungen sauber abbrechen, sagt die Doku nicht genau —
+  einmal ausprobieren (Primary neu starten lassen) und messen.
+- **Datenstandort/AVV**: Rechenzentrum in Deutschland, AV-Vertrag mit IONOS — für
+  BOS-Kunden wahrscheinlich Ausschreibungsthema.
+
+Damit schrumpft Phase 3 deutlich: die Datenbank-HA, der schwerste Teil, wird gemietet,
+und die Hosts node-1..3 tragen nur noch App und Valkey.
+
+Quellen: [PostgreSQL-Erweiterungen](https://docs.ionos.com/cloud/home/databases/postgresql/overview/activate-extensions),
+[PostgreSQL Hochverfügbarkeit](https://docs.ionos.com/cloud/databases/postgresql/overview/high-availability),
+[Network Load Balancer](https://cloud.ionos.com/network/network-loadbalancer).
 
 ## Phase 1 — Dienste auslagern (Anwendung bleibt ein Prozess)
 
@@ -175,9 +221,8 @@ Verbindungsabbruch ein `SIGBUS`.
 
 ### 1d Datenbank auf eigenem Host
 
-- PostGIS nicht auf *einen* eigenen Host, sondern gleich als Patroni-Cluster auf
-  node-1..3 (Begründung in Phase 3) — oder Managed mit Failover (Anbieter auf
-  PostGIS-Version und Erweiterungen prüfen). `retention` läuft weiter genau einmal, als Container beim Backend.
+- PostGIS gleich als IONOS-DBaaS mit Standby, nicht als Einzelinstanz (Begründung
+  in Phase 3) — sonst zieht die Datenbank zweimal um. `retention` läuft weiter genau einmal, als Container beim Backend.
 - Backups: heute Sache der Installation; im Verbund ein eigener Punkt (pgBackRest
   oder Snapshot des Anbieters), mit Wiederherstellungsprobe.
 
@@ -328,8 +373,8 @@ Das ist der Punkt, an dem Phase 2 am ehesten scheitert, wenn man ihn unterschät
 Gesetzt (siehe Ziele oben). Teile davon ziehen nach vorn, damit nichts zweimal
 umgezogen wird:
 
-- **PostGIS-HA**: Patroni mit etcd auf node-1..3, `synchronous_mode` für RPO 0, oder
-  Managed mit Failover. Streaming-Replika allein ist Datensicherung, keine
+- **PostGIS-HA**: IONOS DBaaS (siehe oben), „Strictly Synchronous" für RPO 0.
+  Rückfall, falls DBaaS nicht trägt: Patroni mit etcd auf node-1..3, `synchronous_mode`. Streaming-Replika allein ist Datensicherung, keine
   Hochverfügbarkeit. **Schon in 1d so aufsetzen** — eine Einzel-DB auslagern und ein
   halbes Jahr später auf Patroni umziehen ist zweimal Datenmigration mit Ausfallfenster.
   Das Backend spricht die DB über die Patroni-REST-Prüfung an (HAProxy auf jedem
@@ -370,8 +415,8 @@ umgezogen wird:
 
 | Schritt | Inhalt | Risiko |
 |---|---|---|
-| 0 | Messen, Migrations-Lock, `NODE_ID` | gering, nützt sofort |
-| 1a/1d | WireGuard, DB auslagern — gleich als Patroni-Cluster auf node-1..3 | mittel |
+| 0 | Migrations-Lock, `NODE_ID`, Messgröße — **erledigt**; Lastprofil sammeln läuft | gering |
+| 1a/1d | Privates Netz bei IONOS (WireGuard nur, wo nötig), DB auf DBaaS mit Standby | mittel |
 | 1b | GraphHopper-Host, Graph-Status über HTTP, Updater-Rolle `routing` | mittel — vier Stellen mit eigenen Tests |
 | 1c | Medien, Overpass | gering |
 | 2.1 | Store-Schnittstelle + Vertragstests, In-Memory-Fassung (keine Verhaltensänderung) | gering |
@@ -398,7 +443,7 @@ umgezogen wird:
    in der Tabelle oben so passen — sie gehören in den Vertrag, also vorher festlegen.
 2. Datenstandort: Alle Knoten in Deutschland/EU, ein Anbieter oder verteilt? Bestimmt
    Latenz zwischen DB und App (Ziel < 2 ms, also ein Rechenzentrum).
-3. Managed-Datenbank oder selbst betrieben? Managed nimmt Phase 3 für die DB ab,
-   kostet aber PostGIS-Version und Erweiterungen als Abhängigkeit.
+3. ~~Managed-Datenbank oder selbst betrieben?~~ IONOS DBaaS (2026-12-01), vorbehaltlich
+   der Prüfpunkte im Abschnitt „Anbieter".
 4. Bleibt Auto-Update im Verbund an, oder wird dort von Hand ausgerollt? Für den
    Hosting-Server spricht viel für Letzteres, solange 2.5 nicht steht.

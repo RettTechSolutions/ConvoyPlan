@@ -43,6 +43,12 @@ class TrackingManager:
         # Datenbank steckt, auf dessen Ergebnis wartet, statt es zu wiederholen.
         self._acks: dict[tuple[str, str], tuple[float, asyncio.Future]] = {}
 
+    def anzahl_verbindungen(self) -> int:
+        """Offene Live-Verbindungen dieses Prozesses (Fahrer-Links, Tracking-
+        Ansicht, Begleit-App) — Messgröße der Systemübersicht. Im Verbund je
+        Knoten, nicht für die Instanz."""
+        return sum(len(v) for v in self._connections.values())
+
     def add_broadcast_listener(self, listener: "Callable[[str, dict], None]") -> None:
         """Einen Beobachter für jeden Broadcast anmelden.
 

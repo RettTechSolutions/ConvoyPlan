@@ -27,6 +27,25 @@ Die Produktivinstanz läuft über Docker Compose (`docker-compose.yml`); der
 Updater in `docker/updater/` rollt neue Images aus. Die Marketingsite wird aus
 dem Website-Repo heraus als statisches Astro-Build deployt.
 
+### Mehrere Server: vorbereitet, nicht verteilt
+
+Geplant ist ein Verbund aus mehreren Servern (Last und Ausfallsicherheit, IONOS;
+`docs/superpowers/plans/2026-12-01-skalierung-mehrere-server.md`). Heute ist die
+Anwendung **ein Prozess** — Tracking-Broadcast, Belegung, Passkey-Challenges,
+Rate-Limit und Anwesenheit liegen im Speicher, ein zweites Backend hinter einem
+Load Balancer rechnete falsch. Umgesetzt ist nur Phase 0:
+
+- **Migrationen laufen nacheinander**: `alembic/env.py` nimmt
+  `pg_advisory_xact_lock(knoten.MIGRATIONEN)` in der Migrationstransaktion. Das hält nur,
+  solange alle Migrationen in **einer** Transaktion laufen — kein `autocommit_block`,
+  kein `CREATE INDEX CONCURRENTLY`; wer das braucht, baut zuerst die Sperre um.
+- **`NODE_ID`** (leer = Hostname) steht in `/health` und in jeder Stichprobe der
+  Systemübersicht (`system_metrics.node_id`, Migration `0078`), dazu die offenen
+  Tracking-WebSockets (`live_connections`).
+
+Wer neuen prozesslokalen Zustand anlegt, trägt ihn in die Bestandsaufnahme des Plans
+ein (Phase 2, Tabellen A–C). Test: `tests/test_mehrere_knoten_vorbereitung.py`.
+
 ### Images werden nur gebaut, wenn es einen Grund gibt
 
 `graphhopper`, `updater`, `osmium` und `medien` hängen nicht am Anwendungscode. Gebaut

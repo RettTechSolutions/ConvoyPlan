@@ -36,6 +36,7 @@ from app.api.routes import geraete as geraete_router
 from app.api.routes import public_meta as public_meta_router
 from app.api.routes import version as version_router
 from app.config import settings
+from app.services import knoten
 from app.middleware.activity import ActivityMiddleware
 from app.mcp import mount as mcp_mount
 from app.middleware.license_guard import LicenseGuardMiddleware
@@ -371,4 +372,6 @@ mcp_mount.mount(app)
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "version": settings.app_version}
+    # Nicht öffentlich: Caddy reicht /health nicht durch, gefragt wird nur aus
+    # dem Compose-Netz (Healthcheck, Updater, künftig der Load Balancer).
+    return {"status": "ok", "version": settings.app_version, "node": knoten.node_id()}
