@@ -1,5 +1,5 @@
 import { api, blobUrl, uploadFile, downloadFile, getStreamTicket, type Sitzung } from './client';
-import type { Geometry } from 'geojson';
+import type { Feature, Geometry, MultiPolygon } from 'geojson';
 import type { AnmeldeOptionenJSON, ErstellOptionenJSON } from '$lib/passkey';
 
 export interface Point { lat: number; lon: number }
@@ -671,6 +671,10 @@ export interface GeocodeResult {
 export interface GeocodeResponse {
 	provider: 'here' | 'photon' | null;
 	results: GeocodeResult[];
+	/** Treffer außerhalb des Kartengebiets der Organisation, herausgefiltert. */
+	ausgeblendet?: number;
+	/** Namen der freigegebenen Länder; `null` = ganze Region. */
+	kartengebiet?: string | null;
 }
 
 // Public share
@@ -2263,6 +2267,49 @@ export const orgModuleAdminApi = {
 
 export const orgModuleApi = {
     get: () => api.get<OrgModule>('/api/org/modules'),
+};
+
+/** Kartengebiet je Organisation (backend/app/services/kartengebiet.py). */
+export interface KartengebietLand {
+    /** Geofabrik-Pfad, z. B. `europe/germany`. */
+    pfad: string;
+    name: string;
+}
+
+export interface KartengebietStand {
+    /** `null` = ganze geladene Region. */
+    laender: KartengebietLand[] | null;
+    /** Ob der Betreiber entschieden hat; sonst gilt der Standard der Betriebsart. */
+    entschieden: boolean;
+}
+
+export interface AdminKartengebietZeile extends KartengebietStand {
+    organization_id: string;
+    is_demo: boolean;
+}
+
+export interface KartengebietAuswahl {
+    laender: KartengebietLand[];
+    /** Standard ohne Entscheidung; `null` = ganze Region (selbst gehostet). */
+    standard: KartengebietLand[] | null;
+    betriebsart: string;
+}
+
+export interface OrgKartengebiet extends KartengebietStand {
+    /** Umriss für die Kartenmaske; `null` = ganze Region oder nicht bestimmbar. */
+    umriss: Feature<MultiPolygon> | null;
+}
+
+export const kartengebietAdminApi = {
+    auswahl: () => api.get<KartengebietAuswahl>('/api/admin/kartengebiete/auswahl'),
+    list: () => api.get<AdminKartengebietZeile[]>('/api/admin/kartengebiete/organizations'),
+    /** `laender: null` = ganze Region, `standard: true` = zurück auf den Standard. */
+    set: (orgId: string, werte: { laender?: string[] | null; standard?: boolean }) =>
+        api.put<AdminKartengebietZeile>(`/api/admin/kartengebiete/organizations/${orgId}`, werte),
+};
+
+export const kartengebietApi = {
+    get: () => api.get<OrgKartengebiet>('/api/org/kartengebiet'),
 };
 
 /** Kennung einer verwaltbaren Vorlage (siehe backend/app/api/routes/email_template.py). */

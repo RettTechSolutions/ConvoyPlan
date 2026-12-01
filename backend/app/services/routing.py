@@ -8,6 +8,7 @@ from httpx import ReadTimeout, Timeout
 
 from app.config import settings
 from app.services import route_steps as route_steps_svc
+from app.services.kartengebiet import AREA_ID
 
 logger = logging.getLogger(__name__)
 
@@ -221,6 +222,7 @@ def _payload(
     road_preference: str,
     mit_gewicht: bool,
     mit_faehre: bool = True,
+    gebiet: list[dict] | None = None,
 ) -> dict[str, Any]:
     details = ["road_class", "max_speed", "max_height"]
     if mit_faehre:
@@ -256,6 +258,20 @@ def _payload(
         sperren.append({"if": f"max_axle_load < {vehicle_params['max_axle_load_t']}", "multiply_by": "0"})
 
     custom_model: dict[str, Any] = {}
+    if gebiet:
+        # Kartengebiet der Organisation (services/kartengebiet.py): außerhalb
+        # Priorität 0, die Route verlässt das Gebiet nicht. Hebt Gewichte nur
+        # an und verträgt sich deshalb mit den Landmarks. Ein Feature je
+        # Polygon (Festland, Inseln), außerhalb heißt: in keinem davon.
+        ids = [AREA_ID if len(gebiet) == 1 else f"{AREA_ID}_{i}" for i in range(len(gebiet))]
+        custom_model["areas"] = {
+            "type": "FeatureCollection",
+            "features": [
+                {"type": "Feature", "id": i, "properties": {}, "geometry": g}
+                for i, g in zip(ids, gebiet)
+            ],
+        }
+        sperren.insert(0, {"if": " && ".join(f"!in_{i}" for i in ids), "multiply_by": "0"})
     if sperren or priority_rules:
         custom_model["priority"] = [*sperren, *priority_rules]
 
@@ -318,8 +334,12 @@ async def calculate_route(
     points: list[dict[str, float]],
     vehicle_params: dict[str, Any] | None = None,
     road_preference: str = "schnell",
+    gebiet: list[dict] | None = None,
 ) -> dict:
-    """Call GraphHopper routing API and return route data with road_class details."""
+    """Call GraphHopper routing API and return route data with road_class details.
+
+    ``gebiet``: Polygone (GeoJSON), die die Route nicht verlassen darf
+    (``kartengebiet.Gebiet.routing``), None = uneingeschränkt."""
     road_preference = _LEGACY_PREFERENCES.get(road_preference, road_preference)
     if road_preference not in _PRIORITY_RULES:
         logger.warning("Unknown road_preference %r, falling back to 'schnell'", road_preference)
@@ -333,7 +353,9 @@ async def calculate_route(
     faehre = True
     while True:
         try:
-            data = await _anfrage(_payload(points, vehicle_params, road_preference, gewicht, faehre))
+            data = await _anfrage(
+                _payload(points, vehicle_params, road_preference, gewicht, faehre, gebiet)
+            )
             break
         except (RoutingOutOfBoundsError, RoutingNoConnectionError):
             raise

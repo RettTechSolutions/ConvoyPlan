@@ -137,13 +137,38 @@ export function buildMask(outline: Feature<MultiPolygon>): FeatureCollection {
 }
 
 /**
- * Legt Maske und Grenzlinie auf die Karte. Die Layer werden sofort (leer)
+ * Umriss für die Planungskarte: das Kartengebiet der Organisation, wenn der
+ * Betreiber sie auf bestimmte Länder beschränkt hat
+ * (backend/app/services/kartengebiet.py), sonst die ganze Region. Außerhalb
+ * lehnt das Backend Wegpunkte und Routen ab — die Maske zeigt das vorher.
+ * Tracking-, Share- und Fahrer-Ansicht bleiben beim Regionsumriss: Ein
+ * Fahrzeug darf überall fahren.
+ */
+export async function loadPlanungsUmriss(
+	kartengebiet: () => Promise<{ umriss: Feature<MultiPolygon> | null }>,
+): Promise<Feature<MultiPolygon>> {
+	try {
+		const { umriss } = await kartengebiet();
+		if (umriss) return umriss;
+	} catch {
+		// Kein Kartengebiet abrufbar — dann wenigstens die Region zeigen.
+	}
+	return loadRegionOutline();
+}
+
+/**
+ * Legt Maske und Grenzlinie auf die Karte. `umrissLaden` ersetzt den
+ * Regionsumriss (Planung: Kartengebiet der Organisation). Die Layer werden sofort (leer)
  * angelegt und erst danach befüllt — so liegen alle später hinzugefügten Layer
  * (Route, Sperrungen, Leitstellen) garantiert darüber.
  *
  * Schlägt das Laden fehl, bleibt die Karte ohne Maske voll nutzbar.
  */
-export function addRegionMask(map: maplibregl.Map, theme: MapTheme): void {
+export function addRegionMask(
+	map: maplibregl.Map,
+	theme: MapTheme,
+	umrissLaden: () => Promise<Feature<MultiPolygon>> = loadRegionOutline,
+): void {
 	const style = MASK_STYLE[theme];
 	map.addSource(MASK_SOURCE, { type: 'geojson', data: EMPTY });
 	map.addLayer({
@@ -172,7 +197,7 @@ export function addRegionMask(map: maplibregl.Map, theme: MapTheme): void {
 		},
 	});
 
-	loadRegionOutline()
+	umrissLaden()
 		.then((outline) => {
 			// Die Karte kann zwischenzeitlich zerstört worden sein (Seitenwechsel).
 			const mask = map.getSource(MASK_SOURCE) as maplibregl.GeoJSONSource | undefined;

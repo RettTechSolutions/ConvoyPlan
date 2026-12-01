@@ -72,7 +72,7 @@ class Leitstelle(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
-    # ── Abgleich zwischen Instanzen (Migration 0079, services/leitstellen_abgleich.py)
+    # ── Abgleich zwischen Instanzen (Migration 0080, services/leitstellen_abgleich.py)
     # Selbst gehostet: Verknüpfung mit dem zentralen Katalog. `zentral_hash` ist der
     # Inhalt, wie er zuletzt übernommen wurde — weicht der heutige ab, wurde lokal
     # geändert, und der Abgleich überschreibt nicht.

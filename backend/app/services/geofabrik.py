@@ -453,6 +453,13 @@ async def _fetch_index_features() -> list[dict]:
     return await _with_retry(_index_once, "Geofabrik-Index ist gerade nicht abrufbar")
 
 
+async def index_features() -> list[dict]:
+    """Die Features des Geofabrik-Index, ungefiltert (Länderauswahl des
+    Kartengebiets, ``services/kartengebiet.py``). Nicht gecacht — der Aufruf
+    kommt nur aus dem Adminportal."""
+    return await _fetch_index_features()
+
+
 async def list_regions() -> list["RegionEntry"]:
     """Liste aller Regionen aus dem Geofabrik-Index, mit Pfad aus der Eltern-Kette.
 

@@ -9,16 +9,16 @@ Bestandszeilen bleiben unverknüpft: Der erste Abgleich legt zentrale Einträge
 neu an, wo kein lokaler mit überlappendem Gebiet steht — verknüpft wird nichts
 auf Verdacht.
 
-Revision ID: 0079
-Revises: 0078
+Revision ID: 0080
+Revises: 0079
 Create Date: 2026-12-01
 """
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0079"
-down_revision = "0078"
+revision = "0080"
+down_revision = "0079"
 branch_labels = None
 depends_on = None
 

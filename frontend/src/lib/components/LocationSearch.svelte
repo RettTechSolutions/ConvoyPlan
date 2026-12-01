@@ -37,12 +37,17 @@
 	let error = $state(false);
 	let searched = $state(false);
 	let open = $state(false);
+	// Vom Backend aussortiert, weil außerhalb des Kartengebiets der
+	// Organisation (backend/app/services/kartengebiet.py) — sonst sähe
+	// „keine Treffer" aus wie eine Adresse, die es nicht gibt.
+	let ausgeblendet = $state(0);
+	let gebiet = $state<string | null>(null);
 
 	let timer: ReturnType<typeof setTimeout>;
 	let controller: AbortController | null = null;
 	// Cache identischer Suchbegriffe (z. B. beim Löschen und Neutippen), damit
 	// derselbe String nicht mehrfach eine (kostenpflichtige) HERE-Anfrage auslöst.
-	const cache = new Map<string, Suggestion[]>();
+	const cache = new Map<string, { treffer: Suggestion[]; ausgeblendet: number; gebiet: string | null }>();
 
 	function onInput() {
 		clearTimeout(timer);
@@ -60,7 +65,9 @@
 		open = true;
 		const cached = cache.get(q);
 		if (cached) {
-			results = cached;
+			results = cached.treffer;
+			ausgeblendet = cached.ausgeblendet;
+			gebiet = cached.gebiet;
 			loading = false;
 			error = false;
 			searched = true;
@@ -88,7 +95,9 @@
 				primary: r.primary,
 				secondary: r.secondary
 			}));
-			cache.set(q, results);
+			ausgeblendet = data.ausgeblendet ?? 0;
+			gebiet = data.kartengebiet ?? null;
+			cache.set(q, { treffer: results, ausgeblendet, gebiet });
 			error = false;
 		} catch (e) {
 			// Abgebrochene Requests (neuer Tastendruck) sind kein Fehler.
@@ -182,9 +191,19 @@
 						{#if r.secondary}<span class="secondary">{r.secondary}</span>{/if}
 					</li>
 				{/each}
+				{#if ausgeblendet > 0}
+					<li class="hinweis" role="presentation" data-testid="ausgeblendet">
+						{ausgeblendet} Treffer außerhalb des Kartengebiets ({gebiet}) ausgeblendet
+					</li>
+				{/if}
 			</ul>
 		{:else if error}
 			<div class="status error">Suche nicht erreichbar – später erneut versuchen.</div>
+		{:else if searched && !loading && ausgeblendet > 0}
+			<div class="status" data-testid="ausgeblendet">
+				Treffer für „{query.trim()}" liegen nur außerhalb des Kartengebiets ({gebiet}).
+				Weitere Länder schaltet der Betreiber frei.
+			</div>
 		{:else if searched && !loading}
 			<div class="status">Keine Treffer für „{query.trim()}".</div>
 		{/if}
@@ -220,6 +239,7 @@
 	}
 	li:last-child { border-bottom: none; }
 	li.active { background: rgba(255,255,255,.14); }
+	li.hinweis { cursor: default; color: rgba(255,255,255,.55); font-size: .72rem; font-style: italic; }
 	.primary { color: rgba(255,255,255,.95); }
 	.secondary { color: rgba(255,255,255,.55); font-size: .72rem; }
 	.status {
