@@ -286,8 +286,12 @@ Alle Entscheidungen im Entrypoint stehen in einer eigenen Datei
    Geofabrik-Diffs **im neuen Verzeichnisschema** gibt und ob sie zur Nummer im
    PBF-Kopf passen. Ergebnis als Tabelle in dieses Dokument.
 2. Image + Entrypoint + Shell-Tests (Abschnitte 3, 4, 10), noch ohne Compose.
-   2a. Vorab und unabhängig davon: den Image-Zähltest für die sechs
-   vorhandenen Images (Abschnitt 9). Er lässt sich sofort mergen.
+   2a. ~~Vorab und unabhängig davon: den Image-Zähltest für die sechs
+   vorhandenen Images (Abschnitt 9).~~ Erledigt:
+   `.github/workflows/tests/test_image_liste.sh`. Sein erster Lauf fand
+   `medien` im Kommentar zur Signaturprüfung in `.env.example` nicht. Für
+   `overpass` heißt das: zuerst in die Soll-Liste des Tests, dann die Stellen
+   nachziehen, die er nennt.
 3. Compose-Dienst ruhend (`OVERPASS_LOCAL=false`), Updater, CI, Release
    (Abschnitt 9). Ab hier zieht jede Installation das Image, aber nichts
    ändert sich.

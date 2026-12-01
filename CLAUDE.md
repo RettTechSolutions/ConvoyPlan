@@ -1595,7 +1595,11 @@ Was in `.github/workflows/ci.yml` blockierend läuft, ist die verbindliche Liste
   Kontext sich geändert hat (alle bei `ci.yml`, `.trivyignore`, `docker-spiegel`),
   wöchentlich alle ohne Cache; welche, entscheidet `changes` (Ausgabe `images`,
   `.github/workflows/tests/test_ci_aenderungen.sh`). Ein siebtes Image kommt dort in
-  `kontexte` und in `caches-images`.
+  `kontexte` und in `caches-images`. An welchen Stellen ein Image **überhaupt** stehen
+  muss (Compose, Updater samt Signaturprüfung und `.env`, beide Installer, CI, beide
+  Release-Workflows, Dependabot), prüft `.github/workflows/tests/test_image_liste.sh`
+  gegen seine Soll-Liste: ein neues Image beginnt dort, und der Test nennt jede Stelle,
+  an der es noch fehlt.
 - **Wann CI läuft** — PR, Merge Queue, wöchentlich, täglich, von Hand; **nicht** beim
   Push auf `main`, denn die Queue hat genau diesen Stand schon geprüft. Caches sieht
   jeder PR nur, wenn sie auf `main` liegen; die füllen deshalb die Jobs `caches*` im
