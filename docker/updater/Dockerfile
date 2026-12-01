@@ -1,5 +1,14 @@
 FROM docker:cli
-RUN apk upgrade --no-cache && apk add --no-cache git bash curl
+# `ALPINE_SICHERHEITSSTAND` erzwingt einen frischen `apk upgrade`, wie
+# `DEBIAN_SICHERHEITSSTAND` in medien/osmium: Docker cached die RUN-Zeile,
+# solange sich weder sie noch das Basisimage aendern, und dann kommen Alpines
+# Sicherheitsupdates nie an. Am 2026-12-01 meldete Trivy so openssl
+# CVE-2026-124709, obwohl Alpine openssl 3.5.9-r2 schon ausliefert. Meldet Trivy einen
+# Befund, den Alpine schon behoben hat: Datum hochsetzen. Das bewegt auch den
+# Tree-Hash, `build-or-reuse` baut das ausgelieferte Image dann neu.
+ARG ALPINE_SICHERHEITSSTAND=2026-12-01
+RUN echo "Alpine-Sicherheitsstand ${ALPINE_SICHERHEITSSTAND}" \
+ && apk upgrade --no-cache && apk add --no-cache git bash curl
 
 # cosign fuer die Signaturpruefung der Images (siehe update-images.sh,
 # UPDATE_VERIFY_SIGNATURES). Version und Pruefsumme sind gepinnt: ein
