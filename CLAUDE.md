@@ -1571,6 +1571,12 @@ den ISO-Codes); freischaltbar ist, was zu ≥ 15 % in der Region liegt.
   Doppelte angefragt (bis 10), und `ausgeblendet`/`kartengebiet` gehen mit hinaus —
   `LocationSearch.svelte` nennt sie, statt „keine Treffer" zu zeigen. Nicht
   bestimmbar: ungefiltert.
+- **Leitstellen** (`GET /api/org/leitstellen/` und `/geojson`): zusätzlich zu
+  `anpassung.sichtbar` `kartengebiet.leitstellen_filter` — eigene und solche ohne Gebiet
+  immer, globale ab `LEITSTELLE_MIN_ANTEIL` (20 %) ihrer Fläche im Gebiet (eine bloße
+  Berührung zeigte wegen des Geofabrik-Puffers den Nachbarn jenseits der Grenze). Nicht
+  bestimmbar: ungefiltert. Der Kanalwechsel braucht den Filter nicht, die Route bleibt im
+  Gebiet.
 - **Org-Admin**, Reiter *Kartengebiet*: nur Anzeige aus `GET /api/org/kartengebiet`
   (Länder, Standard oder Festlegung), kein Schreibweg.
 - **Nur die Planungskarte** maskiert das Gebiet (`loadPlanungsUmriss` in
