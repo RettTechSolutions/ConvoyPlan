@@ -1491,8 +1491,16 @@ Portal). Jeder Versand fragt `bounces.ist_gesperrt` und wirft `AdresseGesperrt`;
 fängt sie **vor** `ValueError` (Admin: 409 mit Grund). Wer einen Versandweg an `_send_html_email`
 vorbei baut, verliert Sperre und Kopfzeile. IMAP-Passwort verschlüsselt (`services/crypto.py`),
 leer = behalten bzw. SMTP-Zugang; ein anderer Host, Benutzer oder Ordner setzt den Stand zurück.
-Verfall nach `RETENTION_EMAIL_SPERREN_DAYS`. Tests: `tests/test_bounces.py` (Postfix-Rückläufer,
-gestelltes IMAP, Datenbank, App), `frontend/e2e/ruecklaeufer-im-admin.spec.ts`. Anwenderdoku:
+Verfall nach `RETENTION_EMAIL_SPERREN_DAYS`. **Altbestand** (`auswerten_altbestand`,
+`POST …/settings/imap/altbestand[/sperren]`): Rückläufer zu Mails von vor der Kopfzeile sperren nur
+von Hand, nach Vorschau, und statt der Kopfzeile unter drei Bedingungen — Originalkopf **ohne**
+Kopfzeile (eine unpassende sperrt nie), `From` = `smtp.from_email`, Adresse im `To` des Originals
+**und** bekannt (`users`/`demo_leads`, `bekannte_adressen`). Das Sperren liest das Postfach neu und
+nimmt nur die Schnittmenge mit der Auswahl — der Client entscheidet nichts —, den Stand des
+stündlichen Abrufs fasst es nicht an. Wer eine weitere Quelle bekannter Adressen hat, trägt sie in
+`bekannte_adressen` ein. Tests: `tests/test_bounces.py` (Postfix-Rückläufer,
+gestelltes IMAP, Datenbank, App), `tests/test_ruecklaeufer_altbestand.py`,
+`frontend/e2e/ruecklaeufer-im-admin.spec.ts`. Anwenderdoku:
 `wiki/E-Mail-Versand.md`.
 
 ### Lizenz: Schlüssel je Instanz, Plan je Organisation

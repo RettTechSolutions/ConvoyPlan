@@ -57,7 +57,28 @@ gesperrte Adresse geht danach keine Mail mehr.
 - **Sie sperrt nur für Mails von ConvoyPlan.** Jede Mail der Instanz trägt eine
   Kennung, die zum Empfänger passt. Ein Rückläufer zu einer Mail, die jemand
   von Hand aus demselben Postfach geschrieben hat, sperrt nichts. Ältere
-  Rückläufer zu Mails von vor dieser Funktion zählen deshalb auch nicht.
+  Rückläufer zu Mails von vor dieser Funktion zählen im stündlichen Abruf
+  deshalb auch nicht — siehe nächster Abschnitt.
+
+### Ältere Rückläufer übernehmen
+
+Rückläufer zu Mails, die vor der Rückläufer-Auswertung verschickt wurden, tragen
+die Kennung noch nicht. Unter **Ältere Rückläufer übernehmen** in derselben
+Karte lassen sie sich einmalig übernehmen. Statt der Kennung gelten drei
+strengere Bedingungen:
+
+- endgültig zurückgekommen (Status 5.x.x),
+- die ursprüngliche Mail kam vom eingestellten Absender (SMTP „Absender-Adresse"),
+  und die zurückgewiesene Adresse steht in ihrem Empfängerfeld,
+- ConvoyPlan kennt die Adresse — als Konto oder als Demo-Anfrage. Ein gefälschter
+  Rückläufer kann so höchstens eine Adresse sperren, an die ConvoyPlan ohnehin
+  schreibt.
+
+**Postfach durchsuchen** sieht ein Jahr zurück und zeigt eine Vorschau; gesperrt
+wird dabei nichts. **Ausgewählte sperren** liest das Postfach noch einmal und
+sperrt nur, was dort weiterhin als Rückläufer gilt. Der Vorgang steht im
+Audit-Log (`email.sperre.altbestand`); der Stand des stündlichen Abrufs bleibt
+unberührt.
 
 **Gesperrte Adressen** stehen in derselben Karte mit dem Grund des
 Empfängerservers (z. B. `5.1.1 — The email account … does not exist`).

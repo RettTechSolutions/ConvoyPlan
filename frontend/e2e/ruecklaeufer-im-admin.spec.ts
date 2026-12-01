@@ -5,7 +5,9 @@ import { mockApi, GRUNDLAGE, BENUTZER, ORGS } from './kontextmenue-attrappe';
  * Die Zusagen der Karte „Rückläufer (IMAP)" im Admin-Portal:
  * - man sieht, welche Adressen gesperrt sind und warum, und kann eine entsperren;
  * - man sieht, wann zuletzt gelesen wurde — und ob es scheiterte;
- * - das Passwort geht nur mit, wenn jemand eines eintippt (leer = behalten).
+ * - das Passwort geht nur mit, wenn jemand eines eintippt (leer = behalten);
+ * - ältere Rückläufer (ohne Kennzeichen) sperrt erst die Auswahl nach der Vorschau,
+ *   nie das Durchsuchen selbst, und eine schon gesperrte Adresse geht nicht mit.
  */
 
 const SPERRE = {
@@ -86,4 +88,33 @@ test('Speichern ohne neues Passwort schickt es leer — das Backend behält das 
 	await expect.poll(() => aufrufe.find((a) => a.methode === 'PUT')?.koerper).toEqual({
 		host: 'imap.neu.example', port: 993, username: 'postfach', password: '', use_tls: 'ssl', folder: 'INBOX',
 	});
+});
+
+test('Altbestand: Durchsuchen sperrt nichts, gesperrt wird nur die Auswahl', async ({ page }) => {
+	const { aufrufe, karte } = await systemReiter(page, {
+		'POST /api/admin/settings/imap/altbestand': [
+			{ email: 'konto.tippfehler@gmail.com', status: '5.1.1', diagnose: 'user unknown',
+			  zuletzt: '2026-11-22T09:00:00Z', anzahl: 2, bekannt_als: ['konto'], schon_gesperrt: false },
+			{ email: 'demo@gmx.example', status: '5.1.1', diagnose: null,
+			  zuletzt: '2026-11-12T09:00:00Z', anzahl: 1, bekannt_als: ['demo'], schon_gesperrt: false },
+			{ email: SPERRE.email, status: '5.1.1', diagnose: null,
+			  zuletzt: '2026-10-03T09:00:00Z', anzahl: 1, bekannt_als: ['demo'], schon_gesperrt: true },
+		],
+		'POST /api/admin/settings/imap/altbestand/sperren': { gesperrt: 1, adressen: ['konto.tippfehler@gmail.com'] },
+	});
+	const bereich = karte.getByTestId('altbestand');
+	await bereich.locator('summary').click();
+	await bereich.getByRole('button', { name: 'Postfach durchsuchen' }).click();
+
+	await expect(bereich.getByRole('row', { name: /konto\.tippfehler/ })).toContainText('Konto');
+	await expect(bereich.getByRole('row', { name: /demo@gmx/ })).toContainText('Demo-Anfrage');
+	await expect(bereich.getByRole('checkbox', { name: `${SPERRE.email} sperren` })).toBeDisabled();
+	expect(aufrufe.filter((a) => a.pfad.endsWith('/altbestand/sperren'))).toEqual([]);
+
+	await bereich.getByRole('checkbox', { name: 'demo@gmx.example sperren' }).uncheck();
+	await bereich.getByRole('button', { name: 'Ausgewählte sperren' }).click();
+	await expect.poll(() => aufrufe.find((a) => a.pfad.endsWith('/altbestand/sperren'))?.koerper).toEqual({
+		adressen: ['konto.tippfehler@gmail.com'],
+	});
+	await expect(karte.locator('.success-bar')).toContainText('1 Adresse aus dem Altbestand gesperrt');
 });

@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import asyncio
 import email
+import email.utils
 import hashlib
 import hmac
 import imaplib
@@ -44,7 +45,7 @@ from datetime import datetime, timedelta, timezone
 from email import policy
 from email.message import Message
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -123,16 +124,16 @@ def _originalkopf(teil: Message) -> Message | None:
     return None
 
 
-def auswerten(roh: bytes) -> list[Ruecklaeufer]:
-    """Endgültige Rückläufer aus einer Mail — leer, wenn sie keiner ist."""
+def _bericht(roh: bytes) -> tuple[Message, list[Message], Message | None] | None:
+    """Zerlegt einen Bericht nach RFC 3464 — `None`, wenn die Mail keiner ist."""
     try:
         nachricht = email.message_from_bytes(roh, policy=policy.default)
     except Exception:  # noqa: BLE001 — eine kaputte Mail hält den Durchgang nicht auf
-        return []
+        return None
     if nachricht.get_content_type() != "multipart/report":
-        return []
+        return None
     if (nachricht.get_param("report-type") or "").lower() != "delivery-status":
-        return []
+        return None
 
     bloecke: list[Message] = []
     kopf: Message | None = None
@@ -144,6 +145,32 @@ def auswerten(roh: bytes) -> list[Ruecklaeufer]:
                 bloecke = inhalt
         elif kopf is None:
             kopf = _originalkopf(teil)
+    return nachricht, bloecke, kopf
+
+
+def _endgueltige(bloecke: list[Message]):
+    """Je endgültig gescheitertem Empfänger: (Adressen, Status, Diagnose)."""
+    # Der erste Block gilt der Nachricht, die übrigen je einem Empfänger.
+    for block in bloecke[1:] if len(bloecke) > 1 else bloecke:
+        aktion = str(block.get("Action", "")).strip().lower()
+        status = str(block.get("Status", "")).strip().split(" ", 1)[0]
+        if aktion != "failed" or not status.startswith("5."):
+            continue
+        kandidaten = [
+            a for a in (_adresse(block.get("Final-Recipient")), _adresse(block.get("Original-Recipient")))
+            if a
+        ]
+        diagnose = block.get("Diagnostic-Code")
+        diagnose = str(diagnose).split(";", 1)[-1].strip()[:500] if diagnose else None
+        yield kandidaten, status[:16], diagnose
+
+
+def auswerten(roh: bytes) -> list[Ruecklaeufer]:
+    """Endgültige Rückläufer aus einer Mail — leer, wenn sie keiner ist."""
+    bericht = _bericht(roh)
+    if bericht is None:
+        return []
+    _, bloecke, kopf = bericht
 
     # Ohne mitgeschickten Originalkopf lässt sich nicht belegen, dass die Mail
     # von ConvoyPlan kam — dann lieber nichts sperren.
@@ -154,17 +181,86 @@ def auswerten(roh: bytes) -> list[Ruecklaeufer]:
         return []
 
     funde: list[Ruecklaeufer] = []
-    # Der erste Block gilt der Nachricht, die übrigen je einem Empfänger.
-    for block in bloecke[1:] if len(bloecke) > 1 else bloecke:
-        aktion = str(block.get("Action", "")).strip().lower()
-        status = str(block.get("Status", "")).strip().split(" ", 1)[0]
-        if aktion != "failed" or not status.startswith("5."):
-            continue
-        for kandidat in (_adresse(block.get("Final-Recipient")), _adresse(block.get("Original-Recipient"))):
-            if kandidat and referenz(kandidat) in refs:
-                diagnose = block.get("Diagnostic-Code")
-                diagnose = str(diagnose).split(";", 1)[-1].strip()[:500] if diagnose else None
-                funde.append(Ruecklaeufer(kandidat, status[:16], diagnose))
+    for kandidaten, status, diagnose in _endgueltige(bloecke):
+        for kandidat in kandidaten:
+            if referenz(kandidat) in refs:
+                funde.append(Ruecklaeufer(kandidat, status, diagnose))
+                break
+    return funde
+
+
+# ── Altbestand: Rückläufer zu Mails von vor der Kopfzeile ────────────────────
+#
+# `X-ConvoyPlan-Ref` gibt es erst seit #790. Die Rückläufer davor liegen im
+# Postfach und belegen nichts — Regel 3 verwirft sie zu Recht. Einmal von Hand
+# angestoßen (Admin-Portal, mit Vorschau) dürfen sie trotzdem sperren, unter
+# drei Ersatzbedingungen statt der Kopfzeile:
+#
+# - Der Originalkopf ist mitgeschickt und trägt **keine** Kopfzeile. Trägt er
+#   eine, gilt die gewöhnliche Regel; eine unpassende sperrt auch hier nicht.
+# - Er kam vom eingestellten Absender (`smtp.from_email`, sonst der
+#   SMTP-Benutzer).
+# - Die zurückgewiesene Adresse kennt ConvoyPlan (Konto oder Demo-Anfrage,
+#   `bekannte_adressen`). Ein gefälschter Rückläufer sperrt so höchstens eine
+#   Adresse, an die ConvoyPlan ohnehin schreibt — nie eine beliebige.
+#
+# Der Stand des stündlichen Abrufs bleibt dabei unberührt.
+
+ALTBESTAND_TAGE = 365
+MAX_ALTBESTAND = 500
+
+
+@dataclass(frozen=True)
+class Altfund:
+    email: str
+    status: str
+    diagnose: str | None
+    datum: datetime | None
+
+
+def _absenderadresse(feld) -> str | None:
+    if not feld:
+        return None
+    _, adresse = email.utils.parseaddr(str(feld))
+    adresse = adresse.strip().lower()
+    return adresse or None
+
+
+def auswerten_altbestand(roh: bytes, absender: str) -> list[Altfund]:
+    """Endgültige Rückläufer ohne Kopfzeile zu Mails dieses Absenders.
+
+    Ob die Adresse bekannt ist, prüft der Aufrufer (`altbestand`) — hier ohne
+    Datenbank.
+    """
+    bericht = _bericht(roh)
+    if bericht is None:
+        return []
+    nachricht, bloecke, kopf = bericht
+    if kopf is None or kopf.get_all(KOPFZEILE):
+        return []
+    if not absender or _absenderadresse(kopf.get("From")) != absender.strip().lower():
+        return []
+
+    datum = None
+    try:
+        datum = email.utils.parsedate_to_datetime(str(nachricht.get("Date", "")))
+    except (TypeError, ValueError, IndexError):
+        datum = None
+    if datum is not None and datum.tzinfo is None:
+        datum = datum.replace(tzinfo=timezone.utc)
+
+    # Im Originalkopf steht der Empfänger; nur der zählt, nicht eine Adresse,
+    # die der Bericht sich ausdenkt.
+    empfaenger = {
+        a.strip().lower() for _, a in email.utils.getaddresses(
+            [str(v) for v in (kopf.get_all("To", []) + kopf.get_all("Cc", []))]
+        ) if a
+    }
+    funde: list[Altfund] = []
+    for kandidaten, status, diagnose in _endgueltige(bloecke):
+        for kandidat in kandidaten:
+            if kandidat in empfaenger:
+                funde.append(Altfund(kandidat, status, diagnose, datum))
                 break
     return funde
 
@@ -277,6 +373,34 @@ def _pruefen(antwort: tuple[str, list]) -> list:
     return daten
 
 
+def _berichte_finden(verbindung: imaplib.IMAP4, uids: list[int]) -> list[int]:
+    """Die UIDs, deren Content-Type `multipart/report` ist — nur der Kopf, mit PEEK."""
+    kandidaten: list[int] = []
+    for i in range(0, len(uids), BLOCK):
+        menge = ",".join(str(u) for u in uids[i:i + BLOCK])
+        antwort = _pruefen(verbindung.uid(
+            "FETCH", menge, "(UID BODY.PEEK[HEADER.FIELDS (CONTENT-TYPE)])"
+        ))
+        for eintrag in antwort:
+            if not isinstance(eintrag, tuple):
+                continue
+            treffer = _UID.search(eintrag[0])
+            if treffer and b"multipart/report" in eintrag[1].lower():
+                kandidaten.append(int(treffer.group(1)))
+    return sorted(kandidaten)
+
+
+def _voll_holen(verbindung: imaplib.IMAP4, uids: list[int]) -> list[bytes]:
+    mails: list[bytes] = []
+    for uid in uids:
+        antwort = _pruefen(verbindung.uid("FETCH", str(uid), "(BODY.PEEK[])"))
+        for eintrag in antwort:
+            if isinstance(eintrag, tuple):
+                mails.append(eintrag[1])
+                break
+    return mails
+
+
 def abholen(z: Zugang, uidvalidity: str, letzte_uid: int) -> Abruf:
     """Neue Rückläufer-Kandidaten seit `letzte_uid`, schreibgeschützt."""
     verbindung = _verbinden(z)
@@ -297,36 +421,39 @@ def abholen(z: Zugang, uidvalidity: str, letzte_uid: int) -> Abruf:
         if not uids:
             return Abruf(uv, letzte_uid)
 
-        kandidaten: list[int] = []
-        for i in range(0, len(uids), BLOCK):
-            menge = ",".join(str(u) for u in uids[i:i + BLOCK])
-            antwort = _pruefen(verbindung.uid(
-                "FETCH", menge, "(UID BODY.PEEK[HEADER.FIELDS (CONTENT-TYPE)])"
-            ))
-            for eintrag in antwort:
-                if not isinstance(eintrag, tuple):
-                    continue
-                treffer = _UID.search(eintrag[0])
-                if treffer and b"multipart/report" in eintrag[1].lower():
-                    kandidaten.append(int(treffer.group(1)))
+        kandidaten = _berichte_finden(verbindung, uids)
 
         # Nur bis zur letzten vollständig behandelten UID weiterrücken: was über
         # die Obergrenze hinaus liegt, kommt im nächsten Durchgang.
-        kandidaten.sort()
         if len(kandidaten) > MAX_JE_DURCHGANG:
             kandidaten = kandidaten[:MAX_JE_DURCHGANG]
             bis = kandidaten[-1]
         else:
             bis = uids[-1]
 
-        mails: list[bytes] = []
-        for uid in kandidaten:
-            antwort = _pruefen(verbindung.uid("FETCH", str(uid), "(BODY.PEEK[])"))
-            for eintrag in antwort:
-                if isinstance(eintrag, tuple):
-                    mails.append(eintrag[1])
-                    break
+        mails = _voll_holen(verbindung, kandidaten)
         return Abruf(uv, bis, mails)
+    finally:
+        try:
+            verbindung.logout()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def abholen_altbestand(z: Zugang, tage: int = ALTBESTAND_TAGE) -> list[bytes]:
+    """Alle Berichte der letzten `tage`, schreibgeschützt, ohne Stand.
+
+    Die jüngsten zuerst, gedeckelt durch `MAX_ALTBESTAND`.
+    """
+    verbindung = _verbinden(z)
+    try:
+        _pruefen(verbindung.login(z.username, z.password))
+        _pruefen(verbindung.select(f'"{z.folder}"', readonly=True))
+        seit = (datetime.now(timezone.utc) - timedelta(days=tage)).strftime("%d-%b-%Y")
+        daten = _pruefen(verbindung.uid("SEARCH", None, f"SINCE {seit}"))
+        uids = sorted(int(u) for u in (daten[0] or b"").split())
+        kandidaten = _berichte_finden(verbindung, uids)[-MAX_ALTBESTAND:]
+        return _voll_holen(verbindung, kandidaten)
     finally:
         try:
             verbindung.logout()
@@ -431,3 +558,105 @@ async def durchgang(db: AsyncSession, *, holen=abholen) -> dict:
     })
     await db.commit()
     return {"konfiguriert": True, "gesperrt": gesperrt, "fehler": None}
+
+
+# ── Altbestand: Vorschau und Sperren ─────────────────────────────────────────
+
+class AltbestandFehler(Exception):
+    """Nicht eingerichtet (400) oder nicht erreichbar (502) — der Text geht ins Portal."""
+
+    def __init__(self, text: str, status_code: int = 400):
+        super().__init__(text)
+        self.status_code = status_code
+
+
+@dataclass
+class AltbestandEintrag:
+    email: str
+    status: str
+    diagnose: str | None
+    zuletzt: datetime | None
+    anzahl: int
+    bekannt_als: list[str]
+    schon_gesperrt: bool
+
+
+async def absender(db: AsyncSession) -> str:
+    cfg = await _lesen(db, ("smtp.from_email", "smtp.username"))
+    return (cfg.get("smtp.from_email", "").strip() or cfg.get("smtp.username", "").strip()).lower()
+
+
+async def bekannte_adressen(db: AsyncSession, adressen: set[str]) -> dict[str, list[str]]:
+    """Welche der Adressen ConvoyPlan kennt, und woher: `konto`, `demo`."""
+    from app.models.demo_lead import DemoLead
+    from app.models.user import User
+
+    if not adressen:
+        return {}
+    bekannt: dict[str, list[str]] = {}
+    for modell, art in ((User, "konto"), (DemoLead, "demo")):
+        result = await db.execute(
+            select(func.lower(modell.email)).where(func.lower(modell.email).in_(adressen)).distinct()
+        )
+        for (adresse,) in result.all():
+            bekannt.setdefault(adresse, []).append(art)
+    return bekannt
+
+
+async def altbestand(db: AsyncSession, *, holen=None) -> list[AltbestandEintrag]:
+    """Rückläufer ohne Kopfzeile zu bekannten Adressen — nur lesen, nichts sperren."""
+    z = await zugang(db)
+    if z is None:
+        raise AltbestandFehler("Kein IMAP-Host konfiguriert")
+    von = await absender(db)
+    if not von:
+        raise AltbestandFehler("Kein Absender in den SMTP-Einstellungen")
+    try:
+        mails = await asyncio.to_thread(holen or abholen_altbestand, z)
+    except Exception as exc:
+        raise AltbestandFehler(fehlertext(exc), 502) from exc
+
+    je_adresse: dict[str, list[Altfund]] = {}
+    for roh in mails:
+        for fund in auswerten_altbestand(roh, von):
+            je_adresse.setdefault(fund.email, []).append(fund)
+
+    bekannt = await bekannte_adressen(db, set(je_adresse))
+    gesperrt = set()
+    if bekannt:
+        result = await db.execute(select(EmailSperre.email).where(EmailSperre.email.in_(list(bekannt))))
+        gesperrt = {e for (e,) in result.all()}
+
+    eintraege: list[AltbestandEintrag] = []
+    for adresse, funde in je_adresse.items():
+        if adresse not in bekannt:
+            continue
+        mit_datum = [f for f in funde if f.datum is not None]
+        letzter = max(mit_datum, key=lambda f: f.datum) if mit_datum else funde[-1]
+        eintraege.append(AltbestandEintrag(
+            email=adresse, status=letzter.status, diagnose=letzter.diagnose,
+            zuletzt=letzter.datum, anzahl=len(funde), bekannt_als=bekannt[adresse],
+            schon_gesperrt=adresse in gesperrt,
+        ))
+    eintraege.sort(key=lambda e: e.zuletzt or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+    return eintraege
+
+
+async def altbestand_sperren(
+    db: AsyncSession, auswahl: set[str], *, holen=None,
+) -> list[str]:
+    """Sperrt aus der Auswahl, was eine erneute Prüfung bestätigt. Committet selbst.
+
+    Die Auswahl allein sperrt nichts: Das Postfach wird noch einmal gelesen, und
+    nur was dort als Altbestand gilt, wird gesperrt — das Portal schickt
+    Adressen, der Server entscheidet.
+    """
+    auswahl = {a.strip().lower() for a in auswahl}
+    neu: list[str] = []
+    for eintrag in await altbestand(db, holen=holen):
+        if eintrag.email not in auswahl or eintrag.schon_gesperrt:
+            continue
+        await sperren(db, Ruecklaeufer(eintrag.email, eintrag.status, eintrag.diagnose))
+        neu.append(eintrag.email)
+    await db.commit()
+    return neu
