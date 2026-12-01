@@ -378,6 +378,10 @@ Instanz beim Öffnen des Dialogs aus dem Geofabrik-Index.
   um die Schweiz herum, solange die Schweiz nicht freigeschaltet ist, und nah an
   der Grenze kann es keine Route geben. Die Fehlermeldung nennt dann das
   Kartengebiet als Grund.
+- **Die Adresssuche** zeigt nur Treffer im Kartengebiet. Wurden welche
+  ausgeblendet, steht das unter der Liste („2 Treffer außerhalb des
+  Kartengebiets (Deutschland) ausgeblendet") — sonst sähe ein Ort im
+  Nachbarland aus, als gäbe es ihn nicht.
 - **Die Planungskarte** dunkelt alles außerhalb des Kartengebiets ab. Live-Tracking,
   Fahrer-Link und Share-Link zeigen weiter die ganze Region — ein Fahrzeug darf
   überall fahren und bleibt auch dann auf der Karte, wenn es sich verfährt.

@@ -671,6 +671,10 @@ export interface GeocodeResult {
 export interface GeocodeResponse {
 	provider: 'here' | 'photon' | null;
 	results: GeocodeResult[];
+	/** Treffer außerhalb des Kartengebiets der Organisation, herausgefiltert. */
+	ausgeblendet?: number;
+	/** Namen der freigegebenen Länder; `null` = ganze Region. */
+	kartengebiet?: string | null;
 }
 
 // Public share

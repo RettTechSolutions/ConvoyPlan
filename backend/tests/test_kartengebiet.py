@@ -505,3 +505,60 @@ async def test_auswahl_aus_dem_index(client, chef, monkeypatch):
             )
             await db.commit()
         kg.vergessen()
+
+
+# ── Adresssuche ──────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def anbieter(monkeypatch):
+    """Adresssuche ohne Netz: München, Tirana, Hamburg — in dieser Reihenfolge."""
+    from app.services import geocoding as geo_svc
+
+    angefragt: list[int] = []
+
+    async def suche(q, here_key, limit=6):
+        angefragt.append(limit)
+        return {"provider": "photon", "results": [
+            {"lat": MUENCHEN[0], "lon": MUENCHEN[1], "primary": "München", "secondary": ""},
+            {"lat": TIRANA[0], "lon": TIRANA[1], "primary": "Tirana", "secondary": "Albanien"},
+            {"lat": HAMBURG[0], "lon": HAMBURG[1], "primary": "Hamburg", "secondary": ""},
+        ]}
+
+    monkeypatch.setattr(geo_svc, "search", suche)
+    return angefragt
+
+
+async def test_adresssuche_blendet_treffer_ausserhalb_aus(org, client, hosting, umrisse, anbieter):
+    r = await client.get("/api/geocode/search", params={"q": "stadt", "limit": 2}, headers=h(org.admin))
+    assert r.status_code == 200, r.text
+    daten = r.json()
+    assert [t["primary"] for t in daten["results"]] == ["München", "Hamburg"]
+    assert daten["ausgeblendet"] == 1
+    assert daten["kartengebiet"] == "Deutschland"
+    # Beim Anbieter mehr angefragt, damit nach dem Filtern genug übrig bleiben.
+    assert anbieter == [4]
+
+
+async def test_adresssuche_ohne_beschraenkung_filtert_nicht(org, client, anbieter):
+    r = await client.get("/api/geocode/search", params={"q": "stadt", "limit": 6}, headers=h(org.admin))
+    daten = r.json()
+    assert [t["primary"] for t in daten["results"]] == ["München", "Tirana", "Hamburg"]
+    assert daten["ausgeblendet"] == 0
+    assert daten["kartengebiet"] is None
+    assert anbieter == [6]
+
+
+async def test_adresssuche_ohne_umriss_filtert_nicht(org, client, hosting, anbieter, monkeypatch):
+    async with AsyncSessionLocal() as db:
+        await db.execute(delete(KartengebietUmriss).where(KartengebietUmriss.pfad == "europe/germany"))
+        await db.commit()
+    kg.vergessen()
+
+    async def weg(pfade):
+        raise ConnectionError("Geofabrik-Index ist gerade nicht abrufbar")
+
+    monkeypatch.setattr(geofabrik, "region_outlines", weg)
+    r = await client.get("/api/geocode/search", params={"q": "stadt"}, headers=h(org.admin))
+    assert r.status_code == 200
+    assert len(r.json()["results"]) == 3

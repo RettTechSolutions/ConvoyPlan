@@ -125,3 +125,42 @@ test('Planung: ohne Beschränkung bleibt es beim Regionsumriss', async ({ page }
 	});
 	await expect.poll(() => angefragt).toContain('/api/region/outline');
 });
+
+// Adresssuche: das Backend filtert nach Kartengebiet und sagt, wie viel es
+// weggelassen hat. Ohne Hinweis sähe ein Ort im Nachbarland aus, als gäbe es
+// ihn nicht.
+const SUCHE = 'http://localhost:4174/?k=adresse';
+
+async function suche(page: import('@playwright/test').Page, antwort: unknown) {
+	await page.route('**/api/geocode/search**', (route) => route.fulfill({ json: antwort }));
+	await page.goto(SUCHE);
+	await page.getByPlaceholder('Startort suchen…').fill('Salzburg');
+}
+
+test('Adresssuche: ausgeblendete Treffer werden genannt', async ({ page }) => {
+	await suche(page, {
+		provider: 'photon',
+		results: [{ lat: 47.8, lon: 12.9, primary: 'Salzburgring', secondary: 'Freilassing' }],
+		ausgeblendet: 2,
+		kartengebiet: 'Deutschland',
+	});
+	await expect(page.getByRole('option', { name: /Salzburgring/ })).toBeVisible();
+	await expect(page.getByTestId('ausgeblendet')).toHaveText(
+		'2 Treffer außerhalb des Kartengebiets (Deutschland) ausgeblendet',
+	);
+});
+
+test('Adresssuche: nur Treffer außerhalb heißt nicht „keine Treffer"', async ({ page }) => {
+	await suche(page, { provider: 'photon', results: [], ausgeblendet: 3, kartengebiet: 'Deutschland' });
+	await expect(page.getByTestId('ausgeblendet')).toContainText('liegen nur außerhalb des Kartengebiets (Deutschland)');
+	await expect(page.getByText('Keine Treffer')).toHaveCount(0);
+});
+
+test('Adresssuche: ohne Kartengebiet kein Hinweis', async ({ page }) => {
+	await suche(page, {
+		provider: 'photon',
+		results: [{ lat: 47.8, lon: 13.04, primary: 'Salzburg', secondary: 'Österreich' }],
+	});
+	await expect(page.getByRole('option', { name: /Salzburg/ })).toBeVisible();
+	await expect(page.getByTestId('ausgeblendet')).toHaveCount(0);
+});

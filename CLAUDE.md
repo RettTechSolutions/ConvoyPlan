@@ -1533,6 +1533,11 @@ den ISO-Codes); freischaltbar ist, was zu ≥ 15 % in der Region liegt.
   `ROUTING_PUFFER` geweitet — größer, sonst bestünde ein Punkt die Prüfung und
   GraphHopper fände ihn trotzdem außerhalb. Fehlt ein Umriss, wird er aus dem Index
   nachgeladen (eigene Sitzung, der Aufrufer ist mitten in einer Anfrage).
+- **Adresssuche** (`/api/geocode/search`): mit `org_id` im Token fallen Treffer
+  außerhalb heraus (`kartengebiet.treffer_filtern`), beim Anbieter wird dafür das
+  Doppelte angefragt (bis 10), und `ausgeblendet`/`kartengebiet` gehen mit hinaus —
+  `LocationSearch.svelte` nennt sie, statt „keine Treffer" zu zeigen. Nicht
+  bestimmbar: ungefiltert.
 - **Nur die Planungskarte** maskiert das Gebiet (`loadPlanungsUmriss` in
   `$lib/map/region.ts`); Tracking, Fahrer- und Share-Link bleiben beim Regionsumriss,
   Positionen werden nie gesperrt. Kein Export (`NICHT_EXPORTIERT`, Entscheidung des

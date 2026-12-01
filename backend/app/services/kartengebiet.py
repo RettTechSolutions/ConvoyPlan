@@ -24,6 +24,8 @@ Durchgesetzt wird **streng**, an Punkten *und* Strecke:
 - Wegpunkte, Start und Ziel werden schon beim Setzen geprüft
   (``api/routes/convoys.py``), damit niemand erst bei der Berechnung erfährt,
   dass sein Ziel nicht geht.
+- Die Adresssuche (``api/routes/geocoding.py``) zeigt nur Treffer im Gebiet
+  und sagt, wie viele sie weggelassen hat.
 
 Nicht gesperrt wird das Live-Tracking: ein Fahrzeug, das sich verfährt, soll
 gerade dann auf der Karte bleiben.
@@ -454,6 +456,17 @@ async def gebiet_fuer_org(db: AsyncSession, org_id: uuid.UUID) -> Gebiet | None:
 def ausserhalb(g: Gebiet, punkte: Iterable[tuple[str, float, float]]) -> list[str]:
     """Bezeichnungen der Punkte (``(bezeichnung, lat, lon)``) außerhalb des Gebiets."""
     return [name for name, lat, lon in punkte if not g.enthaelt(lat, lon)]
+
+
+def treffer_filtern(g: Gebiet, treffer: list[dict]) -> tuple[list[dict], int]:
+    """Adresstreffer (``lat``/``lon``) im Gebiet behalten; zweiter Wert: wie
+    viele außerhalb lagen. Ein Treffer ohne Koordinate fällt mit heraus."""
+    drin = []
+    for t in treffer:
+        lat, lon = t.get("lat"), t.get("lon")
+        if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and g.enthaelt(lat, lon):
+            drin.append(t)
+    return drin, len(treffer) - len(drin)
 
 
 def ausserhalb_text(bezeichnungen: list[str], g: Gebiet) -> str:
