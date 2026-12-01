@@ -212,3 +212,60 @@ def test_liste_kommt_aus_der_einstellung(monkeypatch):
     finally:
         monkeypatch.undo()
         importlib.reload(overpass_svc)
+
+
+# ── Statusprobe ──────────────────────────────────────────────────────
+
+
+def _probe_mit(monkeypatch, antworten: dict[str, int | Exception]) -> list[str]:
+    """Probe gegen gestellte Spiegel; gibt die gefragten Adressen zurück."""
+    gefragt: list[str] = []
+
+    class _Client:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, **kw):
+            gefragt.append(url)
+            a = antworten[url]
+            if isinstance(a, Exception):
+                raise a
+            return httpx.Response(a, json={"elements": []}, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(overpass_svc.httpx, "AsyncClient", _Client)
+    monkeypatch.setattr(overpass_svc, "OVERPASS_MIRRORS", list(antworten))
+    monkeypatch.setattr(
+        overpass_svc, "_last_check", {"status": "unknown", "latency_ms": None, "checked_at": None}
+    )
+    return gefragt
+
+
+async def test_probe_belegter_slot_ist_ausgelastet_nicht_ausgefallen(monkeypatch):
+    """Ein 429 heißt: der Server lebt, die zwei Slots dieser IP sind belegt.
+    Echte Abfragen warten und kommen durch — „error" wäre falsch."""
+    _probe_mit(monkeypatch, {"https://a.example/i": 429})
+    check = await overpass_svc.probe()
+    assert check["status"] == "busy"
+    assert check["detail"] == "HTTP 429"
+
+
+async def test_probe_fragt_den_spiegel_wie_die_abfragen(monkeypatch):
+    gefragt = _probe_mit(
+        monkeypatch, {"https://a.example/i": httpx.ReadTimeout("x"), "https://b.example/i": 200}
+    )
+    check = await overpass_svc.probe()
+    assert check["status"] == "ok"
+    assert gefragt == ["https://a.example/i", "https://b.example/i"]
+
+
+async def test_probe_ausfall_nennt_den_grund(monkeypatch):
+    _probe_mit(monkeypatch, {"https://a.example/i": httpx.ConnectError("x")})
+    check = await overpass_svc.probe()
+    assert check["status"] == "error"
+    assert check["detail"] == "ConnectError"

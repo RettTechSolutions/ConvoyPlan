@@ -295,9 +295,11 @@ export interface WeatherResponse {
 }
 
 export interface ServiceCheck {
-	status: 'ok' | 'error' | 'unknown';
+	status: 'ok' | 'busy' | 'error' | 'unknown';
 	latency_ms: number | null;
 	checked_at: string | null;
+	/** Grund des letzten Fehlschlags (z. B. „HTTP 429", „ReadTimeout"). */
+	detail?: string | null;
 }
 
 export interface StatusResponse {

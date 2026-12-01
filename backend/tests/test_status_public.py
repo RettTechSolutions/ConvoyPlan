@@ -95,6 +95,15 @@ async def test_offline_side_service_degrades_but_does_not_break_overall(monkeypa
 
 
 @pytest.mark.asyncio
+async def test_ausgelasteter_overpass_ist_eingeschraenkt_nicht_ausgefallen(monkeypatch):
+    """Belegte Slots (429) sind kein Ausfall: Abfragen warten und kommen durch."""
+    _install(monkeypatch, overpass="busy", autobahn="busy")
+    body = await _get_public()
+
+    states = {c["key"]: c["state"] for c in body["components"]}
+    assert states["traffic"] == "degraded"
+
+
 async def test_partial_traffic_outage_is_degraded(monkeypatch):
     """Eine von zwei Verkehrsquellen weg → eingeschränkt, nicht ausgefallen."""
     _install(monkeypatch, autobahn="error")
