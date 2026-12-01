@@ -90,7 +90,7 @@
   type DotColor = 'ok' | 'warn' | 'err' | 'unknown';
   function svcColor(s: string | undefined): DotColor {
     if (s === 'ok') return 'ok';
-    if (s === 'building') return 'warn';
+    if (s === 'building' || s === 'busy') return 'warn';
     if (s === 'unknown') return 'unknown';
     return 'err';
   }
@@ -186,11 +186,13 @@
           </div>
           <div class="svc-row">
             <span class="dot {svcColor(status?.overpass_api?.status)}"></span>
-            <span class="svc-name">Sperren (Overpass)</span>
+            <span class="svc-name" title={status?.overpass_api?.detail ?? undefined}>Sperren (Overpass)</span>
             <span class="svc-val {svcColor(status?.overpass_api?.status)}">
               {status?.overpass_api?.status === 'ok'
                 ? `${status.overpass_api.latency_ms} ms`
-                : (status?.overpass_api?.status ?? '–')}
+                : status?.overpass_api?.status === 'busy'
+                  ? 'ausgelastet'
+                  : (status?.overpass_api?.status ?? '–')}
             </span>
           </div>
           <div class="svc-row">

@@ -104,7 +104,7 @@ def _state_of(raw: str | None) -> str:
     """Rohstatus einer Einzelprüfung → öffentlicher Zustand."""
     if raw == "ok":
         return "operational"
-    if raw == "building":
+    if raw in ("building", "busy"):
         return "degraded"
     if raw is None or raw == "unknown":
         return "unknown"
