@@ -281,6 +281,20 @@ async def reject_leitstelle(
     return await response_for(db, ls)
 
 
+@router.delete("/{leitstelle_id}/boundary", response_model=LeistelleDetailResponse)
+async def remove_boundary(
+    leitstelle_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_superadmin),
+):
+    """Zuständigkeitsgebiet entfernen (Fläche und Gebietsschlüssel)."""
+    ls = await _get_or_404(db, leitstelle_id)
+    anpassung.gebiet_entfernen(ls)
+    await db.commit()
+    await db.refresh(ls)
+    return await detail_for(db, ls)
+
+
 @router.post("/{leitstelle_id}/boundary", response_model=LeistelleDetailResponse)
 async def import_boundary(
     leitstelle_id: uuid.UUID,

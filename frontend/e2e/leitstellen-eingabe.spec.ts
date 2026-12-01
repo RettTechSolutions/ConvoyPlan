@@ -13,6 +13,8 @@ import { suchen, normalisieren } from '../src/lib/geo/gebietssuche';
 // - **Leere Rufgruppenzeilen landen nicht auf dem Server**, eine Bezeichnung ohne
 //   Kanal hält das Speichern auf.
 // - **Ein Fehler beim Speichern steht im Dialog**, nicht dahinter.
+// - **Ein Gebiet lässt sich entfernen**, aber nur ausdrücklich: vorgemerkt mit
+//   Hinweis und Rückgängig, entfernt erst beim Speichern (`DELETE …/boundary`).
 
 const EIGEN_ID = 'ls-eigen';
 
@@ -178,6 +180,65 @@ test('ein Fehler beim Speichern steht im Dialog, die Eingabe bleibt', async ({ p
 	await d.getByRole('button', { name: 'Speichern', exact: true }).click();
 	await expect(d.getByRole('alert')).toContainText('Anrufgruppe zu lang');
 	await expect(d.getByLabel('Name')).toHaveValue('ILS Zugspitze');
+});
+
+const oeffneEigene = (page: Page) =>
+	page.locator('tr', { hasText: 'ILS Oberland' }).last().getByRole('button', { name: '✎' }).click();
+
+test('„Gebiet entfernen" wird vorgemerkt und beim Speichern entfernt', async ({ page }) => {
+	const aufrufe = await org(page);
+	await oeffneEigene(page);
+	const d = dialog(page);
+	await expect(d.getByLabel('Gewählte Gebiete')).toContainText('Weilheim-Schongau');
+
+	await d.getByRole('button', { name: 'Gebiet entfernen' }).click();
+	await expect(d.getByRole('status')).toContainText('wird beim Speichern entfernt');
+	await expect(d.getByLabel('Gewählte Gebiete')).toHaveCount(0);
+	// Noch nichts geschehen.
+	expect(schreibend(aufrufe)).toEqual([]);
+
+	await d.getByRole('button', { name: 'Speichern', exact: true }).click();
+	await expect(d).toBeHidden();
+	const wege = schreibend(aufrufe).map((a) => `${a.methode} ${a.pfad}`);
+	expect(wege).toEqual([`PUT /api/org/leitstellen/${EIGEN_ID}`, `DELETE /api/org/leitstellen/${EIGEN_ID}/boundary`]);
+	expect(schreibend(aufrufe)[0].koerper).not.toHaveProperty('district_codes');
+});
+
+test('Rückgängig stellt das Gebiet wieder her und entfernt nichts', async ({ page }) => {
+	const aufrufe = await org(page);
+	await oeffneEigene(page);
+	const d = dialog(page);
+	await d.getByRole('button', { name: 'Gebiet entfernen' }).click();
+	await d.getByRole('button', { name: 'Rückgängig' }).click();
+	await expect(d.getByRole('status')).toHaveCount(0);
+	await expect(d.getByLabel('Gewählte Gebiete')).toContainText('Weilheim-Schongau');
+
+	await d.getByRole('button', { name: 'Speichern', exact: true }).click();
+	await expect(d).toBeHidden();
+	expect(schreibend(aufrufe).map((a) => a.methode)).toEqual(['PUT']);
+});
+
+test('ein neu gewähltes Gebiet hebt das Entfernen auf', async ({ page }) => {
+	const aufrufe = await org(page);
+	await oeffneEigene(page);
+	const d = dialog(page);
+	await d.getByRole('button', { name: 'Gebiet entfernen' }).click();
+	await d.getByLabel('Gebiet suchen').fill('garmisch');
+	await d.getByLabel('Gebiet suchen').press('Enter');
+	await expect(d.getByRole('status')).toHaveCount(0);
+	await d.getByRole('button', { name: 'Speichern', exact: true }).click();
+	await expect(d).toBeHidden();
+	const wege = schreibend(aufrufe).map((a) => `${a.methode} ${a.pfad}`);
+	expect(wege).not.toContain(`DELETE /api/org/leitstellen/${EIGEN_ID}/boundary`);
+	expect(schreibend(aufrufe)[0].koerper).toMatchObject({ district_codes: ['DE-09180'] });
+});
+
+test('bei einer neuen Leitstelle gibt es nichts zu entfernen', async ({ page }) => {
+	await org(page);
+	await page.getByRole('button', { name: '+ Neu' }).click();
+	const d = dialog(page);
+	await expect(d.getByLabel('Gebiet suchen')).toBeEnabled();
+	await expect(d.getByRole('button', { name: 'Gebiet entfernen' })).toHaveCount(0);
 });
 
 test('Gebietssuche: Wortanfang vor Teilwort, Umlaute und ß egal, Bundesland hilft', () => {

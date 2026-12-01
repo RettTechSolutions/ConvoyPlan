@@ -37,7 +37,7 @@ export function aenderungText(a: LeitstelleAenderung): string {
             return `${feld}: ${teile.length ? teile.join(', ') : 'geändert'}`;
         }
         case 'geometry':
-            return 'Fläche geändert';
+            return a.nachher === 'entfernt' ? 'Fläche entfernt — keine Kanalwechsel mehr' : 'Fläche geändert';
         default:
             return `${feld} geändert`;
     }

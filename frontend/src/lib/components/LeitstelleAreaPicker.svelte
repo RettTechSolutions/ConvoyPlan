@@ -5,6 +5,8 @@
         districtCodes: string[];
         /** Hochzuladende Grenze (GeoJSON), oder null wenn keine neue Grenze. */
         boundaryFile: File | null;
+        /** Das bisherige Gebiet soll beim Speichern entfernt werden (`DELETE …/boundary`). */
+        entfernen?: boolean;
     }
 </script>
 
@@ -73,6 +75,11 @@
     let selectedDistricts = $state<string[]>([...initialCodes]);
     let districtsByCode = $state<Record<string, DistrictFeature>>({});
     let loadError = $state('');
+    // Hat die Leitstelle schon ein Gebiet? Dann heißt „leeren" etwas: es beim
+    // Speichern entfernen. Ohne vorhandenes Gebiet gibt es nichts zu entfernen.
+    // svelte-ignore state_referenced_locally
+    const hatteGebiet = !!initialGeo || initialCodes.length > 0;
+    let entfernenVorgemerkt = $state(false);
 
     // Suche
     let suche = $state('');
@@ -95,6 +102,8 @@
             const geo = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [closed] }, properties: {} };
             const blob = new Blob([JSON.stringify(geo)], { type: 'application/json' });
             onchange?.({ districtCodes: [], boundaryFile: new File([blob], 'polygon.geojson', { type: 'application/json' }) });
+        } else if (entfernenVorgemerkt) {
+            onchange?.({ districtCodes: [], boundaryFile: null, entfernen: true });
         } else {
             onchange?.(null);
         }
@@ -184,6 +193,7 @@
     }
 
     function umschalten(code: string) {
+        entfernenVorgemerkt = false;
         selectedDistricts = selectedDistricts.includes(code)
             ? selectedDistricts.filter((c) => c !== code)
             : [...selectedDistricts, code];
@@ -232,9 +242,21 @@
         polygonCoords = [];
         zeichnetGerade = modus === 'zeichnen';
         selectedDistricts = [];
+        entfernenVorgemerkt = hatteGebiet;
         updateDistrictSelected();
         updateDraft();
         emit();
+    }
+
+    /** Zurück zum gespeicherten Gebiet — als hätte niemand etwas angefasst. */
+    function rueckgaengig() {
+        entfernenVorgemerkt = false;
+        polygonCoords = [];
+        zeichnetGerade = false;
+        selectedDistricts = [...initialCodes];
+        updateDistrictSelected();
+        if (selectedDistricts.length === 0 && initialGeo) updateDraft(initialGeo); else updateDraft();
+        onchange?.(null);
     }
 
     onMount(() => {
@@ -283,6 +305,7 @@
             }
             if (!zeichnetGerade) return;
             if (selectedDistricts.length) { selectedDistricts = []; updateDistrictSelected(); }
+            entfernenVorgemerkt = false;
             polygonCoords = [...polygonCoords, [e.lngLat.lng, e.lngLat.lat]];
             updateDraft();
         };
@@ -411,6 +434,13 @@
         </div>
     {/if}
 
+    {#if entfernenVorgemerkt}
+        <div class="entfernt-hinweis" role="status">
+            <span>🗑 Das Gebiet wird beim Speichern entfernt. Die Leitstelle erscheint dann in keinem Kanalwechsel mehr.</span>
+            <button type="button" class="btn-small" onclick={rueckgaengig}>Rückgängig</button>
+        </div>
+    {/if}
+
     <div class="poly-map" bind:this={mapContainer} data-testid="leitstelle-gebiet-karte" data-vergeben={bestandFc.features.length}></div>
 
     {#if modus === 'gebiete' && selectedDistricts.length > 0}
@@ -422,7 +452,7 @@
                     <button type="button" aria-label={`${g?.name ?? code} entfernen`} onclick={() => umschalten(code)}>×</button>
                 </span>
             {/each}
-            <button type="button" class="link" onclick={leeren}>alle entfernen</button>
+            <button type="button" class="link" onclick={leeren}>{hatteGebiet ? 'Gebiet entfernen' : 'alle entfernen'}</button>
         </div>
     {/if}
 
@@ -430,6 +460,9 @@
         {#if bestandFc.features.length > 0}<span class="swatch"></span> grau gestrichelt = bereits vergeben ({bestandFc.features.length} Leitstellen) ·{/if}
         <span class="swatch rot"></span> rot = dieses Gebiet
         {#if modus === 'zeichnen' && polygonCoords.length > 0} · <button type="button" class="link" onclick={leeren}>Fläche verwerfen</button>{/if}
+        {#if hatteGebiet && !entfernenVorgemerkt && !(modus === 'gebiete' && selectedDistricts.length > 0) && !(modus === 'zeichnen' && polygonCoords.length > 0)}
+            · <button type="button" class="link" onclick={leeren}>Gebiet entfernen</button>
+        {/if}
     </p>
     {#if loadError}
         <p class="poly-hint err">{loadError}</p>
@@ -485,6 +518,11 @@
     .chip button:hover { color: var(--text-1); background: rgba(255, 255, 255, .08); }
     .link { border: none; background: none; color: var(--text-muted); text-decoration: underline; cursor: pointer; font-size: .75rem; padding: 0; }
 
+    .entfernt-hinweis {
+        display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap;
+        padding: .45rem .65rem; border-radius: 6px; font-size: .8rem;
+        background: rgba(245, 158, 11, .15); border: 1px solid rgba(245, 158, 11, .55); color: var(--text-1);
+    }
     .poly-hint { margin: 0; font-size: .72rem; font-weight: 400; color: var(--text-1); opacity: .65; }
     .poly-hint.err { color: #e74c3c; opacity: 1; }
     .poly-legende { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }

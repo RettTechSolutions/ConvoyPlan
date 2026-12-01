@@ -310,3 +310,51 @@ async def test_geloeschte_globale_laesst_die_anpassung_stehen(client, lage):
     eintrag = (await _liste(client, lage.a.admin))[neu["id"]]
     assert eintrag["basis_id"] is None
     assert eintrag["status"] == "local"
+
+
+# ── Gebiet entfernen ─────────────────────────────────────────────────────
+
+
+def test_entfernte_flaeche_heisst_entfernt():
+    basis, vorschlag = _ls(), _ls()
+    basis.geometry = from_shape(GEBIET, srid=4326)
+    (u,) = anpassung.unterschiede(basis, vorschlag, geometrie_gleich=False)
+    assert u == {"feld": "geometry", "vorher": None, "nachher": "entfernt"}
+
+
+async def test_eigenes_gebiet_entfernen_nimmt_es_aus_dem_kanalwechsel(client, lage):
+    neu = await _anpassen(client, lage, anrufgruppe="470", district_codes=["DE-09190"])
+    r = await client.delete(f"/api/org/leitstellen/{neu['id']}/boundary", headers=h(lage.a.admin))
+    assert r.status_code == 200, r.text
+    assert r.json()["has_geometry"] is False
+    assert r.json()["district_codes"] == []
+    assert r.json()["geometry_geojson"] is None
+    # Die Anpassung verdeckt die globale weiter — nur eben ohne Gebiet.
+    assert await _kanalwechsel(lage.a.id) == []
+    assert set(await _kanalwechsel(lage.b.id)) == {"468"}
+
+
+async def test_org_darf_das_globale_gebiet_nicht_entfernen(client, lage):
+    r = await client.delete(f"/api/org/leitstellen/{lage.globale}/boundary", headers=h(lage.a.admin))
+    assert r.status_code == 403
+    r = await client.delete(f"/api/org/leitstellen/{lage.globale}/boundary", headers=h(lage.a.planer))
+    assert r.status_code == 403
+    assert set(await _kanalwechsel(lage.a.id)) == {"468"}
+
+
+async def test_superadmin_entfernt_das_globale_gebiet(client, lage):
+    r = await client.delete(f"/api/leitstellen/{lage.globale}/boundary", headers=h(lage.chef))
+    assert r.status_code == 200
+    assert r.json()["has_geometry"] is False
+    assert await _kanalwechsel(lage.b.id) == []
+    r = await client.delete(f"/api/leitstellen/{lage.globale}/boundary", headers=h(lage.a.admin))
+    assert r.status_code in (401, 403)
+
+
+async def test_vorschlag_ohne_gebiet_sagt_entfernt(client, lage):
+    neu = await _anpassen(client, lage)
+    await client.delete(f"/api/org/leitstellen/{neu['id']}/boundary", headers=h(lage.a.admin))
+    await client.post(f"/api/org/leitstellen/{neu['id']}/submit", headers=h(lage.a.admin))
+    alle = {ls["id"]: ls for ls in (await client.get("/api/leitstellen/", headers=h(lage.chef))).json()}
+    felder = {a["feld"]: a for a in alle[neu["id"]]["aenderungen"]}
+    assert felder["geometry"]["nachher"] == "entfernt"

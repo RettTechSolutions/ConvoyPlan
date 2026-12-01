@@ -68,7 +68,7 @@
     let importFehler = $state('');
     let importLaeuft = $state(false);
 
-    const stand = () => JSON.stringify([bereinigt(form), areaSel?.districtCodes ?? null, !!areaSel?.boundaryFile]);
+    const stand = () => JSON.stringify([bereinigt(form), areaSel?.districtCodes ?? null, !!areaSel?.boundaryFile, !!areaSel?.entfernen]);
     onMount(() => {
         anfang = stand();
         // Beim Anlegen gleich in den Namen, beim Bearbeiten nicht — da will man selten den Namen ändern.

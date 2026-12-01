@@ -144,6 +144,7 @@ test('der Betreiber sieht, was ein Änderungsvorschlag ändert', async ({ page }
 				aenderungen: [
 					{ feld: 'anrufgruppe', vorher: '468', nachher: '470' },
 					{ feld: 'zusatz_kanaele', vorher: [], nachher: [], hinzu: [{ name: 'Konvoi', kanal: '471' }], entfernt: [] },
+					{ feld: 'geometry', vorher: null, nachher: 'entfernt' },
 				],
 			}),
 		],
@@ -156,4 +157,5 @@ test('der Betreiber sieht, was ein Änderungsvorschlag ändert', async ({ page }
 	await expect(art).toContainText('Änderung an „ILS Oberland"');
 	await expect(art).toContainText('Anrufgruppe: 468 → 470');
 	await expect(art).toContainText('Zusatzkanäle: + Konvoi (471)');
+	await expect(art).toContainText('Fläche entfernt — keine Kanalwechsel mehr');
 });

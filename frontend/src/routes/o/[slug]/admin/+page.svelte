@@ -297,7 +297,7 @@
         lsSpeichert = true;
         lsDialogFehler = '';
         try {
-            const payload = { ...bereinigt(lsForm), district_codes: areaSel ? areaSel.districtCodes : undefined };
+            const payload = { ...bereinigt(lsForm), district_codes: areaSel && !areaSel.entfernen ? areaSel.districtCodes : undefined };
             let saved: Leitstelle;
             if (anpassenVon) {
                 saved = await orgLeistellenApi.anpassen(anpassenVon.id, { ...payload, einreichen });
@@ -308,6 +308,9 @@
             }
             if (areaSel?.boundaryFile) {
                 await orgLeistellenApi.importBoundary(saved.id, areaSel.boundaryFile);
+            }
+            if (areaSel?.entfernen) {
+                await orgLeistellenApi.removeBoundary(saved.id);
             }
             if (einreichen && !anpassenVon && (saved.status === 'local' || saved.status === 'rejected')) {
                 await orgLeistellenApi.submit(saved.id);

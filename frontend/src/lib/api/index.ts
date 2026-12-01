@@ -2292,6 +2292,8 @@ export const leistellenApi = {
     reject: (id: string, note?: string) => api.post<Leitstelle>(`/api/leitstellen/${id}/reject`, { note: note ?? null }),
     importBoundary: (id: string, file: File) =>
         uploadFile<Leitstelle>(`/api/leitstellen/${id}/boundary`, file),
+    /** Fläche und Gebietsschlüssel entfernen — die Leitstelle fällt aus jedem Kanalwechsel. */
+    removeBoundary: (id: string) => api.delete<LeistelleDetail>(`/api/leitstellen/${id}/boundary`),
 };
 
 export const orgLeistellenApi = {
@@ -2309,6 +2311,7 @@ export const orgLeistellenApi = {
         api.post<Leitstelle>(`/api/org/leitstellen/${id}/anpassen`, data),
     importBoundary: (id: string, file: File) =>
         uploadFile<Leitstelle>(`/api/org/leitstellen/${id}/boundary`, file),
+    removeBoundary: (id: string) => api.delete<LeistelleDetail>(`/api/org/leitstellen/${id}/boundary`),
 };
 
 export interface OrgLookupResult {

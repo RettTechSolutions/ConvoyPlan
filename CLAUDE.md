@@ -470,7 +470,9 @@ haben keine Gebietsschlüssel. Die Maske ist **eine** Komponente für beide Port
 (`LeitstelleDialog.svelte`; die Seite liefert nur die Knöpfe als Snippet). Sie schließt nicht
 per Klick daneben, stellt beim Bearbeiten die gespeicherte Auswahl wieder her
 (`initialCodes` — sonst schickte ein ergänzter Kreis nur sich selbst) und schickt das Gebiet
-nur mit, wenn es sich geändert hat (`areaSel` bleibt `null`). Die Suche steht ohne DOM in
+nur mit, wenn es sich geändert hat (`areaSel` bleibt `null`). Entfernt wird ein Gebiet nur
+ausdrücklich (`areaSel.entfernen` → `DELETE …/boundary`, `gebiet_entfernen`); leeren allein
+heißt bei einer neuen Leitstelle nichts. Die Suche steht ohne DOM in
 `$lib/geo/gebietssuche.ts`. Tests: `tests/test_leitstellen_anpassung.py`,
 `frontend/e2e/leitstellen-anpassen.spec.ts`, `frontend/e2e/leitstellen-eingabe.spec.ts`. Anwenderdoku: `wiki/Benutzerhandbuch.md`,
 „Globale Leitstellen für die eigene Organisation anpassen".

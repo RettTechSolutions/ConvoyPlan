@@ -56,6 +56,14 @@ def sichtbar(org_id: uuid.UUID | None):
     )
 
 
+def gebiet_entfernen(ls: Leitstelle) -> None:
+    """Fläche und Gebietsschlüssel leeren. Die Leitstelle bleibt mit Namen und
+    Rufgruppen stehen, taucht aber in keinem Kanalwechsel mehr auf."""
+    ls.geometry = None
+    ls.district_codes = None
+    geaendert(ls)
+
+
 def kopie(basis: Leitstelle, org_id: uuid.UUID) -> Leitstelle:
     """Neue Anpassung einer globalen Leitstelle, inhaltlich gleich."""
     return Leitstelle(
@@ -115,7 +123,10 @@ def unterschiede(basis: Leitstelle, vorschlag: Leitstelle, geometrie_gleich: boo
             "entfernt": [c for c in alt_g if c not in neu_g],
         })
     if not geometrie_gleich:
-        aus.append({"feld": "geometry", "vorher": None, "nachher": None})
+        # Entfernt ist etwas anderes als geändert: ohne Fläche fällt die Leitstelle
+        # aus jedem Kanalwechsel — das soll der Superadmin vor der Freigabe lesen.
+        entfernt = vorschlag.geometry is None and basis.geometry is not None
+        aus.append({"feld": "geometry", "vorher": None, "nachher": "entfernt" if entfernt else None})
     return aus
 
 

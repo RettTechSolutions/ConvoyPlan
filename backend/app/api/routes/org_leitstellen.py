@@ -208,6 +208,23 @@ async def anpassen(
     return await response_for(db, ls)
 
 
+@router.delete("/{leitstelle_id}/boundary", response_model=LeistelleDetailResponse)
+async def remove_boundary(
+    leitstelle_id: uuid.UUID,
+    ctx: OrgCtx = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+):
+    """Zuständigkeitsgebiet der eigenen Leitstelle (oder Anpassung) entfernen."""
+    _, org, role = ctx
+    _require_admin(role)
+    ls = await _get_visible(db, leitstelle_id, org.id)
+    _ensure_owned(ls, org.id)
+    anpassung.gebiet_entfernen(ls)
+    await db.commit()
+    await db.refresh(ls)
+    return await detail_for(db, ls)
+
+
 @router.post("/{leitstelle_id}/boundary", response_model=LeistelleDetailResponse)
 async def import_boundary(
     leitstelle_id: uuid.UUID,

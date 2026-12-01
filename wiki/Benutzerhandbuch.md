@@ -265,6 +265,7 @@ Leitstellen definieren Zuständigkeitsbereiche. Bei der Routenberechnung werden 
    - **Gebiete auswählen** (Standard) – Landkreis, Stadt, Bezirk oder Kanton **suchen** (Enter übernimmt den ersten Treffer) oder in der Karte anklicken: Landkreise und kreisfreie Städte (Deutschland), politische Bezirke (Österreich), Kantone (Schweiz) sowie Liechtenstein. Die Auswahl steht unter der Karte als Liste und lässt sich dort mit × wieder entfernen. Der Tooltip nennt Name, Bundesland bzw. Land und ggf. die Leitstelle, die es schon belegt. Beim Bearbeiten ist die gespeicherte Auswahl wieder da – zum Ergänzen genügt der neue Kreis.
    - **Fläche zeichnen** – freie Grenze direkt auf der Karte, für Zuständigkeiten, die keiner Verwaltungsgrenze folgen; Doppelklick oder **Fertig** schließt die Fläche.
    - Beim Bearbeiten lässt sich die Grenze außerdem aus einer GeoJSON- oder KML-Datei übernehmen.
+   - **Gebiet entfernen** (beim Bearbeiten) merkt vor, das Gebiet beim Speichern zu löschen; ein gelber Hinweis sagt das, **Rückgängig** hebt es auf, ebenso ein neu gewähltes Gebiet. Ohne Gebiet bleibt die Leitstelle mit Namen und Rufgruppen bestehen, erscheint aber in keinem Kanalwechsel mehr.
 
    Ein Klick neben den Dialog schließt ihn nicht mehr; **Abbrechen**, ✕ und Escape fragen nach, sobald etwas eingetragen ist.
 

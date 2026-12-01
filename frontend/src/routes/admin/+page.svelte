@@ -1690,12 +1690,15 @@
         lsSpeichert = true;
         lsDialogFehler = '';
         try {
-            const payload = { ...bereinigt(lsForm), district_codes: areaSel ? areaSel.districtCodes : undefined };
+            const payload = { ...bereinigt(lsForm), district_codes: areaSel && !areaSel.entfernen ? areaSel.districtCodes : undefined };
             const saved = editingLs
                 ? await leistellenApi.update(editingLs.id, payload)
                 : await leistellenApi.create(payload);
             if (areaSel?.boundaryFile) {
                 await leistellenApi.importBoundary(saved.id, areaSel.boundaryFile);
+            }
+            if (areaSel?.entfernen) {
+                await leistellenApi.removeBoundary(saved.id);
             }
             showLsModal = false;
             await loadLeitstellen();
