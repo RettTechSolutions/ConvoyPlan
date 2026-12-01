@@ -385,6 +385,10 @@ Instanz beim Öffnen des Dialogs aus dem Geofabrik-Index.
 - **Im Org-Admin** zeigt der Reiter **Kartengebiet**, welche Länder gelten und ob
   das der Standard der Instanz ist oder eine Festlegung des Betreibers. Ändern
   kann es dort niemand.
+- **Leitstellen:** Liste und Übersichtskarte im Org-Admin zeigen nur globale
+  Leitstellen, deren Gebiet zu mindestens 20 % im Kartengebiet liegt — eine, die nur
+  über die Grenze hineinragt, nicht. Eigene Leitstellen und solche ohne Gebiet stehen
+  immer da.
 - **Die Planungskarte** dunkelt alles außerhalb des Kartengebiets ab. Live-Tracking,
   Fahrer-Link und Share-Link zeigen weiter die ganze Region — ein Fahrzeug darf
   überall fahren und bleibt auch dann auf der Karte, wenn es sich verfährt.

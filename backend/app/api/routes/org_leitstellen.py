@@ -8,12 +8,15 @@ Globale Leitstellen kann eine Organisation für sich **anpassen**
 (`POST /{id}/anpassen`): Die Anpassung verdeckt die globale nur für sie und
 lässt sich als Änderungsvorschlag einreichen. Löschen der Anpassung heißt
 „zurück zum zentralen Stand". Regeln: app/services/leitstellen_anpassung.py.
+
+Liste und Übersichtskarte zeigen nur Leitstellen im Kartengebiet der
+Organisation (``services/kartengebiet.leitstellen_filter``) — eigene immer.
 """
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from geoalchemy2.shape import from_shape
-from sqlalchemy import select
+from sqlalchemy import select, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,6 +32,7 @@ from app.api.routes.leitstellen import (
     response_for, detail_for, responses_for,
     geojson_feature_collection, org_name_map, _apply_update, _read_boundary_file,
 )
+from app.services import kartengebiet
 from app.services import leitstellen_anpassung as anpassung
 
 router = APIRouter(prefix="/org/leitstellen", tags=["leitstellen"])
@@ -59,6 +63,17 @@ def _ensure_owned(ls: Leitstelle, org_id: uuid.UUID) -> None:
         raise HTTPException(status_code=403, detail="Globale Leitstellen können nur vom Superadmin bearbeitet werden")
 
 
+async def _im_kartengebiet(db: AsyncSession, org_id: uuid.UUID):
+    """Zusatzbedingung für Liste und Karte: nur Leitstellen im Kartengebiet der
+    Organisation (``services/kartengebiet.py``). Uneingeschränkt oder gerade
+    nicht bestimmbar: keine — eine Liste fehlt nicht, nur weil Geofabrik hakt."""
+    try:
+        gebiet = await kartengebiet.gebiet_fuer_org(db, org_id)
+    except kartengebiet.KartengebietUnbekannt:
+        return true()
+    return true() if gebiet is None else kartengebiet.leitstellen_filter(gebiet, org_id)
+
+
 @router.get("/", response_model=list[LeistelleResponse])
 async def list_leitstellen(
     ctx: OrgCtx = Depends(get_org_context),
@@ -66,7 +81,9 @@ async def list_leitstellen(
 ):
     _, org, _role = ctx
     result = await db.execute(
-        select(Leitstelle).where(_visible_filter(org.id)).order_by(Leitstelle.name)
+        select(Leitstelle)
+        .where(_visible_filter(org.id), await _im_kartengebiet(db, org.id))
+        .order_by(Leitstelle.name)
     )
     return await responses_for(db, list(result.scalars().all()))
 
@@ -78,7 +95,10 @@ async def leitstellen_geojson(
 ):
     _, org, _role = ctx
     result = await db.execute(
-        select(Leitstelle).where(_visible_filter(org.id), Leitstelle.geometry.isnot(None))
+        select(Leitstelle).where(
+            _visible_filter(org.id), Leitstelle.geometry.isnot(None),
+            await _im_kartengebiet(db, org.id),
+        )
     )
     items = list(result.scalars().all())
     names = await org_name_map(db, {ls.org_id for ls in items})
