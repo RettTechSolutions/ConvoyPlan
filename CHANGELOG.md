@@ -38,6 +38,10 @@ ursprünglichen SemVer-Nummern.
 - **Geleerte Marschbefehl-Felder werden gelöscht.** Das Formular schickte ein geleertes Feld als `null`, das Backend verwarf es, und der alte Text blieb stehen.
 
 
+### Security
+
+- **Updater: cosign 3.1.6.** Behebt CVE-2026-78661 (DoS in `golang.org/x/net/html`) im cosign-Binary. Der Eintrag in `.trivyignore` gilt nur noch für das Compose-Plugin aus `docker:cli`, für das es noch kein korrigiertes Release gibt; neue Frist 2027-01-13.
+
 ## [2026.11.5] – 2026-11-13
 
 ### Security
