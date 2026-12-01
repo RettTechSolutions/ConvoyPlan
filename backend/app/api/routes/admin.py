@@ -1764,6 +1764,55 @@ async def imap_abrufen(
     return {"gesperrt": ergebnis["gesperrt"]}
 
 
+class AltbestandEintragResponse(BaseModel):
+    email: str
+    status: str
+    diagnose: str | None
+    zuletzt: datetime | None
+    anzahl: int
+    bekannt_als: list[str]
+    schon_gesperrt: bool
+
+
+class AltbestandSperren(BaseModel):
+    adressen: list[str] = Field(..., min_length=1, max_length=bounces.MAX_ALTBESTAND)
+
+
+@router.post("/settings/imap/altbestand", response_model=list[AltbestandEintragResponse])
+async def imap_altbestand(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_superadmin),
+):
+    """Vorschau: Rückläufer von vor der Kopfzeile, die sperren dürften. Sperrt nichts.
+
+    POST statt GET, weil der Aufruf das Postfach abfragt.
+    """
+    try:
+        return await bounces.altbestand(db)
+    except bounces.AltbestandFehler as exc:
+        raise HTTPException(exc.status_code, str(exc))
+
+
+@router.post("/settings/imap/altbestand/sperren")
+async def imap_altbestand_sperren(
+    data: AltbestandSperren,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(require_superadmin),
+):
+    """Sperrt aus der Auswahl, was eine erneute Prüfung des Postfachs bestätigt."""
+    try:
+        neu = await bounces.altbestand_sperren(db, set(data.adressen))
+    except bounces.AltbestandFehler as exc:
+        raise HTTPException(exc.status_code, str(exc))
+    if neu:
+        await audit.record(
+            db, "email.sperre.altbestand", request=request, actor_id=current.id,
+            actor_email=current.email, detail={"emails": neu},
+        )
+    return {"gesperrt": len(neu), "adressen": neu}
+
+
 @router.get("/email-sperren", response_model=list[EmailSperreResponse])
 async def list_email_sperren(
     db: AsyncSession = Depends(get_db),

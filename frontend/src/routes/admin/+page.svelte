@@ -15,7 +15,7 @@
     import TabLeiste from '$lib/components/TabLeiste.svelte';
     import { klappbar } from '$lib/klappbar/klappbar';
     import { getStreamTicket } from '$lib/api/client';
-    import { adminApi, mfaApi, leistellenApi, licenseApi, mcpAdminApi, orgPlanAdminApi, type AdminOrgPlanRow, orgModuleAdminApi, kartengebietAdminApi, type AdminKartengebietZeile, type KartengebietAuswahl, type OrgModul, type OrgModule, type OrgModulKatalog, type OrgPlanCatalogEntry, regionApi, type AdminUser, type AdminUserCreate, type AdminOrg, type Leitstelle, type LeistelleDetail, type LicenseStatus, type SmtpConfig, type SmtpConfigResponse, type ImapConfig, type ImapConfigResponse, type EmailSperre, type ApiKey, type ApiKeyCreated, type DemoSettings, type DemoStats, type DemoSessionInfo, type DemoLeadInfo, type DemoIpLock, type DemoIpAllowlistEntry, type RegionStatus, type RegionPhase, type McpStatus, type McpClient, type McpConnection, type McpOrgPolicy, feedbackAdminApi, type FeedbackReport, type FeedbackStats, type FeedbackStatus, type FeedbackSeverity, type FeedbackKind } from '$lib/api';
+    import { adminApi, mfaApi, leistellenApi, licenseApi, mcpAdminApi, orgPlanAdminApi, type AdminOrgPlanRow, orgModuleAdminApi, kartengebietAdminApi, type AdminKartengebietZeile, type KartengebietAuswahl, type OrgModul, type OrgModule, type OrgModulKatalog, type OrgPlanCatalogEntry, regionApi, type AdminUser, type AdminUserCreate, type AdminOrg, type Leitstelle, type LeistelleDetail, type LicenseStatus, type SmtpConfig, type SmtpConfigResponse, type ImapConfig, type ImapConfigResponse, type EmailSperre, type AltbestandEintrag, type ApiKey, type ApiKeyCreated, type DemoSettings, type DemoStats, type DemoSessionInfo, type DemoLeadInfo, type DemoIpLock, type DemoIpAllowlistEntry, type RegionStatus, type RegionPhase, type McpStatus, type McpClient, type McpConnection, type McpOrgPolicy, feedbackAdminApi, type FeedbackReport, type FeedbackStats, type FeedbackStatus, type FeedbackSeverity, type FeedbackKind } from '$lib/api';
     import { brandingStore, applyBranding, normalizeBranding, BRANDING_DEFAULTS } from '$lib/stores/branding';
     import { brandingApi, type BrandingUpdate } from '$lib/api';
     import SuperadminLogin from '$lib/components/SuperadminLogin.svelte';
@@ -1638,6 +1638,47 @@
             imapArbeitet = '';
         }
     }
+
+    // Altbestand: Rückläufer zu Mails von vor der Kopfzeile. Erst Vorschau, dann
+    // Sperren der Auswahl — der Server liest dabei das Postfach erneut.
+    let altbestand = $state<AltbestandEintrag[] | null>(null);
+    let altbestandAuswahl = $state<Record<string, boolean>>({});
+    let altbestandArbeitet = $state<'' | 'suchen' | 'sperren'>('');
+
+    async function altbestandSuchen() {
+        altbestandArbeitet = 'suchen';
+        imapError = '';
+        imapSuccess = '';
+        try {
+            const funde = await adminApi.imapAltbestand();
+            altbestand = funde;
+            altbestandAuswahl = Object.fromEntries(funde.filter((f) => !f.schon_gesperrt).map((f) => [f.email, true]));
+        } catch (e: unknown) {
+            imapError = e instanceof Error ? e.message : 'Altbestand nicht lesbar';
+        } finally {
+            altbestandArbeitet = '';
+        }
+    }
+
+    async function altbestandSperren() {
+        const adressen = Object.entries(altbestandAuswahl).filter(([, an]) => an).map(([a]) => a);
+        if (adressen.length === 0) return;
+        altbestandArbeitet = 'sperren';
+        imapError = '';
+        try {
+            const { gesperrt } = await adminApi.imapAltbestandSperren(adressen);
+            imapSuccess = `${gesperrt} Adresse${gesperrt === 1 ? '' : 'n'} aus dem Altbestand gesperrt.`;
+            altbestand = null;
+            await loadImap();
+            setTimeout(() => { imapSuccess = ''; }, 5000);
+        } catch (e: unknown) {
+            imapError = e instanceof Error ? e.message : 'Sperren fehlgeschlagen';
+        } finally {
+            altbestandArbeitet = '';
+        }
+    }
+
+    const BEKANNT_ALS: Record<string, string> = { konto: 'Konto', demo: 'Demo-Anfrage' };
 
     async function entsperren(sperre: EmailSperre) {
         if (!confirm(`${sperre.email} wieder anschreiben? Kommt erneut ein Rückläufer, wird die Adresse wieder gesperrt.`)) return;
@@ -4897,6 +4938,56 @@
                 </button>
             </div>
 
+            <details class="altbestand" data-testid="altbestand">
+                <summary>Ältere Rückläufer übernehmen</summary>
+                <p class="hint">
+                    Mails von vor der Rückläufer-Auswertung tragen das Kennzeichen noch nicht, an dem
+                    ConvoyPlan seine eigenen Rückläufer erkennt; der stündliche Abruf übergeht sie deshalb. Hier
+                    lassen sie sich einmalig übernehmen, unter strengeren Bedingungen: endgültig
+                    zurückgekommen (5.x.x), an den eingestellten Absender, und nur für Adressen, die
+                    ConvoyPlan kennt (Konto oder Demo-Anfrage). Gesucht wird ein Jahr zurück; erst die
+                    Vorschau, gesperrt wird nur die Auswahl.
+                </p>
+                <button class="btn-secondary" onclick={altbestandSuchen}
+                        disabled={altbestandArbeitet !== '' || !imapConfig?.configured}>
+                    {altbestandArbeitet === 'suchen' ? 'Durchsuche…' : 'Postfach durchsuchen'}
+                </button>
+                {#if altbestand !== null}
+                    {#if altbestand.length === 0}
+                        <p class="hint">Keine älteren Rückläufer zu bekannten Adressen gefunden.</p>
+                    {:else}
+                        <table class="user-table sperr-tabelle">
+                            <thead>
+                                <tr><th></th><th>Adresse</th><th>Grund</th><th>Zuletzt</th></tr>
+                            </thead>
+                            <tbody>
+                                {#each altbestand as fund (fund.email)}
+                                    <tr>
+                                        <td>
+                                            <input type="checkbox" aria-label={`${fund.email} sperren`}
+                                                   bind:checked={altbestandAuswahl[fund.email]}
+                                                   disabled={fund.schon_gesperrt} />
+                                        </td>
+                                        <td>
+                                            {fund.email}
+                                            <span class="hint">({fund.bekannt_als.map((b) => BEKANNT_ALS[b] ?? b).join(', ')}{fund.schon_gesperrt ? ', schon gesperrt' : ''})</span>
+                                        </td>
+                                        <td title={fund.diagnose ?? ''}>
+                                            {fund.status}{#if fund.diagnose}<span class="hint"> — {fund.diagnose}</span>{/if}
+                                        </td>
+                                        <td class="hint">{fund.zuletzt ? fmtDate(fund.zuletzt) : '–'}{#if fund.anzahl > 1} ({fund.anzahl}×){/if}</td>
+                                    </tr>
+                                {/each}
+                            </tbody>
+                        </table>
+                        <button class="btn-primary" onclick={altbestandSperren}
+                                disabled={altbestandArbeitet !== '' || !Object.values(altbestandAuswahl).some(Boolean)}>
+                            {altbestandArbeitet === 'sperren' ? '…' : 'Ausgewählte sperren'}
+                        </button>
+                    {/if}
+                {/if}
+            </details>
+
             <p class="imap-liste-titel"><strong>Gesperrte Adressen</strong></p>
             {#if emailSperren.length === 0}
                 <p class="hint">Keine — bisher ist keine Mail endgültig zurückgekommen.</p>
@@ -5485,6 +5576,9 @@
     .mfa-secret { display: block; font-size: 13px; letter-spacing: .08em; word-break: break-all; background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: .4rem .6rem; }
     .imap-stand { margin-top: .75rem; }
     .imap-liste-titel { margin: 1.25rem 0 .5rem; }
+    .altbestand { margin-top: 1rem; }
+    .altbestand summary { cursor: pointer; font-weight: 600; }
+    .altbestand > button, .altbestand > table { margin-top: .5rem; }
     .sperr-tabelle td { overflow-wrap: anywhere; }
     .smtp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; max-width: var(--admin-field, 34rem); }
     @media (max-width: 600px) { .smtp-grid { grid-template-columns: 1fr; } }

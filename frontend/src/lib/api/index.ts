@@ -945,6 +945,18 @@ export interface EmailSperre {
     anzahl: number;
 }
 
+/** Ein Rückläufer von vor der Kopfzeile `X-ConvoyPlan-Ref` (Vorschau, sperrt nichts). */
+export interface AltbestandEintrag {
+    email: string;
+    status: string;
+    diagnose: string | null;
+    zuletzt: string | null;
+    anzahl: number;
+    /** Woher ConvoyPlan die Adresse kennt: `konto`, `demo`. */
+    bekannt_als: string[];
+    schon_gesperrt: boolean;
+}
+
 export const adminApi = {
     listUsers: () => api.get<AdminUser[]>('/api/admin/users'),
     createUser: (data: AdminUserCreate) => api.post<AdminUser>('/api/admin/users', data),
@@ -1016,6 +1028,9 @@ export const adminApi = {
     saveImapSettings: (data: ImapConfig) => api.put<void>('/api/admin/settings/imap', data),
     testImap: () => api.post<{ status: string }>('/api/admin/settings/imap/test', {}),
     imapAbrufen: () => api.post<{ gesperrt: number }>('/api/admin/settings/imap/abrufen', {}),
+    imapAltbestand: () => api.post<AltbestandEintrag[]>('/api/admin/settings/imap/altbestand', {}),
+    imapAltbestandSperren: (adressen: string[]) =>
+        api.post<{ gesperrt: number; adressen: string[] }>('/api/admin/settings/imap/altbestand/sperren', { adressen }),
     listEmailSperren: () => api.get<EmailSperre[]>('/api/admin/email-sperren'),
     deleteEmailSperre: (id: string) => api.delete(`/api/admin/email-sperren/${id}`),
     sendUserPassword: (userId: string) => api.post<{ status: string; email: string }>(`/api/admin/users/${userId}/send-password`, {}),
