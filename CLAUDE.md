@@ -1610,6 +1610,8 @@ den ISO-Codes); freischaltbar ist, was zu ≥ 15 % in der Region liegt.
   Doppelte angefragt (bis 10), und `ausgeblendet`/`kartengebiet` gehen mit hinaus —
   `LocationSearch.svelte` nennt sie, statt „keine Treffer" zu zeigen. Nicht
   bestimmbar: ungefiltert.
+- **Org-Admin**, Reiter *Kartengebiet*: nur Anzeige aus `GET /api/org/kartengebiet`
+  (Länder, Standard oder Festlegung), kein Schreibweg.
 - **Nur die Planungskarte** maskiert das Gebiet (`loadPlanungsUmriss` in
   `$lib/map/region.ts`); Tracking, Fahrer- und Share-Link bleiben beim Regionsumriss,
   Positionen werden nie gesperrt. Kein Export (`NICHT_EXPORTIERT`, Entscheidung des

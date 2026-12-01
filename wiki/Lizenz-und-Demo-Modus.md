@@ -382,6 +382,9 @@ Instanz beim Öffnen des Dialogs aus dem Geofabrik-Index.
   ausgeblendet, steht das unter der Liste („2 Treffer außerhalb des
   Kartengebiets (Deutschland) ausgeblendet") — sonst sähe ein Ort im
   Nachbarland aus, als gäbe es ihn nicht.
+- **Im Org-Admin** zeigt der Reiter **Kartengebiet**, welche Länder gelten und ob
+  das der Standard der Instanz ist oder eine Festlegung des Betreibers. Ändern
+  kann es dort niemand.
 - **Die Planungskarte** dunkelt alles außerhalb des Kartengebiets ab. Live-Tracking,
   Fahrer-Link und Share-Link zeigen weiter die ganze Region — ein Fahrzeug darf
   überall fahren und bleibt auch dann auf der Karte, wenn es sich verfährt.

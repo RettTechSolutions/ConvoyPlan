@@ -18,7 +18,7 @@
     import { orgLeistellenApi, orgsApi, convoysApi, trackingApi, type Leitstelle, type LeistelleDetail, type OrgMember } from '$lib/api';
     import { brandingStore, applyBranding, setOrgBranding, BRANDING_DEFAULTS } from '$lib/stores/branding';
     import { orgBrandingApi, orgMcpApi, type BrandingUpdate, type OrgMcpPolicy, type OrgMcpConnection } from '$lib/api';
-    import { orgModuleApi, type OrgModul, type OrgModule } from '$lib/api';
+    import { orgModuleApi, kartengebietApi, type OrgKartengebiet, type OrgModul, type OrgModule } from '$lib/api';
     import { reiterMerken } from '$lib/reiter-merken.svelte';
     import EmailHinweis from '$lib/email-pruefung/EmailHinweis.svelte';
     import { emailBefund, istFeldpruefung, UNVOLLSTAENDIG, type EmailBefund } from '$lib/email-pruefung/befund';
@@ -27,8 +27,8 @@
     const slug = $derived((page.params as Record<string, string>).slug);
 
     // ── Tab ──────────────────────────────────────────────────────────────────
-    let activeTab = $state<'mitglieder' | 'leitstellen' | 'gps' | 'tracker' | 'aktion' | 'marschbefehl' | 'branding' | 'ki' | 'daten'>('mitglieder');
-    reiterMerken(['mitglieder', 'leitstellen', 'gps', 'tracker', 'aktion', 'marschbefehl', 'branding', 'ki', 'daten'], () => activeTab, (r) => (activeTab = r));
+    let activeTab = $state<'mitglieder' | 'leitstellen' | 'gps' | 'tracker' | 'aktion' | 'marschbefehl' | 'branding' | 'ki' | 'kartengebiet' | 'daten'>('mitglieder');
+    reiterMerken(['mitglieder', 'leitstellen', 'gps', 'tracker', 'aktion', 'marschbefehl', 'branding', 'ki', 'kartengebiet', 'daten'], () => activeTab, (r) => (activeTab = r));
 
     // ── Module ───────────────────────────────────────────────────────────────
     // Was der Betreiber freigeschaltet hat (backend/app/services/org_module.py).
@@ -76,8 +76,24 @@
             loadMembers(), loadLeitstellen(), frei('branding') ? loadBranding() : undefined,
             activeTab === 'gps' ? loadGpsShares() : undefined,
             activeTab === 'ki' && frei('ki') ? loadKi() : undefined,
+            activeTab === 'kartengebiet' ? loadKartengebiet() : undefined,
         ]);
     });
+
+    // ── Kartengebiet (nur Anzeige) ──
+    // Welche Länder die Organisation planen darf, entscheidet der Betreiber
+    // (backend/app/services/kartengebiet.py). Hier steht nur, was gilt.
+    let kartengebiet = $state<OrgKartengebiet | null>(null);
+    let kartengebietFehler = $state('');
+
+    async function loadKartengebiet() {
+        kartengebietFehler = '';
+        try {
+            kartengebiet = await kartengebietApi.get();
+        } catch (e: unknown) {
+            kartengebietFehler = e instanceof Error ? e.message : 'Kartengebiet konnte nicht geladen werden.';
+        }
+    }
 
     // ── Mitglieder ───────────────────────────────────────────────────────────
     let members = $state<OrgMember[]>([]);
@@ -675,12 +691,56 @@
         <button class="tab" class:active={activeTab === 'marschbefehl'} onclick={() => (activeTab = 'marschbefehl')}>Marschbefehl</button>
         <button class="tab" class:active={activeTab === 'branding'} class:inaktiv={gesperrt('branding')} title={gesperrt('branding') ? MODUL_GESPERRT : undefined} onclick={() => activeTab = 'branding'}>{#if gesperrt('branding')}🔒 {/if}Branding</button>
         <button class="tab" class:active={activeTab === 'ki'} class:inaktiv={gesperrt('ki')} title={gesperrt('ki') ? MODUL_GESPERRT : undefined} onclick={() => { activeTab = 'ki'; if (frei('ki')) loadKi(); }}>{#if gesperrt('ki')}🔒 {/if}KI-Zugriff</button>
+        <button class="tab" class:active={activeTab === 'kartengebiet'} onclick={() => { activeTab = 'kartengebiet'; loadKartengebiet(); }}>Kartengebiet</button>
         <button class="tab" class:active={activeTab === 'daten'} onclick={() => (activeTab = 'daten')}>Datenexport</button>
     </TabLeiste>
 
     <!-- ── Marschbefehl-Vorlage ── -->
     {#if activeTab === 'marschbefehl'}
         <MarschbefehlVorlage />
+    {/if}
+
+    <!-- ── Kartengebiet ── -->
+    {#if activeTab === 'kartengebiet'}
+        {#if kartengebietFehler}
+            <div class="error-bar">{kartengebietFehler} <button onclick={() => (kartengebietFehler = '')}>✕</button></div>
+        {/if}
+
+        <div class="section" use:klappbar={{ id: 'org-kartengebiet', offen: true }}>
+            <div class="section-header">
+                <strong>Freigeschaltete Länder</strong>
+            </div>
+            {#if !kartengebiet}
+                {#if !kartengebietFehler}<p class="hint">Lade…</p>{/if}
+            {:else if kartengebiet.laender === null}
+                <p data-testid="kartengebiet-stand">
+                    <span class="land-chip">🗺 Ganze Kartenregion dieser Instanz</span>
+                </p>
+                <p class="hint" style="margin:.5rem 0 0">
+                    Geplant werden kann überall, wo die Instanz Kartendaten geladen hat.
+                </p>
+            {:else}
+                <p class="land-liste" data-testid="kartengebiet-stand">
+                    {#each kartengebiet.laender as land (land.pfad)}
+                        <span class="land-chip">{land.name}</span>
+                    {/each}
+                </p>
+                <p class="hint" style="margin:.5rem 0 0">
+                    Start, Ziel und Wegpunkte müssen in diesen Ländern liegen, und die Route verlässt sie
+                    nicht — auch nicht für eine Abkürzung durchs Nachbarland. Die Adresssuche zeigt nur
+                    Treffer darin, auf der Planungskarte ist alles andere abgedunkelt. Live-Tracking ist
+                    davon nicht betroffen.
+                </p>
+            {/if}
+            {#if kartengebiet}
+                <p class="hint" style="margin:.5rem 0 0">
+                    {kartengebiet.entschieden
+                        ? 'Festgelegt vom Betreiber dieser Instanz.'
+                        : 'Standard dieser Instanz — der Betreiber hat für Ihre Organisation nichts anderes festgelegt.'}
+                    Weitere Länder schaltet der Betreiber frei.
+                </p>
+            {/if}
+        </div>
     {/if}
 
     <!-- ── Datenexport ── -->
@@ -1279,6 +1339,8 @@
     .back-link:hover { color: var(--text-1); }
 
     /* Die Leiste selbst (Scrollen, Überlauf) steht in TabLeiste.svelte. */
+    .land-liste { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0; }
+    .land-chip { display: inline-block; padding: .2rem .6rem; border-radius: 999px; border: 1px solid var(--color-primary); background: var(--surface-2); font-size: var(--text-sm); }
     .tab { flex: 0 0 auto; white-space: nowrap; padding: .5rem 1rem; background: none; border: none; cursor: pointer; font-size: var(--text-sm); color: var(--text-2); border-radius: 4px 4px 0 0; margin-bottom: -1px; }
     .tab.active { color: var(--color-primary); background: var(--surface-2); font-weight: 600; border-bottom: 2px solid var(--color-primary); }
     /* Modul nicht freigeschaltet: sichtbar, aber erkennbar nicht bedienbar. */
