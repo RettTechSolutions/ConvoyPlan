@@ -161,7 +161,15 @@
 
 {#snippet row(ls: Leitstelle)}
     <tr use:kontextmenue={() => kontext?.(ls) ?? []}>
-        <td>{ls.name}</td>
+        <td>
+            {ls.name}
+            {#if ls.basis_id}
+                <div class="basis-hinweis" data-testid="leitstelle-anpassung">
+                    {ls.status === 'pending' || ls.status === 'rejected' ? 'Änderung an' : 'Anpassung von'} „{ls.basis_name ?? '…'}"
+                    {#if ls.basis_geaendert}<span class="basis-veraltet" title="Die globale Leitstelle wurde seitdem geändert">· zentral geändert</span>{/if}
+                </div>
+            {/if}
+        </td>
         <td><code>{ls.anrufgruppe}</code></td>
         <td>
             <span class="ls-badge ls-{ls.status}">{labelFor(ls.status)}</span>
@@ -204,5 +212,7 @@
     .ls-badge.ls-local { background: #334155; color: #cbd5e1; }
     .ls-badge.ls-pending { background: #78350f; color: #fde68a; }
     .ls-badge.ls-rejected { background: #7f1d1d; color: #fecaca; }
+    .basis-hinweis { font-size: var(--text-xs); color: var(--text-muted); margin-top: .15rem; }
+    .basis-veraltet { color: #f59e0b; }
     .reject-note { font-size: var(--text-xs); color: var(--text-muted); margin-top: .15rem; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

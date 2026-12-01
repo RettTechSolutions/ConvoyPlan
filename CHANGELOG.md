@@ -38,6 +38,11 @@ ursprünglichen SemVer-Nummern.
 - **Geleerte Marschbefehl-Felder werden gelöscht.** Das Formular schickte ein geleertes Feld als `null`, das Backend verwarf es, und der alte Text blieb stehen.
 
 
+### Security
+
+- **Updater- und GraphHopper-Image mit aktuellem Alpine-Sicherheitsstand.** openssl CVE-2026-124709 (HIGH) steckte noch in beiden Images, weil `apk upgrade` aus dem Build-Cache kam. Ein Build-Argument `ALPINE_SICHERHEITSSTAND` erzwingt jetzt einen frischen Lauf, wie `DEBIAN_SICHERHEITSSTAND` bei medien und osmium. Beim Update wird der GraphHopper-Container getauscht und lädt den vorhandenen Graphen neu (Routing-Pause von einigen Minuten); neu gebaut wird der Graph nicht.
+- **Updater: cosign 3.1.6.** Behebt CVE-2026-78661 (DoS in `golang.org/x/net/html`) im cosign-Binary. Der Eintrag in `.trivyignore` gilt nur noch für das Compose-Plugin aus `docker:cli`, für das es noch kein korrigiertes Release gibt; neue Frist 2027-01-13.
+
 ## [2026.11.5] – 2026-11-13
 
 ### Security

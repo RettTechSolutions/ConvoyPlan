@@ -4,12 +4,13 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import TokenData, get_current_user, get_token_data
 from app.api.quota import geocode_quota
 from app.config import settings
 from app.database import get_db
 from app.models.user import User
 from app.services import geocoding as geo_svc
+from app.services import kartengebiet as kg
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/geocode", tags=["geocode"])
@@ -21,6 +22,7 @@ async def search_address(
     limit: int = Query(6, ge=1, le=10),
     db: AsyncSession = Depends(get_db),
     _: User = Depends(get_current_user),
+    token_data: TokenData = Depends(get_token_data),
 ):
     """Adresssuche (Autocomplete) über HERE, mit Photon-Fallback ohne Key.
 
@@ -28,8 +30,22 @@ async def search_address(
     Ein monatlicher HERE-Kostendeckel (``HERE_MONTHLY_LIMIT``) schaltet nach
     Erreichen des Budgets für den Rest des Monats auf Photon um, damit keine
     Kosten entstehen. Antwort: ``{"provider": "here"|"photon"|null, "results":
-    [{lat, lon, primary, secondary}, ...]}``.
+    [{lat, lon, primary, secondary}, ...], "ausgeblendet": n, "kartengebiet":
+    "Deutschland"|null}``.
+
+    Mit Organisation im Token gilt deren Kartengebiet
+    (``services/kartengebiet.py``): Treffer außerhalb fallen heraus, und
+    ``ausgeblendet`` sagt, wie viele — sonst stünde „keine Treffer" da, wo es
+    welche gab. Dafür wird beim Anbieter mehr angefragt (bis 10). Ist das
+    Gebiet nicht bestimmbar, wird nicht gefiltert: verbindlich ist das Setzen
+    und die Berechnung, nicht die Suche.
     """
+    gebiet = None
+    if token_data.org_id:
+        try:
+            gebiet = await kg.gebiet_fuer_org(db, token_data.org_id)
+        except kg.KartengebietUnbekannt as exc:
+            logger.info("Kartengebiet für die Adresssuche nicht bestimmbar: %s", exc)
     try:
         here_key = await geo_svc.resolve_here_key(db)
         # Vor dem HERE-Aufruf das Monatsbudget verbuchen. Ist der Deckel
@@ -38,7 +54,16 @@ async def search_address(
             month = datetime.now(timezone.utc).strftime("%Y-%m")
             if not await geo_svc.reserve_here_quota(db, month, settings.here_monthly_limit):
                 here_key = ""
-        return await geo_svc.search(q, here_key, limit)
+        antwort = await geo_svc.search(q, here_key, min(10, limit * 2) if gebiet else limit)
     except Exception as exc:
         logger.error("Address search failed: %s", exc, exc_info=True)
         raise HTTPException(status_code=502, detail="Adresssuche nicht verfügbar")
+    if gebiet is None:
+        return {**antwort, "ausgeblendet": 0, "kartengebiet": None}
+    drin, raus = kg.treffer_filtern(gebiet, antwort.get("results", []))
+    return {
+        **antwort,
+        "results": drin[:limit],
+        "ausgeblendet": raus,
+        "kartengebiet": gebiet.namen_text(),
+    }

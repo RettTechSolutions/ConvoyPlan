@@ -26,6 +26,9 @@ def _make_ls(**kw):
     ls.status = kw.get("status", "global")
     ls.proposed_by_org_id = kw.get("proposed_by_org_id", None)
     ls.review_note = kw.get("review_note", None)
+    ls.basis_id = kw.get("basis_id", None)
+    ls.basis_stand = kw.get("basis_stand", None)
+    ls.aktualisiert_at = kw.get("aktualisiert_at", None)
     ls.created_at = MagicMock()
     return ls
 

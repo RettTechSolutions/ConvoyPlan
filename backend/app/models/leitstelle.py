@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 
 from geoalchemy2 import Geometry
-from sqlalchemy import DateTime, ForeignKey, JSON, String, func
+from sqlalchemy import DateTime, ForeignKey, Index, JSON, String, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -15,11 +15,23 @@ from app.database import Base
 #   "pending"  — von einer Organisation als Vorschlag eingereicht, wartet auf
 #                Review durch den Superadmin.
 #   "rejected" — Vorschlag wurde abgelehnt, bleibt org-lokal.
+#
+# Eine org-eigene Zeile mit `basis_id` ist die **Anpassung** einer globalen
+# Leitstelle (Migration 0078): Sie verdeckt die globale für diese eine
+# Organisation (Liste, Karte, Kanalwechsel) und kann als Änderungsvorschlag
+# eingereicht werden. Die Regeln stehen in app/services/leitstellen_anpassung.py.
 LEITSTELLE_STATUSES = ("global", "local", "pending", "rejected")
 
 
 class Leitstelle(Base):
     __tablename__ = "leitstellen"
+    __table_args__ = (
+        # Eine Anpassung je Organisation und globaler Leitstelle (Migration 0078).
+        Index(
+            "uq_leitstellen_org_basis", "org_id", "basis_id",
+            unique=True, postgresql_where=text("basis_id IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(100))
@@ -43,6 +55,21 @@ class Leitstelle(Base):
     )
     review_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
+    # Anpassung einer globalen Leitstelle (siehe oben). SET NULL: Verschwindet
+    # die globale, bleibt die Anpassung als gewöhnliche org-eigene stehen.
+    basis_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("leitstellen.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    # `aktualisiert_at` der globalen beim Anlegen der Anpassung — weicht er
+    # später ab, hat jemand die globale seitdem geändert.
+    basis_stand: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    # Gesetzt von jeder Stelle, die Inhalt ändert (leitstellen_anpassung.geaendert),
+    # nicht per onupdate: eine Statusänderung (Einreichen, Ablehnen) ist keine
+    # inhaltliche, und sie soll Anpassungen anderer nicht als veraltet markieren.
+    aktualisiert_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

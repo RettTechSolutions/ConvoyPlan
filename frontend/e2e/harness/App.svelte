@@ -20,6 +20,7 @@
 	import HaltVermerk from '$lib/components/HaltVermerk.svelte';
 	import RegionCard from '$lib/components/RegionCard.svelte';
 	import InfoPill from '$lib/components/InfoPill.svelte';
+	import LocationSearch from '$lib/components/LocationSearch.svelte';
 	import type { BrueckenPruefung, DurchfahrtshoeheEntry, FuelAnalysis, GewichtsgrenzeEntry } from '$lib/api';
 	import { feedbackStore } from '$lib/stores/feedback';
 	import Kontextmenue from '$lib/kontextmenue/Kontextmenue.svelte';
@@ -196,6 +197,11 @@
 {:else if welche === 'infopill'}
 	<!-- Systemstatus der Planung; `&demo=1` wie in einer Demo-Organisation. -->
 	<InfoPill zeigeNutzer={new URLSearchParams(location.search).get('demo') !== '1'} />
+{:else if welche === 'adresse'}
+	<!-- Adresssuche der Planung; die Antwort stellt der Test an /api/geocode/search. -->
+	<div style="max-width:320px;background:#162447;padding:1rem">
+		<LocationSearch placeholder="Startort suchen…" onSelect={() => {}} />
+	</div>
 {:else if welche === 'region'}
 	<div class="admin-flaeche"><RegionCard /></div>
 {:else if welche === 'konvoi'}

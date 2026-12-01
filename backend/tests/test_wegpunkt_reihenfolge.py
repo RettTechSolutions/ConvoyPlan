@@ -155,6 +155,9 @@ def _konvoi_mit(wegpunkte, monkeypatch):
         return convoy
 
     monkeypatch.setattr(convoys, "get_convoy_access", _access)
+    # Das Kartengebiet fragt die Datenbank; geprüft wird es in
+    # test_kartengebiet.py, hier geht es nur um die Reihenfolge.
+    monkeypatch.setattr(convoys, "_gebiet_pruefen", AsyncMock())
     monkeypatch.setattr(
         convoys.geo_svc, "waypoint_coords", lambda w: {"lat": 50.0, "lon": 10.0}
     )

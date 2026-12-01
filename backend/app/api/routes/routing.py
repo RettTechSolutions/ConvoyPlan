@@ -18,6 +18,7 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import OrgCtx, get_current_user, get_org_context
 from app.api.guards import get_convoy_access
 from app.api.quota import routing_quota
+from app.api.routes import kartengebiet as kartengebiet_routes
 from app.api.routes import marschbefehl_vorlage as vorlage_routen
 from app.config import settings
 from app.database import get_db
@@ -360,7 +361,6 @@ async def _compute_kanalwechsel(
     from app.models.leitstelle import Leitstelle
     from geoalchemy2.shape import from_shape
     from shapely.geometry import Point
-    from sqlalchemy import or_
 
     total_km = (distance_m or 0) / 1000
     if total_km <= 0:
@@ -368,7 +368,9 @@ async def _compute_kanalwechsel(
     route_geom = from_shape(route_line, srid=4326)
 
     # Nur global sichtbare Leitstellen sowie die eigenen der jeweiligen
-    # Organisation berücksichtigen.
+    # Organisation berücksichtigen — eine eigene Anpassung ersetzt dabei die
+    # globale, sonst stünden beide Anrufgruppen im Kanalwechsel.
+    from app.services.leitstellen_anpassung import sichtbar
     rows = await db.execute(
         select(
             Leitstelle.id,
@@ -384,7 +386,7 @@ async def _compute_kanalwechsel(
         )
         .where(
             Leitstelle.geometry.isnot(None),
-            or_(Leitstelle.org_id.is_(None), Leitstelle.org_id == org_id),
+            sichtbar(org_id),
             func.ST_Intersects(route_geom, Leitstelle.geometry),
         )
     )
@@ -615,11 +617,25 @@ async def calculate_route(
     # durch, die nur der MTW passiert. Fahrzeuge ohne Angabe zählen nicht mit.
     vehicle_params = routing_svc.verbandsgrenzen(cv.vehicle for cv in convoy.convoy_vehicles)
 
+    # Kartengebiet der Organisation (services/kartengebiet.py): jeder Punkt
+    # muss darin liegen, und die Route darf es nicht verlassen.
+    gebiet = await kartengebiet_routes.durchsetzen(
+        db,
+        convoy.organization_id,
+        [
+            ("Der Startpunkt", start["lat"], start["lon"]),
+            *((f"Wegpunkt „{wp.name}“", lat, lon) for wp, (lat, lon) in positioned),
+            ("Das Ziel", end["lat"], end["lon"]),
+        ],
+        streng=True,
+    )
+
     try:
         route_data = await routing_svc.calculate_route(
             points,
             vehicle_params or None,
             road_preference=convoy.road_preference,
+            gebiet=gebiet.routing if gebiet is not None else None,
         )
     except routing_svc.RoutingOutOfBoundsError as exc:
         # Punkt außerhalb der geladenen Kartendaten (Standard: DACH).
@@ -627,7 +643,15 @@ async def calculate_route(
         raise HTTPException(status_code=422, detail=_out_of_bounds_message(exc.point_index, len(points)))
     except routing_svc.RoutingNoConnectionError:
         logger.warning("No connection for convoy %s with %s", convoy_id, vehicle_params)
-        raise HTTPException(status_code=422, detail=_keine_verbindung_message(vehicle_params))
+        detail = _keine_verbindung_message(vehicle_params)
+        if gebiet is not None:
+            detail += (
+                f" Die Route darf außerdem das Kartengebiet der Organisation "
+                f"({gebiet.namen_text()}) nicht verlassen — liegt der einzige Weg durch "
+                "ein anderes Land, gibt es keine Route. Weitere Länder schaltet der "
+                "Betreiber dieser Instanz frei."
+            )
+        raise HTTPException(status_code=422, detail=detail)
     except routing_svc.RoutingTimeoutError:
         # Erreichbar, aber zu langsam — nicht dasselbe wie „nicht verfügbar":
         # dort hilft Warten, hier eine kürzere Route oder eine längere Frist.

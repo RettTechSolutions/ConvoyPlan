@@ -359,6 +359,49 @@ Datenexport sind keine Module und stehen jeder Organisation zu.
 
 Jede Änderung steht im Audit-Log (`admin.org.modules_set`).
 
+## Kartengebiet je Organisation
+
+Der Routing-Graph umfasst die ganze Region, die der Betreiber geladen hat (z. B.
+DACH plus Italien und Balkan). **In welchen Ländern davon eine Organisation planen
+darf**, legt der Superadmin im Admin-Portal unter **Organisationen**, Spalte
+*Kartengebiet*, fest: Standard dieser Instanz, ganze Region oder eine Auswahl von
+Ländern. Zur Auswahl stehen die Länder der geladenen Region; die Liste holt die
+Instanz beim Öffnen des Dialogs aus dem Geofabrik-Index.
+
+- **Standard nach Betriebsart.** Auf dem Hosting-Server (`INSTANCE_MODE=hosting`)
+  gilt ohne Entscheidung **Deutschland** — auch für Organisationen, die es vor der
+  Einführung schon gab. Selbst gehostet gilt die ganze Region.
+  Demo-Organisationen planen immer in der ganzen Region.
+- **Streng: Punkte und Strecke.** Start, Ziel und Wegpunkte außerhalb des
+  Gebiets werden abgelehnt (HTTP 422 mit dem Namen des Punkts), schon beim
+  Setzen. Die Route selbst verlässt das Gebiet nicht: Freiburg → Konstanz führt
+  um die Schweiz herum, solange die Schweiz nicht freigeschaltet ist, und nah an
+  der Grenze kann es keine Route geben. Die Fehlermeldung nennt dann das
+  Kartengebiet als Grund.
+- **Die Adresssuche** zeigt nur Treffer im Kartengebiet. Wurden welche
+  ausgeblendet, steht das unter der Liste („2 Treffer außerhalb des
+  Kartengebiets (Deutschland) ausgeblendet") — sonst sähe ein Ort im
+  Nachbarland aus, als gäbe es ihn nicht.
+- **Die Planungskarte** dunkelt alles außerhalb des Kartengebiets ab. Live-Tracking,
+  Fahrer-Link und Share-Link zeigen weiter die ganze Region — ein Fahrzeug darf
+  überall fahren und bleibt auch dann auf der Karte, wenn es sich verfährt.
+- **Ländergrenzen** stammen aus dem Geofabrik-Index (mit dem üblichen Puffer
+  von wenigen Kilometern über die Grenze) und werden beim ersten Abruf in der
+  Datenbank abgelegt. Ist Geofabrik nicht erreichbar und eine Grenze noch nie
+  abgerufen worden, rechnet die Instanz keine Route (HTTP 503), statt ungeprüft
+  zu rechnen.
+- Bestehende Konvois bleiben unangetastet; nur eine Neuberechnung mit Punkten
+  außerhalb wird abgelehnt.
+
+| Endpunkt | Zweck |
+|---|---|
+| `GET /api/admin/kartengebiete/auswahl` | Länder der geladenen Region und Standard (Superadmin) |
+| `GET /api/admin/kartengebiete/organizations` | Kartengebiet aller Organisationen (Superadmin) |
+| `PUT /api/admin/kartengebiete/organizations/{id}` | `{"laender": ["europe/germany", …]}`, `{"laender": null}` = ganze Region, `{"standard": true}` = zurück auf den Standard (Superadmin) |
+| `GET /api/org/kartengebiet` | Kartengebiet der eigenen Organisation samt Umriss (jedes Mitglied) |
+
+Jede Änderung steht im Audit-Log (`admin.org.kartengebiet_set`).
+
 ---
 
 ## Lizenzmodell des Quellcodes

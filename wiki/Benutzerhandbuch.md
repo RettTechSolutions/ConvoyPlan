@@ -260,11 +260,37 @@ Leitstellen definieren Zuständigkeitsbereiche. Bei der Routenberechnung werden 
 
 1. **Admin-Bereich** öffnen → Reiter **Leitstellen**.
 2. **Neue Leitstelle** klicken.
-3. Name und Zuständigkeitsgebiet eintragen. Für das Gebiet gibt es zwei Wege:
-   - **Gebiet wählen** – fertige Verwaltungsgrenzen anklicken: Landkreise und kreisfreie Städte (Deutschland), politische Bezirke (Österreich), Kantone (Schweiz) sowie Liechtenstein. Bereits vergebene Gebiete sind grau; der Tooltip nennt Name, Bundesland bzw. Land und ggf. die Leitstelle, die es schon belegt.
-   - **Polygon zeichnen** – freie Grenze direkt auf der Karte, für Zuständigkeiten, die keiner Verwaltungsgrenze folgen.
+3. Name und Anrufgruppe eintragen, bei Bedarf **+ Rufgruppe** für weitere Gruppen (Betrieb, Konvoi …). Enter im Kanal-Feld legt die nächste Zeile an; leere Zeilen werden nicht gespeichert, eine Bezeichnung ohne Kanal hält das Speichern auf.
+4. Zuständigkeitsgebiet angeben. Zwei Wege:
+   - **Gebiete auswählen** (Standard) – Landkreis, Stadt, Bezirk oder Kanton **suchen** (Enter übernimmt den ersten Treffer) oder in der Karte anklicken: Landkreise und kreisfreie Städte (Deutschland), politische Bezirke (Österreich), Kantone (Schweiz) sowie Liechtenstein. Die Auswahl steht unter der Karte als Liste und lässt sich dort mit × wieder entfernen. Der Tooltip nennt Name, Bundesland bzw. Land und ggf. die Leitstelle, die es schon belegt. Beim Bearbeiten ist die gespeicherte Auswahl wieder da – zum Ergänzen genügt der neue Kreis.
+   - **Fläche zeichnen** – freie Grenze direkt auf der Karte, für Zuständigkeiten, die keiner Verwaltungsgrenze folgen; Doppelklick oder **Fertig** schließt die Fläche.
+   - Beim Bearbeiten lässt sich die Grenze außerdem aus einer GeoJSON- oder KML-Datei übernehmen.
+   - **Gebiet entfernen** (beim Bearbeiten) merkt vor, das Gebiet beim Speichern zu löschen; ein gelber Hinweis sagt das, **Rückgängig** hebt es auf, ebenso ein neu gewähltes Gebiet. Ohne Gebiet bleibt die Leitstelle mit Namen und Rufgruppen bestehen, erscheint aber in keinem Kanalwechsel mehr.
+
+   Ein Klick neben den Dialog schließt ihn nicht mehr; **Abbrechen**, ✕ und Escape fragen nach, sobald etwas eingetragen ist.
+
+   Bereits vergebene Gebiete stehen von Anfang an grau gestrichelt auf der Karte – auch solche, die gezeichnet oder als GeoJSON/KML importiert wurden. Mit dem Mauszeiger darüber erscheint der Name der Leitstelle.
 
    Die Übersichtstabelle gruppiert Leitstellen nach Bundesland; Schweizer und Liechtensteiner Leitstellen stehen unter dem Landesnamen, weil es dort unterhalb des Bundes keine weitere Ebene gibt.
+
+### Globale Leitstellen für die eigene Organisation anpassen (Org-Admin)
+
+Stimmt ein globaler Eintrag für eure Organisation nicht – andere Anrufgruppe, eine Rufgruppe fehlt, das Gebiet ist zu klein –, müsst ihr nicht auf den Betreiber warten:
+
+1. **Org-Admin** → Reiter **Leitstellen**, bei der globalen Leitstelle **✎ Anpassen**.
+2. Anrufgruppe, Zusatzkanäle (Rufgruppen) oder Gebiet ändern.
+3. **Für uns speichern** – die Fassung gilt sofort, aber nur für eure Organisation: in der Liste, auf der Karte und beim Kanalwechsel entlang der Route. Andere Organisationen sehen weiter den zentralen Stand.
+   **Speichern & vorschlagen** – dasselbe, und der Betreiber bekommt die Änderung zur Prüfung. Er sieht dabei genau, was sich gegenüber dem zentralen Stand ändert (z. B. „Anrufgruppe: 468 → 470", „Zusatzkanäle: + Konvoi (471)").
+
+Was danach passiert:
+
+- **Freigegeben** – der zentrale Eintrag wird geändert und gilt für alle; eure eigene Fassung entfällt, weil sie nicht mehr nötig ist.
+- **Abgelehnt** – eure Fassung bleibt für euch bestehen, mit dem Grund des Betreibers. Ihr könnt sie überarbeiten und erneut vorschlagen.
+- **↺ Zurück zum zentralen Stand** verwirft eure Fassung jederzeit.
+
+Ändert der Betreiber den zentralen Eintrag, nachdem ihr ihn angepasst habt, steht an eurer Fassung „zentral geändert". Wer den neuen Stand will, verwirft die eigene und passt neu an.
+
+> **Hinweis:** Ein freigegebener Vorschlag ist für alle Organisationen dieser Instanz sichtbar. Rufgruppenpläne im BOS-Digitalfunk sind vielerorts *VS – Nur für den Dienstgebrauch*; schlagt nur vor, was alle Organisationen der Instanz sehen dürfen. Was nur euch betrifft, bleibt mit **Für uns speichern** bei euch.
 
 ---
 

@@ -7,6 +7,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_org_context, OrgCtx
 from app.api.guards import get_convoy_access, ROLE_ORDER
+from app.api.routes import kartengebiet as kartengebiet_routes
 from app.database import get_db
 from app.models.convoy import Convoy, ConvoyVehicle
 from app.models.vehicle import Vehicle
@@ -37,6 +38,16 @@ def _convoy_query_for_org(org_id: uuid.UUID):
             selectinload(Convoy.waypoints),
         )
     )
+
+
+async def _gebiet_pruefen(db: AsyncSession, org_id: uuid.UUID, punkte) -> None:
+    """Kartengebiet der Organisation beim Setzen von Punkten (services/kartengebiet.py).
+
+    Nicht streng: verbindlich ist die Routenberechnung, ein gerade nicht
+    bestimmbares Gebiet hält hier niemanden auf."""
+    punkte = [(name, p.lat, p.lon) for name, p in punkte if p is not None]
+    if punkte:
+        await kartengebiet_routes.durchsetzen(db, org_id, punkte, streng=False)
 
 
 def _serialize_convoy(convoy: Convoy) -> dict:
@@ -126,6 +137,7 @@ async def create_convoy(
     if ROLE_ORDER.get(role, -1) < ROLE_ORDER["planer"]:
         raise HTTPException(403, "Insufficient role: requires planer")
 
+    await _gebiet_pruefen(db, org.id, [("Der Startpunkt", data.start_point), ("Das Ziel", data.end_point)])
     convoy_data = data.model_dump(exclude={"start_point", "end_point", "organization_id"})
     convoy = Convoy(**convoy_data, owner_id=user.id, organization_id=org.id)
     if data.start_point:
@@ -185,6 +197,7 @@ async def update_convoy(
         for k, v in data.model_dump(exclude_unset=True, exclude={"start_point", "end_point"}).items()
         if v is not None or k in MARSCHBEFEHL_FELDER
     }
+    await _gebiet_pruefen(db, org.id, [("Der Startpunkt", data.start_point), ("Das Ziel", data.end_point)])
     for key, value in update_data.items():
         setattr(convoy, key, value)
     if data.start_point:
@@ -446,6 +459,7 @@ async def create_waypoint(
     convoy = await get_convoy_access(convoy_id, user, db, require="write", role=role)
     if convoy.organization_id != org.id:
         raise HTTPException(status_code=404, detail="Convoy not found")
+    await _gebiet_pruefen(db, org.id, [(f"Wegpunkt „{data.name}“", data)])
     wp_data = data.model_dump(exclude={"lat", "lon"})
     if "order_index" in data.model_fields_set:
         # Ein ausdrücklicher Platz ist ein Einfügen, kein Gleichstand: wer an
@@ -488,6 +502,8 @@ async def update_waypoint(
         raise HTTPException(status_code=404, detail="Waypoint not found")
     update_data = data.model_dump(exclude_none=True, exclude={"lat", "lon"})
     neue_lage = (data.lat, data.lon) if data.lat is not None and data.lon is not None else None
+    if neue_lage is not None:
+        await _gebiet_pruefen(db, org.id, [(f"Wegpunkt „{data.name or wp.name}“", data)])
     alte_lage = geo_svc.waypoint_coords(wp)
     if not halte_vorschlag.bleibt_vorschlag(
         wp, update_data, neue_lage,
@@ -602,6 +618,7 @@ async def create_sub_convoy(
     convoy = await get_convoy_access(convoy_id, user, db, require="write", role=role)
     if convoy.organization_id != org.id:
         raise HTTPException(status_code=404, detail="Convoy not found")
+    await _gebiet_pruefen(db, org.id, [("Der Startpunkt", data.start_point), ("Das Ziel", data.end_point)])
     convoy_data = data.model_dump(exclude={"start_point", "end_point", "organization_id"})
     sub = Convoy(**convoy_data, owner_id=user.id, organization_id=org.id, parent_convoy_id=convoy_id)
     if data.start_point:

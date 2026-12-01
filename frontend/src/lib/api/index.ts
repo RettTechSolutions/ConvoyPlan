@@ -1,5 +1,5 @@
 import { api, blobUrl, uploadFile, downloadFile, getStreamTicket, type Sitzung } from './client';
-import type { Geometry } from 'geojson';
+import type { Feature, Geometry, MultiPolygon } from 'geojson';
 import type { AnmeldeOptionenJSON, ErstellOptionenJSON } from '$lib/passkey';
 
 export interface Point { lat: number; lon: number }
@@ -671,6 +671,10 @@ export interface GeocodeResult {
 export interface GeocodeResponse {
 	provider: 'here' | 'photon' | null;
 	results: GeocodeResult[];
+	/** Treffer außerhalb des Kartengebiets der Organisation, herausgefiltert. */
+	ausgeblendet?: number;
+	/** Namen der freigegebenen Länder; `null` = ganze Region. */
+	kartengebiet?: string | null;
 }
 
 // Public share
@@ -1578,6 +1582,21 @@ export interface Leitstelle {
     proposed_by_org_id: string | null;
     proposed_by_org_name: string | null;
     review_note: string | null;
+    /** Anpassung einer globalen Leitstelle durch die eigene Organisation: deren Kennung. */
+    basis_id?: string | null;
+    basis_name?: string | null;
+    /** Die globale wurde geändert, seit die Anpassung von ihr abgeleitet ist. */
+    basis_geaendert?: boolean;
+    /** Nur an Änderungsvorschlägen: was sich gegenüber der globalen ändert. */
+    aenderungen?: LeitstelleAenderung[] | null;
+}
+
+export interface LeitstelleAenderung {
+    feld: 'name' | 'anrufgruppe' | 'zusatz_kanaele' | 'district_codes' | 'geometry' | string;
+    vorher: unknown;
+    nachher: unknown;
+    hinzu?: unknown[] | null;
+    entfernt?: unknown[] | null;
 }
 
 export interface LeistelleDetail extends Leitstelle {
@@ -2226,6 +2245,49 @@ export const orgModuleApi = {
     get: () => api.get<OrgModule>('/api/org/modules'),
 };
 
+/** Kartengebiet je Organisation (backend/app/services/kartengebiet.py). */
+export interface KartengebietLand {
+    /** Geofabrik-Pfad, z. B. `europe/germany`. */
+    pfad: string;
+    name: string;
+}
+
+export interface KartengebietStand {
+    /** `null` = ganze geladene Region. */
+    laender: KartengebietLand[] | null;
+    /** Ob der Betreiber entschieden hat; sonst gilt der Standard der Betriebsart. */
+    entschieden: boolean;
+}
+
+export interface AdminKartengebietZeile extends KartengebietStand {
+    organization_id: string;
+    is_demo: boolean;
+}
+
+export interface KartengebietAuswahl {
+    laender: KartengebietLand[];
+    /** Standard ohne Entscheidung; `null` = ganze Region (selbst gehostet). */
+    standard: KartengebietLand[] | null;
+    betriebsart: string;
+}
+
+export interface OrgKartengebiet extends KartengebietStand {
+    /** Umriss für die Kartenmaske; `null` = ganze Region oder nicht bestimmbar. */
+    umriss: Feature<MultiPolygon> | null;
+}
+
+export const kartengebietAdminApi = {
+    auswahl: () => api.get<KartengebietAuswahl>('/api/admin/kartengebiete/auswahl'),
+    list: () => api.get<AdminKartengebietZeile[]>('/api/admin/kartengebiete/organizations'),
+    /** `laender: null` = ganze Region, `standard: true` = zurück auf den Standard. */
+    set: (orgId: string, werte: { laender?: string[] | null; standard?: boolean }) =>
+        api.put<AdminKartengebietZeile>(`/api/admin/kartengebiete/organizations/${orgId}`, werte),
+};
+
+export const kartengebietApi = {
+    get: () => api.get<OrgKartengebiet>('/api/org/kartengebiet'),
+};
+
 /** Kennung einer verwaltbaren Vorlage (siehe backend/app/api/routes/email_template.py). */
 export type EmailTemplateKind = 'password' | 'demo_followup';
 
@@ -2281,6 +2343,8 @@ export const leistellenApi = {
     reject: (id: string, note?: string) => api.post<Leitstelle>(`/api/leitstellen/${id}/reject`, { note: note ?? null }),
     importBoundary: (id: string, file: File) =>
         uploadFile<Leitstelle>(`/api/leitstellen/${id}/boundary`, file),
+    /** Fläche und Gebietsschlüssel entfernen — die Leitstelle fällt aus jedem Kanalwechsel. */
+    removeBoundary: (id: string) => api.delete<LeistelleDetail>(`/api/leitstellen/${id}/boundary`),
 };
 
 export const orgLeistellenApi = {
@@ -2293,8 +2357,12 @@ export const orgLeistellenApi = {
         api.put<Leitstelle>(`/api/org/leitstellen/${id}`, data),
     delete: (id: string) => api.delete(`/api/org/leitstellen/${id}`),
     submit: (id: string) => api.post<Leitstelle>(`/api/org/leitstellen/${id}/submit`, {}),
+    /** Globale Leitstelle für die eigene Organisation anpassen (optional gleich einreichen). */
+    anpassen: (id: string, data: Partial<LeitstellePayload> & { einreichen?: boolean }) =>
+        api.post<Leitstelle>(`/api/org/leitstellen/${id}/anpassen`, data),
     importBoundary: (id: string, file: File) =>
         uploadFile<Leitstelle>(`/api/org/leitstellen/${id}/boundary`, file),
+    removeBoundary: (id: string) => api.delete<LeistelleDetail>(`/api/org/leitstellen/${id}/boundary`),
 };
 
 export interface OrgLookupResult {

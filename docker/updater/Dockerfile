@@ -1,13 +1,22 @@
 FROM docker:cli
-RUN apk upgrade --no-cache && apk add --no-cache git bash curl
+# `ALPINE_SICHERHEITSSTAND` erzwingt einen frischen `apk upgrade`, wie
+# `DEBIAN_SICHERHEITSSTAND` in medien/osmium: Docker cached die RUN-Zeile,
+# solange sich weder sie noch das Basisimage aendern, und dann kommen Alpines
+# Sicherheitsupdates nie an. Am 2026-12-01 meldete Trivy so openssl
+# CVE-2026-124709, obwohl Alpine openssl 3.5.9-r2 schon ausliefert. Meldet Trivy einen
+# Befund, den Alpine schon behoben hat: Datum hochsetzen. Das bewegt auch den
+# Tree-Hash, `build-or-reuse` baut das ausgelieferte Image dann neu.
+ARG ALPINE_SICHERHEITSSTAND=2026-12-01
+RUN echo "Alpine-Sicherheitsstand ${ALPINE_SICHERHEITSSTAND}" \
+ && apk upgrade --no-cache && apk add --no-cache git bash curl
 
 # cosign fuer die Signaturpruefung der Images (siehe update-images.sh,
 # UPDATE_VERIFY_SIGNATURES). Version und Pruefsumme sind gepinnt: ein
 # Downloader, der irgendein Binary akzeptiert, waere selbst die Luecke, die er
 # schliessen soll. Pruefsummen aus cosign_checksums.txt des Releases.
-ARG COSIGN_VERSION=3.1.4
-ARG COSIGN_SHA256_AMD64=424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa
-ARG COSIGN_SHA256_ARM64=ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2
+ARG COSIGN_VERSION=3.1.6
+ARG COSIGN_SHA256_AMD64=318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
+ARG COSIGN_SHA256_ARM64=bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334
 RUN set -eu; \
     case "$(apk --print-arch)" in \
         x86_64)  cosign_arch=amd64; cosign_sha="${COSIGN_SHA256_AMD64}" ;; \
