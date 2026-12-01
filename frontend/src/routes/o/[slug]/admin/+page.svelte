@@ -728,8 +728,9 @@
                 <p class="hint" style="margin:.5rem 0 0">
                     Start, Ziel und Wegpunkte müssen in diesen Ländern liegen, und die Route verlässt sie
                     nicht — auch nicht für eine Abkürzung durchs Nachbarland. Die Adresssuche zeigt nur
-                    Treffer darin, auf der Planungskarte ist alles andere abgedunkelt. Live-Tracking ist
-                    davon nicht betroffen.
+                    Treffer darin, auf der Planungskarte ist alles andere abgedunkelt, und unter Leitstellen
+                    stehen nur die aus diesen Ländern (eigene immer). Live-Tracking ist davon nicht
+                    betroffen.
                 </p>
             {/if}
             {#if kartengebiet}

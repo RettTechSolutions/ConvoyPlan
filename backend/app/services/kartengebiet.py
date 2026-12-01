@@ -49,6 +49,7 @@ Geometrie (``gebiet_bauen``) stehen ohne Datenbank und werden von
 """
 from __future__ import annotations
 
+import json
 import logging
 import uuid
 from dataclasses import dataclass, field
@@ -467,6 +468,35 @@ def treffer_filtern(g: Gebiet, treffer: list[dict]) -> tuple[list[dict], int]:
         if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and g.enthaelt(lat, lon):
             drin.append(t)
     return drin, len(treffer) - len(drin)
+
+
+# Ab welchem Anteil ihrer Fläche eine Leitstelle zum Kartengebiet gehört. Eine
+# bloße Berührung reicht nicht: Geofabrik schneidet Länder mit einem Puffer über
+# die Grenze, und der Nachbar jenseits (Salzburg für Bayern) stünde sonst mit da.
+LEITSTELLE_MIN_ANTEIL = 0.2
+
+
+def leitstellen_filter(g: Gebiet, org_id: uuid.UUID):
+    """SQL-Bedingung für die Leitstellen-Liste einer Organisation.
+
+    Sichtbar bleibt, was der Organisation selbst gehört (auch eine eigene
+    Leitstelle im Nachbarland — die hat sie bewusst angelegt), was kein Gebiet
+    hat (dazu lässt sich nichts sagen) und was zu ``LEITSTELLE_MIN_ANTEIL`` im
+    Gebiet liegt."""
+    from sqlalchemy import func, literal, or_
+
+    from app.models.leitstelle import Leitstelle
+
+    flaeche = func.ST_SetSRID(func.ST_GeomFromGeoJSON(literal(json.dumps(g.umriss))), 4326)
+    return or_(
+        Leitstelle.org_id == org_id,
+        Leitstelle.geometry.is_(None),
+        func.ST_Intersects(Leitstelle.geometry, flaeche)
+        & (
+            func.ST_Area(func.ST_Intersection(func.ST_MakeValid(Leitstelle.geometry), flaeche))
+            >= LEITSTELLE_MIN_ANTEIL * func.ST_Area(Leitstelle.geometry)
+        ),
+    )
 
 
 def ausserhalb_text(bezeichnungen: list[str], g: Gebiet) -> str:

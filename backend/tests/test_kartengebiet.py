@@ -562,3 +562,95 @@ async def test_adresssuche_ohne_umriss_filtert_nicht(org, client, hosting, anbie
     r = await client.get("/api/geocode/search", params={"q": "stadt"}, headers=h(org.admin))
     assert r.status_code == 200
     assert len(r.json()["results"]) == 3
+
+
+# ── Leitstellen-Liste ────────────────────────────────────────────────────
+
+
+@pytest.fixture
+async def leitstellen(org):
+    """Globale Leitstellen drinnen, draußen und knapp über der Grenze, dazu eine
+    eigene im Ausland und eine globale ohne Gebiet."""
+    from app.models.leitstelle import Leitstelle
+
+    marker = uuid.uuid4().hex[:6]
+    zeilen = {
+        "muenchen": Leitstelle(name=f"ILS München {marker}", anrufgruppe="1",
+                               geometry=from_shape(box(11.3, 48.0, 11.8, 48.3), srid=4326)),
+        "tirana": Leitstelle(name=f"Tirana {marker}", anrufgruppe="2",
+                             geometry=from_shape(box(19.6, 41.2, 20.0, 41.5), srid=4326)),
+        # Ragt nur mit gut 9 % seiner Fläche ins Gebiet (DEUTSCHLAND endet bei 15,0° O).
+        "grenze": Leitstelle(name=f"Grenzland {marker}", anrufgruppe="3",
+                             geometry=from_shape(box(14.9, 48.0, 16.0, 49.0), srid=4326)),
+        "ohne": Leitstelle(name=f"Ohne Gebiet {marker}", anrufgruppe="4"),
+        "eigen": Leitstelle(name=f"Eigene in Tirana {marker}", anrufgruppe="5", org_id=org.org_id,
+                            status="local",
+                            geometry=from_shape(box(19.6, 41.2, 20.0, 41.5), srid=4326)),
+    }
+    async with AsyncSessionLocal() as db:
+        db.add_all(zeilen.values())
+        await db.commit()
+        namen = {k: v.name for k, v in zeilen.items()}
+        ids = [v.id for v in zeilen.values()]
+    yield namen
+    async with AsyncSessionLocal() as db:
+        await db.execute(delete(Leitstelle).where(Leitstelle.id.in_(ids)))
+        await db.commit()
+
+
+async def _sichtbare(client, org, pfad="/api/org/leitstellen/") -> set[str]:
+    r = await client.get(pfad, headers=h(org.admin))
+    assert r.status_code == 200, r.text
+    daten = r.json()
+    if isinstance(daten, dict):  # GeoJSON
+        return {f["properties"]["name"] for f in daten["features"]}
+    return {z["name"] for z in daten}
+
+
+async def test_leitstellen_liste_zeigt_nur_das_kartengebiet(org, client, hosting, umrisse, leitstellen):
+    sichtbar = await _sichtbare(client, org)
+    assert leitstellen["muenchen"] in sichtbar
+    assert leitstellen["tirana"] not in sichtbar
+    # Berührt das Gebiet, liegt aber überwiegend draußen.
+    assert leitstellen["grenze"] not in sichtbar
+    # Ohne Gebiet lässt sich nichts sagen; die eigene hat die Organisation bewusst angelegt.
+    assert leitstellen["ohne"] in sichtbar
+    assert leitstellen["eigen"] in sichtbar
+
+
+async def test_leitstellen_karte_zeigt_nur_das_kartengebiet(org, client, hosting, umrisse, leitstellen):
+    sichtbar = await _sichtbare(client, org, "/api/org/leitstellen/geojson")
+    assert leitstellen["muenchen"] in sichtbar
+    assert leitstellen["eigen"] in sichtbar
+    assert leitstellen["tirana"] not in sichtbar
+    assert leitstellen["grenze"] not in sichtbar
+
+
+async def test_leitstellen_ohne_beschraenkung_alle(org, client, leitstellen):
+    sichtbar = await _sichtbare(client, org)
+    assert set(leitstellen.values()) <= sichtbar
+
+
+async def test_leitstellen_freigeschaltetes_land_kommt_dazu(org, client, chef, hosting, umrisse, leitstellen):
+    # Österreich (9,5–17,2° O) deckt das Grenzland ganz ab.
+    r = await client.put(
+        f"/api/admin/kartengebiete/organizations/{org.org_id}",
+        json={"laender": ["europe/germany", "europe/austria"]}, headers=h(chef),
+    )
+    assert r.status_code == 200
+    sichtbar = await _sichtbare(client, org)
+    assert leitstellen["grenze"] in sichtbar
+    assert leitstellen["tirana"] not in sichtbar
+
+
+async def test_leitstellen_ohne_umriss_ungefiltert(org, client, hosting, leitstellen, monkeypatch):
+    async with AsyncSessionLocal() as db:
+        await db.execute(delete(KartengebietUmriss).where(KartengebietUmriss.pfad == "europe/germany"))
+        await db.commit()
+    kg.vergessen()
+
+    async def weg(pfade):
+        raise ConnectionError("Geofabrik-Index ist gerade nicht abrufbar")
+
+    monkeypatch.setattr(geofabrik, "region_outlines", weg)
+    assert set(leitstellen.values()) <= await _sichtbare(client, org)

@@ -85,14 +85,14 @@ test('Gebiet über die Suche wählen, als Liste sehen und wieder entfernen', asy
 	const suche = d.getByLabel('Gebiet suchen');
 	await expect(suche).toBeEnabled();
 	await suche.fill('garmisch');
-	await expect(d.getByRole('option').first()).toContainText('Landkreis Garmisch-Partenkirchen');
+	await expect(d.getByRole('listbox', { name: 'Gefundene Gebiete' }).getByRole('option').first()).toContainText('Landkreis Garmisch-Partenkirchen');
 	// Enter übernimmt den Treffer und schickt das Formular nicht ab.
 	await suche.press('Enter');
 	await expect(suche).toHaveValue('');
 	expect(schreibend(aufrufe)).toEqual([]);
 
 	await suche.fill('Bad Tölz');
-	await d.getByRole('option', { name: /Bad Tölz-Wolfratshausen/ }).click();
+	await d.getByRole('listbox', { name: 'Gefundene Gebiete' }).getByRole('option', { name: /Bad Tölz-Wolfratshausen/ }).click();
 
 	const auswahl = d.getByLabel('Gewählte Gebiete');
 	await expect(auswahl).toContainText('Landkreis Garmisch-Partenkirchen');
@@ -142,7 +142,7 @@ test('Rufgruppen: Enter legt die nächste an, leere Zeilen gehen nicht mit, Lüc
 	await d.getByLabel('Name').fill('ILS Zugspitze');
 	await d.getByLabel('Anrufgruppe').fill('470');
 
-	await d.getByRole('button', { name: '+ Rufgruppe' }).click();
+	await d.getByRole('button', { name: '+ Eigene Rufgruppe' }).click();
 	await expect(d.getByLabel('Bezeichnung 1')).toBeFocused();
 	await page.keyboard.type('Betrieb');
 	await page.keyboard.press('Tab');
@@ -164,6 +164,33 @@ test('Rufgruppen: Enter legt die nächste an, leere Zeilen gehen nicht mit, Lüc
 
 	const post = schreibend(aufrufe).find((a) => a.methode === 'POST');
 	expect((post?.koerper as { zusatz_kanaele: unknown[] }).zusatz_kanaele).toEqual([{ name: 'Betrieb', kanal: '471' }]);
+});
+
+test('Standard-Rufgruppen per Schnellwahl: Zeile mit Bezeichnung, Fokus im Kanal, kein zweites Mal', async ({ page }) => {
+	const aufrufe = await org(page);
+	await page.getByRole('button', { name: '+ Neu' }).click();
+	const d = dialog(page);
+	await d.getByLabel('Name').fill('ILS Zugspitze');
+	await d.getByLabel('Anrufgruppe').fill('470');
+
+	const wahl = d.getByLabel('Standard-Rufgruppe hinzufügen');
+	await wahl.selectOption('Feuerwehr');
+	await expect(d.getByLabel('Bezeichnung 1')).toHaveValue('Feuerwehr');
+	await expect(d.getByLabel('Rufgruppe 1', { exact: true })).toBeFocused();
+	await page.keyboard.type('471');
+	// Die Auswahl springt zurück, Feuerwehr ist vergeben.
+	await expect(wahl).toHaveValue('');
+	await expect(wahl.locator('option', { hasText: 'Feuerwehr' })).toBeDisabled();
+
+	await wahl.selectOption('Rettungsdienst');
+	await page.keyboard.type('472');
+	await d.getByRole('button', { name: 'Speichern', exact: true }).click();
+	await expect(d).toBeHidden();
+	const post = schreibend(aufrufe).find((a) => a.methode === 'POST');
+	expect((post?.koerper as { zusatz_kanaele: unknown[] }).zusatz_kanaele).toEqual([
+		{ name: 'Feuerwehr', kanal: '471' },
+		{ name: 'Rettungsdienst', kanal: '472' },
+	]);
 });
 
 test('ein Fehler beim Speichern steht im Dialog, die Eingabe bleibt', async ({ page }) => {

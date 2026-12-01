@@ -15,6 +15,7 @@ from app.api.routes import marschbefehl_vorlage as marschbefehl_vorlage_router
 from app.api.routes import passkeys as passkeys_router
 from app.api.routes import app_oauth as app_oauth_router
 from app.api.routes import org_leitstellen as org_leitstellen_router
+from app.api.routes import leitstellen_zentrale as leitstellen_zentrale_router
 from app.api.routes import admin as admin_router
 from app.api.routes import branding as branding_router
 from app.api.routes import email_template as email_template_router
@@ -179,6 +180,7 @@ async def _lifespan(_app: FastAPI):
     from app.services.feedback_weiterleitung import weiterleitung_loop
     from app.services.anwesenheit import anwesenheit_loop
     from app.services.aktionsseite_telegram import telegram_schleife
+    from app.services.leitstellen_abgleich_lauf import abgleich_loop
     notify_task = asyncio.create_task(update_notify_loop())
     # Watches /update_status/deploy_alert.json for failed-deploy / auto-rollback
     # / aborted-boot markers written by the updater and entrypoint, and emails
@@ -200,6 +202,9 @@ async def _lifespan(_app: FastAPI):
     # Holt die Beiträge der Aktionsseiten aus Telegram ab — eine Aufgabe je
     # Bot, im Cluster nur eine je Bot (pg_try_advisory_lock).
     telegram_task = asyncio.create_task(telegram_schleife())
+    # Selbst gehostet: Leitstellen aus dem Katalog des Hosting-Servers holen —
+    # kurz nach dem Start (frische Instanz) und danach täglich.
+    abgleich_task = asyncio.create_task(abgleich_loop())
     try:
         # Der Streamable-HTTP-Transport des MCP-Servers braucht eine laufende
         # Task-Group. Ohne das scheitert der erste MCP-Request mit einem
@@ -217,9 +222,10 @@ async def _lifespan(_app: FastAPI):
         feedback_task.cancel()
         anwesenheit_task.cancel()
         telegram_task.cancel()
+        abgleich_task.cancel()
         outcome = await asyncio.gather(
             notify_task, alert_task, metrics_task, expiry_task, feedback_task, anwesenheit_task,
-            telegram_task,
+            telegram_task, abgleich_task,
             return_exceptions=True,
         )
         logger.debug("Hintergrund-Tasks beendet: %r", outcome)
@@ -324,6 +330,8 @@ app.include_router(region_router.admin_router, prefix="/api")
 app.include_router(region_router.public_router, prefix="/api")
 app.include_router(system_metrics_router.router, prefix="/api")
 app.include_router(setup_router.router, prefix="/api")
+# Vor `leitstellen`: dessen `/{leitstelle_id}` finge `/katalog` und `/abgleich` ab.
+app.include_router(leitstellen_zentrale_router.router, prefix="/api")
 app.include_router(leitstellen.router, prefix="/api")
 app.include_router(org_leitstellen_router.router, prefix="/api")
 app.include_router(branding_router.router, prefix="/api")
