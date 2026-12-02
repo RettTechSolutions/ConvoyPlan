@@ -1,0 +1,48 @@
+"""Rastplätze für Großfahrzeuge — der erste gepflegte Datensatz nach den Leitstellen.
+
+Auf dem Hosting-Server ist die Tabelle der gepflegte Bestand (Superadmin), auf
+einer selbst gehosteten Instanz ein Spiegel des zuletzt übernommenen, signierten
+Stands: jeder Abgleich ersetzt sie ganz, lokal wird nichts bearbeitet
+(`services/rastplatz_abgleich.py`). Die `id` stammt deshalb auf der Instanz vom
+Hosting-Server. Gelesen wird sie von der Halte-Empfehlung
+(`services/rastplatz_empfehlung.py`).
+"""
+import uuid
+from datetime import datetime
+
+from sqlalchemy import CheckConstraint, DateTime, Float, Integer, String, Text, func
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database import Base
+
+ARTEN = ("autohof", "rastanlage", "parkplatz", "sonstiges")
+VERSORGUNG = ("tanken", "essen", "wc", "dusche", "werkstatt", "strom", "bewacht")
+
+
+class Rastplatz(Base):
+    __tablename__ = "rastplaetze"
+    __table_args__ = (
+        CheckConstraint("lat BETWEEN -90 AND 90 AND lon BETWEEN -180 AND 180", name="ck_rastplaetze_lage"),
+        CheckConstraint(
+            "fahrtrichtung_grad IS NULL OR (fahrtrichtung_grad >= 0 AND fahrtrichtung_grad < 360)",
+            name="ck_rastplaetze_fahrtrichtung",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(200))
+    lat: Mapped[float] = mapped_column(Float, index=True)
+    lon: Mapped[float] = mapped_column(Float, index=True)
+    art: Mapped[str] = mapped_column(String(20), default="parkplatz")
+    stellplaetze_lkw: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_laenge_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Fahrtrichtung, in der die Anlage erreichbar ist (0 = Nord, 90 = Ost);
+    # leer = von beiden Seiten. Eine Rastanlage an der Autobahn liegt an einer Seite.
+    fahrtrichtung_grad: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    richtung: Mapped[str | None] = mapped_column(String(120), nullable=True)  # Anzeige, z. B. „Richtung München"
+    versorgung: Mapped[list] = mapped_column(JSONB, default=list)
+    hinweis: Mapped[str | None] = mapped_column(Text, nullable=True)
+    aktualisiert_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

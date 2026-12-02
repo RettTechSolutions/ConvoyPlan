@@ -18,6 +18,7 @@ from app.api.routes import org_leitstellen as org_leitstellen_router
 from app.api.routes import leitstellen_zentrale as leitstellen_zentrale_router
 from app.api.routes import datenbezug as datenbezug_router
 from app.api.routes import datenstaende as datenstaende_router
+from app.api.routes import rastplaetze as rastplaetze_router
 from app.api.routes import admin as admin_router
 from app.api.routes import branding as branding_router
 from app.api.routes import email_template as email_template_router
@@ -328,6 +329,7 @@ app.include_router(admin_router.router, prefix="/api")
 app.include_router(datenbezug_router.router, prefix="/api")
 app.include_router(datenstaende_router.router, prefix="/api")
 app.include_router(datenstaende_router.admin_router, prefix="/api")
+app.include_router(rastplaetze_router.router, prefix="/api")
 app.include_router(region_router.router, prefix="/api")
 app.include_router(region_router.admin_router, prefix="/api")
 # Oeffentlich (kein require_superadmin): der Regionsumriss fuer die

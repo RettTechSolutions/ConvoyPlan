@@ -564,6 +564,34 @@ Tests: `tests/test_leitstellen_abgleich.py` (Regeln), `tests/test_leitstellen_ab
 `frontend/e2e/datenstand-im-admin.spec.ts`. Anwenderdoku: `wiki/Benutzerhandbuch.md`,
 „Zentraler Leitstellen-Katalog".
 
+### Rastplätze für Großfahrzeuge: der zweite gepflegte Datensatz
+
+Erster Datensatz nach den Leitstellen, über dasselbe Register (`datensaetze.RASTPLAETZE`, Name
+`rastplaetze`). Tabelle `rastplaetze` (Migration `0084`, `lat`/`lon` als Zahlen, kein PostGIS),
+Vertrag `schemas/rastplatz.py` (`RastplatzEintrag` ist zugleich der Inhalt des Stands — Felder nur
+hinzufügen, die Instanz liest mit `extra="ignore"`). Drei Regeln:
+
+- **Gepflegt nur auf dem Hosting-Server** (`api/routes/rastplaetze.py`, Reiter *Rastplätze* samt
+  Datenstand-Karte — `EIGENER_REITER` in der Admin-Seite hält sie aus dem Leitstellen-Reiter;
+  GeoJSON-Import mit OSM-Tags, Duplikat < 150 m wird ausgelassen). Selbst gehostet 409 auf jedem
+  Schreibweg.
+- **Die Instanz spiegelt, sie gleicht nicht ab** (`services/rastplatz_abgleich.py`): jeder neue Stand
+  ersetzt die Tabelle ganz, in einer Transaktion; nur signiert (`datenstand.aktiv()`, **kein**
+  Katalog-Rückfall), nur mit Lizenz, ein ungültiger Eintrag verwirft alles, jeder Fehler lässt den
+  Spiegel stehen. Läuft in `abgleich_loop` nach den Leitstellen, Ergebnis in `rastplaetze.abgleich`.
+- **Empfohlen wird nur vor dem fälligen Punkt** (`services/rastplatz_empfehlung.py`, rein):
+  `VORLAUF_KM` davor, `KORRIDOR_M` neben der Linie, `fahrtrichtung_grad` gegen den Kurs der Route,
+  `max_laenge_m` gegen das längste Fahrzeug; Stellplätze nur bewertet (`reicht`). Angehängt in
+  `routing._rastplaetze_anhaengen` an `DurationHalt.rastplaetze` (GET route und Berechnung, nicht
+  im Ausdruck), Beiwerk: scheitert es, gibt es die Halte ohne. „Hier halten"
+  (`RastplatzVorschlaege.svelte`) legt einen geplanten Halt **ohne** `vorschlag_art` an —
+  „Halte neu verteilen" ersetzt ihn nie.
+
+Tests: `tests/test_rastplaetze.py` (Regel, Pflege, Import, ganz durch mit echter Signatur,
+manipulierter Stand), `frontend/e2e/rastplaetze-in-der-planung.spec.ts`,
+`frontend/e2e/rastplaetze-im-admin.spec.ts`. Anwenderdoku: `wiki/Konvoi-Planung.md` und
+`wiki/Benutzerhandbuch.md`, „Rastplätze für Großfahrzeuge".
+
 ### Marschbefehl nach FwDV 100, Anlage 4
 
 `services/pdf.py` setzt den Marschbefehl nach dem *Muster für einen Marschbefehl* der FwDV 100,

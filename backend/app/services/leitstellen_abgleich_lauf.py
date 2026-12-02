@@ -501,4 +501,8 @@ async def abgleich_loop() -> None:
                     logger.info("Leitstellen-Abgleich: %s", ergebnis["fehler"])
             except Exception:
                 logger.warning("Leitstellen-Abgleich gescheitert", exc_info=True)
+            # Weitere Datensätze in derselben Schleife: dieselbe Adresse, dieselbe Lizenz.
+            from app.services import rastplatz_abgleich
+
+            await rastplatz_abgleich.einmal(AsyncSessionLocal)
         await asyncio.sleep(INTERVALL_S)

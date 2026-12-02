@@ -307,6 +307,13 @@ Eine selbst gehostete Instanz holt die gepflegten Leitstellen vom Hersteller-Ser
 
 Ohne Weg nach außen (Behördennetz) setzt ihr `CENTRAL_URL=` leer; dann gibt es keinen Abgleich.
 
+### Rastplätze für Großfahrzeuge
+
+Unter **Admin-Bereich → Rastplätze** liegt das Verzeichnis, aus dem die Planung zu jedem empfohlenen Halt Rastplätze vorschlägt (siehe [Konvoi-Planung](Konvoi-Planung.md#rastplätze-für-großfahrzeuge)).
+
+- **Auf dem Hosting-Server** wird es gepflegt: einzeln anlegen, ändern, löschen, oder als GeoJSON importieren (Punkte; Eigenschaften `name`, `art`, `stellplaetze_lkw` … oder die OSM-Tags eines Overpass-Exports wie `capacity:hgv`, `highway=services`). Was näher als 150 m an einem vorhandenen Eintrag liegt, wird beim Import ausgelassen — ein Import lässt sich wiederholen. Hinaus geht der Bestand erst über **Datenstand · Rastplätze → Stand veröffentlichen**.
+- **Selbst gehostet** ist die Liste nur lesbar. Jeder neue Stand ersetzt sie ganz, beim täglichen Abgleich mit dem Leitstellen-Katalog oder per **Jetzt abgleichen**. Wie beim Katalog nur mit gültiger Lizenz; anders als dort gibt es keinen ungeprüften Weg — ein Stand, der die Signaturprüfung nicht besteht, wird verworfen und die bisherige Liste bleibt.
+
 ---
 
 ## Organisationen
