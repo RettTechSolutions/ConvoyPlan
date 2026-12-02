@@ -198,7 +198,8 @@ case "$url" in
   *) exit 22 ;;
 esac
 EOF
-printf '#!/bin/sh\nexec "$@"\n' > "$BIN/sudo"
+# sudo: Optionen (-n fuer „ohne Passwort?") ueberspringen, dann ausfuehren.
+printf '#!/bin/sh\nwhile [ "${1#-}" != "$1" ]; do shift; done\nexec "$@"\n' > "$BIN/sudo"
 chmod +x "$BIN"/*
 
 installieren() {
