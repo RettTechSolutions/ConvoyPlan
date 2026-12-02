@@ -56,12 +56,58 @@ async def save_license_key(db: AsyncSession, key: str) -> None:
 async def aktuelle_lizenz(db: AsyncSession) -> "LicenseInfo":
     """Die Lizenz, die für diese Instanz gerade gilt.
 
-    Dieselbe Reihenfolge wie im Lizenzwächter: ``LICENSE_KEY`` aus der
-    Umgebung schlägt den gespeicherten Schlüssel. Ohne Cache — wer hier fragt,
-    will den Stand jetzt (Anlegen einer Organisation, Anzeige im Portal), und
-    das passiert selten genug."""
+    Dieselbe Reihenfolge wie im Lizenzwächter (der diese Funktion benutzt):
+    ``LICENSE_KEY`` aus der Umgebung schlägt den gespeicherten Schlüssel. Ohne
+    Cache — wer hier fragt, will den Stand jetzt (Anlegen einer Organisation,
+    Anzeige im Portal), und das passiert selten genug."""
     from app.config import settings
-    from app.services.license import validate_license
 
     key = settings.license_key or await get_saved_license_key(db)
-    return validate_license(key, await get_or_create_instance_id(db))
+    return await lizenz_pruefen(db, key)
+
+
+# Vom Lizenzserver gemerkt (``services/lizenz_meldung_lauf.py``): gesperrte
+# Unterschlüssel und der SHA-256 eines ausdrücklich widerrufenen Schlüssels.
+GESPERRT_SCHLUESSEL = "lizenz.gesperrte_aussteller"
+WIDERRUFEN_SCHLUESSEL = "lizenz.widerrufen_sha256"
+
+
+async def _wert(db: AsyncSession, key: str) -> str:
+    row = await db.get(SystemSetting, key)
+    return row.value if row else ""
+
+
+async def gesperrte_aussteller(db: AsyncSession) -> frozenset[str]:
+    import json
+
+    try:
+        werte = json.loads(await _wert(db, GESPERRT_SCHLUESSEL) or "[]")
+    except ValueError:
+        return frozenset()
+    return frozenset(str(w) for w in werte) if isinstance(werte, list) else frozenset()
+
+
+async def lizenz_pruefen(db: AsyncSession, key: str) -> "LicenseInfo":
+    """Einen Schlüssel für diese Instanz prüfen — mit allem, was sie weiß.
+
+    Bindung an ``instance_id`` und Instanzschlüssel, Sperrliste der Aussteller
+    und Widerruf durch den Lizenzserver (E8: nur ausdrücklich widerrufene
+    Schlüssel, und nur, solange es derselbe Schlüssel ist)."""
+    from app.services import instanz_identitaet, lizenz_kette
+    from app.services.license import LicenseInfo, validate_license
+
+    if not key or not key.strip():
+        return validate_license(key)
+    instance_id = await get_or_create_instance_id(db)
+    identitaet = await instanz_identitaet.laden(db)
+    info = validate_license(key, instance_id, identitaet.pub, await gesperrte_aussteller(db))
+    if info.valid and await _wert(db, WIDERRUFEN_SCHLUESSEL) == lizenz_kette.lizenz_sha256(key):
+        return LicenseInfo(
+            valid=False,
+            license_id=info.license_id,
+            customer=info.customer,
+            expires=info.expires,
+            version=info.version,
+            error="License revoked",
+        )
+    return info

@@ -31,7 +31,7 @@ from starlette.responses import JSONResponse
 
 from app.config import settings
 from app.database import AsyncSessionLocal
-from app.services.instance import get_or_create_instance_id, get_saved_license_key
+from app.services.instance import aktuelle_lizenz
 from app.services.license import validate_license
 
 _EXEMPT_PREFIXES = (
@@ -130,22 +130,14 @@ async def _check_license() -> bool:
         if _cache_fresh():
             return _license_valid
 
-        license_key = settings.license_key
-
-        if not license_key:
-            try:
-                async with AsyncSessionLocal() as db:
-                    license_key = await get_saved_license_key(db)
-            except Exception:
-                license_key = ""
-
+        # Dieselbe Prüfung wie im Portal: Bindung an Instanz und Schlüssel,
+        # Sperrliste, Widerruf. Ohne Datenbank bleibt nur der Schlüssel aus
+        # der Umgebung, ungebunden — so wie bisher beim Start.
         try:
             async with AsyncSessionLocal() as db:
-                instance_id = await get_or_create_instance_id(db)
+                _license_valid = (await aktuelle_lizenz(db)).valid
         except Exception:
-            instance_id = ""
-
-        _license_valid = validate_license(license_key, instance_id).valid
+            _license_valid = validate_license(settings.license_key).valid
         _license_checked_at = time.monotonic()
 
     return _license_valid

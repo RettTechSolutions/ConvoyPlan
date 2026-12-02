@@ -138,3 +138,13 @@ def keine_weiterleitung_an_den_hersteller():
     settings.central_url = ""
     yield
     settings.central_url = previous
+
+
+@pytest.fixture(autouse=True)
+def keine_meldung_an_den_lizenzserver():
+    """Nicht an lizenz.convoyplan.de melden. Tests der Meldung setzen die
+    Adresse selbst und stellen den Server."""
+    previous = settings.lizenzserver_url
+    settings.lizenzserver_url = ""
+    yield
+    settings.lizenzserver_url = previous

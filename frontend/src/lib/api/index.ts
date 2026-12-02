@@ -1678,6 +1678,43 @@ export interface LicenseStatus {
     /** Was fürs Anlegen gerade gilt (Vertragsende und Demo eingerechnet); null = unbegrenzt. */
     orgs_limit: number | null;
     orgs_count: number;
+    /** Fassung des Schlüssels (1, 2 oder 3 = Lizenzserver). */
+    license_version?: number;
+    /** Kundennummer aus einer Lizenz v3. */
+    kunde?: string | null;
+    module?: string[];
+    /** Vom Lizenzserver ausdrücklich widerrufen — nicht abgelaufen, nicht falsch. */
+    revoked?: boolean;
+}
+
+/** Ein Hinweis des Lizenzservers an die Superadmins dieser Instanz. */
+export interface LizenzHinweis {
+    id: string;
+    stufe: 'info' | 'warnung' | 'dringend';
+    text: string;
+}
+
+/** Stand der Meldung an den Lizenzserver (backend/app/api/routes/license.py). */
+export interface LizenzMeldung {
+    aktiv: boolean;
+    lizenzserver: string | null;
+    /** Ohne Lizenz darf die Instanz schweigen (LIZENZ_MELDUNG=false). */
+    abschaltbar: boolean;
+    abgeschaltet: boolean;
+    seq: number;
+    letzter_versuch: string | null;
+    letzter_erfolg: string | null;
+    letzter_fehler: string | null;
+    naechste: string | null;
+    /** false: angenommen, aber die Antwort war nicht prüfbar und bewirkt nichts. */
+    geprueft: boolean | null;
+    hinweise: LizenzHinweis[];
+    lizenz_neu_umgebung: boolean;
+    letzte_meldedatei: string | null;
+    /** Genau das, was zuletzt hinausging. */
+    letzte_nutzlast: Record<string, unknown> | null;
+    /** Was die nächste Meldung enthielte. */
+    vorschau: Record<string, unknown>;
 }
 
 /** Plan, Nutzung und Hinweise einer Organisation (backend/app/api/routes/org_plans.py). */
@@ -2244,6 +2281,11 @@ export const licenseApi = {
     activate: (license_key: string) =>
         api.post<LicenseStatus>('/api/license/activate', { license_key }),
     remove: () => api.delete<{ demo_mode: boolean }>('/api/license/'),
+    meldung: () => api.get<LizenzMeldung>('/api/license/meldung'),
+    jetztMelden: () =>
+        api.post<LizenzMeldung & { ok: boolean; fehler: string | null }>('/api/license/meldung/jetzt', {}),
+    meldedatei: () =>
+        downloadFile('/api/license/meldedatei', `convoyplan-meldung-${new Date().toISOString().slice(0, 10)}.json`),
 };
 
 export const orgPlanAdminApi = {
