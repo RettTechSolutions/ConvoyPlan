@@ -16,6 +16,7 @@ from app.api.routes import passkeys as passkeys_router
 from app.api.routes import app_oauth as app_oauth_router
 from app.api.routes import org_leitstellen as org_leitstellen_router
 from app.api.routes import leitstellen_zentrale as leitstellen_zentrale_router
+from app.api.routes import funktionen as funktionen_router
 from app.api.routes import admin as admin_router
 from app.api.routes import branding as branding_router
 from app.api.routes import email_template as email_template_router
@@ -349,6 +350,8 @@ app.include_router(track_router.ws_router, prefix="/api")
 app.include_router(version_router.router, prefix="/api")
 app.include_router(mcp_consent_router.router, prefix="/api")
 app.include_router(org_mcp_router.router, prefix="/api")
+app.include_router(funktionen_router.admin_router, prefix="/api")
+app.include_router(funktionen_router.org_router, prefix="/api")
 app.include_router(org_plans_router.admin_router, prefix="/api")
 app.include_router(org_plans_router.org_router, prefix="/api")
 app.include_router(org_module_router.admin_router, prefix="/api")

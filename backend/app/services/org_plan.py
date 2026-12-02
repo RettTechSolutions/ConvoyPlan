@@ -130,6 +130,15 @@ def heute() -> date:
 
 
 async def fuer_org(db: AsyncSession, org_id: uuid.UUID) -> OrganizationPlan | None:
+    """Der Plan der Organisation — selbst gehostet nie (services/saas_funktionen.py).
+
+    Dort gibt es keine Pakete, und ein Eintrag, der trotzdem in der Datenbank
+    steht (eingespielte Sicherung vom Hosting-Server), dürfte niemanden sperren:
+    die API, die ihn ändern könnte, gibt es dort nicht."""
+    from app.services import saas_funktionen
+
+    if not saas_funktionen.plaene():
+        return None
     return await db.get(OrganizationPlan, org_id)
 
 

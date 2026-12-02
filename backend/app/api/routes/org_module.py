@@ -19,9 +19,13 @@ from app.api.deps import OrgCtx, get_org_context, require_superadmin
 from app.database import get_db
 from app.models.organization import Organization
 from app.models.user import User
-from app.services import audit, betriebsart, org_module, positionsverlauf
+from app.services import audit, betriebsart, org_module, positionsverlauf, saas_funktionen
 
-admin_router = APIRouter(prefix="/admin/modules", tags=["module"])
+# Verwaltung zwischen Organisationen: Hosting-Server oder mehr als eine Organisation
+# (services/saas_funktionen.py), sonst 404.
+admin_router = APIRouter(
+    prefix="/admin/modules", tags=["module"], dependencies=[Depends(saas_funktionen.nur_verwaltung_je_org)]
+)
 org_router = APIRouter(prefix="/org/modules", tags=["module"])
 
 

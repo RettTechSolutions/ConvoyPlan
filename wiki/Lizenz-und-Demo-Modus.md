@@ -286,7 +286,26 @@ fürs Anlegen gerade gilt) und `orgs_count`.
 
 ---
 
+## Was eine selbst betriebene Instanz nicht zeigt
+
+Derselbe Code läuft beim Selbstbetreiber und auf dem Hosting-Server. Einiges davon
+ist Geschäft des Hosting-Betreibers und stünde auf einer eigenen Instanz nur im Weg:
+
+| Funktion | Hosting-Server | Selbst betrieben, eine Organisation | Selbst betrieben, mehrere Organisationen |
+|---|---|---|---|
+| **Pläne** (Pakete, Kontingente, Laufzeit) | ja | nein | nein |
+| **Module je Organisation** | ja | nein – alles frei | ja |
+| **Kartengebiet je Organisation** | ja | nein – ganze Region | ja |
+
+Mehrere Organisationen auf einer eigenen Instanz erlaubt der Lizenzschlüssel
+(siehe [Was ein Lizenzschlüssel erlaubt](#was-ein-lizenzschlüssel-erlaubt)). Sobald
+es die zweite gibt, erscheinen Module und Kartengebiet im Admin-Portal. Ein Plan,
+der auf einer eigenen Instanz trotzdem in der Datenbank steht (etwa aus einer
+eingespielten Sicherung des Hosting-Servers), sperrt dort niemanden.
+
 ## Pläne je Organisation (Hosting)
+
+Nur auf dem Hosting-Server (`INSTANCE_MODE=hosting`).
 
 Betreibt jemand eine Instanz für mehrere Organisationen, gilt der Schlüssel für
 die ganze Instanz — gebuchte Pakete unterscheiden sich aber je Organisation.

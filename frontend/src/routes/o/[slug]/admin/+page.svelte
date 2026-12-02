@@ -18,7 +18,7 @@
     import { orgLeistellenApi, orgsApi, convoysApi, trackingApi, type Leitstelle, type LeistelleDetail, type OrgMember } from '$lib/api';
     import { brandingStore, applyBranding, setOrgBranding, BRANDING_DEFAULTS } from '$lib/stores/branding';
     import { orgBrandingApi, orgMcpApi, type BrandingUpdate, type OrgMcpPolicy, type OrgMcpConnection } from '$lib/api';
-    import { orgModuleApi, kartengebietApi, type OrgKartengebiet, type OrgModul, type OrgModule } from '$lib/api';
+    import { orgModuleApi, kartengebietApi, funktionenApi, type OrgKartengebiet, type OrgModul, type OrgModule } from '$lib/api';
     import { reiterMerken } from '$lib/reiter-merken.svelte';
     import EmailHinweis from '$lib/email-pruefung/EmailHinweis.svelte';
     import { emailBefund, istFeldpruefung, UNVOLLSTAENDIG, type EmailBefund } from '$lib/email-pruefung/befund';
@@ -71,6 +71,14 @@
             // wird im Backend, der Reiter ist nur die Ansicht davon.
             module = { tracker: true, aktionsseiten: true, branding: true, ki: true };
         }
+        try {
+            // Selbst gehostet mit einer Organisation gibt es kein Kartengebiet je
+            // Organisation (backend/app/services/saas_funktionen.py) — nur die ganze Region.
+            zeigeKartengebiet = (await funktionenApi.org()).kartengebiet;
+        } catch {
+            zeigeKartengebiet = true;
+        }
+        if (activeTab === 'kartengebiet' && !zeigeKartengebiet) activeTab = 'mitglieder';
         // Was sonst der Klick auf den Reiter lädt — nach einem Neuladen steht er schon offen.
         await Promise.all([
             loadMembers(), loadLeitstellen(), frei('branding') ? loadBranding() : undefined,
@@ -85,6 +93,7 @@
     // (backend/app/services/kartengebiet.py). Hier steht nur, was gilt.
     let kartengebiet = $state<OrgKartengebiet | null>(null);
     let kartengebietFehler = $state('');
+    let zeigeKartengebiet = $state(true);
 
     async function loadKartengebiet() {
         kartengebietFehler = '';
@@ -691,7 +700,9 @@
         <button class="tab" class:active={activeTab === 'marschbefehl'} onclick={() => (activeTab = 'marschbefehl')}>Marschbefehl</button>
         <button class="tab" class:active={activeTab === 'branding'} class:inaktiv={gesperrt('branding')} title={gesperrt('branding') ? MODUL_GESPERRT : undefined} onclick={() => activeTab = 'branding'}>{#if gesperrt('branding')}🔒 {/if}Branding</button>
         <button class="tab" class:active={activeTab === 'ki'} class:inaktiv={gesperrt('ki')} title={gesperrt('ki') ? MODUL_GESPERRT : undefined} onclick={() => { activeTab = 'ki'; if (frei('ki')) loadKi(); }}>{#if gesperrt('ki')}🔒 {/if}KI-Zugriff</button>
-        <button class="tab" class:active={activeTab === 'kartengebiet'} onclick={() => { activeTab = 'kartengebiet'; loadKartengebiet(); }}>Kartengebiet</button>
+        {#if zeigeKartengebiet}
+            <button class="tab" class:active={activeTab === 'kartengebiet'} onclick={() => { activeTab = 'kartengebiet'; loadKartengebiet(); }}>Kartengebiet</button>
+        {/if}
         <button class="tab" class:active={activeTab === 'daten'} onclick={() => (activeTab = 'daten')}>Datenexport</button>
     </TabLeiste>
 

@@ -120,6 +120,16 @@ async def reset_db_engine():
     await engine.dispose()
 
 
+@pytest.fixture(autouse=True)
+def plaene_an(monkeypatch):
+    """Pakete gibt es nur auf dem Hosting-Server (services/saas_funktionen.py) —
+    hier nur die Pläne an, nicht die ganze Betriebsart: die sperrte sonst die
+    Module, und das ist eine andere Regel. Selbst gehostet: test_saas_funktionen.py."""
+    from app.services import saas_funktionen
+
+    monkeypatch.setattr(saas_funktionen, "plaene", lambda art=None: True)
+
+
 def _token(user_id, tv: int, **extra) -> str:
     claims = {
         "sub": str(user_id),
