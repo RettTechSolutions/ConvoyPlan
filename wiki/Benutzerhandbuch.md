@@ -296,8 +296,8 @@ Was danach passiert:
 
 Eine selbst gehostete Instanz holt die gepflegten Leitstellen vom Hersteller-Server – einmal kurz nach dem Start und danach täglich, im Admin-Bereich unter **Leitstellen → Zentraler Katalog** auch auf Knopfdruck (**Jetzt abgleichen**).
 
-- **Ohne Lizenz** kommen Name und Gebiet. Anrufgruppe und Rufgruppen tragt ihr selbst ein; spätere Gebietsänderungen der Zentrale kommen trotzdem an.
-- **Mit Lizenz** kommen auch Anrufgruppe und Rufgruppen.
+- **Nur mit Lizenz.** Der Katalog – Name, Gebiet, Anrufgruppe und Rufgruppen – ist gepflegte Arbeit des Herstellers und kommt nur mit gültigem, an diese Instanz gebundenem Lizenzschlüssel und laufendem Wartungsvertrag (plus 14 Tage). Ohne Lizenz fragt die Instanz gar nicht erst; die Karte sagt, warum. Lehnt der Hersteller-Server ab (Vertrag abgelaufen, Schlüssel für eine andere Instanz, gesperrt), steht sein Grund in der Karte.
+- **Was schon da ist, bleibt.** Läuft die Lizenz aus, wird nichts gelöscht; es kommen nur keine neuen Stände mehr.
 - **Eigene Änderungen werden nicht überschrieben.** Ändert die Zentrale einen Eintrag, den ihr auch geändert habt, steht er unter *Konflikte*: **Zentral übernehmen** oder **Eigenen behalten**.
 - **Nichts wird gedoppelt.** Überschneidet sich ein zentraler Eintrag mit einer eigenen Leitstelle, wird er nicht übernommen und unter *Nicht übernommen* genannt.
 - Übernommene Leitstellen tragen die Marke **zentral**. Die Angaben sind gepflegt, aber nicht amtlich – prüft sie vor dem Einsatz.

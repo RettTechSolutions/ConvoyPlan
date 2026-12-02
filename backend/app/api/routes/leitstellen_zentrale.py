@@ -20,10 +20,9 @@ from app.database import get_db
 from app.models.leitstelle import Leitstelle
 from app.models.user import User
 from app.schemas.leitstelle import DistrictCode, LeistelleResponse, ZusatzKanal
-from app.services import betriebsart
+from app.services import betriebsart, datenbezug
 from app.services import leitstellen_abgleich_lauf as lauf
 from app.services import leitstellen_anpassung as anpassung
-from app.services.license import validate_license
 from app.services.rate_limit import rate_limit
 
 router = APIRouter(prefix="/leitstellen", tags=["leitstellen"])
@@ -34,13 +33,8 @@ def _nur_hosting() -> None:
         raise HTTPException(status_code=404, detail="Not Found")
 
 
-def _lizenziert(request: Request, instanz: str | None) -> bool:
-    """Gültiger Lizenzschlüssel der anfragenden Instanz — geprüft an der Signatur,
-    gebunden an die Instanzkennung, wenn der Schlüssel eine trägt."""
-    schluessel = request.headers.get(lauf.KOPF_LIZENZ, "")
-    if not schluessel:
-        return False
-    return validate_license(schluessel, instanz or "").valid
+def _schluessel(request: Request) -> str:
+    return request.headers.get(lauf.KOPF_LIZENZ, "")
 
 
 # ── Hosting-Server: Katalog ──────────────────────────────────────────────
@@ -53,7 +47,8 @@ class KatalogEintrag(BaseModel):
     name: str
     district_codes: list[str] | None
     geometry: dict | None
-    # Nur mit Lizenz; sonst null (nicht leer — leer hieße „keine Anrufgruppe").
+    # Seit 2026-12 immer gefüllt (Katalog nur mit Lizenz). Bleibt nullbar, weil ältere
+    # Instanzen null als „ohne Lizenz geliefert" lesen.
     anrufgruppe: str | None = None
     zusatz_kanaele: list[ZusatzKanal] | None = None
 
@@ -81,14 +76,14 @@ class Katalog(BaseModel):
 async def katalog(request: Request, db: AsyncSession = Depends(get_db)):
     """Alle globalen Leitstellen für den Abgleich selbst gehosteter Instanzen.
 
-    Name und Gebiet für jede Instanz (amtliche Grenzen, frei). Anrufgruppe und
-    Rufgruppen nur mit gültigem Lizenzschlüssel — Rufgruppenpläne sind
-    vielerorts nur für den Dienstgebrauch, und der Vertrag ist der Schutz.
-    Mit Lizenz dazu der Stand der eigenen Einreichungen.
+    Nur gegen gültige, an die Instanz gebundene Lizenz mit laufendem Vertrag
+    (`services/datenbezug.py`) — sonst 403 mit Grund und **keine** Daten, auch
+    nicht Name und Gebiet: der gepflegte Bestand ist die Arbeit des Herstellers.
+    Jede Anfrage steht im Protokoll. Dazu der Stand der eigenen Einreichungen.
     """
     _nur_hosting()
-    instanz = request.headers.get(lauf.KOPF_INSTANZ, "")[:64] or None
-    lizenziert = _lizenziert(request, instanz)
+    instanz = request.headers.get(lauf.KOPF_INSTANZ, "")[:64]
+    await datenbezug.zulassen(db, request, "leitstellen.katalog", instanz, _schluessel(request))
     zeilen = (await db.execute(
         select(Leitstelle).where(Leitstelle.status == "global", Leitstelle.org_id.is_(None)).order_by(Leitstelle.name)
     )).scalars().all()
@@ -99,23 +94,23 @@ async def katalog(request: Request, db: AsyncSession = Depends(get_db)):
             name=ls.name,
             district_codes=ls.district_codes,
             geometry=lauf._geojson(ls.geometry),
-            anrufgruppe=ls.anrufgruppe if lizenziert else None,
-            zusatz_kanaele=[ZusatzKanal(**k) for k in (ls.zusatz_kanaele or [])] if lizenziert else None,
+            anrufgruppe=ls.anrufgruppe,
+            zusatz_kanaele=[ZusatzKanal(**k) for k in (ls.zusatz_kanaele or [])],
         )
         for ls in zeilen
     ]
     staende: list[Einreichungsstand] = []
-    if lizenziert and instanz:
-        for ls in (await db.execute(
-            select(Leitstelle).where(Leitstelle.herkunft_instanz == instanz)
-        )).scalars().all():
-            staende.append(Einreichungsstand(
-                herkunft_id=ls.herkunft_id,
-                status=ls.status,
-                hinweis=ls.review_note if ls.status == "rejected" else None,
-                zentral_id=ls.id if ls.status == "global" else ls.basis_id,
-            ))
-    return Katalog(lizenziert=lizenziert, leitstellen=eintraege, einreichungen=staende)
+    for ls in (await db.execute(
+        select(Leitstelle).where(Leitstelle.herkunft_instanz == instanz)
+    )).scalars().all():
+        staende.append(Einreichungsstand(
+            herkunft_id=ls.herkunft_id,
+            status=ls.status,
+            hinweis=ls.review_note if ls.status == "rejected" else None,
+            zentral_id=ls.id if ls.status == "global" else ls.basis_id,
+        ))
+    # `lizenziert` bleibt im Vertrag: ältere Instanzen lesen daraus, ob Funkangaben kamen.
+    return Katalog(lizenziert=True, leitstellen=eintraege, einreichungen=staende)
 
 
 # ── Hosting-Server: Eingang ──────────────────────────────────────────────
@@ -155,8 +150,7 @@ async def eingang(data: LeitstelleEingang, request: Request, db: AsyncSession = 
     dieselbe Instanz und Kennung ersetzt den offenen oder abgelehnten Vorschlag.
     """
     _nur_hosting()
-    if not _lizenziert(request, data.instanz):
-        raise HTTPException(status_code=403, detail="Einreichen nur mit gültiger Lizenz")
+    await datenbezug.zulassen(db, request, "leitstellen.eingang", data.instanz, _schluessel(request))
     geom = None
     if data.geometry is not None:
         form = _geom_from_obj(data.geometry)

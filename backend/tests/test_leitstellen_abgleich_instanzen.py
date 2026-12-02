@@ -1,8 +1,9 @@
 """Leitstellen-Abgleich zwischen Instanzen — durch die App, beide Seiten.
 
-Hosting-Server: Katalog und Eingang. Funkangaben und Einreichen nur mit gültigem
+Hosting-Server: Katalog und Eingang nur mit gültigem, an die Instanz gebundenem
 Lizenzschlüssel (echte Ed25519-Signatur, der öffentliche Schlüssel wird für den
-Test getauscht, die Prüfung nicht gestellt). Selbst gehostet: der Abgleich gegen
+Test getauscht, die Prüfung nicht gestellt). Die Regeln selbst prüft
+`tests/test_datenbezug.py`. Selbst gehostet: der Abgleich gegen
 einen gestellten Hosting-Server, Konflikte, Kollision, Einreichen.
 
 Beide Seiten teilen sich im Test eine Datenbank; deshalb wird jede für sich
@@ -40,16 +41,17 @@ def _quadrat(x: float, y: float = 38.0, d: float = 0.5) -> dict:
 
 @pytest.fixture
 def lizenz(monkeypatch):
-    """Ein gültiger Schlüssel (und ein fremder) gegen einen Testschlüssel der Herstellerseite."""
+    """Gültige Schlüssel (gebunden an eine Instanz) und ein fremder gegen einen Testschlüssel der Herstellerseite."""
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
     import app.services.license as lic_mod
 
-    def signieren(priv) -> str:
+    def signieren(priv, instanz: str = "inst-a", **mehr) -> str:
         nutz = json.dumps({
             "id": "t", "customer": "Test", "email": "t@test.invalid", "issued": date.today().isoformat(),
-            "expires": (date.today() + timedelta(days=30)).isoformat(), "max_users": 0, "instance_id": "",
+            "expires": (date.today() + timedelta(days=30)).isoformat(), "max_users": 0, "instance_id": instanz,
+            **mehr,
         }, separators=(",", ":")).encode()
         b = lambda x: base64.urlsafe_b64encode(x).decode().rstrip("=")  # noqa: E731
         return f"{b(nutz)}.{b(priv.sign(nutz))}"
@@ -57,7 +59,11 @@ def lizenz(monkeypatch):
     echt, fremd = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
     pub = base64.b64encode(echt.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)).decode()
     monkeypatch.setattr(lic_mod, "_PUBLIC_KEY_B64", pub)
-    return {"gueltig": signieren(echt), "fremd": signieren(fremd)}
+    return {
+        "gueltig": signieren(echt),               # gebunden an "inst-a"
+        "fremd": signieren(fremd),
+        "fuer": lambda instanz, **mehr: signieren(echt, instanz, **mehr),
+    }
 
 
 @pytest.fixture
@@ -113,20 +119,24 @@ def _eintrag(katalog: dict, zid) -> dict:
     return next(e for e in katalog["leitstellen"] if e["zentral_id"] == str(zid))
 
 
-async def test_katalog_gibt_funkangaben_nur_mit_lizenz(client, hosting, lizenz):
+async def test_katalog_nur_mit_lizenz_ohne_auch_kein_name_und_gebiet(client, hosting, lizenz):
     zid = await _global()
-    ohne = (await client.get("/api/leitstellen/katalog", headers={lauf.KOPF_INSTANZ: "i-1"})).json()
-    e = _eintrag(ohne, zid)
-    assert ohne["lizenziert"] is False
-    assert e["name"] == "ABGL ILS Nord" and e["geometry"]["type"] == "Polygon"
-    assert e["anrufgruppe"] is None and e["zusatz_kanaele"] is None
+    r = await client.get("/api/leitstellen/katalog", headers={lauf.KOPF_INSTANZ: "i-1"})
+    assert r.status_code == 403 and r.json()["detail"]["grund"] == "lizenz_fehlt"
+    assert "ABGL" not in r.text
 
-    fremd = (await client.get("/api/leitstellen/katalog", headers={
-        lauf.KOPF_INSTANZ: "i-1", lauf.KOPF_LIZENZ: lizenz["fremd"]})).json()
-    assert fremd["lizenziert"] is False and _eintrag(fremd, zid)["anrufgruppe"] is None
+    r = await client.get("/api/leitstellen/katalog", headers={
+        lauf.KOPF_INSTANZ: "i-1", lauf.KOPF_LIZENZ: lizenz["fremd"]})
+    assert r.status_code == 403 and r.json()["detail"]["grund"] == "lizenz_ungueltig"
+
+    # Ein Schlüssel für eine andere Instanz gilt hier nicht — die Kennung im Kopf
+    # gibt der Client selbst an.
+    r = await client.get("/api/leitstellen/katalog", headers={
+        lauf.KOPF_INSTANZ: "i-1", lauf.KOPF_LIZENZ: lizenz["gueltig"]})
+    assert r.status_code == 403 and r.json()["detail"]["grund"] == "lizenz_andere_instanz"
 
     mit = (await client.get("/api/leitstellen/katalog", headers={
-        lauf.KOPF_INSTANZ: "i-1", lauf.KOPF_LIZENZ: lizenz["gueltig"]})).json()
+        lauf.KOPF_INSTANZ: "i-1", lauf.KOPF_LIZENZ: lizenz["fuer"]("i-1")})).json()
     assert mit["lizenziert"] is True
     assert _eintrag(mit, zid)["anrufgruppe"] == "468"
     assert _eintrag(mit, zid)["zusatz_kanaele"] == [{"name": "Betrieb", "kanal": "469"}]
@@ -172,7 +182,7 @@ async def test_eingang_nur_mit_lizenz_wiederholbar_und_sichtbar(client, hosting,
         lauf.KOPF_INSTANZ: "inst-a", lauf.KOPF_LIZENZ: lizenz["gueltig"]})).json()
     assert [e["status"] for e in k["einreichungen"]] == ["pending"]
     k = (await client.get("/api/leitstellen/katalog", headers={
-        lauf.KOPF_INSTANZ: "inst-b", lauf.KOPF_LIZENZ: lizenz["gueltig"]})).json()
+        lauf.KOPF_INSTANZ: "inst-b", lauf.KOPF_LIZENZ: lizenz["fuer"]("inst-b")})).json()
     assert k["einreichungen"] == []
     # Organisationen sehen den Vorschlag nicht.
     assert all(e["zentral_id"] != r.json()["id"] for e in k["leitstellen"])
@@ -226,6 +236,7 @@ class Zentrale:
         self.einreichungen: list[dict] = []
         self.lizenziert = False
         self.status = 200
+        self.detail: object = "x"
         self.anfragen: list[httpx.Request] = []
         self.eingang: list[dict] = []
 
@@ -241,7 +252,9 @@ class Zentrale:
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.anfragen.append(request)
         if self.status != 200:
-            return httpx.Response(self.status, json={"detail": "x"})
+            return httpx.Response(self.status, json={"detail": self.detail})
+        if lauf.KOPF_LIZENZ not in request.headers:
+            return httpx.Response(403, json={"detail": {"grund": "lizenz_fehlt", "meldung": "ohne Lizenz nichts"}})
         if request.url.path == lauf.KATALOG_PFAD:
             return httpx.Response(200, json={"lizenziert": self.lizenziert, "leitstellen": self.leitstellen,
                                              "einreichungen": self.einreichungen})
@@ -261,10 +274,16 @@ def zentrale(monkeypatch):
 
 
 @pytest.fixture
-def mit_lizenz(monkeypatch, lizenz, zentrale):
-    monkeypatch.setattr(settings, "license_key", lizenz["gueltig"])
+async def mit_lizenz(monkeypatch, lizenz, zentrale):
+    """Ein gültiger Schlüssel, gebunden an die Instanzkennung dieser Installation."""
+    from app.services.instance import get_or_create_instance_id
+
+    async with AsyncSessionLocal() as db:
+        instanz = await get_or_create_instance_id(db)
+    schluessel = lizenz["fuer"](instanz)
+    monkeypatch.setattr(settings, "license_key", schluessel)
     zentrale.lizenziert = True
-    return lizenz
+    return {**lizenz, "gueltig": schluessel}
 
 
 async def _abgleich(client, chef) -> dict:
@@ -279,19 +298,26 @@ async def _verknuepft() -> dict[str, Leitstelle]:
         return {str(ls.zentral_id): ls for ls in rows}
 
 
-async def test_frische_instanz_bekommt_name_und_gebiet_ohne_lizenz(client, chef, zentrale):
+async def test_ohne_lizenz_fragt_die_instanz_gar_nicht_erst(client, chef, zentrale):
+    zentrale.eintrag(name="ABGL ILS A", x=-50.0)
+    erg = await _abgleich(client, chef)
+    assert "nur Instanzen mit gültigem Lizenzschlüssel" in erg["fehler"]
+    assert zentrale.anfragen == []
+    assert await _verknuepft() == {}
+
+
+async def test_frische_instanz_mit_lizenz_bekommt_alles_und_nichts_doppelt(client, chef, zentrale, mit_lizenz):
     a = zentrale.eintrag(name="ABGL ILS A", x=-50.0)
     zentrale.eintrag(name="ABGL ILS B", x=-49.0)
     erg = await _abgleich(client, chef)
-    assert erg["fehler"] is None and erg["neu"] == 2 and erg["lizenziert"] is False
+    assert erg["fehler"] is None and erg["neu"] == 2 and erg["lizenziert"] is True
 
     hier = await _verknuepft()
     assert hier[a["zentral_id"]].name == "ABGL ILS A"
     assert hier[a["zentral_id"]].status == "global" and hier[a["zentral_id"]].geometry is not None
-    assert hier[a["zentral_id"]].anrufgruppe == ""
-    # Ohne Lizenz geht kein Schlüssel mit, die Instanzkennung schon.
+    assert hier[a["zentral_id"]].anrufgruppe == "468"
     anfrage = zentrale.anfragen[-1]
-    assert lauf.KOPF_LIZENZ not in anfrage.headers and anfrage.headers[lauf.KOPF_INSTANZ]
+    assert anfrage.headers[lauf.KOPF_LIZENZ] == mit_lizenz["gueltig"] and anfrage.headers[lauf.KOPF_INSTANZ]
 
     # Ein zweiter Lauf legt nichts doppelt an.
     erg = await _abgleich(client, chef)
@@ -299,18 +325,17 @@ async def test_frische_instanz_bekommt_name_und_gebiet_ohne_lizenz(client, chef,
     assert len(await _verknuepft()) == 2
 
 
-async def test_selbst_eingetragene_anrufgruppe_haelt_gebietsaenderung_nicht_auf(client, chef, zentrale):
+async def test_ablehnung_der_zentrale_nennt_den_grund_und_loescht_nichts(client, chef, zentrale, mit_lizenz):
     a = zentrale.eintrag(name="ABGL ILS A", x=-50.0)
     await _abgleich(client, chef)
-    lid = (await _verknuepft())[a["zentral_id"]].id
-    r = await client.put(f"/api/leitstellen/{lid}", json={"anrufgruppe": "EIGEN"}, headers=h(chef))
-    assert r.status_code == 200
-
-    a["name"], a["aktualisiert_at"] = "ABGL ILS A Süd", datetime(2026, 11, 20, tzinfo=timezone.utc).isoformat()
+    zentrale.status = 403
+    zentrale.detail = {"grund": "vertrag_abgelaufen", "meldung": "Der Wartungsvertrag ist abgelaufen."}
     erg = await _abgleich(client, chef)
-    assert erg["aktualisiert"] == 1 and erg["konflikte"] == []
-    ls = (await _verknuepft())[a["zentral_id"]]
-    assert ls.name == "ABGL ILS A Süd" and ls.anrufgruppe == "EIGEN"
+    assert erg["fehler"] == "Der zentrale Server lehnt ab: Der Wartungsvertrag ist abgelaufen."
+    assert set(await _verknuepft()) == {a["zentral_id"]}
+
+    zentrale.status, zentrale.detail = 429, {"grund": "zu_viele_abrufe", "meldung": "Zu viele Abrufe."}
+    assert (await _abgleich(client, chef))["fehler"] == "Der zentrale Server lehnt ab: Zu viele Abrufe."
 
 
 async def test_mit_lizenz_funkangaben_und_konflikt_bei_eigener_aenderung(client, chef, zentrale, mit_lizenz):
@@ -344,7 +369,7 @@ async def test_mit_lizenz_funkangaben_und_konflikt_bei_eigener_aenderung(client,
     assert (await _abgleich(client, chef))["konflikte"] == []
 
 
-async def test_ueberschneidung_mit_eigener_leitstelle_wird_nicht_gedoppelt(client, chef, zentrale):
+async def test_ueberschneidung_mit_eigener_leitstelle_wird_nicht_gedoppelt(client, chef, zentrale, mit_lizenz):
     async with AsyncSessionLocal() as db:
         db.add(Leitstelle(name="ABGL Eigene", anrufgruppe="1", status="global",
                           geometry=from_shape(Polygon(_quadrat(-50.2)["coordinates"][0]), srid=4326)))
@@ -356,7 +381,7 @@ async def test_ueberschneidung_mit_eigener_leitstelle_wird_nicht_gedoppelt(clien
     assert await _verknuepft() == {}
 
 
-async def test_zentral_entfernt_wird_hier_entfernt_leerer_katalog_nicht(client, chef, zentrale):
+async def test_zentral_entfernt_wird_hier_entfernt_leerer_katalog_nicht(client, chef, zentrale, mit_lizenz):
     a = zentrale.eintrag(name="ABGL ILS A", x=-50.0)
     b = zentrale.eintrag(name="ABGL ILS B", x=-49.0)
     await _abgleich(client, chef)
@@ -371,7 +396,7 @@ async def test_zentral_entfernt_wird_hier_entfernt_leerer_katalog_nicht(client, 
     assert set(await _verknuepft()) == {b["zentral_id"]}
 
 
-async def test_nicht_erreichbar_aendert_nichts_und_sagt_warum(client, chef, zentrale):
+async def test_nicht_erreichbar_aendert_nichts_und_sagt_warum(client, chef, zentrale, mit_lizenz):
     zentrale.eintrag(name="ABGL ILS A", x=-50.0)
     zentrale.status = 404
     erg = await _abgleich(client, chef)

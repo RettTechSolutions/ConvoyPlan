@@ -41,7 +41,8 @@
     </div>
 
     <p class="hint">
-        Leitstellen aus dem gepflegten Bestand von <code>{status.zentrale}</code> — täglich und auf Knopfdruck.
+        Leitstellen aus dem gepflegten Bestand von <code>{status.zentrale}</code> — täglich und auf Knopfdruck,
+        nur mit gültigem Lizenzschlüssel und laufendem Wartungsvertrag.
         Eigene Änderungen werden nicht überschrieben; was sich mit einer eigenen Leitstelle überschneidet,
         wird nicht übernommen.
     </p>
@@ -58,12 +59,6 @@
             <strong>{e.neu}</strong> neu · <strong>{e.aktualisiert}</strong> aktualisiert ·
             <strong>{e.entfernt}</strong> entfernt · {e.unveraendert} unverändert
         </p>
-        {#if !e.lizenziert}
-            <div class="meldung info">
-                Ohne Lizenz liefert der Katalog nur Name und Gebiet. Anrufgruppen und Rufgruppen tragt ihr selbst ein —
-                das hält spätere Gebietsänderungen der Zentrale nicht auf.
-            </div>
-        {/if}
 
         {#if e.konflikte?.length}
             <h4>Konflikte ({e.konflikte.length}) — zentral geändert, hier auch</h4>
@@ -109,7 +104,6 @@
     .knoepfe { display: flex; gap: .3rem; flex-wrap: wrap; }
     .meldung { padding: .45rem .7rem; border-radius: 6px; font-size: var(--text-sm); margin: .4rem 0; color: var(--text-1); }
     .meldung.fehler { background: rgba(239, 68, 68, .14); border: 1px solid rgba(239, 68, 68, .5); }
-    .meldung.info { background: rgba(59, 130, 246, .12); border: 1px solid rgba(59, 130, 246, .45); }
     .btn-small { padding: .3rem .6rem; font-size: .8rem; border-radius: 6px; cursor: pointer; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1); }
     .btn-small:disabled { opacity: .5; cursor: default; }
 </style>

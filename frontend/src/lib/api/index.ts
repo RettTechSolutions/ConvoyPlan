@@ -1634,6 +1634,55 @@ export interface LeitstellenAbgleichStatus {
     ergebnis: LeitstellenAbgleichErgebnis | null;
 }
 
+/** Datenbezug (Hosting-Server): wer gepflegte Daten geholt hat, Sperren. */
+export interface DatenbezugLizenz {
+    lizenz_fp: string;
+    lizenz_id: string | null;
+    kunde: string | null;
+    instanzen: string[];
+    abrufe: number;
+    abgelehnt: number;
+    ips: number;
+    zuletzt: string;
+    letztes_ergebnis: string;
+    gesperrt: boolean;
+}
+
+export interface DatenbezugAbruf {
+    zeit: string;
+    datensatz: string;
+    instanz: string | null;
+    lizenz_fp: string | null;
+    kunde: string | null;
+    ip: string | null;
+    ergebnis: string;
+}
+
+export interface DatenbezugSperre {
+    id: string;
+    art: 'lizenz' | 'instanz';
+    wert: string;
+    grund: string | null;
+    seit: string;
+    von: string | null;
+}
+
+export interface DatenbezugUebersicht {
+    tage: number;
+    lizenzen: DatenbezugLizenz[];
+    abgelehnt: DatenbezugAbruf[];
+    sperren: DatenbezugSperre[];
+    gruende: Record<string, string>;
+}
+
+export const datenbezugApi = {
+    /** 404 auf einer selbst gehosteten Instanz — dort gibt es nichts auszuliefern. */
+    uebersicht: () => api.get<DatenbezugUebersicht>('/api/admin/datenbezug'),
+    sperren: (art: 'lizenz' | 'instanz', wert: string, grund?: string) =>
+        api.post<DatenbezugSperre>('/api/admin/datenbezug/sperren', { art, wert, grund: grund || null }),
+    entsperren: (id: string) => api.delete(`/api/admin/datenbezug/sperren/${id}`),
+};
+
 export interface LeitstelleAenderung {
     feld: 'name' | 'anrufgruppe' | 'zusatz_kanaele' | 'district_codes' | 'geometry' | string;
     vorher: unknown;

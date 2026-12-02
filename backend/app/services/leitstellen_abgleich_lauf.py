@@ -5,10 +5,10 @@ Datenbank. Gegenstelle ist `CENTRAL_URL` (der Hosting-Server), wie bei den
 Meldungen (`feedback_weiterleitung.py`) — auf dem Hosting-Server selbst und ohne
 `CENTRAL_URL` gibt es keinen Abgleich.
 
-Mit dem Katalog geht die Instanzkennung und, falls vorhanden, der Lizenzschlüssel
-mit (`X-ConvoyPlan-Instanz`, `X-ConvoyPlan-Lizenz`). Funkangaben liefert der
-Hosting-Server nur mit gültigem Schlüssel — Entscheidung des Herstellers, weil
-Rufgruppenpläne vielerorts *VS – Nur für den Dienstgebrauch* sind.
+Mit dem Katalog gehen Instanzkennung und Lizenzschlüssel mit (`X-ConvoyPlan-Instanz`,
+`X-ConvoyPlan-Lizenz`). Seit 2026-12 liefert der Hosting-Server **nur** mit gültiger,
+gebundener Lizenz und laufendem Vertrag (`services/datenbezug.py`); ohne fragt diese
+Instanz gar nicht erst. Bereits übernommene Leitstellen bleiben dann, wie sie sind.
 """
 import asyncio
 import json
@@ -237,6 +237,19 @@ async def _kollisionen(db: AsyncSession, neue: list[ab.ZentralEintrag]) -> dict[
     return aus
 
 
+def ablehnung(antwort: httpx.Response) -> str:
+    """Grund einer Ablehnung durch den Hosting-Server (services/datenbezug.py) als Text."""
+    try:
+        detail = antwort.json().get("detail")
+    except Exception:
+        detail = None
+    if isinstance(detail, dict) and isinstance(detail.get("meldung"), str) and detail["meldung"]:
+        return "Der zentrale Server lehnt ab: " + detail["meldung"][:300]
+    if antwort.status_code == 429:
+        return "Der zentrale Server lehnt ab: zu viele Abrufe, später erneut versuchen."
+    return "Der zentrale Server nimmt die Lizenz nicht an."
+
+
 # ── Lauf ─────────────────────────────────────────────────────────────────
 
 
@@ -244,7 +257,14 @@ async def katalog_holen(db: AsyncSession, client: httpx.AsyncClient | None = Non
     url = basis()
     if url is None:
         raise AbgleichFehler("Kein zentraler Server eingestellt (CENTRAL_URL).")
-    kopf, _ = await _kopfzeilen(db)
+    kopf, lizenziert = await _kopfzeilen(db)
+    if not lizenziert or KOPF_LIZENZ not in kopf:
+        # Seit 2026-12 gibt der Hosting-Server ohne gültige Lizenz nichts heraus;
+        # fragen wäre nur ein abgelehnter Eintrag in seinem Protokoll.
+        raise AbgleichFehler(
+            "Der zentrale Leitstellen-Katalog steht nur Instanzen mit gültigem Lizenzschlüssel zur "
+            "Verfügung. Lizenz unter System → Lizenz eintragen."
+        )
     eigener = client is None
     client = client or _client()
     try:
@@ -254,6 +274,8 @@ async def katalog_holen(db: AsyncSession, client: httpx.AsyncClient | None = Non
     finally:
         if eigener:
             await client.aclose()
+    if antwort.status_code in (403, 429):
+        raise AbgleichFehler(ablehnung(antwort))
     if antwort.status_code == 404:
         raise AbgleichFehler("Der zentrale Server bietet noch keinen Leitstellen-Katalog an.")
     if not antwort.is_success:
@@ -436,8 +458,8 @@ async def einreichen(db: AsyncSession, ls: Leitstelle, client: httpx.AsyncClient
     finally:
         if eigener:
             await client.aclose()
-    if antwort.status_code == 403:
-        raise AbgleichFehler("Der zentrale Server nimmt die Lizenz nicht an.")
+    if antwort.status_code in (403, 429):
+        raise AbgleichFehler(ablehnung(antwort))
     if antwort.status_code == 404:
         raise AbgleichFehler("Der zentrale Server nimmt noch keine Leitstellen an.")
     if not antwort.is_success:

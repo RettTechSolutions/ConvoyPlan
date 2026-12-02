@@ -6,7 +6,8 @@ import { GRUNDLAGE, BENUTZER, ORGS, mockApi, tab, type Aufruf } from './kontextm
 //
 // - **Konflikte werden nicht still aufgelöst.** Je Konflikt zwei Knöpfe, und jeder
 //   schickt genau seinen Aufruf.
-// - **Ohne Lizenz sagt die Karte, warum Anrufgruppen fehlen.**
+// - **Die Karte sagt, dass der Katalog nur mit Lizenz kommt**, und eine Ablehnung des
+//   Hosting-Servers steht mit seinem Grund da (`services/datenbezug.py`).
 // - **Einreichen fragt nach und nennt die Dienstgebrauch-Frage**, und es gibt den
 //   Knopf nur an globalen Leitstellen, die nicht schon eingereicht sind.
 // - **Übernommene Einträge sind als „zentral" erkennbar.**
@@ -23,7 +24,7 @@ function leitstelle(id: string, felder: Record<string, unknown> = {}) {
 }
 
 const ERGEBNIS = {
-	zeit: '2026-12-01T10:00:00Z', fehler: null, lizenziert: false, katalog: 212, neu: 3, aktualisiert: 1,
+	zeit: '2026-12-01T10:00:00Z', fehler: null, lizenziert: true, katalog: 212, neu: 3, aktualisiert: 1,
 	entfernt: 0, geloest: [], unveraendert: 208,
 	konflikte: [{ id: 'ls-z', name: 'ILS Zugspitze', gruppen: ['funk'], zentral_name: 'ILS Zugspitze', zentral_stand: '2026-11-30T08:00:00Z' }],
 	kollisionen: [{ name: 'ILS Allgäu', mit: ['ILS Kempten (eigen)'] }],
@@ -59,7 +60,7 @@ test('die Karte zeigt den letzten Lauf, Konflikte und was nicht übernommen wurd
 	const karte = page.getByTestId('leitstellen-abgleich');
 	await expect(karte).toContainText('https://web.convoyplan.de');
 	await expect(karte).toContainText('212 im Katalog');
-	await expect(karte).toContainText('Ohne Lizenz liefert der Katalog nur Name und Gebiet');
+	await expect(karte).toContainText('nur mit gültigem Lizenzschlüssel und laufendem Wartungsvertrag');
 	await expect(karte).toContainText('ILS Zugspitze · Funkangaben');
 	await expect(karte).toContainText('ILS Allgäu · überschneidet ILS Kempten (eigen)');
 	await expect(page.getByTestId('leitstelle-zentral')).toHaveText('zentral');
@@ -83,6 +84,12 @@ test('„Jetzt abgleichen" startet einen Lauf', async ({ page }) => {
 test('ein Fehler des letzten Laufs steht in der Karte', async ({ page }) => {
 	await admin(page, { ...AKTIV, ergebnis: { zeit: '2026-12-01T10:00:00Z', fehler: 'Zentraler Server nicht erreichbar (ConnectError).' } }, []);
 	await expect(page.getByTestId('leitstellen-abgleich').getByRole('alert')).toContainText('nicht erreichbar');
+});
+
+test('eine Ablehnung des Hosting-Servers steht mit Grund in der Karte', async ({ page }) => {
+	const fehler = 'Der zentrale Server lehnt ab: Der Wartungsvertrag ist abgelaufen; gepflegte Daten gibt es erst nach Verlängerung.';
+	await admin(page, { ...AKTIV, ergebnis: { zeit: '2026-12-01T10:00:00Z', fehler } }, []);
+	await expect(page.getByTestId('leitstellen-abgleich').getByRole('alert')).toContainText('Wartungsvertrag ist abgelaufen');
 });
 
 test('ohne Gegenstelle gibt es keine Karte und kein Einreichen', async ({ page }) => {

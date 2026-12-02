@@ -36,6 +36,7 @@ from app.models.demo_ip_allowlist import DemoIpAllowlistEntry
 from app.models.demo_lead import DemoLead
 from app.models.demo_origin import DemoOrigin
 from app.models.email_sperre import EmailSperre
+from app.models.datenbezug import DatenbezugAbruf, DatenbezugSperre
 from app.models.system_metric import SystemMetricDaily, SystemMetricSample, UserActivityDay
 
 __all__ = [
@@ -50,5 +51,6 @@ __all__ = [
     "PublicTrackerTelegram", "PublicTrackerChat", "PublicTrackerPresse", "PublicTrackerCode",
     "PublicTrackerPost", "PublicTrackerPhoto", "PublicTrackerPhotoData", "PublicTrackerVideo",
     "DemoOrigin", "DemoIpAllowlistEntry", "DemoLead", "EmailSperre", "FeedbackReport",
+    "DatenbezugAbruf", "DatenbezugSperre",
     "SystemMetricSample", "SystemMetricDaily", "UserActivityDay",
 ]

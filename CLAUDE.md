@@ -508,11 +508,19 @@ täglich und auf Knopfdruck, `abgleich_loop`) nur selbst gehostet. Router
 Ausführung in `services/leitstellen_abgleich_lauf.py`, Migration `0080`. Plan:
 `docs/superpowers/plans/2026-10-09-leitstellen-abgleich.md`.
 
-- **Funkangaben und Einreichen nur mit Lizenz** (Entscheidung des Herstellers: Rufgruppenpläne
-  sind vielerorts VS-NfD). Die Instanz schickt `X-ConvoyPlan-Instanz` und, wenn gültig,
-  `X-ConvoyPlan-Lizenz`; der Hosting-Server prüft die Signatur (`validate_license`, gebunden an
-  die Instanzkennung). Ohne: Name und Gebiet, `anrufgruppe`/`zusatz_kanaele` sind `null` — nicht
-  leer, leer hieße „keine".
+- **Katalog und Einreichen nur mit Lizenz, sonst nichts** (seit 2026-12; vorher gab es Name und
+  Gebiet frei). Der gepflegte Bestand ist die Arbeit des Herstellers; unter AGPL schützt nur, was
+  den Server nicht ohne Lizenz verlässt. Geprüft in `services/datenbezug.py` (`pruefen`, rein):
+  Signatur und `expires`, **gebunden** (ein Schlüssel ohne `instance_id` gälte überall, die Kennung im
+  Kopf gibt der Client selbst an), `contract_until` + 14 Tage, nicht gesperrt. Ablehnung ist 403 bzw.
+  429 mit `detail.grund`/`detail.meldung`; die Instanz zeigt die Meldung und löscht nichts, ohne eigene
+  gültige Lizenz fragt sie gar nicht erst. Jede Anfrage steht in `datenbezug_abrufe` (Migration `0082`,
+  nur SHA-256 des Schlüssels, 180 Tage), je Schlüssel und Datensatz `GRENZE_JE_STUNDE`, gezählt in der
+  Datenbank (hält über mehrere Backends). Sperren (Lizenz oder Instanz) und Übersicht im Superadmin-Portal
+  unter Leitstellen (`/api/admin/datenbezug`, nur `hosting`, `DatenbezugUebersicht.svelte`). Ein weiterer
+  Datensatz geht durch dieselbe `datenbezug.zulassen`. `lizenziert` und die nullbaren Funkfelder bleiben
+  im Vertrag, alte Instanzen lesen sie. Plan und nächste Phasen (signierte Stände, weitere Datensätze,
+  SaaS-Funktionen bei `selfhost`): `docs/superpowers/plans/2026-12-02-saas-und-onprem-trennen.md`.
 - **Zwei Prüfwerte statt `lokal_geaendert`** (`zentral_hash` = `<gebiet>:<funk>`, `-` = nie
   übernommen): Lokale Änderung wird am Inhalt erkannt, kein Bearbeitungsweg muss etwas setzen.
   Getrennt, weil eine Instanz ohne Lizenz ihre Anrufgruppen selbst einträgt — ein gemeinsamer
@@ -532,7 +540,8 @@ Ausführung in `services/leitstellen_abgleich_lauf.py`, Migration `0080`. Plan:
 
 Tests: `tests/test_leitstellen_abgleich.py` (Regeln), `tests/test_leitstellen_abgleich_instanzen.py`
 (beide Seiten durch die App, echte Ed25519-Signaturen, gestellter Hosting-Server),
-`frontend/e2e/leitstellen-abgleich.spec.ts`. Anwenderdoku: `wiki/Benutzerhandbuch.md`,
+`tests/test_datenbezug.py` (Lizenzregel, Protokoll, Grenze, Sperren),
+`frontend/e2e/leitstellen-abgleich.spec.ts`, `frontend/e2e/datenbezug-im-admin.spec.ts`. Anwenderdoku: `wiki/Benutzerhandbuch.md`,
 „Zentraler Leitstellen-Katalog".
 
 ### Marschbefehl nach FwDV 100, Anlage 4
