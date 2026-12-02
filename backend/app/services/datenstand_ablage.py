@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.datenstand import Datenstand
 from app.models.leitstelle import Leitstelle
+from app.services import datensaetze
 from app.services import datenstand as ds
 
 
@@ -38,13 +39,14 @@ async def leitstellen_eintraege(db: AsyncSession) -> list[dict]:
         }
         for ls in zeilen
     ]
-    return sorted(eintraege, key=lambda e: e["zentral_id"])
+    return eintraege
 
 
-async def live_inhalt(db: AsyncSession, datensatz: str) -> dict:
-    if datensatz != "leitstellen":
-        raise KeyError(datensatz)
-    return {"datensatz": datensatz, "eintraege": await leitstellen_eintraege(db)}
+def _datensatz(name: str) -> datensaetze.Datensatz:
+    d = datensaetze.holen(name)
+    if d is None:
+        raise KeyError(name)
+    return d
 
 
 async def aktueller(db: AsyncSession, datensatz: str) -> Datenstand | None:
@@ -59,15 +61,17 @@ def inhalt_von(stand: Datenstand) -> dict:
 
 async def entwurf(db: AsyncSession, datensatz: str) -> dict:
     """Was ein Veröffentlichen jetzt ändern würde."""
+    d = _datensatz(datensatz)
     stand = await aktueller(db, datensatz)
     alt = inhalt_von(stand)["eintraege"] if stand else []
-    neu = (await live_inhalt(db, datensatz))["eintraege"]
-    return ds.unterschiede(alt, neu)
+    neu = (await datensaetze.inhalt(db, d))["eintraege"]
+    return ds.unterschiede(alt, neu, d.schluessel, d.anzeigename)
 
 
 async def veroeffentlichen(db: AsyncSession, datensatz: str, von: str | None) -> tuple[Datenstand, bool]:
     """Neuen Stand anlegen; bei unverändertem Inhalt den alten zurückgeben (zweites Feld False)."""
-    inhalt = await live_inhalt(db, datensatz)
+    d = _datensatz(datensatz)
+    inhalt = await datensaetze.inhalt(db, d)
     roh = ds.kanonisch(inhalt)
     hash_ = ds.sha256(roh)
     alt = await aktueller(db, datensatz)
@@ -81,7 +85,7 @@ async def veroeffentlichen(db: AsyncSession, datensatz: str, von: str | None) ->
         inhalt=ds.packen(roh),
         sha256=hash_,
         anzahl=len(inhalt["eintraege"]),
-        aenderungen=ds.unterschiede(vorher, inhalt["eintraege"]),
+        aenderungen=ds.unterschiede(vorher, inhalt["eintraege"], d.schluessel, d.anzeigename),
     )
     db.add(stand)
     await db.commit()

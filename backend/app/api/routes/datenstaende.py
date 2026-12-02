@@ -16,7 +16,7 @@ from app.config import settings
 from app.database import get_db
 from app.models.datenstand import Datenstand
 from app.models.user import User
-from app.services import audit, betriebsart, datenbezug
+from app.services import audit, betriebsart, datenbezug, datensaetze
 from app.services import datenstand as ds
 from app.services import datenstand_ablage as ablage
 from app.services import leitstellen_abgleich_lauf as lauf
@@ -26,9 +26,11 @@ router = APIRouter(prefix="/daten", tags=["daten"])
 admin_router = APIRouter(prefix="/admin/datenstaende", tags=["admin"])
 
 
-def _pruefen(datensatz: str) -> None:
-    if not betriebsart.ist_hosting() or datensatz not in ds.DATENSAETZE:
+def _pruefen(datensatz: str) -> datensaetze.Datensatz:
+    d = datensaetze.holen(datensatz)
+    if not betriebsart.ist_hosting() or d is None:
         raise HTTPException(status_code=404, detail="Not Found")
+    return d
 
 
 # ── Auslieferung an Instanzen ────────────────────────────────────────────
@@ -45,7 +47,7 @@ async def stand(datensatz: str, request: Request, db: AsyncSession = Depends(get
     → 404 (die Instanz nimmt dann den Katalog), Server ohne Signaturschlüssel → 503.
     Der Stand der eigenen Einreichungen liegt daneben, unsigniert: er gilt nur
     für diese Instanz und gehört in keinen Stand."""
-    _pruefen(datensatz)
+    d = _pruefen(datensatz)
     instanz = request.headers.get(lauf.KOPF_INSTANZ, "")[:64]
     await datenbezug.zulassen(db, request, f"{datensatz}.stand", instanz,
                               request.headers.get(lauf.KOPF_LIZENZ, ""))
@@ -58,10 +60,10 @@ async def stand(datensatz: str, request: Request, db: AsyncSession = Depends(get
                             settings.datenstand_signaturschluessel)
     antwort["erstellt_at"] = aktuell.erstellt_at.isoformat()
     antwort["aenderungen"] = aktuell.aenderungen
-    if datensatz == "leitstellen":
-        from app.api.routes.leitstellen_zentrale import einreichungen
-
-        antwort["einreichungen"] = [e.model_dump(mode="json") for e in await einreichungen(db, instanz)]
+    if d.beilage is not None:
+        # Je Instanz, unsigniert, nicht Teil der Version; überschreibt kein Feld des Stands.
+        for k, v in (await d.beilage(db, instanz)).items():
+            antwort.setdefault(k, v)
     return antwort
 
 
@@ -84,6 +86,7 @@ class Signatur(BaseModel):
 
 class Uebersicht(BaseModel):
     datensatz: str
+    label: str
     verlauf: list[StandZeile]
     entwurf: dict
     signatur: Signatur
@@ -97,11 +100,30 @@ async def _uebersicht(db: AsyncSession, datensatz: str) -> Uebersicht:
     privat = settings.datenstand_signaturschluessel
     return Uebersicht(
         datensatz=datensatz,
+        label=datensaetze.holen(datensatz).label,
         verlauf=[StandZeile.model_validate(s, from_attributes=True) for s in verlauf],
         entwurf=await ablage.entwurf(db, datensatz),
         signatur=Signatur(privat_gesetzt=bool(privat), oeffentlich_im_code=ds.aktiv(),
                           passen=ds.passt_zum_code(privat)),
     )
+
+
+class DatensatzZeile(BaseModel):
+    name: str
+    label: str
+    version: int | None
+
+
+@admin_router.get("", response_model=list[DatensatzZeile])
+async def liste(db: AsyncSession = Depends(get_db), _: User = Depends(require_superadmin)):
+    """Alle registrierten Datensätze mit ihrer aktuellen Version (None = nie veröffentlicht)."""
+    if not betriebsart.ist_hosting():
+        raise HTTPException(status_code=404, detail="Not Found")
+    zeilen = []
+    for d in datensaetze.REGISTER.values():
+        aktuell = await ablage.aktueller(db, d.name)
+        zeilen.append(DatensatzZeile(name=d.name, label=d.label, version=aktuell.version if aktuell else None))
+    return zeilen
 
 
 @admin_router.get("/{datensatz}", response_model=Uebersicht)

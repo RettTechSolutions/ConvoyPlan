@@ -20,7 +20,7 @@ const ENTWURF = {
 const OK = { privat_gesetzt: true, oeffentlich_im_code: true, passen: true };
 
 function uebersicht(verlauf: unknown[], entwurf = ENTWURF, signatur = OK) {
-	return { datensatz: 'leitstellen', verlauf, entwurf, signatur };
+	return { datensatz: 'leitstellen', label: 'Leitstellen', verlauf, entwurf, signatur };
 }
 const V1 = { version: 1, erstellt_at: '2026-12-01T10:00:00Z', erstellt_von: 'chef@example.org', anzahl: 212,
 	aenderungen: { neu: { anzahl: 212, namen: [] }, geaendert: LEER, entfernt: LEER } };
@@ -35,6 +35,7 @@ async function admin(page: Page, stand: unknown, nachher?: unknown): Promise<Auf
 		'GET /api/leitstellen/abgleich': { aktiv: false, zentrale: null, ergebnis: null },
 	};
 	if (stand) {
+		antworten['GET /api/admin/datenstaende'] = [{ name: 'leitstellen', label: 'Leitstellen', version: 1 }];
 		antworten['GET /api/admin/datenstaende/leitstellen'] = stand;
 		antworten['POST /api/admin/datenstaende/leitstellen'] = nachher ?? stand;
 	}
@@ -47,6 +48,7 @@ async function admin(page: Page, stand: unknown, nachher?: unknown): Promise<Auf
 test('die Karte zeigt den aktuellen Stand und was ein Veröffentlichen ändert', async ({ page }) => {
 	await admin(page, uebersicht([V1]));
 	const karte = page.getByTestId('datenstand');
+	await expect(karte).toContainText('Datenstand · Leitstellen');
 	await expect(karte.getByTestId('datenstand-aktuell')).toContainText('Stand 1');
 	await expect(karte.getByTestId('datenstand-entwurf')).toContainText('1 neu: ILS Zugspitze');
 	await expect(karte.getByTestId('datenstand-entwurf')).toContainText('2 geändert: ILS Oberland, ILS Allgäu');
@@ -99,4 +101,31 @@ test('selbst gehostet (404) keine Karte, der Abgleich nennt den geprüften Stand
 	await tab(page, 'Leitstellen').click();
 	await expect(page.getByTestId('abgleich-stand')).toContainText('Stand 7');
 	await expect(page.getByTestId('datenstand')).toHaveCount(0);
+});
+
+test('je registriertem Datensatz eine eigene Karte, die genau ihren Datensatz veröffentlicht', async ({ page }) => {
+	const rast = { ...uebersicht([]), datensatz: 'rastplaetze', label: 'Rastplätze' };
+	const aufrufe = await mockApi(page, {
+		...GRUNDLAGE,
+		'GET /api/admin/users': BENUTZER,
+		'GET /api/admin/organizations': ORGS,
+		'GET /api/leitstellen/': [],
+		'GET /api/leitstellen/geojson': { type: 'FeatureCollection', features: [] },
+		'GET /api/leitstellen/abgleich': { aktiv: false, zentrale: null, ergebnis: null },
+		'GET /api/admin/datenstaende': [
+			{ name: 'leitstellen', label: 'Leitstellen', version: 1 },
+			{ name: 'rastplaetze', label: 'Rastplätze', version: null },
+		],
+		'GET /api/admin/datenstaende/leitstellen': uebersicht([V1]),
+		'GET /api/admin/datenstaende/rastplaetze': rast,
+		'POST /api/admin/datenstaende/rastplaetze': rast,
+	});
+	await page.goto('/admin', { waitUntil: 'domcontentloaded' });
+	await tab(page, 'Leitstellen').click();
+	await expect(page.getByTestId('datenstand')).toHaveCount(2);
+	const karte = page.locator('[data-datensatz="rastplaetze"]');
+	await expect(karte).toContainText('Datenstand · Rastplätze');
+	page.once('dialog', (d) => void d.accept());
+	await karte.getByRole('button', { name: '⬆ Stand veröffentlichen' }).click();
+	await expect.poll(() => aufrufe.filter((a) => a.methode !== 'GET').map((a) => a.pfad)).toEqual(['/api/admin/datenstaende/rastplaetze']);
 });

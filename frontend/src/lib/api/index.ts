@@ -1699,12 +1699,15 @@ export interface DatenstandAenderungen {
 
 export interface DatenstandUebersicht {
     datensatz: string;
+    label: string;
     verlauf: { version: number; erstellt_at: string; erstellt_von: string | null; anzahl: number; aenderungen: DatenstandAenderungen }[];
     entwurf: DatenstandAenderungen;
     signatur: { privat_gesetzt: boolean; oeffentlich_im_code: boolean; passen: boolean };
 }
 
 export const datenstandApi = {
+    /** Alle registrierten Datensätze (backend/app/services/datensaetze.py); 404 selbst gehostet. */
+    liste: () => api.get<{ name: string; label: string; version: number | null }[]>('/api/admin/datenstaende'),
     /** 404 auf einer selbst gehosteten Instanz. */
     uebersicht: (datensatz: string) => api.get<DatenstandUebersicht>(`/api/admin/datenstaende/${datensatz}`),
     veroeffentlichen: (datensatz: string) => api.post<DatenstandUebersicht>(`/api/admin/datenstaende/${datensatz}`, {}),

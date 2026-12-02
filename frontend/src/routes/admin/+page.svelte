@@ -1763,11 +1763,15 @@
         try { abgleich = await leistellenApi.abgleich(); } catch { abgleich = null; }
         // Nur auf dem Hosting-Server; selbst gehostet antwortet der Pfad mit 404.
         try { datenbezug = await datenbezugApi.uebersicht(); } catch { datenbezug = null; }
-        try { datenstand = await datenstandApi.uebersicht('leitstellen'); } catch { datenstand = null; }
+        // Je registriertem Datensatz eine Karte; selbst gehostet 404 → keine.
+        try {
+            const liste = await datenstandApi.liste();
+            datenstaende = await Promise.all(liste.map((d) => datenstandApi.uebersicht(d.name)));
+        } catch { datenstaende = []; }
     }
 
     let datenbezug = $state<DatenbezugDaten | null>(null);
-    let datenstand = $state<DatenstandUebersicht | null>(null);
+    let datenstaende = $state<DatenstandUebersicht[]>([]);
 
     // Abgleich mit dem zentralen Katalog (nur selbst gehostet aktiv)
     let abgleich = $state<LeitstellenAbgleichStatus | null>(null);
@@ -3469,8 +3473,11 @@
             <LeitstellenAbgleich status={abgleich} onaktualisiert={abgleichAktualisiert} />
         {/if}
 
-        {#if datenstand && $auth.is_superadmin}
-            <DatenstandVeroeffentlichen daten={datenstand} onaktualisiert={(d) => (datenstand = d)} />
+        {#if $auth.is_superadmin}
+            {#each datenstaende as stand (stand.datensatz)}
+                <DatenstandVeroeffentlichen daten={stand}
+                    onaktualisiert={(d) => (datenstaende = datenstaende.map((s) => (s.datensatz === d.datensatz ? d : s)))} />
+            {/each}
         {/if}
 
         {#if datenbezug && $auth.is_superadmin}

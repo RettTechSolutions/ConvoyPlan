@@ -529,7 +529,13 @@ Ausführung in `services/leitstellen_abgleich_lauf.py`, Migration `0080`. Plan:
   404 (alter Hosting-Server, nichts veröffentlicht) führt zum Katalog. Leer ist die Konstante: dann
   gilt der Katalog wie vorher. Privater Schlüssel nur auf dem Hosting-Server
   (`DATENSTAND_SIGNATURSCHLUESSEL`), erzeugt lokal mit `scripts/datenschluessel-erzeugen.py`; wer die
-  Konstante setzt, liefert damit die Prüfung aus. Einreichungen bleiben neben dem Stand, unsigniert. `lizenziert` und die nullbaren Funkfelder bleiben
+  Konstante setzt, liefert damit die Prüfung aus. Einreichungen bleiben neben dem Stand, unsigniert.
+- **Ein weiterer gepflegter Datensatz ist ein Eintrag** in `services/datensaetze.py` (`REGISTER`:
+  Name, Bezeichnung, `eintraege(db)`, Schlüssel- und Anzeigefeld, optional `beilage`). Veröffentlichen,
+  Änderungsliste, Lizenzprüfung, Signatur, Portal-Karte und das Abholen samt Prüfung auf der Instanz
+  (`services/datenstand_abruf.py`) laufen dann mit; eigener Code ist nur die Übernahme auf der Instanz.
+  Namen sind Teil von Adresse und Protokoll — nie umbenennen. `tests/test_datensaetze_register.py`
+  schickt einen erfundenen Datensatz ganz durch. `lizenziert` und die nullbaren Funkfelder bleiben
   im Vertrag, alte Instanzen lesen sie. Plan und nächste Phasen (signierte Stände, weitere Datensätze,
   SaaS-Funktionen bei `selfhost`): `docs/superpowers/plans/2026-12-02-saas-und-onprem-trennen.md`.
 - **Zwei Prüfwerte statt `lokal_geaendert`** (`zentral_hash` = `<gebiet>:<funk>`, `-` = nie
@@ -553,6 +559,7 @@ Tests: `tests/test_leitstellen_abgleich.py` (Regeln), `tests/test_leitstellen_ab
 (beide Seiten durch die App, echte Ed25519-Signaturen, gestellter Hosting-Server),
 `tests/test_datenbezug.py` (Lizenzregel, Protokoll, Grenze, Sperren),
 `tests/test_datenstand.py` (Signatur, Hash, Versionen, Auslieferung),
+`tests/test_datensaetze_register.py` (ein Registereintrag reicht),
 `frontend/e2e/leitstellen-abgleich.spec.ts`, `frontend/e2e/datenbezug-im-admin.spec.ts`,
 `frontend/e2e/datenstand-im-admin.spec.ts`. Anwenderdoku: `wiki/Benutzerhandbuch.md`,
 „Zentraler Leitstellen-Katalog".

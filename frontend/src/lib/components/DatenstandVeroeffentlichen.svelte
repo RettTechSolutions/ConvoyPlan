@@ -3,9 +3,9 @@
     import { klappbar } from '$lib/klappbar/klappbar';
 
     /**
-     * Datenstand der Leitstellen veröffentlichen (Hosting-Server). Selbst gehostete
-     * Instanzen bekommen nur, was hier veröffentlicht ist — nie die laufende
-     * Bearbeitung. Regeln: backend/app/services/datenstand.py.
+     * Datenstand eines gepflegten Datensatzes veröffentlichen (Hosting-Server). Selbst
+     * gehostete Instanzen bekommen nur, was hier veröffentlicht ist — nie die laufende
+     * Bearbeitung. Regeln: backend/app/services/datenstand.py, Register: datensaetze.py.
      */
     interface Props {
         daten: DatenstandUebersicht;
@@ -30,7 +30,7 @@
         laeuft = true;
         fehler = '';
         try {
-            onaktualisiert(await datenstandApi.veroeffentlichen('leitstellen'));
+            onaktualisiert(await datenstandApi.veroeffentlichen(daten.datensatz));
         } catch (e: unknown) {
             fehler = e instanceof Error ? e.message : 'Veröffentlichen fehlgeschlagen';
         } finally {
@@ -47,9 +47,9 @@
     {/each}
 {/snippet}
 
-<div class="section" use:klappbar={'datenstand'} data-testid="datenstand">
+<div class="section" use:klappbar={`datenstand-${daten.datensatz}`} data-testid="datenstand" data-datensatz={daten.datensatz}>
     <div class="section-header">
-        <strong>Datenstand</strong>
+        <strong>Datenstand · {daten.label}</strong>
         <button class="btn-small" onclick={veroeffentlichen} disabled={laeuft || offen === 0} data-klapp-oeffnen>
             {laeuft ? '⏳ Veröffentlicht …' : '⬆ Stand veröffentlichen'}
         </button>
@@ -80,7 +80,7 @@
     {#if aktuell}
         <p class="stand" data-testid="datenstand-aktuell">
             Stand <strong>{aktuell.version}</strong> vom {zeit(aktuell.erstellt_at)}{#if aktuell.erstellt_von} · {aktuell.erstellt_von}{/if}
-            · {aktuell.anzahl} Leitstellen
+            · {aktuell.anzahl} Einträge
         </p>
     {:else}
         <p class="hint">Noch kein Stand veröffentlicht — Instanzen bekommen bis dahin den Katalog wie bisher.</p>
@@ -97,7 +97,7 @@
         <h4>Frühere Stände</h4>
         <ul class="verlauf">
             {#each daten.verlauf.slice(1) as v (v.version)}
-                <li>Stand {v.version} · {zeit(v.erstellt_at)} · {v.anzahl} Leitstellen · {summe(v.aenderungen)} Änderungen</li>
+                <li>Stand {v.version} · {zeit(v.erstellt_at)} · {v.anzahl} Einträge · {summe(v.aenderungen)} Änderungen</li>
             {/each}
         </ul>
     {/if}

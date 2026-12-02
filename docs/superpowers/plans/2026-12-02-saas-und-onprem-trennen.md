@@ -109,10 +109,22 @@ Statt der Live-Datenbank geht ein **veröffentlichter Stand** hinaus:
 - **Wasserzeichen**: Jede Auslieferung trägt die Instanzkennung in den Metadaten; ein
   aufgetauchter Stand ist zuzuordnen. (Kein Schutz, aber Nachweis.)
 
-## Phase 4 — Allgemeiner Kanal für weitere Datensätze
+## Phase 4 — Allgemeiner Kanal für weitere Datensätze (Gerüst umgesetzt)
 
-Phase 3 so bauen, dass `datensatz` ein Parameter ist: Leitstellen zuerst, weitere nur mit
-eigenem Modul für Übernahme und Konflikte auf der Instanzseite. Welche, ist offen.
+Bestandsaufnahme: Die Leitstellen sind der **einzige** zentral gepflegte Datensatz; alles
+andere gehört einer Organisation oder kommt aus fremden Quellen. Ein weiterer Datensatz ist
+deshalb jeweils eine neue Funktion (Modell, Pflegemaske, Übernahme, Nutzung in der Planung).
+Entschieden: erst das Gerüst, den ersten neuen Datensatz später.
+
+- **Register** (`services/datensaetze.py`): Name, Bezeichnung, `eintraege(db)`, Schlüssel- und
+  Anzeigefeld, optional `beilage(db, instanz)`. Damit laufen Veröffentlichen, Änderungsliste,
+  Lizenzprüfung (`<name>.stand`), signierte Auslieferung, Portal-Karte (eine je Datensatz) und
+  das Abholen samt Prüfung auf der Instanz (`services/datenstand_abruf.py`) ohne weiteren Code.
+- **Eigener Code je Datensatz** bleibt nur fachlich: woraus der Inhalt entsteht und wie die
+  Instanz ihn übernimmt (Leitstellen: `leitstellen_abgleich_lauf.py`). Die Beilage geht neben
+  dem Stand und kann kein Feld des signierten Stands überschreiben.
+- `tests/test_datensaetze_register.py` registriert einen erfundenen Datensatz und schickt ihn
+  ganz durch, gegen die echte App — bricht das, braucht ein neuer Datensatz mehr als versprochen.
 
 ## Phase 5 — SaaS-only-Funktionen nach Betriebsart, Zusätze per Lizenz-Feature
 

@@ -38,7 +38,6 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 # Leer = Signatur noch nicht eingerichtet. Nie aus Umgebung oder Datenbank laden.
 OEFFENTLICHER_SCHLUESSEL_B64 = ""
 
-DATENSAETZE = ("leitstellen",)
 # Obergrenze für den entpackten Inhalt — eine Antwort darf die Instanz nicht fluten.
 MAX_ENTPACKT_BYTES = 200 * 1024 * 1024
 # So viele Namen je Art stehen in der Änderungsliste, der Rest als Zahl.
@@ -82,13 +81,17 @@ def entpacken(daten: bytes, grenze: int = MAX_ENTPACKT_BYTES) -> bytes:
     return roh
 
 
-def unterschiede(alt: list[dict], neu: list[dict]) -> dict:
-    """Was zwischen zwei Ständen neu, geändert oder entfernt ist — je Eintrag über `zentral_id`."""
-    a = {e["zentral_id"]: e for e in alt}
-    n = {e["zentral_id"]: e for e in neu}
-    neu_ = sorted(n[k]["name"] for k in n.keys() - a.keys())
-    weg = sorted(a[k]["name"] for k in a.keys() - n.keys())
-    geaendert = sorted(n[k]["name"] for k in n.keys() & a.keys() if kanonisch(n[k]) != kanonisch(a[k]))
+def unterschiede(alt: list[dict], neu: list[dict], schluessel: str = "zentral_id", anzeigename: str = "name") -> dict:
+    """Was zwischen zwei Ständen neu, geändert oder entfernt ist — je Eintrag über `schluessel`."""
+    a = {e[schluessel]: e for e in alt}
+    n = {e[schluessel]: e for e in neu}
+
+    def name(e: dict) -> str:
+        return str(e.get(anzeigename) or e[schluessel])
+
+    neu_ = sorted(name(n[k]) for k in n.keys() - a.keys())
+    weg = sorted(name(a[k]) for k in a.keys() - n.keys())
+    geaendert = sorted(name(n[k]) for k in n.keys() & a.keys() if kanonisch(n[k]) != kanonisch(a[k]))
 
     def kappe(namen: list[str]) -> dict:
         return {"anzahl": len(namen), "namen": namen[:MAX_NAMEN]}
