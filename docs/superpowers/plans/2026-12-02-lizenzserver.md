@@ -23,6 +23,13 @@ signierte Datenstände). Nichts davon ist umgesetzt.
    ihrem Schlüssel, geprüft wie heute ohne Netz.
 3. **Keine Rechnungsstellung im Lizenzserver** — die bleibt in invoice.convoyplan.de. Der
    Lizenzserver kennt höchstens eine Vertragsnummer als Verweis, nie Preise.
+4. **Aktivierung per Datei** für Instanzen ohne Internet (Behördennetz): Anfrage exportieren,
+   beim Lizenzserver einlösen, Antwort importieren. Derselbe Weg erneuert offline.
+5. **Offline-Updater**: Updates als signiertes Paket, eingespielt ohne Netz. Die
+   Lizenzprüfung dafür läuft ohne Lizenzserver (siehe unten).
+6. **Kulanz** nach `contract_until` für Updates: 14 Tage, wie beim Datenbezug.
+7. **Betrieb** beim Hersteller auf eigenem Docker-Host, erreichbar über einen **Cloudflare
+   Tunnel**. Repo: `RettTechSolutions/ConvoyPlan-Lizenzserver` (privat, angelegt 2026-12-02).
 
 ## Aufgaben des Lizenzservers
 
@@ -78,6 +85,31 @@ entschieden. `--license <schlüssel>` bleibt als Notweg (Schlüsselbund).
 Weg wie `anwesenheit`. Der Updater entscheidet in einem eigenen `lizenz.sh` (von beiden Varianten
 gesourct, mit Test ohne Docker) und meldet „zurückgehalten: Lizenz" wie `held_back`.
 
+**Aktivierung per Datei (ohne Internet).** Das Portal der Instanz (und `install.sh
+--aktivierung-anfrage <datei>`) schreibt eine Anfrage: Aktivierungscode bzw. aktueller Schlüssel,
+Instanzkennung, Version, Zeitpunkt, Zufallswert. Der Kunde lädt sie auf einem Rechner mit Netz
+unter `lizenz.convoyplan.de/offline` hoch (oder schickt sie dem Hersteller, der sie im
+Admin-Bereich einlöst) und bekommt eine **Antwortdatei** — nichts anderes als der signierte,
+an die Instanz gebundene Schlüssel, in einer Hülle mit Dateikennung. Import im Portal oder mit
+`--lizenz-datei`. Dieselbe Anfrage mit dem aktuellen Schlüssel ist die Offline-Erneuerung. Die
+Anfrage ist nicht geheim: der Schlüssel taugt nur für die Instanz, die ihn angefragt hat.
+
+**Offline-Update.** Jedes Release erzeugt zusätzlich ein **Update-Paket**
+(`convoyplan-update-<version>.tar`): die Images als `docker save`, dazu `manifest.json` mit
+Version, **Veröffentlichungsdatum**, Kanal und SHA-256 jedes Teils, signiert mit einem
+**Release-Schlüssel** (Ed25519, öffentlicher Teil im Code wie beim Datenstand — cosign prüft
+keyless nur mit Netz). Eingespielt wird auf dem Host (`scripts/offline-update.sh paket.tar`,
+oder Ablage in ein Importverzeichnis, das der Updater liest) — nicht per Browser, die Pakete sind
+Gigabytes groß. Der Updater prüft ohne jedes Netz:
+1. Signatur und Prüfsummen des Pakets — sonst wird nichts geladen;
+2. die Lizenz der Instanz: gültig und `contract_until` + 14 Tage **≥ Veröffentlichungsdatum
+   des Pakets**. Das ist die Regel „Updates nur mit Vertrag" ohne Lizenzserver: ein Paket, das
+   nach Vertragsende erschien, wird abgelehnt, ältere gehen weiter;
+3. keine Rückstufung (Version ≥ installierter), außer ausdrücklich gewollt.
+Dann `docker load`, Umbenennen auf die Kanal-Tags und derselbe Deploy wie online — mit allen
+Regeln für den Routing-Graphen (`graphhopper-deploy.sh`). Das Paket liegt beim Lizenzserver zum
+Download für lizenzierte Kunden; die Prüfung beim Einspielen ist die eigentliche Sperre.
+
 **Datenbezug (Hosting-Server).** Der Hosting-Server holt alle 15 min die **signierte Sperrliste**
 des Lizenzservers (Lizenz-IDs und Instanzen) und prüft sie in `datenbezug.pruefen` zusätzlich zu
 den lokalen Sperren. Nicht erreichbar: die letzte Liste gilt weiter. Die lokalen Sperren bleiben
@@ -91,24 +123,38 @@ signiertem Webhook, der Lizenzserver setzt `contract_until`. Bis dahin von Hand 
 | Phase | Wo | Inhalt |
 |---|---|---|
 | L1 | neues Repo (z. B. `ConvoyPlan-Lizenzserver`) | Dienst: Kunden, Lizenzen, Vorlagen, Instanzen, Aktivierungscodes (nur als SHA-256), Sperren, Audit; API `aktivieren`, `erneuern`, `sperrliste`; Admin-Oberfläche; Ausstellerschlüssel; Umzug der Daten aus dem Lizenzmanager |
-| L2 | dieses Repo, Backend | Liste vertrauenswürdiger Schlüssel; Aktivierung und Erneuerung (`services/lizenz_server.py`, rein + Lauf); Umtausch alter Schlüssel; Status nach `/update_status/lizenz`; Portal: Aktivierungscode statt Schlüssel eintragen |
+| L2 | dieses Repo, Backend | Liste vertrauenswürdiger Schlüssel; Aktivierung und Erneuerung online und **per Datei** (`services/lizenz_server.py`, rein + Lauf); Umtausch alter Schlüssel; Status nach `/update_status/lizenz`; Portal: Aktivierungscode oder Antwortdatei statt Schlüssel |
 | L3 | dieses Repo, Installer und Updater | `--aktivierung`; `lizenz.sh` im Updater; Anzeige im Portal (Update zurückgehalten: Lizenz) |
 | L4 | dieses Repo, Hosting-Server | Sperrliste in `datenbezug`; lokale Sperren übernehmen |
 | L5 | Lizenzserver + invoice | Webhook für Vertragsverlängerung |
+| L6 | dieses Repo, Release und Updater | Update-Paket im Release-Workflow (Release-Schlüssel), `offline-update.sh`, Prüfung im Updater (`offline.sh`, Test ohne Docker), Download im Lizenzserver |
 
 L2–L4 lassen sich gegen einen gestellten Lizenzserver testen (wie der Hosting-Server in
 `test_leitstellen_abgleich_instanzen.py`); L1 braucht den Dienst.
 
+## Betrieb (Docker-Host beim Hersteller, Cloudflare Tunnel)
+
+- **Verfügbarkeit** ist unkritisch: gebraucht wird der Dienst nur bei Installation, Update und
+  Datenbezug-Sperrliste. Ein Ausfall hält Installationen und Online-Updates auf, nie den Betrieb.
+- **Zwei Wege durch den Tunnel**: die Maschinen-API (`/v1/*`) offen, aber nur mit eigenem
+  Rate-Limit und ohne Auskunft über fremde Lizenzen; die **Verwaltung hinter Cloudflare Access**
+  (Anmeldung vor dem Tunnel) **und** eigener Anmeldung mit Passkey/MFA. Access allein reicht
+  nicht, falls der Tunnel einmal anders konfiguriert wird.
+- **Cloudflare sieht den Verkehr** (TLS endet dort): Instanzkennungen, Lizenz-IDs, Schlüssel. Die
+  Schlüssel sind ohnehin für die Instanz gebunden; Aktivierungscodes sind Einmalcodes.
+  Hinnehmbar, aber in die Datenschutzhinweise.
+- **Der Ausstellerschlüssel** liegt als Datei außerhalb der Datenbank (Docker-Secret, Rechte 600),
+  **nicht** im Datenbank-Backup, mit eigener verschlüsselter Sicherung offline. Ohne ihn kann der
+  Dienst nicht ausstellen; der Schlüsselbund des Lizenzmanagers bleibt der Notweg.
+- Release-Schlüssel (Offline-Update) und Datenstand-Schlüssel sind **eigene** Schlüssel und liegen
+  **nicht** auf diesem Host: wer den Lizenzserver übernimmt, darf weder Updates noch Datenstände
+  signieren können.
+
 ## Offen
 
-- **Instanzen ganz ohne Internet** (Behördennetz): Mit der Online-Pflicht bei der Installation
-  gibt es für sie nur den Notweg (Schlüssel von Hand). Reicht das, oder braucht es eine
-  Offline-Aktivierung per Datei (Anfrage exportieren, beim Hersteller signieren, Antwort
-  importieren)? Und Updates kommen dort ohnehin nicht über den Updater.
-- **Manuelles Update** ohne erreichbaren Lizenzserver: sperren wie das automatische, oder mit
-  Warnung erlauben?
-- **Kulanz** nach `contract_until` für Updates: dieselben 14 Tage wie beim Datenbezug?
-- **Betrieb des Lizenzservers**: wo, Backup, und wo der private Ausstellerschlüssel liegt (HSM
-  oder zumindest nicht im Datenbank-Backup).
-- **Domain**: z. B. `lizenz.convoyplan.de`; die Instanzen brauchen sie fest im Code oder als
-  Vorgabe wie `CENTRAL_URL`.
+- **Domain**: Vorschlag `lizenz.convoyplan.de`; fest im Code als Vorgabe (wie `CENTRAL_URL`),
+  überschreibbar nur für Tests.
+- **Technik des Dienstes**: Vorschlag FastAPI + PostgreSQL wie hier, damit Lizenzprüfung und
+  Payload-Format als gemeinsamer Code (dieselben Tests) in beide Repos gehen.
+- **Update-Pakete je Kanal**: nur `stable`/`lts` als Paket (Nightly mehrmals täglich ergäbe
+  Gigabytes je Tag), oder alle?
