@@ -30,6 +30,10 @@ signierte Datenstände). Nichts davon ist umgesetzt.
 6. **Kulanz** nach `contract_until` für Updates: 14 Tage, wie beim Datenbezug.
 7. **Betrieb** beim Hersteller auf eigenem Docker-Host, erreichbar über einen **Cloudflare
    Tunnel**. Repo: `RettTechSolutions/ConvoyPlan-Lizenzserver` (privat, angelegt 2026-12-02).
+8. **Domain** `lizenz.convoyplan.de`, als Vorgabe im Code (wie `CENTRAL_URL`).
+9. **Technik** FastAPI + PostgreSQL wie hier. Das Schlüsselformat bleibt bei ConvoyPlan; der
+   Lizenzserver prüft gegen eine wörtliche Kopie von `validate_license`.
+10. **Update-Pakete** nur für `stable` und `lts`, nicht für Nightly.
 
 ## Aufgaben des Lizenzservers
 
@@ -150,11 +154,10 @@ L2–L4 lassen sich gegen einen gestellten Lizenzserver testen (wie der Hosting-
   **nicht** auf diesem Host: wer den Lizenzserver übernimmt, darf weder Updates noch Datenstände
   signieren können.
 
+## Stand
+
+- L1 (Grundgerüst ohne Oberfläche): RettTechSolutions/ConvoyPlan-Lizenzserver#1.
+
 ## Offen
 
-- **Domain**: Vorschlag `lizenz.convoyplan.de`; fest im Code als Vorgabe (wie `CENTRAL_URL`),
-  überschreibbar nur für Tests.
-- **Technik des Dienstes**: Vorschlag FastAPI + PostgreSQL wie hier, damit Lizenzprüfung und
-  Payload-Format als gemeinsamer Code (dieselben Tests) in beide Repos gehen.
-- **Update-Pakete je Kanal**: nur `stable`/`lts` als Paket (Nightly mehrmals täglich ergäbe
-  Gigabytes je Tag), oder alle?
+- Oberfläche der Verwaltung mit Passkey (L1b).
