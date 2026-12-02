@@ -1,0 +1,283 @@
+#!/usr/bin/env bash
+# Prueft scripts/install.sh ohne Docker, ohne Netz und ohne Rueckfragen.
+#
+# Teil 1 laedt den Installer als Bibliothek (CONVOYPLAN_INSTALL_LIB=1) und prueft
+# die Entscheidungen einzeln: Optionen, Eingabepruefungen, Regionen, die
+# Schwellen der Vorabpruefung, den Stand der Stack-Dateien und die .env.
+#
+# Teil 2 faehrt eine ganze Installation mit --yes gegen Attrappen fuer docker,
+# curl und sudo im PATH: Was landet auf der Platte, von welchem Stand kommen die
+# Dateien, und bricht der Installer ab, wenn der Stack nicht startet — statt wie
+# frueher „ConvoyPlan wurde gestartet!" zu melden.
+#
+# Die Variablen in Teil 1 liest die geladene Bibliothek (_env_schreiben, _release_ref).
+# shellcheck disable=SC2034
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+INSTALL="$(cd "$HERE/.." && pwd)/install.sh"
+FAILED=0
+
+check() {
+    if [ "$2" = "$3" ]; then
+        echo "ok   — $1"
+    else
+        echo "FAIL — $1"
+        echo "       erwartet: $(printf '%q' "$3")"
+        echo "       bekam:    $(printf '%q' "$2")"
+        FAILED=1
+    fi
+}
+ja()   { if "$@"; then echo ja; else echo nein; fi; }
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+# ── Teil 1: Bausteine ───────────────────────────────────────────────────────
+# In einer Subshell, damit die Funktionen nicht in Teil 2 hineinreichen.
+(
+    set +e
+    # shellcheck source=../install.sh
+    CONVOYPLAN_INSTALL_LIB=1 . "$INSTALL"
+    set +e +u
+
+    # Optionen
+    _optionen_lesen --yes --domain convoy.example.org --email it@example.org \
+        --region bayern --tls internal --no-backup --https-port 8443
+    check "Optionen: --yes"        "$OPT_YES" 1
+    check "Optionen: --domain"     "$OPT_DOMAIN" convoy.example.org
+    check "Optionen: --tls"        "$OPT_TLS" internal
+    check "Optionen: --no-backup"  "$OPT_BACKUP" 0
+    check "Optionen: --https-port" "$OPT_HTTPS_PORT" 8443
+    check "Optionen: unbekannte Option" "$(_optionen_lesen --frobnicate 2>/dev/null; echo $?)" 2
+    check "Optionen: Wert fehlt"   "$(_optionen_lesen --domain 2>/dev/null; echo $?)" 2
+    check "Optionen: --tls custom gibt es im Installer nicht" \
+        "$(_optionen_lesen --tls custom 2>/dev/null; echo $?)" 2
+    OPT_YES=""; OPT_BACKUP=""
+    CONVOYPLAN_YES=true; OPT_YES=true; _optionen_lesen
+    check "Optionen: CONVOYPLAN_YES=true zaehlt als ja" "$OPT_YES" 1
+
+    # Domain
+    check "Domain: normal"          "$(ja _domain_gueltig convoy.example.org)" ja
+    check "Domain: localhost"       "$(ja _domain_gueltig localhost)" ja
+    check "Domain: IP"              "$(ja _domain_gueltig 192.168.1.10)" ja
+    check "Domain: Leerzeichen"     "$(ja _domain_gueltig 'a b.de')" nein
+    check "Domain: Schema"          "$(ja _domain_gueltig https://a.de)" nein
+    check "Domain: Punkt am Ende"   "$(ja _domain_gueltig a.de.)" nein
+    check "Domain: Strichpunkt (Caddyfile-Injektion)" "$(ja _domain_gueltig 'a.de;x')" nein
+    check "Domain: leer"            "$(ja _domain_gueltig '')" nein
+    check "IP erkannt"              "$(ja _ist_ip 10.0.0.1)" ja
+    check "Name ist keine IP"       "$(ja _ist_ip convoy.example.org)" nein
+
+    # E-Mail
+    check "E-Mail: normal"          "$(ja _email_gueltig it@example.org)" ja
+    check "E-Mail: ohne Domain"     "$(ja _email_gueltig it@)" nein
+    check "E-Mail: Dollar"          "$(ja _email_gueltig 'i$t@example.org')" nein
+
+    # Datenbankpasswort: steht in DATABASE_URL und ungequotet in der .env
+    check "DB-Passwort: erzeugtes ist gueltig" "$(ja _db_passwort_gueltig "$(_db_passwort_erzeugen)")" ja
+    check "DB-Passwort: @ bricht die URL"      "$(ja _db_passwort_gueltig 'geheim@geheim123')" nein
+    check "DB-Passwort: \$ bricht Compose"     "$(ja _db_passwort_gueltig 'geheim$geheim123')" nein
+    check "DB-Passwort: # bricht die .env"     "$(ja _db_passwort_gueltig 'geheim#geheim123')" nein
+    check "DB-Passwort: zu kurz"               "$(ja _db_passwort_gueltig 'kurz')" nein
+    check "DB-Passwort: erlaubte Zeichen"      "$(ja _db_passwort_gueltig 'Ab3.Cd_ef~gh-ij')" ja
+
+    check "Lizenz: leer erlaubt"     "$(ja _lizenz_gueltig '')" ja
+    check "Lizenz: base64url"        "$(ja _lizenz_gueltig 'eyJ2IjoyfQ.c2lnbmF0dXJl')" ja
+    check "Lizenz: Leerzeichen"      "$(ja _lizenz_gueltig 'eyJ 2')" nein
+    check "Port: 443"                "$(ja _port_gueltig 443)" ja
+    check "Port: 70000"              "$(ja _port_gueltig 70000)" nein
+
+    # Regionen
+    _region_aufloesen bayern
+    check "Region bayern: Datei"     "$OSM_FILE" bayern-latest.osm.pbf
+    check "Region bayern: Heap"      "$XMX_GB" 3
+    _region_aufloesen 1
+    check "Region 1 = DACH"          "$OSM_FILE" dach-latest.osm.pbf
+    _region_aufloesen "https://download.geofabrik.de/europe/austria/austria-latest.osm.pbf"
+    check "Region aus URL: Datei"    "$OSM_FILE" austria-latest.osm.pbf
+    check "Region: http abgelehnt"   "$(ja _region_aufloesen http://download.geofabrik.de/x/x-latest.osm.pbf)" nein
+    check "Region: Unsinn abgelehnt" "$(ja _region_aufloesen mars)" nein
+    check "Region: URL mit Sonderzeichen abgelehnt" \
+        "$(ja _region_aufloesen 'https://a.de/$(id).osm.pbf')" nein
+    check "Heap aus JAVA_OPTS (g)"   "$(_xmx_gb_aus '-Xmx6g -Xms1g')" 6
+    check "Heap aus JAVA_OPTS (m)"   "$(_xmx_gb_aus '-Xmx3072m')" 3
+    check "Heap ohne Angabe"         "$(_xmx_gb_aus '')" 4
+
+    # Vorabpruefung — RAM_MB FREI_MB XMX PLATTE PORTS DNS ARCH
+    check "Vorab: alles gut" "$(_preflight_bewerten 16384 102400 8 30 '' ok x86_64)" ""
+    check "Vorab: RAM unter Heap ist ein Fehler" \
+        "$(_preflight_bewerten 4096 102400 8 30 '' ok x86_64 | cut -c1-6)" FEHLER
+    check "Vorab: RAM knapp ist eine Warnung" \
+        "$(_preflight_bewerten 9216 102400 8 30 '' ok x86_64 | cut -c1-7)" WARNUNG
+    check "Vorab: Platte unter der Haelfte ist ein Fehler" \
+        "$(_preflight_bewerten 16384 10240 8 30 '' ok x86_64 | cut -c1-6)" FEHLER
+    check "Vorab: belegte Ports je ein Fehler" \
+        "$(_preflight_bewerten 16384 102400 8 30 '80 443' ok x86_64 | grep -c '^FEHLER: Port')" 2
+    check "Vorab: Domain loest nicht auf" \
+        "$(_preflight_bewerten 16384 102400 8 30 '' fehlt x86_64 | grep -c 'tls internal')" 1
+    check "Vorab: arm64 warnt" \
+        "$(_preflight_bewerten 16384 102400 8 30 '' ok aarch64 | grep -c 'amd64')" 1
+    check "Vorab: unbekannte Werte (0) pruefen nichts" "$(_preflight_bewerten 0 0 8 30 '' - '')" ""
+
+    # Stand der Stack-Dateien
+    curl() { echo '{"url": "x", "tag_name": "v2026.12.1", "name": "y"}'; }
+    check "Ref: letztes Release"     "$(_release_ref 2>/dev/null)" v2026.12.1
+    curl() { return 22; }
+    check "Ref: GitHub weg -> main"  "$(_release_ref 2>/dev/null)" main
+    curl() { echo '{"tag_name": "v1; rm -rf /"}'; }
+    check "Ref: seltsamer Tag -> main" "$(_release_ref 2>/dev/null)" main
+    OPT_REF=nightly-test
+    check "Ref: --ref gewinnt"       "$(_release_ref 2>/dev/null)" nightly-test
+    unset -f curl; OPT_REF=""
+
+    # .env
+    INSTALL_DIR=/opt/convoyplan DB_PASSWORD=abcdefabcdef123 JWT_SECRET=j DOMAIN=convoy.example.org
+    ACME_EMAIL=it@example.org HTTP_PORT=80 HTTPS_PORT=443 OSM_URL=u OSM_FILE=f
+    JAVA_OPTS="-Xmx3g -Xms512m" INSTANCE_MODE=selfhost TLS_MODE=internal LICENSE_KEY="" GITHUB_TOKEN=""
+    _env_schreiben "$TMP/env1"
+    check ".env: Rechte 600" "$(stat -c %a "$TMP/env1" 2>/dev/null || stat -f %Lp "$TMP/env1")" 600
+    check ".env: interne CA" "$(grep -c '^CADDY_TLS_MODE=internal$' "$TMP/env1")" 1
+    check ".env: JAVA_OPTS gequotet" "$(grep '^JAVA_OPTS=' "$TMP/env1")" 'JAVA_OPTS="-Xmx3g -Xms512m"'
+    check ".env: kein LICENSE_KEY ohne Schluessel" "$(grep -c '^LICENSE_KEY=' "$TMP/env1")" 0
+    TLS_MODE=letsencrypt LICENSE_KEY=abc.def
+    _env_schreiben "$TMP/env2"
+    check ".env: Let's Encrypt ohne CADDY_TLS_MODE" "$(grep -c CADDY_TLS_MODE "$TMP/env2")" 0
+    check ".env: Lizenz" "$(grep '^LICENSE_KEY=' "$TMP/env2")" LICENSE_KEY=abc.def
+
+    # Rueckfrage mit --yes: Standard nehmen oder abbrechen, nie lesen
+    OPT_YES=1
+    _frage "Domain" "" WERT --domain 2>/dev/null; rc=$?
+    check "--yes: Pflichtwert ohne Standard bricht ab" "$rc" 1
+    _frage "Verzeichnis" /opt/x WERT --dir </dev/null
+    check "--yes: Standard ohne Rueckfrage" "$WERT" /opt/x
+    exit "$FAILED"
+) || FAILED=1
+
+# ── Teil 2: ganze Installation gegen Attrappen ──────────────────────────────
+BIN="$TMP/bin"; mkdir -p "$BIN"
+PROTO="$TMP/protokoll"; : > "$PROTO"
+export PROTO
+
+# docker: beantwortet, was der Installer fragt; `up -d` scheitert, wenn
+# DOCKER_UP_SCHEITERT gesetzt ist, das Backend ist dann nie gesund.
+cat > "$BIN/docker" <<'EOF'
+#!/usr/bin/env bash
+echo "docker $*" >> "$PROTO"
+case "$*" in
+  "compose version"|info) exit 0 ;;
+  "info --format"*) echo "" ; exit 0 ;;
+  *" config --services") printf 'db\nbackend\nfrontend\ncaddy\n' ;;
+  *" pull") echo " db Pulled"; echo " backend Pulled" ;;
+  *" up -d") [ -n "${DOCKER_UP_SCHEITERT:-}" ] && { echo "Error: port is already allocated" >&2; exit 1; }; exit 0 ;;
+  *" ps -q backend") echo backend-id ;;
+  *" ps -q caddy") echo caddy-id ;;
+  "inspect -f "*" backend-id") echo healthy ;;
+  "inspect -f "*" caddy-id") echo running ;;
+  "ps -q --filter"*|"ps -a --filter"*) ;;
+  *" logs "*) echo "log-zeile" ;;
+esac
+exit 0
+EOF
+# curl: GitHub-API nennt ein Release, Raw-Dateien werden mit ihrem Pfad als
+# Inhalt geschrieben — so sieht der Test, von welchem Stand jede Datei kam.
+cat > "$BIN/curl" <<'EOF'
+#!/usr/bin/env bash
+url="" out=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift ;;
+    http*) url="$1" ;;
+  esac
+  shift
+done
+echo "curl $url" >> "$PROTO"
+case "$url" in
+  https://api.github.com/*) echo '{"tag_name": "v2026.12.1"}' ;;
+  https://raw.githubusercontent.com/*) printf '#!/bin/sh\n# %s\n' "$url" > "$out" ;;
+  *) exit 22 ;;
+esac
+EOF
+printf '#!/bin/sh\nexec "$@"\n' > "$BIN/sudo"
+chmod +x "$BIN"/*
+
+installieren() {
+    PATH="$BIN:$PATH" HOME="$TMP/home" CONVOYPLAN_PLAIN=1 CONVOYPLAN_START_FRIST_S=10 \
+        CONVOYPLAN_NO_SYSTEMD=1 \
+        bash "$INSTALL" "$@" </dev/null > "$TMP/ausgabe" 2>&1
+}
+
+ZIEL="$TMP/convoyplan"
+installieren --yes --dir "$ZIEL" --domain convoy.example.org --email it@example.org \
+    --region berlin --tls internal --no-backup --skip-preflight
+rc=$?
+check "Installation mit --yes: Exit 0" "$rc" 0
+[ "$rc" -eq 0 ] || sed 's/^/       | /' "$TMP/ausgabe"
+check "Installation: .env geschrieben, 600" \
+    "$(stat -c %a "$ZIEL/.env" 2>/dev/null || stat -f %Lp "$ZIEL/.env")" 600
+check "Installation: Domain in der .env" "$(grep '^DOMAIN=' "$ZIEL/.env")" DOMAIN=convoy.example.org
+check "Installation: interne CA in der .env" "$(grep '^CADDY_TLS_MODE=' "$ZIEL/.env")" CADDY_TLS_MODE=internal
+pw="$(grep '^POSTGRES_PASSWORD=' "$ZIEL/.env" | cut -d= -f2-)"
+check "Installation: DB-Passwort erzeugt (48 hex)" "$(printf '%s' "$pw" | grep -cE '^[0-9a-f]{48}$')" 1
+check "Installation: Compose-Datei vom Release, nicht von main" \
+    "$(grep -c 'ConvoyPlan/v2026.12.1/docker-compose.yml' "$ZIEL/docker-compose.yml")" 1
+check "Installation: Caddy-Entrypoint vom Release" \
+    "$(grep -c 'v2026.12.1/caddy/entrypoint.sh' "$ZIEL/caddy/entrypoint.sh")" 1
+check "Installation: backup.sh liegt auf dem Host" "$(ja test -x "$ZIEL/scripts/backup.sh")" ja
+check "Installation: restore.sh liegt auf dem Host" "$(ja test -x "$ZIEL/scripts/restore.sh")" ja
+check "Installation: nichts von main geladen" "$(grep -c '/main/' "$PROTO")" 0
+check "Installation: Hinweis auf die Wurzel der internen CA" \
+    "$(grep -c 'pki/authorities/local/root.crt' "$TMP/ausgabe")" 1
+check "Installation: Setup-Adresse genannt" \
+    "$(grep -c 'https://convoy.example.org/setup' "$TMP/ausgabe")" 1
+
+# Zweiter Lauf mit --yes: bestehende Installation wird aktualisiert, die .env
+# (Passwort, Secret) bleibt.
+cp "$ZIEL/.env" "$TMP/env-vorher"
+: > "$PROTO"
+installieren --yes --dir "$ZIEL" --no-backup
+check "Update mit --yes: Exit 0" "$?" 0
+check "Update: Passwort und JWT_SECRET bleiben" \
+    "$(grep -E '^(POSTGRES_PASSWORD|JWT_SECRET)=' "$ZIEL/.env")" \
+    "$(grep -E '^(POSTGRES_PASSWORD|JWT_SECRET)=' "$TMP/env-vorher")"
+check "Update: meldet Aktualisierung" "$(grep -c 'wurde aktualisiert' "$TMP/ausgabe")" 1
+
+# Ohne Pflichtwerte: Abbruch mit Hinweis statt Lesefehler an /dev/tty
+installieren --yes --dir "$TMP/leer" --no-backup --skip-preflight
+check "--yes ohne --domain: Exit 2" "$?" 2
+check "--yes ohne --domain: Hinweis auf die Option" "$(grep -c -- '--domain' "$TMP/ausgabe")" 1
+
+# Ohne Terminal und ohne --yes: verstaendlicher Abbruch. setsid nimmt dem
+# Prozess das steuernde Terminal, sonst ginge /dev/tty auf einem Entwicklerrechner auf.
+if command -v setsid >/dev/null; then
+    PATH="$BIN:$PATH" HOME="$TMP/home" CONVOYPLAN_NO_SYSTEMD=1 setsid bash "$INSTALL" --dir "$TMP/leer" </dev/null > "$TMP/ausgabe" 2>&1
+    check "Ohne Terminal: Exit 2" "$?" 2
+    check "Ohne Terminal: Hinweis auf --yes" "$(grep -c -- '--yes' "$TMP/ausgabe")" 1
+fi
+
+# Stack startet nicht: Fehler statt Erfolgsmeldung
+DOCKER_UP_SCHEITERT=1 installieren --yes --dir "$TMP/kaputt" --domain convoy.example.org \
+    --email it@example.org --region berlin --no-backup --skip-preflight
+check "Start scheitert: Exit ungleich 0" "$([ $? -ne 0 ] && echo ja || echo nein)" ja
+check "Start scheitert: keine Erfolgsmeldung" "$(grep -c 'wurde gestartet' "$TMP/ausgabe")" 0
+check "Start scheitert: Hinweis auf die Logs" "$(grep -c 'logs --tail' "$TMP/ausgabe")" 1
+
+# Backup ohne systemd: Skripte liegen da, die crontab-Zeile wird genannt
+installieren --yes --dir "$TMP/mitbackup" --domain convoy.example.org --email it@example.org \
+    --region berlin --backup --backup-dir "$TMP/sicherung" --skip-preflight
+check "Backup ohne systemd: Exit 0" "$?" 0
+check "Backup ohne systemd: crontab-Zeile mit Ziel" \
+    "$(grep -c "BACKUP_DIR=\"$TMP/sicherung\"" "$TMP/ausgabe")" 1
+check "Backup: Zielverzeichnis 700" \
+    "$(stat -c %a "$TMP/sicherung" 2>/dev/null || stat -f %Lp "$TMP/sicherung")" 700
+
+# Ungueltiges Datenbankpasswort aus der Umgebung
+CONVOYPLAN_DB_PASSWORD='geheim@geheim123' installieren --yes --dir "$TMP/pw" \
+    --domain convoy.example.org --email it@example.org --region berlin --no-backup --skip-preflight
+check "DB-Passwort mit @: Exit 2" "$?" 2
+
+if [ "$FAILED" -ne 0 ]; then
+    echo "test_install.sh: FEHLGESCHLAGEN"
+    exit 1
+fi
+echo "test_install.sh: alle Pruefungen gruen"

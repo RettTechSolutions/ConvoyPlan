@@ -41,9 +41,13 @@ ACME_EMAIL="${ACME_EMAIL:-admin@example.com}"
 FRONTEND_PORT="${FRONTEND_PORT:-3000}"
 BACKEND_PORT="${BACKEND_PORT:-8000}"
 
+# CADDY_TLS_MODE=internal setzt der Installer für Server, die aus dem Internet
+# nicht erreichbar sind: Let's Encrypt (HTTP-01) käme dort nie durch, und ohne
+# HTTPS gibt es kein GPS im Fahrer-Link, keine Passkeys, keinen Service Worker.
+# Caddys eigene CA liefert HTTPS; die Browser müssen ihrer Wurzel vertrauen.
 if [ -n "$CADDY_TLS_CERT" ] && [ -n "$CADDY_TLS_KEY" ]; then
     TLS_DIRECTIVE="tls $CADDY_TLS_CERT $CADDY_TLS_KEY"
-elif [ "$DOMAIN" = "localhost" ]; then
+elif [ "${CADDY_TLS_MODE:-}" = "internal" ] || [ "$DOMAIN" = "localhost" ]; then
     TLS_DIRECTIVE="tls internal"
 else
     TLS_DIRECTIVE=""

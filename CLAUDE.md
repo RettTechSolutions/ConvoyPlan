@@ -21,6 +21,32 @@ ein Sync in ein anderes Repo ist nicht nötig.
 Die Weiterleitungen selbst liegen im Website-Repo; ihre Einrichtung ist in
 `.github/repo-setup-checklist.md` beschrieben und nur für Maintainer relevant.
 
+Der Installer selbst kommt von `main`, die Dateien, die er auf den Host legt
+(`docker-compose.yml`, `caddy/entrypoint.sh`, `scripts/backup.sh`, `restore.sh`,
+`updater-watchdog.sh`), kommen vom **letzten Release** (`_release_ref`, wie
+`_update_stack_file` im Updater) — die Images heißen `:latest`, und eine
+Compose-Datei von `main` lief ihnen voraus. Eine neue Funktion in diesen Dateien
+erreicht frische Installationen deshalb erst mit dem nächsten Release; der
+Installer muss bis dahin mit der alten Fassung zurechtkommen. Fünf Regeln:
+
+- **Bibliothek und Ablauf getrennt.** `CONVOYPLAN_INSTALL_LIB=1` lädt nur die
+  Funktionen; `scripts/tests/test_install.sh` prüft damit Optionen, Eingaben,
+  Vorabprüfung (`_preflight_bewerten`, rein) und `.env`, und fährt danach eine
+  ganze Installation gegen Attrappen für docker, curl und sudo. Neue Logik gehört
+  in eine Funktion, nicht in `main`.
+- **Ohne Rückfragen gleichwertig.** Jede Frage hat eine Option und eine
+  `CONVOYPLAN_*`-Variable; mit `--yes` wird nie von `/dev/tty` gelesen. Wer eine
+  Frage hinzufügt, zieht Option, Hilfe, Wiki-Tabelle und `install.ps1` mit.
+- **Was in `.env` und `DATABASE_URL` steht, wird vorher geprüft** (`_db_passwort_gueltig`
+  & Co.); das Passwort erzeugt der Installer selbst. Die Regeln stehen zweimal
+  (`install.sh`, `install.ps1`).
+- **Erfolg erst nach gesundem Backend** (`_warten_auf_start`). `up -d || true` war der
+  Grund, warum ein kaputter Start „ConvoyPlan wurde gestartet!" meldete.
+- **`CADDY_TLS_MODE=internal`** wirkt nur vor der Ersteinrichtung (`caddy/entrypoint.sh`);
+  der Setup-Assistent bekommt ihn als Vorschlag (`SETUP_*` im Backend,
+  `GET /api/setup/status` → `vorgabe`). Tests: `scripts/tests/test_caddy_tls_modus.sh`,
+  `backend/tests/test_setup_vorgabe_aus_installer.py`, `frontend/e2e/setup-vorgabe-aus-installer.spec.ts`.
+
 ## Deployment
 
 Die Produktivinstanz läuft über Docker Compose (`docker-compose.yml`); der
@@ -1738,7 +1764,7 @@ Was in `.github/workflows/ci.yml` blockierend läuft, ist die verbindliche Liste
   und die Versionsnummer des automatischen Releases (`.github/workflows/tests/`). Beide **schneiden ihr Original aus der
   YAML-Datei heraus**, statt es nachzubauen — ein Nachbau prüft die Kopie. Wer
   dort einen weiteren Test anlegt, braucht nichts zu verdrahten: der Job
-  sammelt `test_*.sh` aus allen vier Verzeichnissen ein.
+  sammelt `test_*.sh` aus allen fünf Verzeichnissen ein (dazu `scripts/tests/`, Installer und Caddy-Entrypoint).
 - **Container** — Trivy scannt die sechs Images (`backend`, `frontend`,
   `graphhopper`, `updater`, `osmium`, `medien`) auf HIGH/CRITICAL mit verfügbarem Fix.
   Ausnahmen gehören mit Begründung in `.trivyignore`. Auf PR und Queue nur die, deren
