@@ -80,7 +80,20 @@ Regeln:
   ab, wird das gemeldet (nicht still gesperrt — Neuinstallation ist der Normalfall).
 - **Übersicht im Portal**: wer hat wann welchen Stand geholt; Sperren mit einem Klick.
 
-## Phase 3 — Freigegebene, signierte Stände
+## Phase 3 — Freigegebene, signierte Stände (umgesetzt)
+
+Umgesetzt mit drei Abweichungen vom Entwurf unten:
+
+- **Signiert wird je Auslieferung**, nicht je Stand: über Datensatz, Version, SHA-256 und
+  die Instanzkennung des Empfängers. Damit ist das „Wasserzeichen" kein unsigniertes
+  Metadatum, sondern Teil dessen, was die Instanz prüft — eine Kopie für eine andere
+  Instanz besteht dort die Prüfung nicht, und ihre Herkunft ist belegt.
+- **Kein Delta.** Der Stand kommt jedes Mal ganz (gzip); ein Abgleich am Tag braucht keins.
+- **Schlüssel**: erzeugt lokal mit `scripts/datenschluessel-erzeugen.py`, nicht in einer
+  Cloud-Sitzung. Solange `OEFFENTLICHER_SCHLUESSEL_B64` leer ist, holen Instanzen den
+  Katalog wie in Phase 1/2; der alte Katalog liefert ab dem ersten Veröffentlichen
+  ebenfalls den veröffentlichten Stand, nicht mehr die Live-Datenbank.
+
 
 Statt der Live-Datenbank geht ein **veröffentlichter Stand** hinaus:
 

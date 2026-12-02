@@ -297,6 +297,7 @@ Was danach passiert:
 Eine selbst gehostete Instanz holt die gepflegten Leitstellen vom Hersteller-Server – einmal kurz nach dem Start und danach täglich, im Admin-Bereich unter **Leitstellen → Zentraler Katalog** auch auf Knopfdruck (**Jetzt abgleichen**).
 
 - **Nur mit Lizenz.** Der Katalog – Name, Gebiet, Anrufgruppe und Rufgruppen – ist gepflegte Arbeit des Herstellers und kommt nur mit gültigem, an diese Instanz gebundenem Lizenzschlüssel und laufendem Wartungsvertrag (plus 14 Tage). Ohne Lizenz fragt die Instanz gar nicht erst; die Karte sagt, warum. Lehnt der Hersteller-Server ab (Vertrag abgelaufen, Schlüssel für eine andere Instanz, gesperrt), steht sein Grund in der Karte.
+- **Geprüfte Stände.** Der Hersteller veröffentlicht den Katalog in Versionen. Jede Auslieferung ist für eure Instanz signiert; die Instanz prüft sie, bevor sie etwas übernimmt, und die Karte nennt den Stand („Stand 7 ✓"). Besteht ein Stand die Prüfung nicht, wird nichts übernommen.
 - **Was schon da ist, bleibt.** Läuft die Lizenz aus, wird nichts gelöscht; es kommen nur keine neuen Stände mehr.
 - **Eigene Änderungen werden nicht überschrieben.** Ändert die Zentrale einen Eintrag, den ihr auch geändert habt, steht er unter *Konflikte*: **Zentral übernehmen** oder **Eigenen behalten**.
 - **Nichts wird gedoppelt.** Überschneidet sich ein zentraler Eintrag mit einer eigenen Leitstelle, wird er nicht übernommen und unter *Nicht übernommen* genannt.

@@ -27,13 +27,14 @@ from app.config import settings
 from app.database import AsyncSessionLocal
 from app.models.leitstelle import Leitstelle
 from app.models.settings import SystemSetting
-from app.services import betriebsart
+from app.services import betriebsart, datenstand
 from app.services import leitstellen_abgleich as ab
 from app.services import leitstellen_anpassung as anpassung
 
 logger = logging.getLogger(__name__)
 
 KATALOG_PFAD = "/api/leitstellen/katalog"
+STAND_PFAD = "/api/daten/leitstellen/stand"
 EINGANG_PFAD = "/api/leitstellen/eingang"
 KOPF_INSTANZ = "X-ConvoyPlan-Instanz"
 KOPF_LIZENZ = "X-ConvoyPlan-Lizenz"
@@ -268,24 +269,60 @@ async def katalog_holen(db: AsyncSession, client: httpx.AsyncClient | None = Non
     eigener = client is None
     client = client or _client()
     try:
-        antwort = await client.get(url + KATALOG_PFAD, headers=kopf)
-    except httpx.HTTPError as exc:
-        raise AbgleichFehler(f"Zentraler Server nicht erreichbar ({exc.__class__.__name__}).") from exc
+        if datenstand.aktiv():
+            daten = await _stand_holen(client, url, kopf)
+            if daten is not None:
+                return daten
+        antwort = await _holen(client, url + KATALOG_PFAD, kopf)
     finally:
         if eigener:
             await client.aclose()
-    if antwort.status_code in (403, 429):
-        raise AbgleichFehler(ablehnung(antwort))
     if antwort.status_code == 404:
         raise AbgleichFehler("Der zentrale Server bietet noch keinen Leitstellen-Katalog an.")
-    if not antwort.is_success:
-        raise AbgleichFehler(f"Zentraler Server antwortet mit HTTP {antwort.status_code}.")
     try:
         daten = antwort.json()
         assert isinstance(daten.get("leitstellen"), list)
     except Exception as exc:
         raise AbgleichFehler("Antwort des zentralen Servers nicht lesbar.") from exc
     return daten
+
+
+async def _holen(client: httpx.AsyncClient, adresse: str, kopf: dict) -> httpx.Response:
+    """GET mit den Ablehnungen des Hosting-Servers als AbgleichFehler; 404 gibt die Antwort zurück."""
+    try:
+        antwort = await client.get(adresse, headers=kopf)
+    except httpx.HTTPError as exc:
+        raise AbgleichFehler(f"Zentraler Server nicht erreichbar ({exc.__class__.__name__}).") from exc
+    if antwort.status_code in (403, 429):
+        raise AbgleichFehler(ablehnung(antwort))
+    if antwort.status_code != 404 and not antwort.is_success:
+        raise AbgleichFehler(f"Zentraler Server antwortet mit HTTP {antwort.status_code}.")
+    return antwort
+
+
+async def _stand_holen(client: httpx.AsyncClient, url: str, kopf: dict) -> dict | None:
+    """Den signierten Stand holen und prüfen (services/datenstand.py).
+
+    None, wenn der Hosting-Server ihn nicht anbietet (404: ältere Fassung oder
+    noch nichts veröffentlicht) — dann gilt der Katalog. Ein Stand, der die
+    Prüfung nicht besteht, ist ein Fehler: dann wird **nichts** übernommen, auch
+    nicht ersatzweise der Katalog."""
+    antwort = await _holen(client, url + STAND_PFAD, kopf)
+    if antwort.status_code == 404:
+        return None
+    try:
+        roh = antwort.json()
+    except ValueError as exc:
+        raise AbgleichFehler("Antwort des zentralen Servers nicht lesbar.") from exc
+    try:
+        stand = datenstand.annehmen(roh, "leitstellen", kopf[KOPF_INSTANZ])
+    except datenstand.DatenstandFehler as exc:
+        raise AbgleichFehler(f"Datenstand abgelehnt, nichts übernommen: {exc}.") from exc
+    eintraege = stand.inhalt.get("eintraege")
+    if not isinstance(eintraege, list):
+        raise AbgleichFehler("Datenstand abgelehnt, nichts übernommen: keine Einträge.")
+    return {"lizenziert": True, "leitstellen": eintraege, "einreichungen": roh.get("einreichungen") or [],
+            "stand": stand.version}
 
 
 async def abgleichen(
@@ -365,6 +402,8 @@ async def abgleichen(
         "zeit": jetzt.isoformat(),
         "fehler": None,
         "lizenziert": bool(daten.get("lizenziert")),
+        # Version des signierten Stands; None = Katalog ohne Signatur (älterer Hosting-Server).
+        "stand": daten.get("stand"),
         "katalog": len(zentral),
         "neu": len(plan.von(ab.Neu)),
         "aktualisiert": len([a for a in plan.von(ab.Aktualisieren) if a.lokal_id not in mit_konflikt]),

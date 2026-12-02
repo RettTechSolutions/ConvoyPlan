@@ -9,6 +9,7 @@
     import { aenderungText } from '$lib/leitstellen/aenderungen';
     import LeitstellenAbgleich from '$lib/components/LeitstellenAbgleich.svelte';
     import DatenbezugUebersicht from '$lib/components/DatenbezugUebersicht.svelte';
+    import DatenstandVeroeffentlichen from '$lib/components/DatenstandVeroeffentlichen.svelte';
     import PasskeyVerwaltung from '$lib/components/PasskeyVerwaltung.svelte';
     import { auth } from '$lib/stores/auth';
     import { versionStore } from '$lib/stores/version.svelte';
@@ -17,7 +18,7 @@
     import TabLeiste from '$lib/components/TabLeiste.svelte';
     import { klappbar } from '$lib/klappbar/klappbar';
     import { getStreamTicket } from '$lib/api/client';
-    import { adminApi, mfaApi, leistellenApi, datenbezugApi, type DatenbezugUebersicht as DatenbezugDaten, licenseApi, mcpAdminApi, orgPlanAdminApi, type AdminOrgPlanRow, orgModuleAdminApi, kartengebietAdminApi, type AdminKartengebietZeile, type KartengebietAuswahl, type OrgModul, type OrgModule, type OrgModulKatalog, type OrgPlanCatalogEntry, regionApi, type AdminUser, type AdminUserCreate, type AdminOrg, type Leitstelle, type LeistelleDetail, type LeitstellenAbgleichStatus, type LicenseStatus, type SmtpConfig, type SmtpConfigResponse, type ImapConfig, type ImapConfigResponse, type EmailSperre, type AltbestandEintrag, type ApiKey, type ApiKeyCreated, type DemoSettings, type DemoStats, type DemoSessionInfo, type DemoLeadInfo, type DemoIpLock, type DemoIpAllowlistEntry, type RegionStatus, type RegionPhase, type McpStatus, type McpClient, type McpConnection, type McpOrgPolicy, feedbackAdminApi, type FeedbackReport, type FeedbackStats, type FeedbackStatus, type FeedbackSeverity, type FeedbackKind } from '$lib/api';
+    import { adminApi, mfaApi, leistellenApi, datenbezugApi, datenstandApi, type DatenstandUebersicht, type DatenbezugUebersicht as DatenbezugDaten, licenseApi, mcpAdminApi, orgPlanAdminApi, type AdminOrgPlanRow, orgModuleAdminApi, kartengebietAdminApi, type AdminKartengebietZeile, type KartengebietAuswahl, type OrgModul, type OrgModule, type OrgModulKatalog, type OrgPlanCatalogEntry, regionApi, type AdminUser, type AdminUserCreate, type AdminOrg, type Leitstelle, type LeistelleDetail, type LeitstellenAbgleichStatus, type LicenseStatus, type SmtpConfig, type SmtpConfigResponse, type ImapConfig, type ImapConfigResponse, type EmailSperre, type AltbestandEintrag, type ApiKey, type ApiKeyCreated, type DemoSettings, type DemoStats, type DemoSessionInfo, type DemoLeadInfo, type DemoIpLock, type DemoIpAllowlistEntry, type RegionStatus, type RegionPhase, type McpStatus, type McpClient, type McpConnection, type McpOrgPolicy, feedbackAdminApi, type FeedbackReport, type FeedbackStats, type FeedbackStatus, type FeedbackSeverity, type FeedbackKind } from '$lib/api';
     import { brandingStore, applyBranding, normalizeBranding, BRANDING_DEFAULTS } from '$lib/stores/branding';
     import { brandingApi, type BrandingUpdate } from '$lib/api';
     import SuperadminLogin from '$lib/components/SuperadminLogin.svelte';
@@ -1762,9 +1763,11 @@
         try { abgleich = await leistellenApi.abgleich(); } catch { abgleich = null; }
         // Nur auf dem Hosting-Server; selbst gehostet antwortet der Pfad mit 404.
         try { datenbezug = await datenbezugApi.uebersicht(); } catch { datenbezug = null; }
+        try { datenstand = await datenstandApi.uebersicht('leitstellen'); } catch { datenstand = null; }
     }
 
     let datenbezug = $state<DatenbezugDaten | null>(null);
+    let datenstand = $state<DatenstandUebersicht | null>(null);
 
     // Abgleich mit dem zentralen Katalog (nur selbst gehostet aktiv)
     let abgleich = $state<LeitstellenAbgleichStatus | null>(null);
@@ -3464,6 +3467,10 @@
 
         {#if abgleich?.aktiv && $auth.is_superadmin}
             <LeitstellenAbgleich status={abgleich} onaktualisiert={abgleichAktualisiert} />
+        {/if}
+
+        {#if datenstand && $auth.is_superadmin}
+            <DatenstandVeroeffentlichen daten={datenstand} onaktualisiert={(d) => (datenstand = d)} />
         {/if}
 
         {#if datenbezug && $auth.is_superadmin}

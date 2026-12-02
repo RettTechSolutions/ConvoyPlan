@@ -1618,6 +1618,8 @@ export interface LeitstellenAbgleichErgebnis {
     zeit: string;
     fehler: string | null;
     lizenziert?: boolean;
+    /** Version des signierten Stands; null = unsignierter Katalog (älterer Hosting-Server). */
+    stand?: number | null;
     katalog?: number;
     neu?: number;
     aktualisiert?: number;
@@ -1681,6 +1683,31 @@ export const datenbezugApi = {
     sperren: (art: 'lizenz' | 'instanz', wert: string, grund?: string) =>
         api.post<DatenbezugSperre>('/api/admin/datenbezug/sperren', { art, wert, grund: grund || null }),
     entsperren: (id: string) => api.delete(`/api/admin/datenbezug/sperren/${id}`),
+};
+
+/** Veröffentlichte Datenstände (Hosting-Server, backend/app/services/datenstand.py). */
+export interface DatenstandAenderung {
+    anzahl: number;
+    namen: string[];
+}
+
+export interface DatenstandAenderungen {
+    neu: DatenstandAenderung;
+    geaendert: DatenstandAenderung;
+    entfernt: DatenstandAenderung;
+}
+
+export interface DatenstandUebersicht {
+    datensatz: string;
+    verlauf: { version: number; erstellt_at: string; erstellt_von: string | null; anzahl: number; aenderungen: DatenstandAenderungen }[];
+    entwurf: DatenstandAenderungen;
+    signatur: { privat_gesetzt: boolean; oeffentlich_im_code: boolean; passen: boolean };
+}
+
+export const datenstandApi = {
+    /** 404 auf einer selbst gehosteten Instanz. */
+    uebersicht: (datensatz: string) => api.get<DatenstandUebersicht>(`/api/admin/datenstaende/${datensatz}`),
+    veroeffentlichen: (datensatz: string) => api.post<DatenstandUebersicht>(`/api/admin/datenstaende/${datensatz}`, {}),
 };
 
 export interface LeitstelleAenderung {

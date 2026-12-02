@@ -518,7 +518,18 @@ Ausführung in `services/leitstellen_abgleich_lauf.py`, Migration `0080`. Plan:
   nur SHA-256 des Schlüssels, 180 Tage), je Schlüssel und Datensatz `GRENZE_JE_STUNDE`, gezählt in der
   Datenbank (hält über mehrere Backends). Sperren (Lizenz oder Instanz) und Übersicht im Superadmin-Portal
   unter Leitstellen (`/api/admin/datenbezug`, nur `hosting`, `DatenbezugUebersicht.svelte`). Ein weiterer
-  Datensatz geht durch dieselbe `datenbezug.zulassen`. `lizenziert` und die nullbaren Funkfelder bleiben
+  Datensatz geht durch dieselbe `datenbezug.zulassen`.
+- **Veröffentlichte, signierte Stände** (`services/datenstand.py`, Ablage `datenstand_ablage.py`,
+  Tabelle `datenstaende`, Migration `0083`): Hinaus geht nur, was der Superadmin unter Leitstellen →
+  *Datenstand* veröffentlicht hat — über `GET /api/daten/leitstellen/stand` **und** über den alten
+  Katalog (bis zum ersten Veröffentlichen live). Signiert wird **je Auslieferung** über Datensatz,
+  Version, SHA-256 der entpackten Bytes und die Instanzkennung des Empfängers; die Instanz prüft mit
+  ihrer **eigenen** Kennung und dem öffentlichen Schlüssel im Code (`OEFFENTLICHER_SCHLUESSEL_B64`, nie
+  aus der Umgebung) und übernimmt bei einem Fehler **nichts** — kein Ausweichen auf den Katalog. Nur
+  404 (alter Hosting-Server, nichts veröffentlicht) führt zum Katalog. Leer ist die Konstante: dann
+  gilt der Katalog wie vorher. Privater Schlüssel nur auf dem Hosting-Server
+  (`DATENSTAND_SIGNATURSCHLUESSEL`), erzeugt lokal mit `scripts/datenschluessel-erzeugen.py`; wer die
+  Konstante setzt, liefert damit die Prüfung aus. Einreichungen bleiben neben dem Stand, unsigniert. `lizenziert` und die nullbaren Funkfelder bleiben
   im Vertrag, alte Instanzen lesen sie. Plan und nächste Phasen (signierte Stände, weitere Datensätze,
   SaaS-Funktionen bei `selfhost`): `docs/superpowers/plans/2026-12-02-saas-und-onprem-trennen.md`.
 - **Zwei Prüfwerte statt `lokal_geaendert`** (`zentral_hash` = `<gebiet>:<funk>`, `-` = nie
@@ -541,7 +552,9 @@ Ausführung in `services/leitstellen_abgleich_lauf.py`, Migration `0080`. Plan:
 Tests: `tests/test_leitstellen_abgleich.py` (Regeln), `tests/test_leitstellen_abgleich_instanzen.py`
 (beide Seiten durch die App, echte Ed25519-Signaturen, gestellter Hosting-Server),
 `tests/test_datenbezug.py` (Lizenzregel, Protokoll, Grenze, Sperren),
-`frontend/e2e/leitstellen-abgleich.spec.ts`, `frontend/e2e/datenbezug-im-admin.spec.ts`. Anwenderdoku: `wiki/Benutzerhandbuch.md`,
+`tests/test_datenstand.py` (Signatur, Hash, Versionen, Auslieferung),
+`frontend/e2e/leitstellen-abgleich.spec.ts`, `frontend/e2e/datenbezug-im-admin.spec.ts`,
+`frontend/e2e/datenstand-im-admin.spec.ts`. Anwenderdoku: `wiki/Benutzerhandbuch.md`,
 „Zentraler Leitstellen-Katalog".
 
 ### Marschbefehl nach FwDV 100, Anlage 4

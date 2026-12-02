@@ -25,6 +25,7 @@ from app.database import AsyncSessionLocal
 from app.models.leitstelle import Leitstelle
 from app.models.settings import SystemSetting
 from app.models.user import User
+from app.services import datenstand
 from app.services import leitstellen_abgleich_lauf as lauf
 from tests.aktionsseite_fixtures import _token, client, h, reset_db_engine  # noqa: F401
 
@@ -237,6 +238,9 @@ class Zentrale:
         self.lizenziert = False
         self.status = 200
         self.detail: object = "x"
+        # Signierter Stand (services/datenstand.py): privater Schlüssel, sonst 404.
+        self.stand_privat: str | None = None
+        self.stand_version = 1
         self.anfragen: list[httpx.Request] = []
         self.eingang: list[dict] = []
 
@@ -255,6 +259,14 @@ class Zentrale:
             return httpx.Response(self.status, json={"detail": self.detail})
         if lauf.KOPF_LIZENZ not in request.headers:
             return httpx.Response(403, json={"detail": {"grund": "lizenz_fehlt", "meldung": "ohne Lizenz nichts"}})
+        if request.url.path == lauf.STAND_PFAD:
+            if not self.stand_privat:
+                return httpx.Response(404, json={"detail": {"grund": "kein_stand"}})
+            roh = datenstand.kanonisch({"datensatz": "leitstellen", "eintraege": self.leitstellen})
+            antwort = datenstand.ausliefern("leitstellen", self.stand_version, datenstand.packen(roh),
+                                            datenstand.sha256(roh), request.headers[lauf.KOPF_INSTANZ],
+                                            self.stand_privat)
+            return httpx.Response(200, json={**antwort, "einreichungen": self.einreichungen})
         if request.url.path == lauf.KATALOG_PFAD:
             return httpx.Response(200, json={"lizenziert": self.lizenziert, "leitstellen": self.leitstellen,
                                              "einreichungen": self.einreichungen})
@@ -452,3 +464,50 @@ async def test_einreichen_abgelehnt_dann_freigegeben_wird_verknuepft(client, che
     assert hier[str(zid)].id == ls.id
     assert hier[str(zid)].name == "ABGL Eigene (geprüft)"
     assert hier[str(zid)].zentral_einreichung == "erledigt"
+
+
+# ── Signierte Datenstände (Phase 3) ─────────────────────────────────────
+
+
+def _schluesselpaar() -> tuple[str, str]:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    k = Ed25519PrivateKey.generate()
+    return (base64.b64encode(k.private_bytes_raw()).decode(),
+            base64.b64encode(k.public_key().public_bytes_raw()).decode())
+
+
+@pytest.fixture
+def signiert(monkeypatch):
+    """Der Hersteller hat einen Schlüssel; sein öffentlicher steht im Code dieser Instanz."""
+    privat, oeffentlich = _schluesselpaar()
+    monkeypatch.setattr(datenstand, "OEFFENTLICHER_SCHLUESSEL_B64", oeffentlich)
+    return privat
+
+
+async def test_signierter_stand_wird_geprueft_und_uebernommen(client, chef, zentrale, mit_lizenz, signiert):
+    a = zentrale.eintrag(name="ABGL ILS A", x=-50.0)
+    zentrale.stand_privat, zentrale.stand_version = signiert, 7
+    erg = await _abgleich(client, chef)
+    assert erg["fehler"] is None and erg["neu"] == 1 and erg["stand"] == 7
+    assert (await _verknuepft())[a["zentral_id"]].anrufgruppe == "468"
+    # Der Katalog wird gar nicht erst gefragt.
+    assert [r.url.path for r in zentrale.anfragen] == [lauf.STAND_PFAD]
+
+
+async def test_fremd_signierter_stand_wird_abgelehnt_ohne_rueckfall(client, chef, zentrale, mit_lizenz, signiert):
+    zentrale.eintrag(name="ABGL ILS A", x=-50.0)
+    zentrale.stand_privat, _ = _schluesselpaar()
+    erg = await _abgleich(client, chef)
+    assert erg["fehler"].startswith("Datenstand abgelehnt, nichts übernommen: Signatur ungültig")
+    assert await _verknuepft() == {}
+    # Kein stilles Ausweichen auf den unsignierten Katalog.
+    assert [r.url.path for r in zentrale.anfragen] == [lauf.STAND_PFAD]
+
+
+async def test_ohne_stand_beim_hosting_server_gilt_der_katalog(client, chef, zentrale, mit_lizenz, signiert):
+    # Älterer Hosting-Server oder noch nichts veröffentlicht: 404 auf den Stand.
+    zentrale.eintrag(name="ABGL ILS A", x=-50.0)
+    erg = await _abgleich(client, chef)
+    assert erg["fehler"] is None and erg["neu"] == 1 and erg["stand"] is None
+    assert [r.url.path for r in zentrale.anfragen] == [lauf.STAND_PFAD, lauf.KATALOG_PFAD]

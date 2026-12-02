@@ -58,6 +58,9 @@ services:
       QUOTA_TRAFFIC_DEMO_PER_HOUR: ${QUOTA_TRAFFIC_DEMO_PER_HOUR:-100}
       # Plausibilitätsprüfung der Demo-Adresse (DNS) — siehe .env.example.
       EMAIL_PLAUSIBILITY_CHECK: ${EMAIL_PLAUSIBILITY_CHECK:-true}
+      # Nur auf dem Hosting-Server: privater Schlüssel, mit dem Datenstände je
+      # Empfänger signiert werden (backend/app/services/datenstand.py).
+      DATENSTAND_SIGNATURSCHLUESSEL: ${DATENSTAND_SIGNATURSCHLUESSEL:-}
       GRAPHHOPPER_URL: http://graphhopper:8989
       # Frist einer Routenanfrage in Sekunden. Ohne CH rechnet GraphHopper
       # lange Routen über mehrere Länder deutlich länger als die früheren 30 s.
