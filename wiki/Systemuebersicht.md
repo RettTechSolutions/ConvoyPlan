@@ -25,7 +25,8 @@ lesen — siehe
 | **Druck (PSI)** | Wartezeit-Anteil für I/O, CPU und Speicher |
 | **Container** | Zustand und Healthcheck je Container, CPU/RAM je Container |
 | **Datenbank** | Größe, offene Verbindungen, Anzahl Benutzer/Organisationen/Kolonnen |
-| **Portalnutzung** | gleichzeitig aktive Benutzer, eindeutige Benutzer je Tag (getrennt nach Portalnutzern, Demo-Besuchern und Administration), Anmeldungen, Requests, Serverfehler, Antwortzeit |
+| **Portalnutzung** | gleichzeitig aktive Benutzer, eindeutige Benutzer je Tag (getrennt nach Portalnutzern, Demo-Besuchern und Administration), Anmeldungen, Requests, Serverfehler, Antwortzeit, offene Live-Verbindungen (Tracking-WebSockets) |
+| **Knoten** | Name des Servers, der die Stichprobe geschrieben hat (`NODE_ID`, sonst Hostname des Containers) |
 
 ### Portalnutzer, Demo-Besucher, Administration
 
@@ -44,6 +45,24 @@ Arbeit als regulärer Portalnutzer — das Org-Token trägt keine
 Superadmin-Kennung. In Kacheln, Charts, `/api/admin/system/usage` und den
 Monatsberichten meint „Benutzer" bzw. `unique_users` immer nur die erste
 Gruppe; `demo_users`/`admin_users` stehen daneben.
+
+### Live-Verbindungen und Knoten
+
+Die Kachel **Benutzer im Portal** nennt zusätzlich die gerade offenen
+**Live-Verbindungen (Tracking)** — Fahrer-Links, Begleit-Apps und angemeldete
+Tracking-Ansichten, die per WebSocket verbunden sind. Ein eigenes Diagramm zeigt
+ihren Verlauf. Die Zahl gilt je Server, nicht je Organisation.
+
+In der Kachel **Laufzeit & Erfassung** steht der **Knoten**, der geantwortet hat; dieselbe
+Kennung steht in jeder Stichprobe und in `/health`. Auf einem einzelnen Server
+ist sie ohne Belang. Sie ist die Vorbereitung für einen späteren Verbund
+mehrerer Server: Damit sich deren Stichproben auseinanderhalten lassen, bekommt
+jeder Server einen festen Namen über `NODE_ID` — ohne Angabe gilt der Hostname
+des Containers, und der wechselt bei jedem Neuanlegen.
+
+> **Hinweis:** Mehrere Backends hinter einem Load Balancer werden **noch nicht**
+> unterstützt. Live-Tracking, Fahrzeugbelegung, Passkey-Anmeldung und weitere
+> Funktionen halten ihren Zustand im Speicher eines Prozesses.
 
 ### Warum „Druck" und nicht nur „Auslastung"
 
@@ -185,6 +204,7 @@ Alle Werte sind optional; die Standards passen für den Normalbetrieb.
 | `SYSTEM_METRICS_RETENTION_DAYS` | `90` | Aufbewahrung der Stichproben |
 | `SYSTEM_METRICS_DAILY_RETENTION_DAYS` | `1095` | Aufbewahrung der Tageswerte |
 | `SYSTEM_METRICS_DISK_PATHS` | `/,/uploads,/update_status` | überwachte Pfade |
+| `NODE_ID` | *(Hostname)* | Name dieses Servers in Stichproben und `/health` |
 | `DOCKER_METRICS_ENABLED` | `true` | Container-Zustand erfassen |
 | `DOCKER_API_URL` | `http://dockerproxy:2375` | Docker-API (alternativ `unix://…`) |
 | `DOCKER_STATS_ENABLED` | `true` | CPU/RAM je Container mitmessen |
