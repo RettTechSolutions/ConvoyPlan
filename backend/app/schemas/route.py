@@ -34,6 +34,7 @@ class RastplatzVorschlag(BaseModel):
     richtung: str | None = None
     versorgung: list[str] = []
     hinweis: str | None = None
+    quelle: str = "redaktion"  # 'osm': © OpenStreetMap-Mitwirkende, ODbL
 
 
 class DurationHalt(BaseModel):

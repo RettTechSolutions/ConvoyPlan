@@ -10,7 +10,7 @@ Hosting-Server. Gelesen wird sie von der Halte-Empfehlung
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, Float, Integer, String, Text, func
+from sqlalchemy import CheckConstraint, DateTime, Float, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -28,6 +28,8 @@ class Rastplatz(Base):
             "fahrtrichtung_grad IS NULL OR (fahrtrichtung_grad >= 0 AND fahrtrichtung_grad < 360)",
             name="ck_rastplaetze_fahrtrichtung",
         ),
+        CheckConstraint("quelle IN ('redaktion', 'osm')", name="ck_rastplaetze_quelle"),
+        UniqueConstraint("osm_ref", name="uq_rastplaetze_osm_ref"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -43,6 +45,13 @@ class Rastplatz(Base):
     richtung: Mapped[str | None] = mapped_column(String(120), nullable=True)  # Anzeige, z. B. „Richtung München"
     versorgung: Mapped[list] = mapped_column(JSONB, default=list)
     hinweis: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Herkunft (Migration 0085): 'osm' geht mit dem Stand hinaus — Namensnennung nach ODbL.
+    quelle: Mapped[str] = mapped_column(String(12), default="redaktion", server_default="redaktion")
+    # Nur auf dem Hosting-Server: OSM-Objekt ("way/123"), Land des Imports und der Inhalt,
+    # den der letzte Import geschrieben hat (services/rastplatz_osm.py).
+    osm_ref: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    osm_land: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    osm_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     aktualisiert_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

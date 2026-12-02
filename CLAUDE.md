@@ -587,9 +587,23 @@ hinzufügen, die Instanz liest mit `extra="ignore"`). Drei Regeln:
   (`RastplatzVorschlaege.svelte`) legt einen geplanten Halt **ohne** `vorschlag_art` an —
   „Halte neu verteilen" ersetzt ihn nie.
 
+**Import aus OpenStreetMap** (`services/rastplatz_osm.py` rein, `rastplatz_osm_lauf.py` führt aus,
+Migration `0085`, Karte *Aus OpenStreetMap übernehmen*): je Land, erst Vorschau, dann Übernehmen —
+der Server rechnet den Plan dabei neu, der Client schickt nur das Land; beide über den
+Zwischenspeicher von `overpass` (6 h). Nahe Objekte (< `NAH_M`) werden **ein** Eintrag (Rastanlage
+vor Lkw-Parkplatz vor Parkplatz an der Autobahn). `osm_hash` ist der Inhalt, den der Import zuletzt
+schrieb: weicht ein Eintrag ab, ist er **von Hand geändert** und bleibt; neben einem Eintrag der
+Redaktion wird nichts angelegt; entfernt wird nur Unverändertes desselben Landes und nie bei einer
+Antwort unter `MINDESTANTEIL` des Bestands. Fahrtrichtung kennt OSM nicht — von Hand nachtragen.
+`quelle` geht mit dem Stand hinaus (Namensnennung), `osm_ref`/`osm_land`/`osm_hash` nicht.
+**ODbL**: Einträge aus OSM dürfen die Empfänger unter derselben Lizenz weitergeben; der
+Lizenzschutz des Datenstands hält für sie nur als Zugang, nicht als Ausschluss. Gegen ein echtes
+Overpass ist die Abfrage nur im Betrieb geprüft, nicht in der CI.
+
 Tests: `tests/test_rastplaetze.py` (Regel, Pflege, Import, ganz durch mit echter Signatur,
-manipulierter Stand), `frontend/e2e/rastplaetze-in-der-planung.spec.ts`,
-`frontend/e2e/rastplaetze-im-admin.spec.ts`. Anwenderdoku: `wiki/Konvoi-Planung.md` und
+manipulierter Stand), `tests/test_rastplaetze_osm.py` (Abbildung, Zusammenfassen, Abgleich,
+gestelltes Overpass), `frontend/e2e/rastplaetze-in-der-planung.spec.ts`,
+`frontend/e2e/rastplaetze-im-admin.spec.ts`, `frontend/e2e/rastplaetze-osm-import.spec.ts`. Anwenderdoku: `wiki/Konvoi-Planung.md` und
 `wiki/Benutzerhandbuch.md`, „Rastplätze für Großfahrzeuge".
 
 ### Marschbefehl nach FwDV 100, Anlage 4

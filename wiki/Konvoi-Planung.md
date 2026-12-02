@@ -118,7 +118,7 @@ Der empfohlene Punkt ist nur der Zeitpunkt, an dem ein Halt fällig wird — dor
 - **Passt der Verband?** Ist bekannt, wie lang ein Fahrzeug dort sein darf, fällt ein Platz für den längsten Wagen zu kurz weg. Die Zahl der Lkw-Stellplätze steht dabei; reicht sie nicht für die Zahl der Fahrzeuge, ist sie gelb markiert — ob jedes Fahrzeug einen Lkw-Stellplatz braucht, entscheidet ihr.
 - **Hier halten** legt einen Halt am Rastplatz an, mit Dauer und Grund des empfohlenen Halts. Er gilt als eigener Halt: Die Empfehlung rechnet ab ihm neu, und **Halte neu verteilen** fasst ihn nicht an.
 
-Das Verzeichnis pflegt der Hersteller. Selbst gehostete Instanzen bekommen es mit gültiger Lizenz als geprüften, signierten Stand (Admin-Bereich → **Rastplätze**); ohne gibt es die Empfehlung ohne Rastplätze. Die Angaben sind gepflegt, aber nicht amtlich — Stellplätze können belegt sein.
+Das Verzeichnis pflegt der Hersteller, teils aus OpenStreetMap (dann mit Quellenangabe unter der Liste). Selbst gehostete Instanzen bekommen es mit gültiger Lizenz als geprüften, signierten Stand (Admin-Bereich → **Rastplätze**); ohne gibt es die Empfehlung ohne Rastplätze. Die Angaben sind gepflegt, aber nicht amtlich — Stellplätze können belegt sein.
 
 ### Fähren
 

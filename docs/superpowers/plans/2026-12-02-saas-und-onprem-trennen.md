@@ -131,6 +131,14 @@ Entschieden: erst das Gerüst, den ersten neuen Datensatz später.
   bei den Leitstellen **ganz** (`services/rastplatz_abgleich.py`: Spiegel ohne lokale Änderungen,
   nur signiert, kein Katalog-Rückfall). Genutzt in der Halte-Empfehlung
   (`services/rastplatz_empfehlung.py`): nur vor dem fälligen Punkt, im Korridor, in Fahrtrichtung.
+- **Import aus OpenStreetMap** (umgesetzt, `services/rastplatz_osm.py`, Migration `0085`). Wichtig
+  für das Schutzziel dieses Plans: OSM-Daten stehen unter der **ODbL**. Wer eine daraus
+  abgeleitete Datenbank öffentlich nutzt oder weitergibt, muss die Quelle nennen und sie (bzw. das
+  Verfahren zu ihrer Herstellung) unter der ODbL anbieten. Der Lizenzschutz des Datenstands regelt
+  für diese Einträge deshalb nur den **Zugang** zu unserer Auslieferung, nicht, was Empfänger damit
+  tun. Schützbar bleibt die eigene Redaktionsarbeit (`quelle = "redaktion"`) — und auch die nur,
+  solange sie nicht mit OSM-Daten zu einer Datenbank verschmilzt; ob die Trennung über `quelle`
+  dafür genügt, ist eine Rechtsfrage und vor dem ersten veröffentlichten Stand mit OSM-Anteil zu klären.
 
 ## Phase 5 — SaaS-only-Funktionen nach Betriebsart, Zusätze per Lizenz-Feature
 

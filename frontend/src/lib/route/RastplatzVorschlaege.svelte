@@ -49,10 +49,17 @@
             </li>
         {/each}
     </ul>
+    {#if plaetze.some((p) => p.quelle === 'osm')}
+        <p class="quelle" data-testid="rastplaetze-quelle">
+            Teilweise © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap-Mitwirkende</a>, ODbL
+        </p>
+    {/if}
 </div>
 
 <style>
     .rast { margin: .1rem 0 .35rem 1rem; padding: .35rem .5rem; border-left: 2px solid rgba(255,255,255,.18); }
+    .quelle { margin: .25rem 0 0; font-size: .68rem; color: rgba(255,255,255,.5); }
+    .quelle a { color: inherit; }
     .kopf { margin: 0 0 .25rem; font-size: .76rem; color: rgba(255,255,255,.65); }
     ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .3rem; }
     li { display: flex; justify-content: space-between; align-items: center; gap: .4rem; font-size: .78rem; }

@@ -51,9 +51,12 @@ class RastplatzEintrag(RastplatzDaten):
     """Ein Eintrag im Datenstand: mit der Kennung des Hosting-Servers."""
 
     id: uuid.UUID
+    # 'osm': aus OpenStreetMap übernommen — die Instanz nennt die Quelle (ODbL).
+    quelle: Literal["redaktion", "osm"] = "redaktion"
 
 
 class RastplatzResponse(RastplatzEintrag):
     model_config = ConfigDict(from_attributes=True)
 
     aktualisiert_at: datetime | None = None
+    osm_ref: str | None = None

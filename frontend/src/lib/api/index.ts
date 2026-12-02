@@ -59,6 +59,8 @@ export interface RastplatzVorschlag {
 	richtung: string | null;
 	versorgung: RastplatzVersorgung[];
 	hinweis: string | null;
+	/** 'osm': © OpenStreetMap-Mitwirkende, ODbL — die Oberfläche nennt die Quelle. */
+	quelle?: 'redaktion' | 'osm';
 }
 /** Ein fälliger Halt, der in einem geplanten Wegpunkt aufgeht („Tankhalt + TH"). */
 export interface ZusammengelegterHalt {
@@ -1747,7 +1749,24 @@ export interface RastplatzDaten {
     versorgung: RastplatzVersorgung[];
     hinweis: string | null;
 }
-export interface Rastplatz extends RastplatzDaten { id: string; aktualisiert_at: string | null; }
+export interface Rastplatz extends RastplatzDaten {
+    id: string;
+    aktualisiert_at: string | null;
+    quelle: 'redaktion' | 'osm';
+    osm_ref: string | null;
+}
+export interface RastplatzOsmGruppe { anzahl: number; namen: string[]; }
+/** Vorschau bzw. Ergebnis eines OSM-Imports (backend/app/services/rastplatz_osm.py). */
+export interface RastplatzOsmPlan {
+    land: string;
+    neu: RastplatzOsmGruppe;
+    aktualisiert: RastplatzOsmGruppe;
+    unveraendert: number;
+    von_hand: RastplatzOsmGruppe;
+    entfernt: RastplatzOsmGruppe;
+    neben_redaktion: RastplatzOsmGruppe;
+    entfernen_ausgesetzt: boolean;
+}
 export interface RastplatzAbgleich {
     zeit: string;
     fehler: string | null;
@@ -1771,6 +1790,9 @@ export const rastplaetzeApi = {
     loeschen: (id: string) => api.delete<void>(`/api/admin/rastplaetze/${id}`),
     importieren: (geojson: { features: unknown[] }) => api.post<RastplatzImport>('/api/admin/rastplaetze/import', { features: geojson.features }),
     abgleichen: () => api.post<RastplaetzeUebersicht>('/api/admin/rastplaetze/abgleich', {}),
+    osmLaender: () => api.get<{ code: string; name: string }[]>('/api/admin/rastplaetze/osm/laender'),
+    osmVorschau: (land: string) => api.post<RastplatzOsmPlan>('/api/admin/rastplaetze/osm/vorschau', { land }),
+    osmUebernehmen: (land: string) => api.post<RastplatzOsmPlan>('/api/admin/rastplaetze/osm/uebernehmen', { land }),
 };
 
 export interface LeitstelleAenderung {

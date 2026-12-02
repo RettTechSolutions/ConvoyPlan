@@ -47,6 +47,7 @@ class Platz:
     richtung: str | None = None
     versorgung: tuple[str, ...] = field(default_factory=tuple)
     hinweis: str | None = None
+    quelle: str = "redaktion"
 
 
 def peilung(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
@@ -152,7 +153,7 @@ def fuer_halt(
             "km": round(along / 1000, 1), "vor_km": round((bis_m - along) / 1000, 1),
             "abstand_m": round(abstand), "stellplaetze_lkw": p.stellplaetze_lkw,
             "reicht": _reicht(p, fahrzeuge), "richtung": p.richtung,
-            "versorgung": list(p.versorgung), "hinweis": p.hinweis,
+            "versorgung": list(p.versorgung), "hinweis": p.hinweis, "quelle": p.quelle,
         })
     treffer.sort(key=lambda t: (t["reicht"] is False, t["vor_km"], t["abstand_m"]))
     return treffer[:MAX_JE_HALT]

@@ -7,6 +7,7 @@ Instanz sieht ihren Spiegel nur lesend und kann den Abgleich anstoßen
 (`services/rastplatz_abgleich.py`) — eine lokale Änderung überschriebe der
 nächste Stand ohnehin.
 """
+import re
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -21,6 +22,8 @@ from app.models.user import User
 from app.schemas.rastplatz import RastplatzDaten, RastplatzResponse
 from app.services import audit, betriebsart
 from app.services import rastplatz_abgleich as abgleich
+from app.services import rastplatz_osm as osm
+from app.services import rastplatz_osm_lauf as osm_lauf
 from app.services.fuel import haversine_m
 
 router = APIRouter(prefix="/admin/rastplaetze", tags=["admin"])
@@ -153,13 +156,26 @@ def eintrag_aus_feature(f: dict) -> RastplatzDaten:
     )
 
 
+_OSM_ID = re.compile(r"^(node|way|relation)/\d+$")
+
+
+def osm_kennung(f: dict) -> str | None:
+    p = f.get("properties") or {}
+    for wert in (p.get("@id"), p.get("id"), f.get("id")):
+        if isinstance(wert, str) and _OSM_ID.match(wert):
+            return wert
+    return None
+
+
 @router.post("/import", response_model=ImportErgebnis)
 async def importieren(data: ImportAnfrage, request: Request,
                       db: AsyncSession = Depends(get_db), current: User = Depends(require_superadmin)):
     """Punkte anlegen; was näher als `DUPLIKAT_M` an einem vorhandenen liegt, wird
     ausgelassen. Ein Import ist damit wiederholbar und überschreibt nichts."""
     _nur_pflege()
-    vorhanden = [(r.lat, r.lon) for r in (await db.execute(select(Rastplatz))).scalars().all()]
+    zeilen = (await db.execute(select(Rastplatz))).scalars().all()
+    vorhanden = [(r.lat, r.lon) for r in zeilen]
+    refs = {r.osm_ref for r in zeilen if r.osm_ref}
     angelegt, doppelt, ungueltig = 0, [], []
     for i, f in enumerate(data.features):
         try:
@@ -168,10 +184,17 @@ async def importieren(data: ImportAnfrage, request: Request,
             name = ((f.get("properties") or {}).get("name") if isinstance(f, dict) else None) or f"#{i + 1}"
             ungueltig.append(str(name)[:80])
             continue
-        if any(haversine_m(e.lon, e.lat, lon, lat) < DUPLIKAT_M for lat, lon in vorhanden):
+        ref = osm_kennung(f)
+        if ref in refs or any(haversine_m(e.lon, e.lat, lon, lat) < DUPLIKAT_M for lat, lon in vorhanden):
             doppelt.append(e.name)
             continue
-        db.add(Rastplatz(**e.model_dump()))
+        r = Rastplatz(**e.model_dump())
+        if ref:
+            # Aus einem OSM-Export (Overpass Turbo: `@id`): Quelle nennen (ODbL). Ohne Land
+            # entfernt ihn ein späterer Import nie, aktualisiert ihn aber über die Kennung.
+            r.quelle, r.osm_ref, r.osm_hash = "osm", ref, osm.inhalt_hash(e)
+            refs.add(ref)
+        db.add(r)
         vorhanden.append((e.lat, e.lon))
         angelegt += 1
     if angelegt:
@@ -190,3 +213,55 @@ async def abgleich_starten(db: AsyncSession = Depends(get_db), _: User = Depends
         raise HTTPException(status_code=409, detail="Kein Abgleich: kein zentraler Server eingestellt oder dies ist er selbst")
     await abgleich.abgleichen(db)
     return await _uebersicht(db)
+
+
+# ── Import aus OpenStreetMap (Hosting-Server) ────────────────────────────
+
+
+class OsmAnfrage(BaseModel):
+    land: str = Field(pattern=r"^[A-Z]{2}$")
+
+
+class Land(BaseModel):
+    code: str
+    name: str
+
+
+@router.get("/osm/laender", response_model=list[Land])
+async def osm_laender(_: User = Depends(require_superadmin)):
+    return [Land(code=c, name=n) for c, n in osm.LAENDER.items()]
+
+
+def _land(data: OsmAnfrage) -> str:
+    if data.land not in osm.LAENDER:
+        raise HTTPException(status_code=422, detail=f"Land {data.land} wird nicht unterstützt")
+    return data.land
+
+
+@router.post("/osm/vorschau")
+async def osm_vorschau(data: OsmAnfrage, db: AsyncSession = Depends(get_db),
+                       _: User = Depends(require_superadmin)) -> dict:
+    """Was ein Import jetzt ändern würde — ohne etwas zu schreiben."""
+    _nur_pflege()
+    try:
+        return await osm_lauf.vorschau(db, _land(data))
+    except osm_lauf.ImportFehler as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.post("/osm/uebernehmen")
+async def osm_uebernehmen(data: OsmAnfrage, request: Request,
+                          db: AsyncSession = Depends(get_db), current: User = Depends(require_superadmin)) -> dict:
+    """Den Import ausführen. Der Server rechnet den Plan selbst neu; der Client entscheidet nichts."""
+    _nur_pflege()
+    land = _land(data)
+    try:
+        ergebnis = await osm_lauf.uebernehmen(db, land)
+    except osm_lauf.ImportFehler as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    await _protokoll(db, request, current, "osm_import", None, {
+        "land": land, "neu": ergebnis["neu"]["anzahl"], "aktualisiert": ergebnis["aktualisiert"]["anzahl"],
+        "entfernt": ergebnis["entfernt"]["anzahl"],
+    })
+    await db.commit()
+    return ergebnis

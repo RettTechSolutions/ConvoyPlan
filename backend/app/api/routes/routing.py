@@ -171,7 +171,7 @@ async def _rastplaetze_anhaengen(db: AsyncSession, convoy: Convoy, analyse: dict
                 id=str(r.id), name=r.name, lat=r.lat, lon=r.lon, art=r.art,
                 stellplaetze_lkw=r.stellplaetze_lkw, max_laenge_m=r.max_laenge_m,
                 fahrtrichtung_grad=r.fahrtrichtung_grad, richtung=r.richtung,
-                versorgung=tuple(r.versorgung or ()), hinweis=r.hinweis,
+                versorgung=tuple(r.versorgung or ()), hinweis=r.hinweis, quelle=r.quelle,
             )
             for r in zeilen
         ]

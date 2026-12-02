@@ -47,6 +47,8 @@ test('Rastplätze unter dem Halt, „Hier halten" legt einen eigenen Halt am Ras
 	await expect(box).toContainText('Tanken');
 	await expect(box.getByTestId('rastplatz-plaetze')).toContainText('3 Lkw-Stellplätze – 3 Fahrzeuge im Verband');
 	await expect(box.getByTestId('rastplatz-plaetze')).toHaveClass(/knapp/);
+	// Kein Eintrag aus OSM: keine Quellenangabe.
+	await expect(box.getByTestId('rastplaetze-quelle')).toHaveCount(0);
 
 	await box.getByRole('button', { name: 'Hier halten' }).click();
 	const pfad = `/api/convoys/${CONVOY}/waypoints`;
@@ -64,4 +66,13 @@ test('ohne Rastplätze bleibt der Halt wie bisher', async ({ page }) => {
 	await tab(page, 'Route').click();
 	await expect(page.getByRole('button', { name: '+ Halt' })).toBeVisible();
 	await expect(page.getByTestId('rastplaetze')).toHaveCount(0);
+});
+
+test('Rastplätze aus OpenStreetMap nennen die Quelle', async ({ page }) => {
+	await planung(page, {
+		[`GET /api/convoys/${CONVOY}/route`]: route([{ ...HALT, rastplaetze: [{ ...RASTPLATZ, quelle: 'osm' }] }]),
+	});
+	await tab(page, 'Route').click();
+	await expect(page.getByTestId('rastplaetze-quelle')).toContainText('OpenStreetMap-Mitwirkende');
+	await expect(page.getByTestId('rastplaetze-quelle').getByRole('link')).toHaveAttribute('href', 'https://www.openstreetmap.org/copyright');
 });
