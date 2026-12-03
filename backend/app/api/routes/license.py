@@ -1,7 +1,10 @@
 from datetime import datetime, timezone
 
+import json
+
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_superadmin
@@ -10,9 +13,19 @@ from app.database import get_db
 from app.middleware.license_guard import reset_license_cache
 from app.models.user import User
 from app.services import audit
-from app.services import lizenz_ablauf, org_kontingent
-from app.services.instance import aktuelle_lizenz, get_or_create_instance_id, save_license_key
-from app.services.license import validate_license
+from app.services import (
+    lizenz_ablauf,
+    lizenz_aktivierung,
+    lizenz_aktivierung_lauf,
+    lizenz_meldung_lauf,
+    org_kontingent,
+)
+from app.services.instance import (
+    aktuelle_lizenz,
+    get_or_create_instance_id,
+    lizenz_pruefen,
+    save_license_key,
+)
 
 router = APIRouter(prefix="/license", tags=["license"])
 
@@ -67,6 +80,13 @@ async def _status_antwort(db: AsyncSession, info, instance_id: str, key_source: 
         # Was fürs Anlegen gerade gilt (Vertragsende und Demo eingerechnet).
         "orgs_limit": orgs_grenze,
         "orgs_count": orgs_vorhanden,
+        # Lizenz v3 (Lizenzserver). Bei v1/v2 leer.
+        "license_version": info.version,
+        "kunde": info.kunde or None,
+        "module": info.module,
+        # Ausdrücklich widerrufen vom Lizenzserver (E8) — nicht abgelaufen,
+        # nicht falsch: Das Portal sagt das so.
+        "revoked": info.error == "License revoked",
     }
 
 
@@ -88,7 +108,7 @@ async def activate_license(
 ):
     """Validate and store a license key. Resets the middleware cache."""
     instance_id = await get_or_create_instance_id(db)
-    info = validate_license(data.license_key.strip(), instance_id)
+    info = await lizenz_pruefen(db, data.license_key.strip())
 
     if not info.valid:
         raise HTTPException(status_code=422, detail=info.error)
@@ -123,3 +143,172 @@ async def license_mode(db: AsyncSession = Depends(get_db)):
     """
     info = await aktuelle_lizenz(db)
     return {"demo_mode": not info.valid}
+
+
+# ── Meldung an den Lizenzserver ──────────────────────────────────────────
+
+
+async def _meldung_antwort(db: AsyncSession) -> dict:
+    z = await lizenz_meldung_lauf.zustand(db)
+    lizenziert = (await aktuelle_lizenz(db)).valid
+    return {
+        "aktiv": await lizenz_meldung_lauf.aktiv(db),
+        "lizenzserver": lizenz_meldung_lauf.basis(),
+        # Ohne Lizenz darf die Instanz schweigen (LIZENZ_MELDUNG=false, E9);
+        # mit Lizenz gehört die Meldung zum Vertrag.
+        "abschaltbar": not lizenziert,
+        "abgeschaltet": not settings.lizenz_meldung,
+        "seq": z.get("seq", 0),
+        "letzter_versuch": z.get("letzter_versuch"),
+        "letzter_erfolg": z.get("letzter_erfolg"),
+        "letzter_fehler": z.get("letzter_fehler") or None,
+        "naechste": z.get("naechste"),
+        "geprueft": z.get("geprueft"),
+        "hinweise": z.get("hinweise") or [],
+        "lizenz_neu_umgebung": bool(z.get("lizenz_neu_umgebung")),
+        "letzte_meldedatei": z.get("letzte_meldedatei"),
+        # Genau das, was zuletzt hinausging — und was als Nächstes ginge.
+        "letzte_nutzlast": z.get("letzte_nutzlast"),
+        "vorschau": await lizenz_meldung_lauf.vorschau(db),
+    }
+
+
+@router.get("/meldung")
+async def meldung_status(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_superadmin),
+):
+    """Stand der Meldung an den Lizenzserver, samt zuletzt gesendeter Nutzlast."""
+    return await _meldung_antwort(db)
+
+
+@router.post("/meldung/jetzt")
+async def meldung_jetzt(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_superadmin),
+):
+    """Sofort melden statt auf den nächsten Durchgang zu warten."""
+    if not await lizenz_meldung_lauf.aktiv(db):
+        raise HTTPException(status_code=409, detail="Die Meldung an den Lizenzserver ist abgeschaltet.")
+    ergebnis = await lizenz_meldung_lauf.melden_gesperrt()
+    if ergebnis is None:
+        raise HTTPException(status_code=409, detail="Es wird gerade gemeldet. Bitte gleich noch einmal.")
+    await db.rollback()
+    return {"ok": ergebnis.ok, "fehler": ergebnis.fehler or None, **await _meldung_antwort(db)}
+
+
+@router.get("/meldedatei")
+async def meldedatei(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_superadmin),
+):
+    """Die Meldung als signierte Datei — für Instanzen ohne Verbindung nach außen.
+
+    Geht per Mail oder Stick an den Hersteller und wird dort eingespielt, als
+    wäre sie online gekommen. Funktioniert auch ohne ``LIZENZSERVER_URL``.
+    """
+    datei = await lizenz_meldung_lauf.meldedatei(db)
+    name = f"convoyplan-meldung-{datei['zeit'][:10]}.json"
+    return Response(
+        content=json.dumps(datei, ensure_ascii=False, indent=2),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+# ── Aktivieren beim Lizenzserver ─────────────────────────────────────────
+
+
+class AktivierenOnline(BaseModel):
+    code: str = Field(max_length=64)
+    betreiber: str = Field(default="", max_length=lizenz_aktivierung.BETREIBER_MAX)
+
+
+class AktivierungsdateiAnfrage(BaseModel):
+    code: str = Field(default="", max_length=64)
+    betreiber: str = Field(default="", max_length=lizenz_aktivierung.BETREIBER_MAX)
+
+
+async def _aktivierung_antwort(db: AsyncSession, stand: dict) -> dict:
+    return {
+        "lizenzserver": lizenz_aktivierung_lauf.basis(),
+        "anfrage": bool(stand.get("anfrage")),
+        "zustand": stand.get("zustand"),
+        "code_ende": stand.get("code_ende"),
+        "angefragt": stand.get("angefragt"),
+        "ausgestellt": stand.get("ausgestellt"),
+        "letzte_abfrage": stand.get("letzte_abfrage"),
+        "letzter_fehler": stand.get("letzter_fehler"),
+        "offen": lizenz_aktivierung_lauf.offen(stand),
+        # LICENSE_KEY aus der Umgebung schlägt die gespeicherte Lizenz.
+        "umgebung": bool(stand.get("umgebung")),
+        "betreiber_vorschlag": await lizenz_aktivierung_lauf.betreiber_vorschlag(db),
+    }
+
+
+@router.get("/aktivierung")
+async def aktivierung_status(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_superadmin),
+):
+    """Stand der Aktivierung. Ist eine Anfrage offen, wird dabei nachgefragt."""
+    return await _aktivierung_antwort(db, await lizenz_aktivierung_lauf.abholen(db))
+
+
+@router.post("/aktivierung")
+async def aktivieren_online(
+    data: AktivierenOnline,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(require_superadmin),
+):
+    """Aktivierungscode beim Lizenzserver einlösen. Die Lizenz kommt danach von
+    selbst (im Takt der Verwaltung dort, meist binnen einer Minute)."""
+    try:
+        stand = await lizenz_aktivierung_lauf.aktivieren(db, data.code, data.betreiber)
+    except lizenz_aktivierung.AktivierungFehler as e:
+        raise HTTPException(status_code=e.status, detail=e.text) from e
+    await audit.record(
+        db, audit.LICENSE_ACTIVATION_REQUESTED, request=request, actor_id=current.id,
+        actor_email=current.email, detail={"code_ende": stand.get("code_ende"), "zustand": stand.get("zustand")},
+    )
+    if stand.get("zustand") == lizenz_aktivierung.AKTIVIERT:
+        info = await aktuelle_lizenz(db)
+        await audit.record(
+            db, audit.LICENSE_ACTIVATED, request=request, actor_id=current.id,
+            actor_email=current.email, detail={"license_id": info.license_id, "customer": info.customer},
+        )
+    return await _aktivierung_antwort(db, stand)
+
+
+@router.delete("/aktivierung")
+async def aktivierung_verwerfen(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_superadmin),
+):
+    """Die Anzeige der letzten Aktivierung leeren. Beim Server ändert das nichts."""
+    await lizenz_aktivierung_lauf.verwerfen(db)
+    return await _aktivierung_antwort(db, {})
+
+
+@router.post("/aktivierungsdatei")
+async def aktivierungsdatei(
+    data: AktivierungsdateiAnfrage,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_superadmin),
+):
+    """Die Anfrage als signierte Datei — für Instanzen ohne Verbindung nach außen.
+
+    POST statt GET, weil der Code nicht in Adresse und Zugriffsprotokoll gehört.
+    Die Lizenz kommt als Datei zurück und wird wie jeder Schlüssel eingespielt.
+    """
+    try:
+        inhalt = await lizenz_aktivierung_lauf.datei(db, data.code, data.betreiber)
+    except lizenz_aktivierung.AktivierungFehler as e:
+        raise HTTPException(status_code=e.status, detail=e.text) from e
+    name = f"convoyplan-aktivierung-{inhalt['zeit'][:10]}.json"
+    return Response(
+        content=json.dumps(inhalt, ensure_ascii=False, indent=2),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )

@@ -99,10 +99,26 @@ class Settings(BaseSettings):
     # Organisationen trägt. Entscheidet über Standards, nicht über Funktionen.
     # Unbekannte Werte gelten als "selfhost".
     instance_mode: str = "selfhost"
+    # Was der Installer abgefragt hat, als Vorschlag für den Setup-Assistenten
+    # (GET /api/setup/status). Ohne sie tippte man die Domain zweimal, und wer im
+    # Installer die interne CA gewählt hatte, bekam im Assistenten Let's Encrypt
+    # vorausgewählt — auf einem Server ohne Erreichbarkeit aus dem Internet heißt
+    # das: kein Zertifikat.
+    setup_domain: str = ""
+    setup_acme_email: str = ""
+    setup_tls_mode: str = ""
     # Der zentrale Server des Herstellers. Selbst gehostete Instanzen leiten
     # Meldungen aus der Anwendung dorthin weiter (services/feedback_weiterleitung.py).
     # Leer = keine Weiterleitung (Instanz ohne Verbindung nach außen).
     central_url: str = "https://web.convoyplan.de"
+    # Lizenzserver des Herstellers (services/lizenz_meldung_lauf.py): Die Instanz
+    # meldet dort, wenn sie online ist, Fassung, Lizenz und Zahlen je
+    # Organisation — keine Personen, keine Positionen. Offline läuft sie
+    # unverändert weiter. Leer = nie melden.
+    lizenzserver_url: str = "https://lizenz.convoyplan.de"
+    # Meldung ohne gültige Lizenz abschalten (E9 im Lizenzserver-Plan). Mit
+    # Lizenz gehört die Meldung zum Vertrag und gilt trotzdem.
+    lizenz_meldung: bool = True
     # Firmware-Ablage für Tracker (services/firmware_angebot.py): ein statisches
     # HTTPS-Verzeichnis je Kanal mit manifest.json. Leer = keine Updates anbieten.
     tracker_firmware_url: str = "https://firmware.convoyplan.de"

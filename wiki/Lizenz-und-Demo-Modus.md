@@ -186,24 +186,72 @@ Hostbits werden beim Speichern verworfen: Aus `203.0.113.7/24` wird `203.0.113.0
 
 ## Lizenz beantragen und aktivieren
 
-1. **Instanz-UUID abrufen** — im Admin-Bereich unter **System** oder per API:
+Lizenzen kommen vom Lizenzserver des Herstellers. Gebunden sind sie an die Instanz-UUID
+**und** an den Instanzschlüssel, der beim ersten Start entsteht — eine Lizenz lässt sich
+deshalb nicht auf eine andere Installation kopieren.
 
-   ```http
-   GET /api/license/instance-id
-   ```
+### Mit Aktivierungscode (online)
 
-   Die UUID wird während der Installation erzeugt und identifiziert die Instanz.
+1. Der Hersteller schickt einen **Aktivierungscode**: 16 Zeichen in vier Gruppen,
+   z. B. `ABCD-EFGH-JKMN-PQRS`. Er ist einmal einlösbar und 30 Tage gültig. Die Zeichen 0, 1,
+   I, L und O kommen nicht vor.
+2. Admin-Bereich → **System** → **Mit Aktivierungscode aktivieren**: Code eingeben, Betreiber
+   prüfen (vorgeschlagen ist der Name der ersten Organisation) und **Aktivieren**.
+3. Die Lizenz kommt von selbst, meist binnen einer Minute. Die Seite muss dafür nicht offen
+   bleiben; die Instanz fragt im Hintergrund jede Minute nach, höchstens eine Woche lang.
 
-2. **Lizenzschlüssel anfordern** — mit der UUID beim Anbieter (ConvoyPlan-Lizenzmanager) einen Schlüssel erstellen lassen.
+Mitgesendet werden Instanz-UUID, der öffentliche Instanzschlüssel, die Fassung und der
+Betreiber, signiert mit dem Instanzschlüssel. Gespeichert wird vom Code nur das letzte
+Viertel; eingelöst ist eingelöst.
 
-3. **Aktivieren** — Schlüssel im Admin-Bereich **System** eintragen oder per API:
+Per API:
 
-   ```http
-   POST /api/license/activate
-   { "license_key": "<lizenzschlüssel>" }
-   ```
+```http
+POST /api/license/aktivierung
+{ "code": "ABCD-EFGH-JKMN-PQRS", "betreiber": "FF Musterstadt" }
 
-   Der Schlüssel wird validiert, gespeichert und der Lizenz-Cache ohne Neustart zurückgesetzt.
+GET /api/license/aktivierung      # Stand; fragt nach, solange die Anfrage offen ist
+```
+
+| Meldung | Bedeutung |
+|---|---|
+| „kennt diesen Code nicht, oder er ist abgelaufen oder zurückgezogen“ | Der Server unterscheidet das absichtlich nicht. Code prüfen, sonst beim Hersteller nachfragen. |
+| „schon von einer anderen Instanz eingelöst“ | Codes gelten für genau eine Instanz. |
+| „Die ausgestellte Lizenz gilt hier nicht“ | Die Lizenz kam an, passt aber nicht zu dieser Instanz (z. B. Instanzschlüssel neu erzeugt, weil `JWT_SECRET`/`MFA_ENCRYPTION_KEY` gewechselt wurde). Sie wird nicht gespeichert. |
+
+### Ohne Internet (Aktivierungsdatei)
+
+1. **Aktivierungsdatei herunterladen** — mit Code, wenn einer vorliegt, sonst ohne.
+2. Datei per Mail oder Stick an den Hersteller schicken. Sie ist signiert; ändern lässt sie
+   sich nicht unbemerkt.
+3. Die Lizenz kommt als Textdatei zurück: unter **Lizenzschlüssel** mit **Datei…** laden und
+   **Aktivieren**.
+
+```http
+POST /api/license/aktivierungsdatei
+{ "code": "ABCD-EFGH-JKMN-PQRS", "betreiber": "FF Musterstadt" }   # beides freiwillig
+```
+
+### Schlüssel direkt eintragen
+
+Ältere Schlüssel aus dem Lizenzmanager (`eyJ…`) und Lizenzdateien (`CPL3.…`) gehen weiterhin
+über das Feld **Lizenzschlüssel** oder per API:
+
+```http
+POST /api/license/activate
+{ "license_key": "<lizenzschlüssel>" }
+```
+
+Der Schlüssel wird geprüft, gespeichert und der Lizenz-Cache ohne Neustart zurückgesetzt.
+
+### Verlängern
+
+Läuft eine Lizenz aus, signiert der Lizenzserver die Verlängerung 60 Tage vorher. Eine Instanz,
+die sich meldet, bekommt sie mit der nächsten Meldung und spielt sie selbst ein. Ohne Netz:
+**Meldedatei herunterladen** und schicken; die Verlängerung kommt als Datei zurück.
+
+> Lizenzen v3 gelten erst, wenn die Wurzelschlüssel des Herstellers in dieser Fassung
+> eingetragen sind. Bis dahin läuft die Aktivierung durch, endet aber mit „gilt hier nicht“.
 
 ---
 
@@ -250,6 +298,67 @@ Der Lizenzschlüssel kann auf zwei Wegen gesetzt werden:
 | Admin-UI | Admin → System → Lizenz | in der Datenbank |
 
 `GET /api/license/status` liefert `demo_mode`, den aktuellen Status und `key_source` (woher der aktive Schlüssel stammt).
+
+---
+
+## Meldung an den Hersteller
+
+Ist die Instanz online, meldet sie sich beim Lizenzserver des Herstellers
+(`https://lizenz.convoyplan.de`) — kurz nach jedem Start und danach etwa einmal
+am Tag. So weiß der Hersteller, welche Fassungen im Einsatz sind und welche
+Lizenz wo läuft. **Offline ist der Normalfall, kein Fehler:** Ohne Verbindung
+läuft die Instanz unverändert weiter, nichts wird gesperrt, weil eine Meldung
+ausbleibt.
+
+**Was gemeldet wird** (und nichts sonst):
+
+| Feld | Inhalt |
+|---|---|
+| Instanz | Instanz-UUID und öffentlicher Instanzschlüssel |
+| Lizenz | SHA-256 des Schlüssels und seine ID — nie der Schlüssel selbst |
+| Fassung | Version, Update-Kanal, Commit |
+| Betrieb | Betriebsart, Demo-Modus ja/nein, Regionspfad der Karte |
+| Je Organisation | Name, Zahl der Fahrzeuge, Planer, Mitglieder, aktiven Tracker, Konvois der letzten 30 Tage, freigegebene Module |
+| Summen | dieselben Zahlen über alle Organisationen, dazu die Zahl der Demo-Organisationen |
+
+**Nicht** gemeldet werden Personen (Namen, Mail-Adressen), Positionen, Konvoi-,
+Fahrzeug- und Ortsnamen. Demo-Organisationen erscheinen nur als Zahl, nicht mit
+Namen. Was zuletzt wirklich hinausging, zeigt **Admin** → **System** →
+**Lizenz** → **Was gemeldet wird**, Feld für Feld.
+
+Jede Meldung ist mit dem Schlüssel der Instanz signiert (erzeugt beim ersten
+Start, verschlüsselt in der Datenbank abgelegt). Die Antwort des Lizenzservers
+ist ebenfalls signiert; die Instanz prüft sie gegen die im Code eingebauten
+Wurzelschlüssel des Herstellers, bevor sie etwas bewirkt:
+
+- **Hinweise** des Herstellers (etwa „diese Fassung hat eine Sicherheitslücke")
+  erscheinen unter **Admin** → **System** → **Lizenz**.
+- **Widerruf:** Eine Lizenz, die der Hersteller ausdrücklich für diese Instanz
+  widerrufen hat, gilt nicht mehr — die Instanz fällt in den Demo-Modus, und das
+  Portal sagt „widerrufen", nicht „ungültig". Hebt der Hersteller den Widerruf
+  auf, gilt sie mit der nächsten Meldung wieder. Ein neuer Schlüssel gilt sofort.
+- **Gesperrte Aussteller:** Schlüssel, die der Hersteller nicht mehr anerkennt,
+  merkt sich die Instanz dauerhaft.
+- **Neue Lizenz:** Eine Verlängerung kann mit der Antwort kommen und gilt sofort.
+  Steht der Schlüssel in `LICENSE_KEY`, bleibt die neue gespeichert, bis die
+  Umgebung nachgezogen ist — das Portal sagt es.
+
+**Ohne Verbindung nach außen** lässt sich die Meldung als Datei schicken:
+**Meldedatei herunterladen** unter **Admin** → **System** → **Lizenz**, per
+Mail oder Stick an den Hersteller. Sie ist signiert wie die Meldung online.
+
+**Abschalten:** `LIZENZSERVER_URL=` (leer) meldet nie. Ohne gültige Lizenz
+schaltet auch `LIZENZ_MELDUNG=false` die Meldung ab; mit Lizenz gehört sie zum
+Vertrag und läuft weiter.
+
+| Variable | Standard | Wirkung |
+|---|---|---|
+| `LIZENZSERVER_URL` | `https://lizenz.convoyplan.de` | Gegenstelle; leer = nie melden |
+| `LIZENZ_MELDUNG` | `true` | `false` = ohne Lizenz nicht melden |
+
+API (nur Superadmins): `GET /api/license/meldung` (Stand, zuletzt gesendete
+Nutzlast, Vorschau der nächsten), `POST /api/license/meldung/jetzt`,
+`GET /api/license/meldedatei`.
 
 ---
 

@@ -8,11 +8,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database import get_db
 from app.models.organization import Organization, UserOrganization
 from app.models.settings import SystemSetting
 from app.models.user import User
-from app.schemas.setup import SetupRequest, SetupStatusResponse
+from app.schemas.setup import SetupRequest, SetupStatusResponse, SetupVorgabe
 from app.services import org_kontingent
 from app.services.caddy_config import CERTS_DIR, generate_caddyfile, reload_caddy
 from app.services.password import assert_password_not_breached, validate_password
@@ -26,9 +27,33 @@ async def _superadmin_exists(db: AsyncSession) -> bool:
     return result.scalar_one_or_none() is not None
 
 
+_DOMAIN = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def installer_vorgabe() -> SetupVorgabe:
+    """Was der Installer abgefragt hat (Umgebung), bereinigt.
+
+    `localhost` ist der Standard der Compose-Datei, kein Wert des Installers.
+    Der TLS-Modus wird nur übernommen, wenn er einer ist, den der Assistent
+    kennt; leer heißt Let's Encrypt, sobald eine echte Domain da ist.
+    """
+    domain = settings.setup_domain.strip()
+    if domain == "localhost" or not _DOMAIN.match(domain):
+        domain = ""
+    tls = settings.setup_tls_mode.strip().lower()
+    if tls != "internal":
+        tls = "letsencrypt" if domain else ""
+    email = settings.setup_acme_email.strip()
+    if email == "admin@example.com" or "@" not in email:
+        email = ""
+    return SetupVorgabe(domain=domain, acme_email=email, tls_mode=tls)
+
+
 @router.get("/status", response_model=SetupStatusResponse)
 async def setup_status(db: AsyncSession = Depends(get_db)):
-    return SetupStatusResponse(setup_required=not await _superadmin_exists(db))
+    if await _superadmin_exists(db):
+        return SetupStatusResponse(setup_required=False)
+    return SetupStatusResponse(setup_required=True, vorgabe=installer_vorgabe())
 
 
 @router.post("", status_code=201)

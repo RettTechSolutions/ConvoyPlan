@@ -101,12 +101,9 @@ def newest_release_on_line(releases: list[dict], line: str) -> str | None:
 
 async def current_license(db: AsyncSession):
     """Die Lizenz dieser Installation — Env-Schlüssel vor gespeichertem."""
-    from app.services.instance import get_or_create_instance_id, get_saved_license_key
-    from app.services.license import validate_license
+    from app.services.instance import aktuelle_lizenz
 
-    license_key = settings.license_key or await get_saved_license_key(db)
-    instance_id = await get_or_create_instance_id(db)
-    return validate_license(license_key, instance_id)
+    return await aktuelle_lizenz(db)
 
 
 # ── Update mode (auto / notify) ───────────────────────────────────────────────

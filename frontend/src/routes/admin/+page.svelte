@@ -29,6 +29,8 @@
     import { reiterMerken } from '$lib/reiter-merken.svelte';
     import EmailHinweis from '$lib/email-pruefung/EmailHinweis.svelte';
     import { emailBefund, istFeldpruefung, UNVOLLSTAENDIG, type EmailBefund } from '$lib/email-pruefung/befund';
+    import LizenzMeldung from '$lib/lizenz/LizenzMeldung.svelte';
+    import LizenzAktivierung from '$lib/lizenz/LizenzAktivierung.svelte';
 
     // ── Auth gate ──────────────────────────────────────────────────────────────
     // /admin is self-gated: when not logged in as a superadmin we render the
@@ -860,6 +862,20 @@
         } finally {
             licenseLoading = false;
         }
+    }
+
+    /** Lizenzdatei (Antwort auf eine Aktivierungsdatei) ins Feld laden — aktiviert wird erst per Knopf. */
+    async function lizenzDateiLaden(e: Event) {
+        const feld = e.currentTarget as HTMLInputElement;
+        const datei = feld.files?.[0];
+        feld.value = '';
+        if (!datei) return;
+        if (datei.size > 64 * 1024) {
+            licenseError = 'Diese Datei ist zu groß für eine Lizenz.';
+            return;
+        }
+        licenseKeyInput = (await datei.text()).trim();
+        showLicenseKey = false;
     }
 
     async function activateLicense() {
@@ -4290,6 +4306,8 @@
                         >
                             {licenseRemoving ? '…' : 'Lizenz entfernen'}
                         </button>
+                    {:else if licenseStatus.revoked}
+                        <span class="badge badge-warn" data-testid="lizenz-widerrufen">Demo-Modus — Lizenz vom Hersteller widerrufen</span>
                     {:else}
                         <span class="badge badge-warn">Demo-Modus — keine gültige Lizenz</span>
                     {/if}
@@ -4367,6 +4385,10 @@
                     </div>
                 </div>
 
+                <LizenzAktivierung onLizenzGeaendert={() => { loadLicenseStatus(); window.dispatchEvent(new Event(LIZENZ_GEAENDERT)); }} />
+
+                <LizenzMeldung onLizenzGeaendert={() => { loadLicenseStatus(); window.dispatchEvent(new Event(LIZENZ_GEAENDERT)); }} />
+
                 <!-- Lizenzschlüssel eingeben -->
                 <div class="license-input-section">
                     <label class="license-input-label">
@@ -4376,13 +4398,24 @@
                         <input
                             type={showLicenseKey ? 'text' : 'password'}
                             class="license-input"
-                            placeholder="eyJ…"
+                            placeholder="CPL3… oder eyJ…"
+                            data-testid="lizenz-schluessel"
                             bind:value={licenseKeyInput}
                             onkeydown={(e) => { if (e.key === 'Enter') activateLicense(); }}
                         />
                         <button class="btn-small" onclick={() => showLicenseKey = !showLicenseKey} title="Anzeigen/Verstecken">
                             {showLicenseKey ? '🙈' : '👁'}
                         </button>
+                        <label class="btn-small" title="Lizenzdatei vom Hersteller laden">
+                            Datei…
+                            <input
+                                type="file"
+                                accept=".txt,.lic,.key,text/plain"
+                                hidden
+                                data-testid="lizenz-datei"
+                                onchange={lizenzDateiLaden}
+                            />
+                        </label>
                         <button
                             class="btn-primary"
                             onclick={activateLicense}
@@ -4393,7 +4426,7 @@
                     </div>
                     {#if !licenseStatus.valid}
                         <p class="hint" style="margin-top:.4rem">
-                            Im Demo-Modus sind Schreiboperationen gesperrt. Geben Sie die Instanz-UUID an den Entwickler weiter, um einen Lizenzschlüssel zu erhalten.
+                            Im Demo-Modus sind Schreiboperationen gesperrt. Mit einem Aktivierungscode des Herstellers geht es oben; einen Schlüssel oder eine Lizenzdatei von ihm hier einspielen.
                         </p>
                     {/if}
                 </div>

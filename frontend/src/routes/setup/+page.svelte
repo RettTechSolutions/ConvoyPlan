@@ -36,6 +36,28 @@
 	let certPem = $state('');
 	let keyPem = $state('');
 
+	// Was der Installer abgefragt hat. Nur ein Vorschlag, und nur in leere
+	// Felder: Wer schon tippt, bevor die Antwort da ist, behält seine Eingabe.
+	// Vor allem der TLS-Modus zählt — mit der internen CA aus dem Installer
+	// hieße ein vorausgewähltes Let's Encrypt: kein Zertifikat.
+	let vorgabeTls = $state<TlsMode | null>(null);
+	let tlsBeruehrt = $state(false);
+	$effect(() => {
+		fetch('/api/setup/status')
+			.then((r) => (r.ok ? r.json() : null))
+			.then((data) => {
+				const v = data?.vorgabe;
+				if (!v) return;
+				if (v.domain && !domain) domain = v.domain;
+				if (v.acme_email && !acmeEmail) acmeEmail = v.acme_email;
+				if (v.tls_mode === 'internal' || v.tls_mode === 'letsencrypt') {
+					vorgabeTls = v.tls_mode;
+					if (!tlsBeruehrt) tlsMode = v.tls_mode;
+				}
+			})
+			.catch(() => {});
+	});
+
 	// Step 3 — Branding
 	let appName = $state('');
 	let colorPrimary = $state('#E23D28');
@@ -297,18 +319,31 @@
 				<label>SSL-Zertifikat</label>
 				<div class="radio-group">
 					<label class="radio-label">
-						<input type="radio" bind:group={tlsMode} value="letsencrypt" />
+						<input type="radio" bind:group={tlsMode} value="letsencrypt" onchange={() => (tlsBeruehrt = true)} />
 						Automatisch (Let's Encrypt)
 					</label>
 					<label class="radio-label">
-						<input type="radio" bind:group={tlsMode} value="custom" />
+						<input type="radio" bind:group={tlsMode} value="custom" onchange={() => (tlsBeruehrt = true)} />
 						Eigenes Zertifikat hochladen
 					</label>
 					<label class="radio-label">
-						<input type="radio" bind:group={tlsMode} value="internal" />
-						Intern / localhost (kein HTTPS)
+						<input type="radio" bind:group={tlsMode} value="internal" onchange={() => (tlsBeruehrt = true)} />
+						Interne Zertifizierungsstelle (HTTPS ohne Internet)
 					</label>
 				</div>
+				{#if vorgabeTls}
+					<span class="field-hint" data-testid="tls-vorgabe">
+						Im Installer gewählt: {vorgabeTls === 'internal' ? 'interne Zertifizierungsstelle' : "Let's Encrypt"}
+					</span>
+				{/if}
+				{#if tlsMode === 'internal'}
+					<span class="field-hint">
+						Für Server, die aus dem Internet nicht erreichbar sind. Die Verbindung ist verschlüsselt,
+						aber Browser warnen, bis sie der Wurzel vertrauen:
+						<code>docker compose exec caddy cat /data/caddy/pki/authorities/local/root.crt</code>
+						auf den Geräten als vertrauenswürdig installieren.
+					</span>
+				{/if}
 			</div>
 
 			{#if tlsMode === 'letsencrypt'}

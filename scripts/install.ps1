@@ -2,10 +2,6 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$RepoRaw           = 'https://raw.githubusercontent.com/RettTechSolutions/ConvoyPlan/main'
-$StackUrl          = "$RepoRaw/docker-compose.yml"
-$CaddyEntrypointUrl = "$RepoRaw/caddy/entrypoint.sh"
-
 Write-Host ''
 Write-Host @'
    ____                            ____  _
@@ -171,18 +167,88 @@ function Invoke-ImagesZiehen {
     exit 1
 }
 
+# ── Optionen ─────────────────────────────────────────────────────────────────
+# `irm … | iex` nimmt keine Parameter, deshalb nur ueber die Umgebung — dieselben
+# Namen wie in install.sh:
+#   $env:CONVOYPLAN_YES='1'; $env:CONVOYPLAN_DOMAIN='convoy.example.org'
+#   $env:CONVOYPLAN_EMAIL='it@example.org'; irm https://convoyplan.de/install.ps1 | iex
+# CONVOYPLAN_DIR, _REGION (dach|germany|bayern|berlin|https://…osm.pbf),
+# _TLS (letsencrypt|internal), _LICENSE, _DB_PASSWORD, _REF, _SKIP_PREFLIGHT.
+$Repo       = 'RettTechSolutions/ConvoyPlan'
+$Unattended = [bool]($env:CONVOYPLAN_YES -match '^(1|true|yes|ja)$')
+
+function Stop-Installer {
+    param([string]$Meldung, [int]$Code = 1)
+    Write-Host "FEHLER: $Meldung" -ForegroundColor Red
+    exit $Code
+}
+
+# Dieselben Regeln wie in install.sh (_domain_gueltig, _email_gueltig,
+# _db_passwort_gueltig) — wer eine aendert, zieht die andere mit.
+function Test-Domain   { param([string]$D) return ($D.Length -le 253 -and $D -match '^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$') }
+function Test-Email    { param([string]$E) return ($E -match '^[^@\s"''$]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$') }
+# Steht in DATABASE_URL und ungequotet in der .env: '@', '/', ':', '#', '$' braechen eine der beiden.
+function Test-DbPasswort { param([string]$P) return ($P -cmatch '^[A-Za-z0-9._~-]{12,128}$') }
+function Test-IpAdresse  { param([string]$D) return ($D -match '^[0-9]{1,3}(\.[0-9]{1,3}){3}$') }
+
+function New-ZufallsHex {
+    param([int]$Bytes)
+    $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+    $b = New-Object byte[] $Bytes
+    $rng.GetBytes($b)
+    return (($b | ForEach-Object { $_.ToString('x2') }) -join '')
+}
+
+# Die Images heissen :latest (stabiles Release); die Compose-Datei muss vom
+# selben Stand kommen und nicht von main — siehe _release_ref in install.sh.
+function Get-ReleaseRef {
+    if ($env:CONVOYPLAN_REF) { return $env:CONVOYPLAN_REF }
+    try {
+        $tag = (Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -TimeoutSec 15 -UseBasicParsing).tag_name
+        if ($tag -match '^v[0-9A-Za-z.+-]+$') { return $tag }
+    } catch { }
+    Write-Host "  WARNUNG: Letztes Release nicht ermittelbar (GitHub nicht erreichbar?) - nehme 'main'." -ForegroundColor Yellow
+    return 'main'
+}
+
+function Get-RepoDatei {
+    param([string]$Ref, [string]$Pfad, [string]$Ziel)
+    $tmp = "$Ziel.neu"
+    try {
+        Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$Repo/$Ref/$Pfad" -OutFile $tmp -UseBasicParsing -TimeoutSec 60
+    } catch {
+        Remove-Item $tmp -ErrorAction SilentlyContinue
+        Stop-Installer "$Pfad ($Ref) konnte nicht heruntergeladen werden."
+    }
+    Move-Item -Force $tmp $Ziel
+}
+
+function Get-StackDateien {
+    param([string]$Verzeichnis, [string]$Ref)
+    Write-Host ''
+    Write-Host "-> Stack-Konfiguration herunterladen (Stand: $Ref)..."
+    New-Item -ItemType Directory -Force -Path (Join-Path $Verzeichnis 'caddy') | Out-Null
+    Get-RepoDatei $Ref 'docker-compose.yml'  (Join-Path $Verzeichnis 'docker-compose.yml')
+    Get-RepoDatei $Ref 'caddy/entrypoint.sh' (Join-Path $Verzeichnis 'caddy\entrypoint.sh')
+}
+
 # Voraussetzungen prüfen
 function Test-DockerAvailable {
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-        Write-Host 'FEHLER: docker nicht gefunden.' -ForegroundColor Red
-        Write-Host '       Installieren: https://docs.docker.com/desktop/windows/' -ForegroundColor Red
+        Write-Host 'FEHLER: docker nicht gefunden. Docker Desktop installieren:' -ForegroundColor Red
+        Write-Host '        https://docs.docker.com/desktop/install/windows-install/'
         exit 1
     }
-    try { docker compose version 2>&1 | Out-Null } catch {
+    # try/catch UND Exit-Code: Windows PowerShell 5.1 wirft bei Ausgabe auf
+    # stderr (ErrorActionPreference Stop), PowerShell 7 setzt nur den Exit-Code.
+    $ok = $true
+    try { docker compose version 2>&1 | Out-Null; $ok = ($LASTEXITCODE -eq 0) } catch { $ok = $false }
+    if (-not $ok) {
         Write-Host 'FEHLER: Docker Compose Plugin nicht gefunden.' -ForegroundColor Red
         exit 1
     }
-    try { docker info 2>&1 | Out-Null } catch {
+    try { docker info 2>&1 | Out-Null; $ok = ($LASTEXITCODE -eq 0) } catch { $ok = $false }
+    if (-not $ok) {
         Write-Host 'FEHLER: Docker laeuft nicht. Docker Desktop starten.' -ForegroundColor Red
         exit 1
     }
@@ -192,8 +258,14 @@ Test-DockerAvailable
 Write-Host ''
 
 # Hilfsfunktionen
+# Read-Input 'Text' 'Standard' 'CONVOYPLAN_…' — mit CONVOYPLAN_YES ohne
+# Rueckfrage: Standard nehmen oder abbrechen, wenn es keinen gibt.
 function Read-Input {
-    param([string]$Prompt, [string]$Default = '')
+    param([string]$Prompt, [string]$Default = '', [string]$EnvName = '')
+    if ($Unattended) {
+        if ($Default) { return $Default }
+        Stop-Installer "$Prompt fehlt - ohne Rueckfragen bitte `$env:$EnvName setzen." 2
+    }
     if ($Default) {
         $val = Read-Host "$Prompt [$Default]"
         if (-not $val) { return $Default }
@@ -206,25 +278,22 @@ function Read-Input {
     return $val
 }
 
-function Read-ConfirmedPassword {
-    param([string]$Prompt)
+function Read-Gueltig {
+    param([string]$Prompt, [string]$Default, [string]$EnvName, [scriptblock]$Pruefung, [string]$Hinweis)
+    $vorgabe = [Environment]::GetEnvironmentVariable($EnvName)
+    if ($vorgabe) {
+        if (-not (& $Pruefung $vorgabe)) { Stop-Installer "${EnvName} '$vorgabe': $Hinweis" 2 }
+        return $vorgabe
+    }
     while ($true) {
-        $s1 = Read-Host $Prompt -AsSecureString
-        $s2 = Read-Host 'Passwort bestaetigen' -AsSecureString
-        # NetworkCredential statt PtrToStringAuto(SecureStringToBSTR(...)): Das
-        # liest den UTF-16-BSTR ausserhalb von Windows als UTF-8 und kuerzt am
-        # ersten Nullbyte — aus "geheim" wurde "g". Lecken tut der BSTR auch nicht.
-        $p1 = [System.Net.NetworkCredential]::new('', $s1).Password
-        $p2 = [System.Net.NetworkCredential]::new('', $s2).Password
-        if ($p1 -and $p1 -eq $p2) { return $p1 }
-        Write-Host '  Passwoerter stimmen nicht ueberein oder leer.' -ForegroundColor Yellow
+        $val = Read-Input $Prompt $Default $EnvName
+        if (& $Pruefung $val) { return $val }
+        if ($Unattended) { Stop-Installer "${EnvName} '$val': $Hinweis" 2 }
+        Write-Host "  $Hinweis" -ForegroundColor Yellow
+        $Default = ''
     }
 }
 
-# Eingaben
-$InstallDir = Read-Input 'Installationsverzeichnis' (Join-Path $env:USERPROFILE 'convoyplan')
-
-# ── Bestehende Installation erkennen ─────────────────────────────────────────
 function Get-EnvValue {
     param([string]$Key, [string]$File)
     $line = Get-Content $File -ErrorAction SilentlyContinue | Where-Object { $_ -match "^${Key}=" } | Select-Object -First 1
@@ -241,17 +310,117 @@ function Add-EnvKeyIfMissing {
     }
 }
 
-$EnvFile = Join-Path $InstallDir '.env'
-if ((Test-Path $EnvFile)) {
-    $existingPw     = Get-EnvValue 'POSTGRES_PASSWORD' $EnvFile
-    $existingDomain = Get-EnvValue 'DOMAIN' $EnvFile
+# Zustand eines Dienstes: healthy, unhealthy, starting, running, exited … oder ''.
+function Get-DienstZustand {
+    param([string]$Verzeichnis, [string]$Dienst)
+    try {
+        $id = @(docker compose --project-directory $Verzeichnis ps -q $Dienst 2>$null) | Select-Object -First 1
+        if (-not $id) { return '' }
+        $z = docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' $id 2>$null
+        return "$z".Trim()
+    } catch { return '' }
+}
 
-    if ($existingPw -and $existingDomain) {
+# Startet den Stack und wartet aufs Backend. Bis 2026-12 meldete der Installer
+# „ConvoyPlan laeuft!", auch wenn `up -d` gescheitert war.
+function Start-Stack {
+    param([string]$Verzeichnis, [string]$Beschriftung)
+    $rc = Invoke-Konvoi $Beschriftung @('compose', '--project-directory', $Verzeichnis, 'up', '-d')
+    if ($rc -ne 0) {
         Write-Host ''
-        Write-Host "Bestehende ConvoyPlan-Installation in '$InstallDir' gefunden." -ForegroundColor Cyan
-        Write-Host '  [J] Nur aktualisieren - Einstellungen beibehalten  (empfohlen)' -ForegroundColor Green
-        Write-Host '  [n] Neu konfigurieren - Werte als Vorauswahl laden'
-        $updateChoice = Read-Host 'Auswahl [J/n]'
+        Write-Host 'FEHLER: Der Stack liess sich nicht starten (Port 80/443 belegt? .env beschaedigt?).' -ForegroundColor Red
+        Write-Host "        docker compose --project-directory `"$Verzeichnis`" ps"
+        Write-Host "        docker compose --project-directory `"$Verzeichnis`" logs --tail 50"
+        exit 1
+    }
+    Write-Host '-> Warten, bis das Backend bereit ist' -NoNewline
+    $frist = 420; $t = 0; $zustand = ''
+    while ($t -lt $frist) {
+        $zustand = Get-DienstZustand $Verzeichnis 'backend'
+        if ($zustand -eq 'healthy') { Write-Host ' ✓' -ForegroundColor Green; return }
+        if ($zustand -in @('unhealthy', 'exited', 'dead')) {
+            Write-Host ''
+            Write-Host "FEHLER: Das Backend startet nicht (Zustand: $zustand). Letzte Zeilen:" -ForegroundColor Red
+            docker compose --project-directory $Verzeichnis logs --tail 30 backend 2>&1 | ForEach-Object { Write-Host "    $_" }
+            exit 1
+        }
+        Write-Host '.' -NoNewline
+        Start-Sleep -Seconds 5; $t += 5
+    }
+    Write-Host ''
+    Write-Host "  WARNUNG: Backend nach $frist s noch nicht bereit (Zustand: $zustand)." -ForegroundColor Yellow
+    Write-Host "           docker compose --project-directory `"$Verzeichnis`" logs -f backend"
+}
+
+function Write-HinweisInterneCa {
+    param([string]$Verzeichnis)
+    Write-Host '  Interne CA: Browser warnen, bis sie der Wurzel vertrauen. Wurzelzertifikat holen:' -ForegroundColor Yellow
+    Write-Host "    docker compose --project-directory `"$Verzeichnis`" exec caddy cat /data/caddy/pki/authorities/local/root.crt > convoyplan-root.crt"
+    Write-Host '  und auf den Geraeten als vertrauenswuerdig installieren.'
+}
+
+# Vorabpruefung: RAM der Docker-VM gegen den Heap des Graph-Imports, Ports frei.
+# Dieselben Schwellen wie _preflight_bewerten in install.sh.
+function Test-Vorab {
+    param([int]$XmxGb, [int]$HttpPort, [int]$HttpsPort)
+    if ($env:CONVOYPLAN_SKIP_PREFLIGHT) { Write-Host '  (Vorabpruefung uebersprungen)'; return }
+    $fehler = @(); $warnungen = @()
+    $bytes = 0
+    try { [void][int64]::TryParse("$(docker info --format '{{.MemTotal}}' 2>$null)".Trim(), [ref]$bytes) } catch { }
+    if ($bytes -gt 0) {
+        $mb = [int64]($bytes / 1MB)
+        if ($mb -lt $XmxGb * 1024) {
+            $fehler += "Docker hat $([int]($mb / 1024)) GB RAM, der Import des Routing-Graphen braucht $XmxGb GB Heap. In Docker Desktop (Einstellungen > Ressourcen bzw. .wslconfig) mehr zuweisen oder eine kleinere Region waehlen."
+        } elseif ($mb -lt ($XmxGb + 2) * 1024) {
+            $warnungen += "Docker hat $([int]($mb / 1024)) GB RAM - knapp fuer $XmxGb GB Graph-Import plus Datenbank und Backend."
+        }
+    }
+    $eigenerProxy = $null
+    try { $eigenerProxy = docker ps -q --filter 'name=^convoyplan-caddy-1$' 2>$null } catch { }
+    if (-not $eigenerProxy -and (Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue)) {
+        foreach ($p in @($HttpPort, $HttpsPort)) {
+            if (Get-NetTCPConnection -State Listen -LocalPort $p -ErrorAction SilentlyContinue) {
+                $fehler += "Port $p ist schon belegt (IIS, anderer Webserver?)."
+            }
+        }
+    }
+    if (-not $fehler -and -not $warnungen) { Write-Host '✓ Vorabpruefung: RAM und Ports in Ordnung' -ForegroundColor Green; return }
+    Write-Host ''
+    $warnungen | ForEach-Object { Write-Host "  WARNUNG: $_" -ForegroundColor Yellow }
+    $fehler    | ForEach-Object { Write-Host "  FEHLER: $_" -ForegroundColor Red }
+    if ($fehler) { Stop-Installer 'Vorabpruefung nicht bestanden. Trotzdem versuchen: $env:CONVOYPLAN_SKIP_PREFLIGHT=''1''' }
+    if (-not $Unattended) {
+        $weiter = Read-Host 'Trotzdem fortfahren? [j/N]'
+        if ($weiter -notmatch '^[jJyY]$') { Stop-Installer 'Abgebrochen.' }
+    }
+}
+
+# Eingaben
+$InstallDir = if ($env:CONVOYPLAN_DIR) { $env:CONVOYPLAN_DIR } else { Read-Input 'Installationsverzeichnis' (Join-Path $env:USERPROFILE 'convoyplan') 'CONVOYPLAN_DIR' }
+$Ref = Get-ReleaseRef
+
+# ── Bestehende Installation erkennen ─────────────────────────────────────────
+$EnvFile = Join-Path $InstallDir '.env'
+$Vorher = @{}
+if (Test-Path $EnvFile) {
+    foreach ($k in 'DOMAIN', 'ACME_EMAIL', 'POSTGRES_PASSWORD', 'JWT_SECRET', 'INSTANCE_MODE',
+                   'OSM_DOWNLOAD_URL', 'OSM_FILENAME', 'JAVA_OPTS', 'LICENSE_KEY', 'GITHUB_TOKEN', 'CADDY_TLS_MODE') {
+        $Vorher[$k] = Get-EnvValue $k $EnvFile
+    }
+    # JAVA_OPTS steht in Anfuehrungszeichen in der .env — abziehen, sonst kommt bei
+    # jeder Neukonfiguration eine Schicht dazu (""-Xmx8g ..."" liest Compose als leer).
+    $Vorher['JAVA_OPTS'] = $Vorher['JAVA_OPTS'].Trim('"')
+
+    if ($Vorher['POSTGRES_PASSWORD'] -and $Vorher['DOMAIN']) {
+        if ($Unattended) {
+            $updateChoice = 'J'
+        } else {
+            Write-Host ''
+            Write-Host "Bestehende ConvoyPlan-Installation in '$InstallDir' gefunden." -ForegroundColor Cyan
+            Write-Host '  [J] Nur aktualisieren - Einstellungen beibehalten  (empfohlen)' -ForegroundColor Green
+            Write-Host '  [n] Neu konfigurieren - Werte als Vorauswahl laden'
+            $updateChoice = Read-Host 'Auswahl [J/n]'
+        }
 
         if ($updateChoice -ine 'n') {
             # ── UPDATE-MODUS ─────────────────────────────────────────────────
@@ -268,154 +437,163 @@ if ((Test-Path $EnvFile)) {
             Add-EnvKeyIfMissing 'MEDIEN_IMAGE'          'ghcr.io/retttechsolutions/convoyplan/medien:latest'      $EnvFile
             Add-EnvKeyIfMissing 'GITHUB_REPO'           'RettTechSolutions/ConvoyPlan'                          $EnvFile
 
-            Write-Host ''
-            Write-Host '-> Neueste Stack-Konfiguration herunterladen...'
-            New-Item -ItemType Directory -Force -Path (Join-Path $InstallDir 'caddy') | Out-Null
-            try {
-                Invoke-WebRequest -Uri $StackUrl -OutFile (Join-Path $InstallDir 'docker-compose.yml') -UseBasicParsing
-            } catch {
-                Write-Host 'FEHLER: Stack-Datei konnte nicht heruntergeladen werden.' -ForegroundColor Red; exit 1
-            }
-            try {
-                Invoke-WebRequest -Uri $CaddyEntrypointUrl -OutFile (Join-Path $InstallDir 'caddy\entrypoint.sh') -UseBasicParsing
-            } catch {
-                Write-Host 'FEHLER: Caddy-Entrypoint konnte nicht heruntergeladen werden.' -ForegroundColor Red; exit 1
-            }
-
+            Get-StackDateien $InstallDir $Ref
             Invoke-ImagesZiehen $InstallDir
-            $null = Invoke-Konvoi 'ConvoyPlan neu starten' @('compose', '--project-directory', $InstallDir, 'up', '-d')
+            Start-Stack $InstallDir 'ConvoyPlan neu starten'
 
             Write-Host ''
             Write-Host '╔══════════════════════════════════════════════════════════╗' -ForegroundColor Green
             Write-Host '║  ConvoyPlan wurde aktualisiert!                          ║' -ForegroundColor Green
-            Write-Host (("║  URL: https://$existingDomain/").PadRight(59) + "║")    -ForegroundColor Green
+            Write-Host (("║  URL: https://$($Vorher['DOMAIN'])/").PadRight(59) + "║")    -ForegroundColor Green
             Write-Host '╚══════════════════════════════════════════════════════════╝' -ForegroundColor Green
+            if ($Vorher['CADDY_TLS_MODE'] -eq 'internal') { Write-HinweisInterneCa $InstallDir }
             Write-Host ''
             exit 0
         }
-
-        # ── NEU-KONFIGURIEREN mit bestehenden Werten als Vorauswahl ─────────
         Write-Host ''
         Write-Host '✓ Bestehende Werte als Vorauswahl geladen.'
-        $Domain     = Read-Input 'Domain (z.B. convoy.example.com)' (Get-EnvValue 'DOMAIN' $EnvFile)
-        $AcmeEmail  = Read-Input 'E-Mail fuer Lets Encrypt'         (Get-EnvValue 'ACME_EMAIL' $EnvFile)
-        $prevPw     = Get-EnvValue 'POSTGRES_PASSWORD' $EnvFile
-        Write-Host "Datenbankpasswort [Enter = bestehendes beibehalten]: " -NoNewline
-        $s1 = Read-Host -AsSecureString
-        $typed = [System.Net.NetworkCredential]::new('', $s1).Password
-        $DbPassword = if ($typed) { $typed } else { $prevPw }
-    } else {
-        # Unvollstaendige .env — normale Abfrage mit Vorauswahl
-        $Domain    = Read-Input 'Domain (z.B. convoy.example.com)' (Get-EnvValue 'DOMAIN' $EnvFile)
-        $AcmeEmail = Read-Input 'E-Mail fuer Lets Encrypt'         (Get-EnvValue 'ACME_EMAIL' $EnvFile)
-        $DbPassword = Read-ConfirmedPassword 'Datenbankpasswort'
     }
-} else {
-    $Domain     = Read-Input 'Domain (z.B. convoy.example.com)'
-    $AcmeEmail  = Read-Input 'E-Mail fuer Lets Encrypt'
-    $DbPassword = Read-ConfirmedPassword 'Datenbankpasswort'
+}
+function Get-Vorher { param([string]$K) if ($Vorher.ContainsKey($K)) { return $Vorher[$K] } return '' }
+
+$Domain = Read-Gueltig 'Domain (z.B. convoy.example.com)' (Get-Vorher 'DOMAIN') 'CONVOYPLAN_DOMAIN' `
+    { param($v) Test-Domain $v } 'Nur Buchstaben, Ziffern, Punkte und Bindestriche.'
+
+# TLS: Let's Encrypt oder Caddys interne CA (Server ohne Erreichbarkeit aus dem Internet)
+$TlsMode = $env:CONVOYPLAN_TLS
+if ($TlsMode -and $TlsMode -notin @('letsencrypt', 'internal')) {
+    Stop-Installer "CONVOYPLAN_TLS kennt nur 'letsencrypt' oder 'internal' (nicht '$TlsMode')." 2
+}
+if (-not $TlsMode) {
+    $TlsMode = if ((Get-Vorher 'CADDY_TLS_MODE') -eq 'internal') { 'internal' } else { 'letsencrypt' }
+    if (-not $Unattended -and -not (Test-IpAdresse $Domain)) {
+        Write-Host ''
+        Write-Host 'HTTPS-Zertifikat:'
+        Write-Host '  1) Let''s Encrypt - der Server ist aus dem Internet auf Port 80/443 erreichbar'
+        Write-Host '  2) Interne CA    - nur im internen Netz; Browser muessen der Wurzel vertrauen'
+        Write-Host '     (Ein eigenes Zertifikat der Organisation laedt man im Setup-Assistenten hoch.)'
+        $std = if ($TlsMode -eq 'internal') { '2' } else { '1' }
+        $wahl = Read-Host "Auswahl [$std]"
+        if (-not $wahl) { $wahl = $std }
+        switch ($wahl) {
+            '1' { $TlsMode = 'letsencrypt' }
+            '2' { $TlsMode = 'internal' }
+            default { Stop-Installer "Ungueltige Auswahl '$wahl'." 2 }
+        }
+    }
+}
+if (Test-IpAdresse $Domain) {
+    Write-Host '  WARNUNG: Mit einer IP-Adresse laeuft ConvoyPlan nur ueber HTTP - ohne GPS im' -ForegroundColor Yellow
+    Write-Host '           Fahrer-Link, Passkeys und Offline-Karten. Besser: DNS-Name + interne CA.' -ForegroundColor Yellow
 }
 
-Write-Host ''
-Write-Host 'OSM-Region waehlen:'
-Write-Host '  1) DACH: DE+AT+CH+LI (~5,5 GB)'
-Write-Host '  2) Deutschland       (~4 GB)'
-Write-Host '  3) Bayern            (~1 GB)'
-Write-Host '  4) Berlin            (~30 MB, fuer Tests)'
-Write-Host '  5) Eigene URL eingeben'
-# Bei einer Neukonfiguration bleibt die bisherige Region mit Enter erhalten —
-# wie in install.sh. Frueher fiel Enter hier auf DACH zurueck.
-$PrevOsmUrl   = if (Test-Path $EnvFile) { Get-EnvValue 'OSM_DOWNLOAD_URL' $EnvFile } else { '' }
-$PrevOsmFile  = if (Test-Path $EnvFile) { Get-EnvValue 'OSM_FILENAME' $EnvFile } else { '' }
-# JAVA_OPTS steht in Anfuehrungszeichen in der .env — abziehen, sonst kommt bei
-# jeder Neukonfiguration eine Schicht dazu (""-Xmx8g ..."" liest Compose als leer).
-$PrevJavaOpts = if (Test-Path $EnvFile) { (Get-EnvValue 'JAVA_OPTS' $EnvFile).Trim('"') } else { '' }
-if ($PrevOsmFile) {
-    $OsmChoice = Read-Host "Auswahl [Enter = beibehalten: $PrevOsmFile]"
+$AcmeEmail = Read-Gueltig 'E-Mail fuer Lets Encrypt und Benachrichtigungen' (Get-Vorher 'ACME_EMAIL') 'CONVOYPLAN_EMAIL' `
+    { param($v) Test-Email $v } 'Keine gueltige E-Mail-Adresse.'
+
+# Datenbankpasswort: bestehendes bleibt, sonst Umgebung, sonst zufaellig.
+$PrevPw = Get-Vorher 'POSTGRES_PASSWORD'
+if ($env:CONVOYPLAN_DB_PASSWORD) {
+    if (-not (Test-DbPasswort $env:CONVOYPLAN_DB_PASSWORD)) {
+        Stop-Installer 'CONVOYPLAN_DB_PASSWORD: mindestens 12 Zeichen aus A-Z a-z 0-9 . _ ~ -' 2
+    }
+    if ($PrevPw -and $env:CONVOYPLAN_DB_PASSWORD -ne $PrevPw) {
+        Stop-Installer 'Das Datenbankpasswort laesst sich hier nicht aendern: die Datenbank hat das alte schon.' 2
+    }
+    $DbPassword = $env:CONVOYPLAN_DB_PASSWORD
+} elseif ($PrevPw) {
+    $DbPassword = $PrevPw
 } else {
-    $OsmChoice = Read-Host 'Auswahl [1]'
-    if (-not $OsmChoice) { $OsmChoice = '1' }
+    $DbPassword = New-ZufallsHex 24
+    Write-Host '✓ Datenbankpasswort zufaellig erzeugt (steht in der .env)' -ForegroundColor Green
+}
+
+# Region — dieselben Werte wie _region_aufloesen in install.sh
+$PrevOsmUrl   = Get-Vorher 'OSM_DOWNLOAD_URL'
+$PrevOsmFile  = Get-Vorher 'OSM_FILENAME'
+$PrevJavaOpts = Get-Vorher 'JAVA_OPTS'
+$OsmChoice = $env:CONVOYPLAN_REGION
+if (-not $OsmChoice) {
+    if ($Unattended) {
+        $OsmChoice = if ($PrevOsmFile) { '' } else { 'dach' }
+    } else {
+        Write-Host ''
+        Write-Host 'OSM-Region waehlen:'
+        Write-Host '  1) DACH: DE+AT+CH+LI (~6 GB Download, 8 GB Heap fuer den Import)'
+        Write-Host '  2) Deutschland       (~4,5 GB, 6 GB Heap)'
+        Write-Host '  3) Bayern            (~0,8 GB, 3 GB Heap)'
+        Write-Host '  4) Berlin            (~0,1 GB, fuer Tests)'
+        Write-Host '  5) Eigene URL eingeben (https://download.geofabrik.de/...osm.pbf)'
+        # Bei einer Neukonfiguration bleibt die bisherige Region mit Enter erhalten.
+        if ($PrevOsmFile) {
+            $OsmChoice = Read-Host "Auswahl [Enter = beibehalten: $PrevOsmFile]"
+        } else {
+            $OsmChoice = Read-Host 'Auswahl [1]'
+            if (-not $OsmChoice) { $OsmChoice = '1' }
+        }
+        if ($OsmChoice -eq '5') { $OsmChoice = Read-Input 'OSM-Download-URL' '' 'CONVOYPLAN_REGION' }
+    }
 }
 
 # JAVA_OPTS scale with the region's PBF size — must match install.sh, otherwise
 # the DACH default OOMs on a 2 GB heap during the graph import.
-switch ($OsmChoice) {
-    ''  { $OsmUrl  = $PrevOsmUrl
-          $OsmFile = $PrevOsmFile
-          $JavaOpts = if ($PrevJavaOpts) { $PrevJavaOpts } else { '-Xmx4g -Xms1g -XX:+UseG1GC' } }
-    '1' { $OsmUrl  = 'https://download.geofabrik.de/europe/dach/dach-latest.osm.pbf'
-          $OsmFile = 'dach-latest.osm.pbf'
-          $JavaOpts = '-Xmx8g -Xms1g -XX:+UseG1GC' }
-    '2' { $OsmUrl  = 'https://download.geofabrik.de/europe/germany/germany-latest.osm.pbf'
-          $OsmFile = 'germany-latest.osm.pbf'
-          $JavaOpts = '-Xmx6g -Xms1g -XX:+UseG1GC' }
-    '3' { $OsmUrl  = 'https://download.geofabrik.de/europe/germany/bayern/bayern-latest.osm.pbf'
-          $OsmFile = 'bayern-latest.osm.pbf'
-          $JavaOpts = '-Xmx3g -Xms512m -XX:+UseG1GC' }
-    '4' { $OsmUrl  = 'https://download.geofabrik.de/europe/germany/berlin/berlin-latest.osm.pbf'
-          $OsmFile = 'berlin-latest.osm.pbf'
-          $JavaOpts = '-Xmx1g -Xms256m -XX:+UseG1GC' }
-    '5' { $OsmUrl  = Read-Input 'OSM-Download-URL'
-          $OsmFile = [IO.Path]::GetFileName($OsmUrl)
-          $JavaOpts = '-Xmx4g -Xms1g -XX:+UseG1GC' }
-    default { Write-Host "FEHLER: Ungueltige Auswahl '$OsmChoice'." -ForegroundColor Red; exit 1 }
+$XmxGb = 4
+switch -Regex ($OsmChoice) {
+    '^$'                  { $OsmUrl  = $PrevOsmUrl
+                            $OsmFile = $PrevOsmFile
+                            $JavaOpts = if ($PrevJavaOpts) { $PrevJavaOpts } else { '-Xmx4g -Xms1g -XX:+UseG1GC' }
+                            if ($JavaOpts -match '-Xmx([0-9]+)[gG]') { $XmxGb = [int]$Matches[1] } }
+    '^(1|dach)$'          { $OsmUrl  = 'https://download.geofabrik.de/europe/dach/dach-latest.osm.pbf'
+                            $OsmFile = 'dach-latest.osm.pbf'
+                            $JavaOpts = '-Xmx8g -Xms1g -XX:+UseG1GC'; $XmxGb = 8 }
+    '^(2|germany|deutschland)$' { $OsmUrl  = 'https://download.geofabrik.de/europe/germany/germany-latest.osm.pbf'
+                            $OsmFile = 'germany-latest.osm.pbf'
+                            $JavaOpts = '-Xmx6g -Xms1g -XX:+UseG1GC'; $XmxGb = 6 }
+    '^(3|bayern)$'        { $OsmUrl  = 'https://download.geofabrik.de/europe/germany/bayern/bayern-latest.osm.pbf'
+                            $OsmFile = 'bayern-latest.osm.pbf'
+                            $JavaOpts = '-Xmx3g -Xms512m -XX:+UseG1GC'; $XmxGb = 3 }
+    '^(4|berlin)$'        { $OsmUrl  = 'https://download.geofabrik.de/europe/germany/berlin/berlin-latest.osm.pbf'
+                            $OsmFile = 'berlin-latest.osm.pbf'
+                            $JavaOpts = '-Xmx1g -Xms256m -XX:+UseG1GC'; $XmxGb = 1 }
+    '^https://[A-Za-z0-9./_-]+\.osm\.pbf$' { $OsmUrl  = $OsmChoice
+                            $OsmFile = [IO.Path]::GetFileName($OsmChoice)
+                            $JavaOpts = '-Xmx4g -Xms1g -XX:+UseG1GC' }
+    default { Stop-Installer "Unbekannte Region '$OsmChoice' (dach, germany, bayern, berlin oder https://...osm.pbf)." 2 }
 }
 
 # Lizenzschluessel: bei einer Neukonfiguration bleibt ein vorhandener
 # Wert mit Enter erhalten. Frueher schrieb das Skript die .env ohne ihn neu, und
 # der Schluessel war weg.
-$PrevLicense = if (Test-Path $EnvFile) { Get-EnvValue 'LICENSE_KEY' $EnvFile } else { '' }
-$PrevToken   = if (Test-Path $EnvFile) { Get-EnvValue 'GITHUB_TOKEN' $EnvFile } else { '' }
-
-if ($PrevLicense) {
-    $LicenseKey = Read-Host 'Lizenzschluessel [Enter = bestehenden beibehalten]'
-    if (-not $LicenseKey) { $LicenseKey = $PrevLicense }
-} else {
-    $LicenseKey = Read-Host 'Lizenzschluessel [Enter = Demo-Modus]'
+$PrevLicense = Get-Vorher 'LICENSE_KEY'
+$LicenseKey = $env:CONVOYPLAN_LICENSE
+if (-not $LicenseKey -and -not $Unattended) {
+    if ($PrevLicense) {
+        $LicenseKey = Read-Host 'Lizenzschluessel [Enter = bestehenden beibehalten]'
+    } else {
+        $LicenseKey = Read-Host 'Lizenzschluessel [Enter = Demo-Modus]'
+    }
+}
+if (-not $LicenseKey) { $LicenseKey = $PrevLicense }
+if ($LicenseKey -and $LicenseKey -notmatch '^[A-Za-z0-9._~+/=:-]+$') {
+    Stop-Installer 'Der Lizenzschluessel enthaelt unzulaessige Zeichen.' 2
 }
 # Kein GitHub-Token: Das Repository ist oeffentlich, Updater und Backend lesen
 # die GitHub-API auch ohne. Ein Token hebt nur das Rate-Limit (60 -> 5000
 # Anfragen/Stunde je IP) und laesst sich bei Bedarf im Admin-Panel hinterlegen.
 # Ein vorhandener Eintrag aus einer frueheren Installation bleibt erhalten.
-$GithubToken = $PrevToken
+$GithubToken = Get-Vorher 'GITHUB_TOKEN'
 
 # JWT_SECRET: bestehenden beibehalten oder neu generieren
-$existingJwt = if (Test-Path $EnvFile) { Get-EnvValue 'JWT_SECRET' $EnvFile } else { '' }
-if ($existingJwt) {
-    $JwtSecret = $existingJwt
-} else {
-    $Rng   = [Security.Cryptography.RandomNumberGenerator]::Create()
-    $Bytes = New-Object byte[] 32
-    $Rng.GetBytes($Bytes)
-    $JwtSecret = ($Bytes | ForEach-Object { $_.ToString('x2') }) -join ''
-}
-
-# Installationsverzeichnis anlegen
-if ((Test-Path $InstallDir) -and (Test-Path $EnvFile)) {
-    # Konfiguration existiert — Update-Modus wurde oben bereits angeboten.
-    # Hier nur noch sicherstellen dass das Verzeichnis schreibbar ist.
-}
-New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-
-New-Item -ItemType Directory -Force -Path (Join-Path $InstallDir 'caddy') | Out-Null
+$JwtSecret = Get-Vorher 'JWT_SECRET'
+if (-not $JwtSecret) { $JwtSecret = New-ZufallsHex 32 }
 
 Write-Host ''
-Write-Host '-> Stack-Konfiguration herunterladen...'
-try {
-    Invoke-WebRequest -Uri $StackUrl -OutFile (Join-Path $InstallDir 'docker-compose.yml') -UseBasicParsing
-} catch {
-    Write-Host 'FEHLER: Stack-Datei konnte nicht heruntergeladen werden.' -ForegroundColor Red
-    Remove-Item -Path (Join-Path $InstallDir 'docker-compose.yml') -ErrorAction SilentlyContinue
-    exit 1
-}
-try {
-    Invoke-WebRequest -Uri $CaddyEntrypointUrl -OutFile (Join-Path $InstallDir 'caddy\entrypoint.sh') -UseBasicParsing
-} catch {
-    Write-Host 'FEHLER: Caddy-Entrypoint konnte nicht heruntergeladen werden.' -ForegroundColor Red; exit 1
-}
+Test-Vorab $XmxGb 80 443
+
+New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+Get-StackDateien $InstallDir $Ref
 
 # .env schreiben — die Betriebsart bleibt, wie sie war (Standard: selfhost)
-$InstanceMode = if (Test-Path $EnvFile) { Get-EnvValue 'INSTANCE_MODE' $EnvFile } else { '' }
+$InstanceMode = Get-Vorher 'INSTANCE_MODE'
 if (-not $InstanceMode) { $InstanceMode = 'selfhost' }
 $EnvContent = @"
 POSTGRES_USER=convoyplan
@@ -441,6 +619,7 @@ STACK_FILE_PATH=$InstallDir\docker-compose.yml
 CADDY_ENTRYPOINT_PATH=$InstallDir\caddy\entrypoint.sh
 COMPOSE_PROJECT_NAME=convoyplan
 "@
+if ($TlsMode -eq 'internal') { $EnvContent += "`nCADDY_TLS_MODE=internal" }
 if ($LicenseKey)  { $EnvContent += "`nLICENSE_KEY=$LicenseKey" }
 if ($GithubToken) { $EnvContent += "`nGITHUB_TOKEN=$GithubToken" }
 
@@ -454,11 +633,15 @@ $Utf8NoBom = New-Object System.Text.UTF8Encoding $false
 
 # Stack starten
 Invoke-ImagesZiehen $InstallDir
-$null = Invoke-Konvoi 'ConvoyPlan starten' @('compose', '--project-directory', $InstallDir, 'up', '-d')
+Start-Stack $InstallDir 'ConvoyPlan starten'
 
+$Schema = if (Test-IpAdresse $Domain) { 'http' } else { 'https' }
 Write-Host ''
 Write-Host '╔══════════════════════════════════════════════════════════╗' -ForegroundColor Green
 Write-Host '║  ConvoyPlan laeuft!                                      ║' -ForegroundColor Green
-Write-Host (("║  Setup-Wizard: https://$Domain/setup").PadRight(59) + "║") -ForegroundColor Green
+Write-Host (("║  Setup-Wizard: ${Schema}://$Domain/setup").PadRight(59) + "║") -ForegroundColor Green
 Write-Host '╚══════════════════════════════════════════════════════════╝' -ForegroundColor Green
+if ($TlsMode -eq 'internal') { Write-HinweisInterneCa $InstallDir }
+Write-Host '  Backup: die Skripte scripts/backup.sh und restore.sh brauchen eine Linux-Shell.' -ForegroundColor DarkGray
+Write-Host '  Unter Windows Docker Desktop ist ConvoyPlan fuer Test und Erprobung gedacht.' -ForegroundColor DarkGray
 Write-Host ''

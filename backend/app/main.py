@@ -183,6 +183,8 @@ async def _lifespan(_app: FastAPI):
     from app.services.anwesenheit import anwesenheit_loop
     from app.services.aktionsseite_telegram import telegram_schleife
     from app.services.leitstellen_abgleich_lauf import abgleich_loop
+    from app.services.lizenz_meldung_lauf import meldung_loop
+    from app.services.lizenz_aktivierung_lauf import abholen_loop
     notify_task = asyncio.create_task(update_notify_loop())
     # Watches /update_status/deploy_alert.json for failed-deploy / auto-rollback
     # / aborted-boot markers written by the updater and entrypoint, and emails
@@ -207,6 +209,12 @@ async def _lifespan(_app: FastAPI):
     # Selbst gehostet: Leitstellen aus dem Katalog des Hosting-Servers holen —
     # kurz nach dem Start (frische Instanz) und danach täglich.
     abgleich_task = asyncio.create_task(abgleich_loop())
+    # Meldet dem Lizenzserver Fassung, Lizenz und Zahlen je Organisation, wenn
+    # die Instanz online ist — offline scheitert das still (lizenz_meldung_lauf.py).
+    meldung_task = asyncio.create_task(meldung_loop())
+    # Holt eine per Aktivierungscode angefragte Lizenz ab, solange sie aussteht
+    # (lizenz_aktivierung_lauf.py) — ohne offene Anfrage kein Netzverkehr.
+    abholen_task = asyncio.create_task(abholen_loop())
     try:
         # Der Streamable-HTTP-Transport des MCP-Servers braucht eine laufende
         # Task-Group. Ohne das scheitert der erste MCP-Request mit einem
@@ -225,9 +233,11 @@ async def _lifespan(_app: FastAPI):
         anwesenheit_task.cancel()
         telegram_task.cancel()
         abgleich_task.cancel()
+        meldung_task.cancel()
+        abholen_task.cancel()
         outcome = await asyncio.gather(
             notify_task, alert_task, metrics_task, expiry_task, feedback_task, anwesenheit_task,
-            telegram_task, abgleich_task,
+            telegram_task, abgleich_task, meldung_task, abholen_task,
             return_exceptions=True,
         )
         logger.debug("Hintergrund-Tasks beendet: %r", outcome)

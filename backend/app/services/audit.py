@@ -40,6 +40,8 @@ API_KEY_REVOKED = "admin.api_key.revoked"
 LICENSE_ACTIVATED = "license.activated"
 DATENBEZUG_GESPERRT = "admin.datenbezug.gesperrt"
 DATENBEZUG_ENTSPERRT = "admin.datenbezug.entsperrt"
+# Aktivierungscode beim Lizenzserver eingelöst — die Lizenz kann später kommen.
+LICENSE_ACTIVATION_REQUESTED = "license.activation_requested"
 CONVOY_CREATED = "convoy.created"
 CONVOY_UPDATED = "convoy.updated"
 CONVOY_DELETED = "convoy.deleted"

@@ -58,6 +58,11 @@ services:
       QUOTA_TRAFFIC_DEMO_PER_HOUR: ${QUOTA_TRAFFIC_DEMO_PER_HOUR:-100}
       # Plausibilitätsprüfung der Demo-Adresse (DNS) — siehe .env.example.
       EMAIL_PLAUSIBILITY_CHECK: ${EMAIL_PLAUSIBILITY_CHECK:-true}
+      # Vorschlag für den Setup-Assistenten (GET /api/setup/status, nur solange
+      # die Ersteinrichtung aussteht): was der Installer abgefragt hat.
+      SETUP_DOMAIN: ${DOMAIN:-}
+      SETUP_ACME_EMAIL: ${ACME_EMAIL:-}
+      SETUP_TLS_MODE: ${CADDY_TLS_MODE:-}
       GRAPHHOPPER_URL: http://graphhopper:8989
       # Frist einer Routenanfrage in Sekunden. Ohne CH rechnet GraphHopper
       # lange Routen über mehrere Länder deutlich länger als die früheren 30 s.
@@ -79,6 +84,12 @@ services:
       # Meldungen aus der Anwendung (Fehler, Wünsche) dorthin weiter. Leer =
       # keine Weiterleitung, etwa für eine Instanz ohne Weg nach außen.
       CENTRAL_URL: ${CENTRAL_URL-https://web.convoyplan.de}
+      # Lizenzserver des Herstellers. Ist die Instanz online, meldet sie dort
+      # Fassung, Lizenz und Zahlen je Organisation (keine Personen, keine
+      # Positionen); offline läuft sie unverändert. Leer = nie melden.
+      # LIZENZ_MELDUNG=false schaltet die Meldung ohne Lizenz ab.
+      LIZENZSERVER_URL: ${LIZENZSERVER_URL-https://lizenz.convoyplan.de}
+      LIZENZ_MELDUNG: ${LIZENZ_MELDUNG:-true}
       # uvicorn nimmt X-Forwarded-Proto/-For nur von diesen Adressen an. "*"
       # ist hier vertretbar, weil das Backend keinen Port veröffentlicht und
       # nur aus dem Compose-Netz erreichbar ist — nach außen spricht allein
@@ -313,6 +324,10 @@ services:
       ACME_EMAIL: ${ACME_EMAIL:-admin@example.com}
       CADDY_TLS_CERT: ${CADDY_TLS_CERT:-}
       CADDY_TLS_KEY: ${CADDY_TLS_KEY:-}
+      # Vor der Ersteinrichtung: "internal" = Caddys eigene CA statt Let's Encrypt
+      # (Server ohne Erreichbarkeit aus dem Internet). Danach gilt die Wahl im
+      # Setup-Assistenten, der diesen Wert vorschlägt.
+      CADDY_TLS_MODE: ${CADDY_TLS_MODE:-}
       CSP_ENFORCE: ${CSP_ENFORCE:-false}
       FRONTEND_PORT: ${FRONTEND_PORT:-3000}
       BACKEND_PORT: ${BACKEND_PORT:-8000}

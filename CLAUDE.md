@@ -21,6 +21,32 @@ ein Sync in ein anderes Repo ist nicht nötig.
 Die Weiterleitungen selbst liegen im Website-Repo; ihre Einrichtung ist in
 `.github/repo-setup-checklist.md` beschrieben und nur für Maintainer relevant.
 
+Der Installer selbst kommt von `main`, die Dateien, die er auf den Host legt
+(`docker-compose.yml`, `caddy/entrypoint.sh`, `scripts/backup.sh`, `restore.sh`,
+`updater-watchdog.sh`), kommen vom **letzten Release** (`_release_ref`, wie
+`_update_stack_file` im Updater) — die Images heißen `:latest`, und eine
+Compose-Datei von `main` lief ihnen voraus. Eine neue Funktion in diesen Dateien
+erreicht frische Installationen deshalb erst mit dem nächsten Release; der
+Installer muss bis dahin mit der alten Fassung zurechtkommen. Fünf Regeln:
+
+- **Bibliothek und Ablauf getrennt.** `CONVOYPLAN_INSTALL_LIB=1` lädt nur die
+  Funktionen; `scripts/tests/test_install.sh` prüft damit Optionen, Eingaben,
+  Vorabprüfung (`_preflight_bewerten`, rein) und `.env`, und fährt danach eine
+  ganze Installation gegen Attrappen für docker, curl und sudo. Neue Logik gehört
+  in eine Funktion, nicht in `main`.
+- **Ohne Rückfragen gleichwertig.** Jede Frage hat eine Option und eine
+  `CONVOYPLAN_*`-Variable; mit `--yes` wird nie von `/dev/tty` gelesen. Wer eine
+  Frage hinzufügt, zieht Option, Hilfe, Wiki-Tabelle und `install.ps1` mit.
+- **Was in `.env` und `DATABASE_URL` steht, wird vorher geprüft** (`_db_passwort_gueltig`
+  & Co.); das Passwort erzeugt der Installer selbst. Die Regeln stehen zweimal
+  (`install.sh`, `install.ps1`).
+- **Erfolg erst nach gesundem Backend** (`_warten_auf_start`). `up -d || true` war der
+  Grund, warum ein kaputter Start „ConvoyPlan wurde gestartet!" meldete.
+- **`CADDY_TLS_MODE=internal`** wirkt nur vor der Ersteinrichtung (`caddy/entrypoint.sh`);
+  der Setup-Assistent bekommt ihn als Vorschlag (`SETUP_*` im Backend,
+  `GET /api/setup/status` → `vorgabe`). Tests: `scripts/tests/test_caddy_tls_modus.sh`,
+  `backend/tests/test_setup_vorgabe_aus_installer.py`, `frontend/e2e/setup-vorgabe-aus-installer.spec.ts`.
+
 ## Deployment
 
 Die Produktivinstanz läuft über Docker Compose (`docker-compose.yml`); der
@@ -1584,6 +1610,59 @@ Tests: `tests/test_lizenz_organisationsgrenze.py`, `tests/test_org_plan_grenzen.
 `frontend/e2e/org-plan-hinweis.spec.ts` (wer den Hinweis sieht). Anwenderdoku:
 `wiki/Lizenz-und-Demo-Modus.md`.
 
+### Lizenzserver: Meldung, Instanzschlüssel, Lizenz v3
+
+Gegenstelle ist das private Repo **ConvoyPlan-Lizenzserver** (`docs/PROTOKOLL.md` dort,
+Plan `docs/PLAN.md`, Entscheidungen E1–E9). Wer an einem Format dreht, zieht beide Seiten;
+`tests/lizenzserver_attrappe.py` baut die Gegenstelle mit echten Ed25519-Schlüsseln nach,
+**ohne** deren Code — sonst prüften die Tests sich selbst.
+
+- **Schlüsselkette** (`services/lizenz_kette.py`, rein): Wurzeln A/B stehen fest in `WURZELN`,
+  nie aus Umgebung oder Datenbank. Sie zertifizieren Unterschlüssel mit Zweck (`lizenz`,
+  `antwort`, `katalog`) und Laufzeit. **Solange `WURZELN` leer ist** (vor Phase 0), gilt keine
+  Lizenz v3 und keine Antwort des Servers als geprüft — gemeldet wird trotzdem, die Antwort
+  bewirkt nur den Abstand. Die Wurzeln einzutragen ist ein eigener Commit nach der Erzeugung.
+- **Lizenz v3** (`CPL3.<payload>.<sig>.<zertifikat>`) geht durch `lizenz_kette.v3_lesen`, Ablauf
+  und Bindung danach durch dieselben Regeln wie v1/v2 (`license._validate_v3`). Gebunden an
+  `instance_id` **und** `instance_pub`. v1/v2 bleiben unverändert beim Mac-Schlüssel.
+- **Eine Stelle für „gilt die Lizenz"**: `instance.lizenz_pruefen` (Bindung, Sperrliste der
+  Aussteller, Widerruf). `aktuelle_lizenz`, der Lizenzwächter, das Aktivieren und
+  `update_check.current_license` gehen alle darüber. Wer einen weiteren Leser baut, auch.
+- **Instanzschlüssel** (`services/instanz_identitaet.py`): Ed25519, privat verschlüsselt über
+  `crypto.py` in `system_settings` (`lizenz.instanz_schluessel`). `decrypt_secret` gibt einen
+  unlesbaren Wert unverändert zurück — hier heißt das „kein PEM", und es entsteht ein neuer
+  Schlüssel (geänderter `JWT_SECRET`/`MFA_ENCRYPTION_KEY`). Das ist gewollt.
+- **Meldung** (`lizenz_meldung.py` Regeln, `lizenz_meldung_lauf.py` Ausführung): `seq` wird
+  **vor** dem Senden gespeichert (sonst Klon-Verdacht beim Server), jeder Versuch verbraucht
+  eine Nummer, auch die Meldedatei. Nur ein Prozess im Cluster meldet
+  (`pg_try_advisory_lock`). Fehler und unsignierte Antworten sind ein Fehlversuch (1 h, 6 h,
+  24 h), nie ein Ausfall; gesperrt wird nichts wegen Schweigens (E3). Demo-Organisationen gehen
+  nur als Zahl hinaus, ihre Namen tippen Besucher. Ein neues Feld in der Nutzlast ist eine
+  Zusage an den Betreiber: Wiki (`Lizenz-und-Demo-Modus.md`, „Meldung an den Hersteller")
+  und die Negativliste in `test_meldung_enthaelt_zahlen_und_keine_personen` mitziehen.
+- **Wirkung nur aus geprüfter Antwort**: Widerruf speichert den SHA-256 genau des gemeldeten
+  Schlüssels (`lizenz.widerrufen_sha256`, E8) — ein neuer Schlüssel gilt sofort, `widerrufen:
+  false` hebt auf. Gesperrte Aussteller (`lizenz.gesperrte_aussteller`) werden nur länger.
+  `lizenz_neu` wird vor dem Speichern mit `lizenz_pruefen` geprüft. Jede Änderung leert den
+  Cache des Lizenzwächters.
+- **Aktivieren** (`lizenz_aktivierung.py` Regeln, `lizenz_aktivierung_lauf.py` Ausführung): Code
+  einlösen (`POST /v1/aktivieren`), Lizenz abholen (`GET /v1/lizenz/<anfrage>`) beim Blick ins
+  Portal (höchstens alle 5 s) und in `abholen_loop` (jede Minute, nur mit offener Anfrage, eine
+  Woche lang). Der Code wird geprüft, bevor er hinausgeht (Länge, Alphabet wie beim Server), und
+  nie gespeichert — nur seine letzten vier Zeichen. Gespeichert wird eine Lizenz nur nach
+  `lizenz_pruefen`, auch wenn die Antwort signiert ist. Die Aktivierungsdatei geht per POST, damit
+  der Code nicht in Adresse und Zugriffsprotokoll landet. Im Portal meldet
+  `LizenzAktivierung.svelte` nur einen *beobachteten* Übergang nach „aktiviert“: Das Neuladen des
+  Status hängt die Karte neu ein, und ein Melden beim Laden liefe im Kreis
+  (`e2e/lizenz-aktivierung.spec.ts`).
+- **Abschalten**: `LIZENZSERVER_URL=` leer meldet nie; `LIZENZ_MELDUNG=false` nur ohne gültige
+  Lizenz (E9). Tests: conftest leert `lizenzserver_url`.
+
+Portal: `$lib/lizenz/LizenzMeldung.svelte` unter Admin → System → Lizenz; der Ausklapper zeigt
+`letzte_nutzlast` wörtlich. Tests: `tests/test_lizenz_v3.py`, `tests/test_lizenz_meldung.py`, `tests/test_lizenz_aktivierung.py`,
+`frontend/e2e/lizenz-meldung.spec.ts`, `frontend/e2e/lizenz-aktivierung.spec.ts`. Anwenderdoku: `wiki/Lizenz-und-Demo-Modus.md`,
+`wiki/Sicherheit-und-Datenschutz.md`.
+
 ### Module je Organisation: der Betreiber schaltet frei
 
 Tracker, Aktionsseiten, Branding und KI-Zugriff schaltet der Superadmin je
@@ -1748,7 +1827,7 @@ Was in `.github/workflows/ci.yml` blockierend läuft, ist die verbindliche Liste
   und die Versionsnummer des automatischen Releases (`.github/workflows/tests/`). Beide **schneiden ihr Original aus der
   YAML-Datei heraus**, statt es nachzubauen — ein Nachbau prüft die Kopie. Wer
   dort einen weiteren Test anlegt, braucht nichts zu verdrahten: der Job
-  sammelt `test_*.sh` aus allen vier Verzeichnissen ein.
+  sammelt `test_*.sh` aus allen fünf Verzeichnissen ein (dazu `scripts/tests/`, Installer und Caddy-Entrypoint).
 - **Container** — Trivy scannt die sechs Images (`backend`, `frontend`,
   `graphhopper`, `updater`, `osmium`, `medien`) auf HIGH/CRITICAL mit verfügbarem Fix.
   Ausnahmen gehören mit Begründung in `.trivyignore`. Auf PR und Queue nur die, deren
