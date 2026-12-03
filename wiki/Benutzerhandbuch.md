@@ -307,6 +307,14 @@ Eine selbst gehostete Instanz holt die gepflegten Leitstellen vom Hersteller-Ser
 
 Ohne Weg nach außen (Behördennetz) setzt ihr `CENTRAL_URL=` leer; dann gibt es keinen Abgleich.
 
+### Rastplätze für Großfahrzeuge
+
+Unter **Admin-Bereich → Rastplätze** liegt das Verzeichnis, aus dem die Planung zu jedem empfohlenen Halt Rastplätze vorschlägt (siehe [Konvoi-Planung](Konvoi-Planung.md#rastplätze-für-großfahrzeuge)).
+
+- **Auf dem Hosting-Server** wird es gepflegt: einzeln anlegen, ändern, löschen, oder als GeoJSON importieren (Punkte; Eigenschaften `name`, `art`, `stellplaetze_lkw` … oder die OSM-Tags eines Overpass-Exports wie `capacity:hgv`, `highway=services`). Was näher als 150 m an einem vorhandenen Eintrag liegt, wird beim Import ausgelassen — ein Import lässt sich wiederholen. Hinaus geht der Bestand erst über **Datenstand · Rastplätze → Stand veröffentlichen**.
+- **Aus OpenStreetMap übernehmen** (nur Hosting-Server): Land wählen, **Vorschau** zeigt, was neu kommt, sich ändert oder entfällt; **Übernehmen** führt es aus. Geholt werden Rastanlagen, Parkplätze an der Autobahn und Parkplätze für Lkw. Liegen mehrere OSM-Objekte an einem Ort (Rastanlage und Lkw-Parkplatz darin), wird daraus ein Eintrag. Von Hand geänderte Einträge – etwa mit nachgetragener Fahrtrichtung, die OSM nicht kennt – und Einträge der Redaktion bleiben unangetastet; entfernt wird nur, was in OSM verschwunden und seit dem Import unverändert ist. Einträge aus OSM tragen die Marke **OSM** und gehen mit Quellenangabe hinaus (© OpenStreetMap-Mitwirkende, ODbL).
+- **Selbst gehostet** ist die Liste nur lesbar. Jeder neue Stand ersetzt sie ganz, beim täglichen Abgleich mit dem Leitstellen-Katalog oder per **Jetzt abgleichen**. Wie beim Katalog nur mit gültiger Lizenz; anders als dort gibt es keinen ungeprüften Weg — ein Stand, der die Signaturprüfung nicht besteht, wird verworfen und die bisherige Liste bleibt.
+
 ---
 
 ## Organisationen

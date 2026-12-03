@@ -18,6 +18,25 @@ class VehicleRangeInfo(BaseModel):
     propulsion: str = "combustion"
 
 
+class RastplatzVorschlag(BaseModel):
+    """Ein Rastplatz vor dem fälligen Punkt eines Halts (services/rastplatz_empfehlung.py)."""
+
+    id: str
+    name: str
+    art: str
+    lat: float
+    lon: float
+    km: float
+    vor_km: float  # so weit vor dem fälligen Punkt
+    abstand_m: int  # von der Route
+    stellplaetze_lkw: int | None = None
+    reicht: bool | None = None  # Lkw-Stellplätze ≥ Fahrzeuge im Verband; None = unbekannt
+    richtung: str | None = None
+    versorgung: list[str] = []
+    hinweis: str | None = None
+    quelle: str = "redaktion"  # 'osm': © OpenStreetMap-Mitwirkende, ODbL
+
+
 class DurationHalt(BaseModel):
     stop_km: float
     stop_position: FuelStopPosition | None
@@ -31,6 +50,8 @@ class DurationHalt(BaseModel):
     after_drive_s: int = 0
     # Halt erfüllt (auch) die Lenkzeitunterbrechung
     covers_break: bool = False
+    # Rastplätze für Großfahrzeuge vor dem fälligen Punkt (gepflegter Datensatz)
+    rastplaetze: list[RastplatzVorschlag] = []
 
 
 class ZusammengelegterHalt(BaseModel):

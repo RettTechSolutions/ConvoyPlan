@@ -125,6 +125,20 @@ Entschieden: erst das Gerüst, den ersten neuen Datensatz später.
   dem Stand und kann kein Feld des signierten Stands überschreiben.
 - `tests/test_datensaetze_register.py` registriert einen erfundenen Datensatz und schickt ihn
   ganz durch, gegen die echte App — bricht das, braucht ein neuer Datensatz mehr als versprochen.
+- **Erster weiterer Datensatz: Rastplätze für Großfahrzeuge** (umgesetzt). Tabelle `rastplaetze`
+  (Migration `0084`), Pflege nur auf dem Hosting-Server (`api/routes/rastplaetze.py`, Reiter
+  *Rastplätze*, GeoJSON-Import), Registereintrag `rastplaetze`. Die Instanz übernimmt anders als
+  bei den Leitstellen **ganz** (`services/rastplatz_abgleich.py`: Spiegel ohne lokale Änderungen,
+  nur signiert, kein Katalog-Rückfall). Genutzt in der Halte-Empfehlung
+  (`services/rastplatz_empfehlung.py`): nur vor dem fälligen Punkt, im Korridor, in Fahrtrichtung.
+- **Import aus OpenStreetMap** (umgesetzt, `services/rastplatz_osm.py`, Migration `0085`). Wichtig
+  für das Schutzziel dieses Plans: OSM-Daten stehen unter der **ODbL**. Wer eine daraus
+  abgeleitete Datenbank öffentlich nutzt oder weitergibt, muss die Quelle nennen und sie (bzw. das
+  Verfahren zu ihrer Herstellung) unter der ODbL anbieten. Der Lizenzschutz des Datenstands regelt
+  für diese Einträge deshalb nur den **Zugang** zu unserer Auslieferung, nicht, was Empfänger damit
+  tun. Schützbar bleibt die eigene Redaktionsarbeit (`quelle = "redaktion"`) — und auch die nur,
+  solange sie nicht mit OSM-Daten zu einer Datenbank verschmilzt; ob die Trennung über `quelle`
+  dafür genügt, ist eine Rechtsfrage und vor dem ersten veröffentlichten Stand mit OSM-Anteil zu klären.
 
 ## Phase 5 — SaaS-only-Funktionen nach Betriebsart, Zusätze per Lizenz-Feature
 
@@ -148,8 +162,7 @@ Lizenz-Features: Payload v3 mit `features: [...]`; fehlt das Feld, gilt der heut
 
 ## Offene Punkte
 
-- Welche **weiteren Datensätze** (Phase 4)? Kandidaten: Grenzübergänge/Zoll, Rast- und
-  Abstellplätze für Großfahrzeuge, Sondernutzungen/Sperrzeiten (Feiertagsfahrverbote),
-  Fähren, Tankstellen mit Großfahrzeug-Zufahrt.
+- Welche **weiteren Datensätze** (Phase 4)? Rastplätze sind umgesetzt; Kandidaten: Grenzübergänge/Zoll,
+  Sondernutzungen/Sperrzeiten (Feiertagsfahrverbote), Fähren, Tankstellen mit Großfahrzeug-Zufahrt.
 - Welche **Lizenz-Features** außer `mehrere_orgs`? (Tracker, Aktionsseite, KI-Zugriff sind heute
   Module der Organisation — on-prem frei oder Feature?)

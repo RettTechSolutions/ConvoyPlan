@@ -87,3 +87,27 @@ LEITSTELLEN = registrieren(Datensatz(
     anzeigename="name",
     beilage=_leitstellen_beilage,
 ))
+
+
+# ── Rastplätze für Großfahrzeuge ─────────────────────────────────────────
+
+
+async def _rastplaetze(db: AsyncSession) -> list[dict]:
+    from sqlalchemy import select
+
+    from app.models.rastplatz import Rastplatz
+    from app.schemas.rastplatz import RastplatzEintrag
+
+    zeilen = (await db.execute(select(Rastplatz))).scalars().all()
+    # Genau die Felder des Vertrags (`RastplatzEintrag`), ohne `aktualisiert_at`:
+    # ein Speichern ohne Änderung ergibt so keinen neuen Stand.
+    return [RastplatzEintrag.model_validate(r, from_attributes=True).model_dump(mode="json") for r in zeilen]
+
+
+RASTPLAETZE = registrieren(Datensatz(
+    name="rastplaetze",
+    label="Rastplätze",
+    eintraege=_rastplaetze,
+    schluessel="id",
+    anzeigename="name",
+))

@@ -109,6 +109,17 @@ Dabei gilt:
 
 Jeder empfohlene Halt zeigt in der Planungsansicht seine Art, die Haltedauer und die kumulierte Lenkzeit bis zu diesem Punkt an. Die empfohlenen Positionen werden auf der Route interpoliert und können per Klick als Wegpunkte übernommen werden.
 
+### Rastplätze für Großfahrzeuge
+
+Der empfohlene Punkt ist nur der Zeitpunkt, an dem ein Halt fällig wird — dort steht selten ein Parkplatz für einen Verband. Unter jedem empfohlenen Halt nennt ConvoyPlan deshalb bis zu drei **Rastplätze für Großfahrzeuge** aus einem gepflegten Verzeichnis (Autohöfe, Rastanlagen, Lkw-Parkplätze):
+
+- **Nur davor, nie dahinter.** Gesucht wird auf den 30 km **vor** dem fälligen Punkt. Ein früherer Halt ist zulässig, ein späterer überschritte die Lenkzeit oder den Abstand der technischen Halte.
+- **An der Strecke und in Fahrtrichtung.** Höchstens 3 km neben der Route; eine Rastanlage, die nur von der Gegenfahrbahn erreichbar ist, erscheint nicht.
+- **Passt der Verband?** Ist bekannt, wie lang ein Fahrzeug dort sein darf, fällt ein Platz für den längsten Wagen zu kurz weg. Die Zahl der Lkw-Stellplätze steht dabei; reicht sie nicht für die Zahl der Fahrzeuge, ist sie gelb markiert — ob jedes Fahrzeug einen Lkw-Stellplatz braucht, entscheidet ihr.
+- **Hier halten** legt einen Halt am Rastplatz an, mit Dauer und Grund des empfohlenen Halts. Er gilt als eigener Halt: Die Empfehlung rechnet ab ihm neu, und **Halte neu verteilen** fasst ihn nicht an.
+
+Das Verzeichnis pflegt der Hersteller, teils aus OpenStreetMap (dann mit Quellenangabe unter der Liste). Selbst gehostete Instanzen bekommen es mit gültiger Lizenz als geprüften, signierten Stand (Admin-Bereich → **Rastplätze**); ohne gibt es die Empfehlung ohne Rastplätze. Die Angaben sind gepflegt, aber nicht amtlich — Stellplätze können belegt sein.
+
 ### Fähren
 
 Führt die Route über eine Fähre, erkennt ConvoyPlan die Überfahrt aus den Kartendaten und zeigt sie im Tab **Route** im Block **Fähre** mit Kilometer, Länge und Dauer. Die Dauer stammt aus der Fahrplanangabe der Fährlinie in OpenStreetMap; fehlt sie oder ist sie unplausibel, wird mit 25 km/h geschätzt und „(geschätzt)" dazugeschrieben.

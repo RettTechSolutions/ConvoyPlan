@@ -38,6 +38,29 @@ export interface DurationHalt {
 	is_rest: boolean;
 	after_drive_s: number;
 	covers_break: boolean;
+	/** Rastplätze für Großfahrzeuge vor dem fälligen Punkt (backend/app/services/rastplatz_empfehlung.py). */
+	rastplaetze?: RastplatzVorschlag[];
+}
+export type RastplatzArt = 'autohof' | 'rastanlage' | 'parkplatz' | 'sonstiges';
+export type RastplatzVersorgung = 'tanken' | 'essen' | 'wc' | 'dusche' | 'werkstatt' | 'strom' | 'bewacht';
+export interface RastplatzVorschlag {
+	id: string;
+	name: string;
+	art: RastplatzArt;
+	lat: number;
+	lon: number;
+	km: number;
+	/** So weit vor dem fälligen Punkt — nie dahinter. */
+	vor_km: number;
+	abstand_m: number;
+	stellplaetze_lkw: number | null;
+	/** Lkw-Stellplätze ≥ Fahrzeuge im Verband; null = unbekannt. */
+	reicht: boolean | null;
+	richtung: string | null;
+	versorgung: RastplatzVersorgung[];
+	hinweis: string | null;
+	/** 'osm': © OpenStreetMap-Mitwirkende, ODbL — die Oberfläche nennt die Quelle. */
+	quelle?: 'redaktion' | 'osm';
 }
 /** Ein fälliger Halt, der in einem geplanten Wegpunkt aufgeht („Tankhalt + TH"). */
 export interface ZusammengelegterHalt {
@@ -1711,6 +1734,65 @@ export const datenstandApi = {
     /** 404 auf einer selbst gehosteten Instanz. */
     uebersicht: (datensatz: string) => api.get<DatenstandUebersicht>(`/api/admin/datenstaende/${datensatz}`),
     veroeffentlichen: (datensatz: string) => api.post<DatenstandUebersicht>(`/api/admin/datenstaende/${datensatz}`, {}),
+};
+
+export interface RastplatzDaten {
+    name: string;
+    lat: number;
+    lon: number;
+    art: RastplatzArt;
+    stellplaetze_lkw: number | null;
+    max_laenge_m: number | null;
+    /** Fahrtrichtung, in der die Anlage erreichbar ist (0 = Nord, 90 = Ost); null = beidseitig. */
+    fahrtrichtung_grad: number | null;
+    richtung: string | null;
+    versorgung: RastplatzVersorgung[];
+    hinweis: string | null;
+}
+export interface Rastplatz extends RastplatzDaten {
+    id: string;
+    aktualisiert_at: string | null;
+    quelle: 'redaktion' | 'osm';
+    osm_ref: string | null;
+}
+export interface RastplatzOsmGruppe { anzahl: number; namen: string[]; }
+/** Vorschau bzw. Ergebnis eines OSM-Imports (backend/app/services/rastplatz_osm.py). */
+export interface RastplatzOsmPlan {
+    land: string;
+    neu: RastplatzOsmGruppe;
+    aktualisiert: RastplatzOsmGruppe;
+    unveraendert: number;
+    von_hand: RastplatzOsmGruppe;
+    entfernt: RastplatzOsmGruppe;
+    neben_redaktion: RastplatzOsmGruppe;
+    entfernen_ausgesetzt: boolean;
+}
+export interface RastplatzAbgleich {
+    zeit: string;
+    fehler: string | null;
+    stand: number | null;
+    anzahl: number | null;
+    uebernommen: boolean;
+}
+export interface RastplaetzeUebersicht {
+    /** true auf dem Hosting-Server: hier wird gepflegt. Selbst gehostet nur lesend. */
+    pflege: boolean;
+    eintraege: Rastplatz[];
+    abgleich: RastplatzAbgleich | null;
+    abgleich_aktiv: boolean;
+}
+export interface RastplatzImport { angelegt: number; doppelt: string[]; ungueltig: string[]; }
+
+export const rastplaetzeApi = {
+    liste: () => api.get<RastplaetzeUebersicht>('/api/admin/rastplaetze'),
+    anlegen: (d: RastplatzDaten) => api.post<Rastplatz>('/api/admin/rastplaetze', d),
+    aendern: (id: string, d: RastplatzDaten) => api.put<Rastplatz>(`/api/admin/rastplaetze/${id}`, d),
+    loeschen: (id: string) => api.delete<void>(`/api/admin/rastplaetze/${id}`),
+    importieren: (geojson: { features: unknown[] }) => api.post<RastplatzImport>('/api/admin/rastplaetze/import', { features: geojson.features }),
+    abgleichen: () => api.post<RastplaetzeUebersicht>('/api/admin/rastplaetze/abgleich', {}),
+    osmLaender: () => api.get<{ code: string; name: string }[]>('/api/admin/rastplaetze/osm/laender'),
+    osmVorschau: (land: string) => api.post<RastplatzOsmPlan>('/api/admin/rastplaetze/osm/vorschau', { land }),
+    osmUebernehmen: (land: string) => api.post<RastplatzOsmPlan>('/api/admin/rastplaetze/osm/uebernehmen', { land }),
 };
 
 export interface LeitstelleAenderung {

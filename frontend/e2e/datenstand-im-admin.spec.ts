@@ -104,6 +104,7 @@ test('selbst gehostet (404) keine Karte, der Abgleich nennt den geprüften Stand
 });
 
 test('je registriertem Datensatz eine eigene Karte, die genau ihren Datensatz veröffentlicht', async ({ page }) => {
+	// Rastplätze haben einen eigenen Reiter; ihre Karte steht dort (rastplaetze-im-admin.spec.ts).
 	const rast = { ...uebersicht([]), datensatz: 'rastplaetze', label: 'Rastplätze' };
 	const aufrufe = await mockApi(page, {
 		...GRUNDLAGE,
@@ -119,10 +120,12 @@ test('je registriertem Datensatz eine eigene Karte, die genau ihren Datensatz ve
 		'GET /api/admin/datenstaende/leitstellen': uebersicht([V1]),
 		'GET /api/admin/datenstaende/rastplaetze': rast,
 		'POST /api/admin/datenstaende/rastplaetze': rast,
+		'GET /api/admin/rastplaetze': { pflege: true, eintraege: [], abgleich: null, abgleich_aktiv: false },
 	});
 	await page.goto('/admin', { waitUntil: 'domcontentloaded' });
 	await tab(page, 'Leitstellen').click();
-	await expect(page.getByTestId('datenstand')).toHaveCount(2);
+	await expect(page.getByTestId('datenstand')).toHaveCount(1);
+	await tab(page, 'Rastplätze').click();
 	const karte = page.locator('[data-datensatz="rastplaetze"]');
 	await expect(karte).toContainText('Datenstand · Rastplätze');
 	page.once('dialog', (d) => void d.accept());
