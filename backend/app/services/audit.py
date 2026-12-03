@@ -38,6 +38,8 @@ ORG_EXPORTED = "org.exported"
 API_KEY_CREATED = "admin.api_key.created"
 API_KEY_REVOKED = "admin.api_key.revoked"
 LICENSE_ACTIVATED = "license.activated"
+# Aktivierungscode beim Lizenzserver eingelöst — die Lizenz kann später kommen.
+LICENSE_ACTIVATION_REQUESTED = "license.activation_requested"
 CONVOY_CREATED = "convoy.created"
 CONVOY_UPDATED = "convoy.updated"
 CONVOY_DELETED = "convoy.deleted"

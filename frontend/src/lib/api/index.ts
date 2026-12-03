@@ -1717,6 +1717,35 @@ export interface LizenzMeldung {
     vorschau: Record<string, unknown>;
 }
 
+/** Aktivierung per Code beim Lizenzserver (backend/app/services/lizenz_aktivierung_lauf.py). */
+export interface LizenzAktivierung {
+    lizenzserver: string | null;
+    /** Ob es eine Anfrage gibt (eingelöst, abgeholt oder gescheitert). */
+    anfrage: boolean;
+    zustand: 'angefragt' | 'aktiviert' | 'ungueltig' | 'zurueckgezogen' | null;
+    /** Die letzten vier Zeichen des eingelösten Codes — der Code selbst bleibt nirgends liegen. */
+    code_ende: string | null;
+    angefragt: string | null;
+    ausgestellt: string | null;
+    letzte_abfrage: string | null;
+    letzter_fehler: string | null;
+    /** Die Instanz fragt noch nach (im Hintergrund jede Minute). */
+    offen: boolean;
+    /** LICENSE_KEY aus der Umgebung schlägt die gespeicherte Lizenz. */
+    umgebung: boolean;
+    /** Name der ersten Organisation, als Vorschlag für den Betreiber. */
+    betreiber_vorschlag: string;
+}
+
+/** Aktivierungsdatei für Instanzen ohne Verbindung (PROTOKOLL.md im Lizenzserver-Repo). */
+export interface Aktivierungsdatei {
+    v: number;
+    art: 'convoyplan-aktivierung';
+    zeit: string;
+    koerper: string;
+    signatur: string;
+}
+
 /** Plan, Nutzung und Hinweise einer Organisation (backend/app/api/routes/org_plans.py). */
 export interface OrgPlanState {
     plan: string | null;
@@ -2286,6 +2315,13 @@ export const licenseApi = {
         api.post<LizenzMeldung & { ok: boolean; fehler: string | null }>('/api/license/meldung/jetzt', {}),
     meldedatei: () =>
         downloadFile('/api/license/meldedatei', `convoyplan-meldung-${new Date().toISOString().slice(0, 10)}.json`),
+    aktivierung: () => api.get<LizenzAktivierung>('/api/license/aktivierung'),
+    aktivieren: (code: string, betreiber: string) =>
+        api.post<LizenzAktivierung>('/api/license/aktivierung', { code, betreiber }),
+    aktivierungVerwerfen: () => api.delete<LizenzAktivierung>('/api/license/aktivierung'),
+    /** POST statt Download-Link: Der Code gehört nicht in die Adresse. */
+    aktivierungsdatei: (code: string, betreiber: string) =>
+        api.post<Aktivierungsdatei>('/api/license/aktivierungsdatei', { code, betreiber }),
 };
 
 export const orgPlanAdminApi = {
