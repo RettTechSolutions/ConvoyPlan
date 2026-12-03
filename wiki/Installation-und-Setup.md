@@ -17,20 +17,21 @@ Arbeit am Code (Backend/Frontend lokal, Tests, Migrationen) siehe
 | Komponente | Zweck |
 |---|---|
 | Docker Engine + Docker Compose Plugin | Alle Dienste laufen als Container |
-| `curl`, `openssl`, `sudo` (Linux) | Werden vom Installer benutzt |
-| Ports `80` und `443` von außen erreichbar | Caddy, Let's Encrypt |
-| DNS-Eintrag der Domain auf den Server | Für ein öffentliches Zertifikat |
+| `curl`, `openssl`, `sudo` (Linux; als root ohne `sudo`) | Werden vom Installer benutzt |
+| Ports `80` und `443` | Caddy. Für Let's Encrypt von außen erreichbar |
+| DNS-Eintrag der Domain | Für Let's Encrypt öffentlich, für die interne CA im eigenen Netz |
 | Arbeitsspeicher je nach Kartenregion | Für den Import des Routing-Graphen, siehe Tabelle |
+| x86_64 (amd64) | Die Images gibt es nur für diese Architektur |
 
-| Region | Download | RAM für den Import (`-Xmx`) | Erster Import ca. |
-|---|---|---|---|
-| DACH (Standard) | ~5,5 GB | 8 GB | 60–120 Min. |
-| Deutschland | ~4 GB | 6 GB | 45–90 Min. |
-| Bayern | ~1 GB | 3 GB | 10–20 Min. |
-| Berlin (zum Testen) | ~30 MB | 1 GB | wenige Minuten |
+| Region | Download | RAM für den Import (`-Xmx`) | Plattenplatz ca. | Erster Import ca. |
+|---|---|---|---|---|
+| DACH (Standard) | ~6 GB | 8 GB | 30 GB | 60–120 Min. |
+| Deutschland | ~4,5 GB | 6 GB | 25 GB | 45–90 Min. |
+| Bayern | ~0,8 GB | 3 GB | 12 GB | 10–20 Min. |
+| Berlin (zum Testen) | ~0,1 GB | 1 GB | 8 GB | wenige Minuten |
 
-Im laufenden Betrieb braucht GraphHopper deutlich weniger, siehe `GH_DATAACCESS`
-unter [GraphHopper](#graphhopper).
+Dazu kommen rund 2 GB für Datenbank, Backend und Proxy. Im laufenden Betrieb
+braucht GraphHopper deutlich weniger, siehe `GH_DATAACCESS` unter [GraphHopper](#graphhopper).
 
 ---
 
@@ -48,33 +49,65 @@ curl -sSL https://convoyplan.de/install.sh | bash
 irm https://convoyplan.de/install.ps1 | iex
 ```
 
+Unter Windows läuft ConvoyPlan in Docker Desktop. Das ist für Test und
+Erprobung gedacht, für den Betrieb einen Linux-Server nehmen. Backup-Timer und
+Watchdog richtet der Windows-Installer nicht ein.
+
 Der Installer fragt interaktiv nach:
 
 1. **Installationsverzeichnis**: Standard `~/convoyplan`, unter Windows `%USERPROFILE%\convoyplan`
 2. **Domain** (FQDN, z. B. `convoy.example.com`)
-3. **E-Mail für Let's Encrypt**
-4. **Datenbankpasswort** (zweimal)
+3. **HTTPS-Zertifikat**: Let's Encrypt oder interne CA, siehe [unten](#https-im-internen-netz)
+4. **E-Mail** für Let's Encrypt und Benachrichtigungen
 5. **OSM-Region**: DACH, Deutschland, Bayern, Berlin oder eine eigene Geofabrik-URL
 6. **Lizenzschlüssel** (optional): Enter = Demo-Modus, später im Admin-Bereich nachtragbar
+7. **Tägliches Backup** (Linux mit systemd): Standard ja
+
+Das **Datenbankpasswort** fragt er nicht mehr ab, sondern erzeugt es zufällig
+(48 Hex-Zeichen, steht in der `.env`). Ein eigenes geht über
+`CONVOYPLAN_DB_PASSWORD`. Erlaubt sind dort nur `A–Z a–z 0–9 . _ ~ -` und
+mindestens 12 Zeichen: Das Passwort steht in der Datenbank-URL und ungequotet in
+der `.env`. Ein `@`, `#` oder `$` brach früher eine der beiden, und das Backend
+fand die Datenbank nicht.
 
 Einen GitHub-Token fragt der Installer nicht ab. Das Repository ist öffentlich,
 der Auto-Updater kommt ohne aus (siehe [Auto-Updater](Auto-Updater#github-token-optional)).
 
-Danach läuft er ohne weitere Rückfragen durch:
+Vor dem Herunterladen prüft er den Rechner (**Vorabprüfung**):
 
-- Er lädt `docker-compose.yml` und `caddy/entrypoint.sh` aus `main` ins Installationsverzeichnis.
+| Prüfung | Fehler (Abbruch) | Warnung (Rückfrage) |
+|---|---|---|
+| RAM (bei Docker Desktop: der VM) | weniger als der Heap des Imports | weniger als Heap + 2 GB |
+| Freier Platz (Installationsverzeichnis und Docker) | weniger als die Hälfte der Tabelle | weniger als die Tabelle |
+| Port 80/443 | belegt (außer von ConvoyPlan selbst) | – |
+| DNS der Domain (nur Let's Encrypt) | – | löst nicht auf |
+| Architektur | – | nicht x86_64 |
+
+Wer es trotzdem versuchen will: `--skip-preflight`.
+
+Danach:
+
+- Er lädt `docker-compose.yml`, `caddy/entrypoint.sh`, `scripts/backup.sh` und
+  `scripts/restore.sh` vom **letzten Release** ins Installationsverzeichnis, nicht
+  von `main`. Die Images heißen `:latest` (stabiles Release), die Compose-Datei
+  passt also zu ihnen. Bis 2026-12 kam sie von `main` und lief den Images voraus,
+  bis der Updater sie zurückdrehte. Ist GitHub nicht erreichbar, nimmt er `main` und warnt.
 - Er schreibt die `.env` (Rechte `600`) mit DB-Zugang, Domain, Region und einem
   frisch erzeugten `JWT_SECRET`. Dazu kommen die Image-Adressen und die Pfade, die der
   [Auto-Updater](Auto-Updater) braucht (`STACK_FILE_PATH`, `CADDY_ENTRYPOINT_PATH`,
   `COMPOSE_PROJECT_NAME=convoyplan`).
-- Er führt `docker compose pull` und `docker compose up -d` aus. Im Terminal
-  fährt dabei ein Konvoi als Fortschrittsanzeige über den Bildschirm. Beim Laden
-  der Images rückt er je fertigem Dienst vor. Die Docker-Ausgabe erscheint dann
-  nur bei einem Fehler. Wer sie vollständig sehen will, startet mit
-  `CONVOYPLAN_PLAIN=1` (Linux: `curl -sSL https://convoyplan.de/install.sh | CONVOYPLAN_PLAIN=1 bash`).
-- Unter Linux mit systemd richtet er zusätzlich einen Watchdog-Timer ein
-  (`convoyplan-updater-watchdog.timer`, alle 2 Minuten). Er holt einen
-  hängengebliebenen Updater zurück.
+- Er führt `docker compose pull` und `docker compose up -d` aus und **wartet, bis
+  das Backend gesund ist** (beim ersten Start mit allen Migrationen, höchstens 7 Minuten).
+  Startet der Stack nicht, bricht er mit den letzten Logzeilen ab. Früher meldete er
+  „ConvoyPlan wurde gestartet!“ auch dann. GraphHopper wartet er nicht ab, der
+  Import dauert bis zu zwei Stunden.
+- Im Terminal fährt dabei ein Konvoi als Fortschrittsanzeige über den Bildschirm.
+  Die Docker-Ausgabe erscheint nur bei einem Fehler. Wer sie vollständig sehen
+  will, startet mit `CONVOYPLAN_PLAIN=1`.
+- Unter Linux mit systemd richtet er einen Watchdog-Timer ein
+  (`convoyplan-updater-watchdog.timer`, alle 2 Minuten), der einen
+  hängengebliebenen Updater zurückholt, und auf Wunsch den
+  [Backup-Timer](#backup-und-wiederherstellung).
 
 Am Ende nennt der Installer die Adresse des Setup-Wizards:
 `https://<DOMAIN>/setup`. GraphHopper baut den Routing-Graphen im Hintergrund,
@@ -91,18 +124,114 @@ docker compose ps        # Zustand und Healthchecks aller Dienste
 > Updates. Eigene Einstellungen gehören in die `.env`. Dort ist praktisch jeder
 > Wert der Compose-Datei als Variable herausgeführt (siehe [Konfiguration](#konfiguration)).
 
+### Ohne Rückfragen (Ansible, Cloud-Init, mehrere Instanzen)
+
+```bash
+curl -sSL https://convoyplan.de/install.sh | bash -s -- --yes \
+  --domain convoy.example.org --email it@example.org \
+  --region bayern --tls letsencrypt --backup
+```
+
+Mit `--yes` fragt der Installer nichts. Was fehlt, nimmt er vom Standard bzw.
+aus der bestehenden `.env`. Fehlt ein Pflichtwert (`--domain`, `--email`), bricht er
+mit Exit-Code 2 ab. Ohne Terminal und ohne `--yes` bricht er ebenfalls ab, statt
+an einer Rückfrage hängenzubleiben. Liegt im Verzeichnis schon eine Installation,
+aktualisiert `--yes` sie (wie [J]).
+
+| Option | Umgebungsvariable | Bedeutung |
+|---|---|---|
+| `-y`, `--yes` | `CONVOYPLAN_YES=1` | keine Rückfragen |
+| `--dir PFAD` | `CONVOYPLAN_DIR` | Installationsverzeichnis |
+| `--domain NAME` | `CONVOYPLAN_DOMAIN` | Domain |
+| `--email ADRESSE` | `CONVOYPLAN_EMAIL` | E-Mail für Let's Encrypt |
+| `--region R` | `CONVOYPLAN_REGION` | `dach`, `germany`, `bayern`, `berlin` oder `https://…osm.pbf` |
+| `--tls MODUS` | `CONVOYPLAN_TLS` | `letsencrypt` oder `internal` |
+| `--license KEY` | `CONVOYPLAN_LICENSE` | Lizenzschlüssel |
+| `--http-port`, `--https-port` | `CONVOYPLAN_HTTP_PORT`, `…_HTTPS_PORT` | Ports von Caddy |
+| `--backup`, `--no-backup` | `CONVOYPLAN_BACKUP=1\|0` | täglicher Backup-Timer |
+| `--backup-dir PFAD` | `CONVOYPLAN_BACKUP_DIR` | Ziel der Backups |
+| `--update`, `--reconfigure` | – | bestehende Installation aktualisieren bzw. neu konfigurieren |
+| `--skip-preflight` | – | Vorabprüfung überspringen |
+| `--ref REF` | `CONVOYPLAN_REF` | Stand der Stack-Dateien (Standard: letztes Release) |
+| – | `CONVOYPLAN_DB_PASSWORD` | eigenes Datenbankpasswort (bewusst keine Option: sie stünde in der Prozessliste) |
+| – | `CONVOYPLAN_NO_SYSTEMD=1` | keine systemd-Units anlegen |
+
+Unter Windows gelten dieselben Umgebungsvariablen (`irm … | iex` nimmt keine
+Parameter): `$env:CONVOYPLAN_YES='1'; $env:CONVOYPLAN_DOMAIN='…'; irm https://convoyplan.de/install.ps1 | iex`.
+
+### HTTPS im internen Netz
+
+Ohne HTTPS fehlt Wesentliches: Browser geben GPS (Fahrer-Link), Passkeys und
+den Service Worker (Offline-Karten) nur in einem sicheren Kontext frei. Mit einer
+IP-Adresse als Domain läuft ConvoyPlan nur über HTTP. Der Installer warnt davor.
+
+| Lage | Wahl |
+|---|---|
+| Server aus dem Internet auf 80/443 erreichbar | **Let's Encrypt** (Standard) |
+| Nur im internen Netz, eigene PKI der Organisation | Installer: **Interne CA**, im Setup-Wizard dann **Eigenes Zertifikat** hochladen |
+| Nur im internen Netz, keine eigene PKI | **Interne CA** |
+
+Bei der **internen CA** (`--tls internal`, in der `.env` `CADDY_TLS_MODE=internal`)
+stellt Caddy das Zertifikat mit seiner eigenen Zertifizierungsstelle aus. Die
+Verbindung ist verschlüsselt, aber jeder Browser warnt, bis er der Wurzel vertraut:
+
+```bash
+cd ~/convoyplan
+docker compose exec caddy cat /data/caddy/pki/authorities/local/root.crt > convoyplan-root.crt
+```
+
+`convoyplan-root.crt` auf den Geräten (Fahrzeugtablets, Leitstellen-PCs, Telefone
+der Fahrer) als vertrauenswürdige Stammzertifizierungsstelle installieren, am
+besten per MDM bzw. Gruppenrichtlinie. Die Wurzel liegt im Volume `caddy_data`
+und ist im [Backup](#backup-und-wiederherstellung) enthalten. Ohne sie erzeugt
+Caddy nach einer Wiederherstellung eine neue, und alle Geräte warnen wieder.
+
+Der Setup-Wizard übernimmt Domain, E-Mail und TLS-Modus aus dem Installer als
+Vorschlag. Wer dort etwas anderes wählt, überschreibt die Wahl des Installers.
+
 ### Erneut ausführen: Aktualisieren oder neu konfigurieren
 
 Updates spielt normalerweise der [Auto-Updater](Auto-Updater) ein. Der Installer
 lässt sich trotzdem jederzeit erneut starten. Findet er im gewählten Verzeichnis
 eine vollständige `.env`, bietet er zwei Wege an:
 
-- **[J] Nur aktualisieren** (Standard): Die Einstellungen bleiben, fehlende
-  Einträge werden ergänzt, Compose-Datei und Images erneuert, der Stack wird neu gestartet.
-- **[n] Neu konfigurieren**: Alle Fragen kommen erneut, die bisherigen Werte
-  sind vorausgewählt. Datenbankpasswort, Region und Lizenzschlüssel bleiben
-  mit Enter erhalten, ein vorhandener `GITHUB_TOKEN` bleibt ohne Rückfrage. `JWT_SECRET` wird nicht abgefragt
-  und bleibt immer, damit bestehende Anmeldungen und MFA-Secrets gültig bleiben.
+- **[J] Nur aktualisieren** (Standard, `--update`): Die Einstellungen bleiben,
+  fehlende Einträge werden ergänzt, Compose-Datei, Backup-Skripte und Images
+  erneuert, der Stack wird neu gestartet. Ist noch kein Backup-Timer
+  eingerichtet, fragt er danach.
+- **[n] Neu konfigurieren** (`--reconfigure`): Alle Fragen kommen erneut, die
+  bisherigen Werte sind vorausgewählt. Region und Lizenzschlüssel bleiben mit
+  Enter erhalten. Datenbankpasswort, `JWT_SECRET` und ein vorhandener
+  `GITHUB_TOKEN` bleiben immer, damit Datenbank, Anmeldungen und MFA-Secrets
+  gültig bleiben.
+
+### Backup und Wiederherstellung
+
+Der Installer legt `scripts/backup.sh` und `scripts/restore.sh` ins
+Installationsverzeichnis. Mit systemd richtet er auf Wunsch einen Timer ein:
+täglich gegen 03:15 nach `<Installationsverzeichnis>/backups` (oder
+`--backup-dir`), 14 Tage aufbewahrt. Ohne systemd nennt er die passende Zeile
+für die crontab.
+
+Ein Backup enthält den Datenbank-Dump, die Uploads (`logo_uploads`), die
+hochgeladenen Zertifikate (`cert_uploads`) und Caddys Zustand (`caddy_data`,
+mit der Wurzel der internen CA). Den Routing-Graphen und den OSM-Extrakt enthält
+es nicht, die entstehen nach einer Wiederherstellung neu.
+
+```bash
+systemctl list-timers convoyplan-backup.timer     # wann das nächste läuft
+sudo systemctl start convoyplan-backup.service    # jetzt eins anlegen
+~/convoyplan/scripts/restore.sh ~/convoyplan/backups/20261202-031500
+```
+
+> ⚠️ **Die `.env` ist nicht im Backup.** Sie enthält `JWT_SECRET`, aus dem der
+> Schlüssel für die MFA-Secrets abgeleitet wird. Ohne sie lässt sich die
+> Datenbank zwar wiederherstellen, aber keine Zwei-Faktor-Anmeldung mehr nutzen.
+> Getrennt und sicher aufbewahren.
+
+> ⚠️ **Ein Backup auf derselben Platte schützt nicht vor deren Ausfall.** Das
+> Ziel auf ein anderes Laufwerk oder ein NAS legen (`--backup-dir`) oder den
+> Ordner regelmäßig abholen.
 
 ---
 
@@ -116,7 +245,9 @@ fünfstufige Wizard führt durch:
 3. **Domain und SSL**: Serverdomain (FQDN) eingeben und TLS-Modus wählen:
    - **Let's Encrypt**: automatisches öffentliches Zertifikat
    - **Eigenes Zertifikat**: PEM-Datei hochladen
-   - **Intern**: selbstsigniertes Zertifikat für lokale Nutzung
+   - **Interne Zertifizierungsstelle**: HTTPS über Caddys eigene CA, für Server ohne Erreichbarkeit aus dem Internet (siehe [HTTPS im internen Netz](#https-im-internen-netz))
+
+   Domain, E-Mail und TLS-Modus sind aus dem Installer vorausgefüllt.
 4. **Branding** (optional): App-Name, Farben und Logo anpassen. Lässt sich überspringen und ist später im Admin-Bereich erreichbar.
 5. **Abschluss**: Caddy wird live neu geladen, danach geht es direkt zur Anmeldung unter `https://<DOMAIN>/o/[slug]/login`.
 
@@ -134,7 +265,9 @@ nicht gebraucht:
 
 ```bash
 mkdir -p ~/convoyplan/caddy && cd ~/convoyplan
-RAW=https://raw.githubusercontent.com/RettTechSolutions/ConvoyPlan/main
+# Vom letzten Release, nicht von main: die Images (:latest) gehören zu ihm.
+TAG=$(curl -sf https://api.github.com/repos/RettTechSolutions/ConvoyPlan/releases/latest | sed -nE 's/.*"tag_name": *"([^"]+)".*/\1/p')
+RAW=https://raw.githubusercontent.com/RettTechSolutions/ConvoyPlan/$TAG
 curl -sSfL $RAW/docker-compose.yml -o docker-compose.yml
 curl -sSfL $RAW/caddy/entrypoint.sh -o caddy/entrypoint.sh
 curl -sSfL $RAW/.env.example        -o .env
@@ -235,6 +368,7 @@ openssl rand -hex 32
 | `ACME_EMAIL` | E-Mail für Let's Encrypt |
 | `CADDY_TLS_CERT` | Pfad zum PEM-Zertifikat (optional, für eigene Zertifikate) |
 | `CADDY_TLS_KEY` | Pfad zum PEM-Schlüssel (optional, für eigene Zertifikate) |
+| `CADDY_TLS_MODE` | `internal` = Caddys eigene CA vor der Ersteinrichtung (siehe [HTTPS im internen Netz](#https-im-internen-netz)); leer = Let's Encrypt |
 | `HTTP_PORT` | Externer HTTP-Port, Standard: `80` |
 | `HTTPS_PORT` | Externer HTTPS-Port, Standard: `443` |
 
@@ -441,9 +575,11 @@ docker compose up -d
 
 - [ ] Installation über den Installer, nicht aus einem Repository-Klon
 - [ ] `JWT_SECRET` stark und nirgends versioniert (der Installer erzeugt ihn)
-- [ ] Eigenes Datenbankpasswort
+- [ ] Datenbankpasswort zufällig (der Installer erzeugt es)
+- [ ] HTTPS: Let's Encrypt, eigenes Zertifikat oder interne CA, deren Wurzel auf allen Geräten verteilt ist. Nie eine IP-Adresse als Domain
 - [ ] `CORS_ORIGINS` leer lassen oder auf die produktive Domain einschränken, nie `*`
-- [ ] Persistente Volumes (`postgres_data`, `caddy_data`, `cert_uploads`, `logo_uploads`) regelmäßig sichern, siehe `scripts/backup.sh`
+- [ ] Backup-Timer aktiv (`systemctl list-timers convoyplan-backup.timer`), Ziel auf einem anderen Laufwerk, Wiederherstellung einmal ausprobiert (siehe [Backup und Wiederherstellung](#backup-und-wiederherstellung))
+- [ ] `.env` getrennt vom Backup sicher aufbewahrt
 - [ ] Genug RAM für den Import der gewählten Region (siehe [Voraussetzungen](#voraussetzungen))
 - [ ] GraphHopper-Graph-Cache (`gh_graph`) auf schnellem Speicher
 - [ ] Lizenzschlüssel eintragen (Admin → System → Lizenz), sonst läuft die Instanz dauerhaft im Demo-Modus

@@ -57,6 +57,11 @@ backup_volume() {
 }
 backup_volume "${PROJECT}_logo_uploads" "uploads.tar.gz"
 backup_volume "${PROJECT}_cert_uploads" "certs.tar.gz"
+# Caddys Zustand: Let's-Encrypt-Konten und -Zertifikate, bei der internen CA
+# (CADDY_TLS_MODE=internal) auch deren Wurzelschlüssel. Ohne ihn erzeugt Caddy
+# nach einer Wiederherstellung eine neue Wurzel, und jedes Gerät, dem die alte
+# vertraut wurde, warnt wieder.
+backup_volume "${PROJECT}_caddy_data" "caddy-data.tar.gz"
 
 # 3) Keep the stack definition next to the data for reference
 cp "$ROOT_DIR/docker-compose.yml" "$DEST/" 2>/dev/null || true

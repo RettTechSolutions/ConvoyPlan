@@ -38,7 +38,7 @@ DACH_BYTES = 6_211_622_102
     (DACH_BYTES, 60, 120),
 ])
 def test_estimate_duration_never_undershoots_documented_values(pbf_bytes, documented_low, documented_high):
-    """Die Dauer-Schätzung darf scripts/install.sh:375 nie unterschreiten.
+    """Die Dauer-Schätzung darf die Angaben im Abschlusshinweis von scripts/install.sh nie unterschreiten.
 
     Eine zu optimistische Angabe ist schlimmer als eine zu pessimistische,
     weil der Operator danach sein Wartungsfenster plant.

@@ -99,6 +99,14 @@ class Settings(BaseSettings):
     # Organisationen trägt. Entscheidet über Standards, nicht über Funktionen.
     # Unbekannte Werte gelten als "selfhost".
     instance_mode: str = "selfhost"
+    # Was der Installer abgefragt hat, als Vorschlag für den Setup-Assistenten
+    # (GET /api/setup/status). Ohne sie tippte man die Domain zweimal, und wer im
+    # Installer die interne CA gewählt hatte, bekam im Assistenten Let's Encrypt
+    # vorausgewählt — auf einem Server ohne Erreichbarkeit aus dem Internet heißt
+    # das: kein Zertifikat.
+    setup_domain: str = ""
+    setup_acme_email: str = ""
+    setup_tls_mode: str = ""
     # Der zentrale Server des Herstellers. Selbst gehostete Instanzen leiten
     # Meldungen aus der Anwendung dorthin weiter (services/feedback_weiterleitung.py).
     # Leer = keine Weiterleitung (Instanz ohne Verbindung nach außen).

@@ -5,8 +5,18 @@ from pydantic import BaseModel, EmailStr
 from app.schemas.user import NormalizedEmailStr
 
 
+class SetupVorgabe(BaseModel):
+    """Vorschlag aus dem Installer; jedes Feld leer, wenn unbekannt."""
+
+    domain: str = ""
+    acme_email: str = ""
+    tls_mode: Literal["letsencrypt", "internal", ""] = ""
+
+
 class SetupStatusResponse(BaseModel):
     setup_required: bool
+    # Nur solange die Ersteinrichtung aussteht, danach None.
+    vorgabe: SetupVorgabe | None = None
 
 
 class SetupRequest(BaseModel):
