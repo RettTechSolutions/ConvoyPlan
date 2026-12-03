@@ -300,7 +300,7 @@ Lesende Integrationen funktionieren also auch unlizenziert.
 
 | Methode | Endpunkt | Beschreibung | Auth |
 |---|---|---|---|
-| `GET` | `/api/setup/status` | Prüft ob Setup noch erforderlich ist | Nein |
+| `GET` | `/api/setup/status` | Prüft ob Setup noch erforderlich ist; solange es aussteht, steht unter `vorgabe` der Vorschlag aus dem Installer (`domain`, `acme_email`, `tls_mode` = `letsencrypt`/`internal`, leer wenn unbekannt) | Nein |
 | `POST` | `/api/setup` | Superadmin anlegen, Domain und TLS konfigurieren | Nein |
 
 ---
@@ -398,6 +398,9 @@ Jede Demo-Nutzung läuft als eigene, befristete Organisation (`is_demo=true`). D
 | `GET` | `/api/license/instance-id` | Instanz-UUID abfragen (für Lizenzbeantragung) |
 | `GET` | `/api/license/status` | Lizenzstatus, `demo_mode` und `key_source` |
 | `POST` | `/api/license/activate` | Lizenzschlüssel validieren, speichern und Cache zurücksetzen |
+| `GET` | `/api/license/meldung` | Stand der Meldung an den Lizenzserver: letzter Versuch/Erfolg, Fehler, nächster Termin, Hinweise, zuletzt gesendete Nutzlast und Vorschau (Superadmin) |
+| `POST` | `/api/license/meldung/jetzt` | Sofort melden; `409`, wenn die Meldung abgeschaltet ist oder gerade läuft (Superadmin) |
+| `GET` | `/api/license/meldedatei` | Signierte Meldung als JSON-Datei für Instanzen ohne Verbindung nach außen, funktioniert auch ohne `LIZENZSERVER_URL` (Superadmin) |
 
 > Im Demo-Modus (kein gültiger Lizenzschlüssel) sind alle schreibenden Operationen (POST/PUT/PATCH/DELETE) mit **HTTP 402** gesperrt.
 

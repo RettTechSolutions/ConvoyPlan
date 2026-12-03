@@ -513,6 +513,8 @@ openssl rand -hex 32
 | `UPDATE_MODE` | Fallback-Modus: `auto` (Standard) oder `notify`. Der Schalter im Admin-Bereich überschreibt diesen Wert. |
 | `UPDATE_NOTIFY_ON_AUTO` | Nur bei `auto`: `true` schickt zusätzlich eine E-Mail an Superadmins nach automatischer Installation (Standard: `false`). |
 | `UPDATE_NOTIFY_INTERVAL` | Prüfintervall in Sekunden für fällige Update-Benachrichtigungen (Standard: `1800`). |
+| `LIZENZSERVER_URL` | Lizenzserver des Herstellers (Standard: `https://lizenz.convoyplan.de`); leer = nie melden. Siehe [Meldung an den Hersteller](Lizenz-und-Demo-Modus#meldung-an-den-hersteller). |
+| `LIZENZ_MELDUNG` | `false` schaltet die Meldung ab — wirkt nur ohne gültige Lizenz (Standard: `true`). |
 
 > Details: **[Auto-Updater](Auto-Updater)** und **[Lizenz und Demo-Modus](Lizenz-und-Demo-Modus)**.
 

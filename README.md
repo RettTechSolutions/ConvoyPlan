@@ -47,7 +47,7 @@ ConvoyPlan ist eine selbst gehostete Web-Anwendung, die Einsatzorganisationen (B
 - 🌤️ **Wetter- und Verkehrsdaten** über Open-Meteo, Overpass, Autobahn-API, offene Feeds und optional HERE/TomTom.
 - 🏢 **Multi-Tenancy** mit Org-Code-Slug, org-spezifischem Branding, Rollenmodell, vollständiger Datenisolation und freischaltbarem Kartengebiet je Organisation.
 - 🔒 **Sicherheit & Datenschutz** – MFA/TOTP, Passkeys (WebAuthn), Security-Härtung, Audit-Log, DSGVO-Werkzeuge, Backup/Restore.
-- 🔄 **Auto-Updater** mit Kanälen (Stable/Beta/Nightly, LTS mit Wartungsvertrag), Demo-Modus und Lizenzaktivierung über die Admin-UI.
+- 🔄 **Auto-Updater** mit Kanälen (Stable/Beta/Nightly, LTS mit Wartungsvertrag), Demo-Modus und Lizenzaktivierung über die Admin-UI; online meldet sich die Instanz mit Zahlen ohne Personendaten beim Lizenzserver, offline per Meldedatei.
 - 📱 **PWA & Capacitor** für installierbare Web-App und native App-Wrapper.
 - 🤖 **MCP-Server für KI-Programme** – Konvois, Fahrzeuge, Wegpunkte, Routen und Status über einen Model-Context-Protocol-Server anbinden; standardmäßig aus, Zugriff nur nach Zustimmung eines Benutzers und gedeckelt durch dessen Rolle, ohne jede Löschmöglichkeit.
 
@@ -74,7 +74,15 @@ curl -sSL https://convoyplan.de/install.sh | bash
 irm https://convoyplan.de/install.ps1 | iex
 ```
 
-Der Installer prüft Voraussetzungen (Docker, Docker Compose), fragt interaktiv nach Domain, E-Mail, Datenbankpasswort und OSM-Region, generiert einen `JWT_SECRET` automatisch und startet den Stack. Nach Abschluss öffnet sich der Setup-Wizard unter `https://<DOMAIN>/setup`.
+Der Installer prüft vorab Docker, Arbeitsspeicher, Platte, Ports, DNS und Architektur, fragt nach Domain, E-Mail, OSM-Region und HTTPS-Modus, erzeugt `JWT_SECRET` und Datenbankpasswort selbst und meldet Erfolg erst, wenn das Backend gesund läuft. Die Stack-Dateien kommen vom letzten Release. Auf Wunsch richtet er ein tägliches Backup per systemd-Timer ein. Nach Abschluss öffnet sich der Setup-Wizard unter `https://<DOMAIN>/setup`, mit Domain, E-Mail und HTTPS-Modus aus dem Installer vorausgefüllt.
+
+Für Server, die aus dem Internet nicht erreichbar sind, gibt es HTTPS über Caddys eigene CA (`--tls internal`). Für automatisierte Installationen (Ansible, Cloud-Init) läuft der Installer mit `--yes` ohne Rückfragen, jede Frage hat eine Option und eine `CONVOYPLAN_*`-Variable:
+
+```bash
+curl -sSL https://convoyplan.de/install.sh | bash -s -- --yes \
+  --domain convoy.example.de --email admin@example.de \
+  --region bayern --tls letsencrypt --backup
+```
 
 > 📖 **Voraussetzungen, manuelle Installation, Portainer und alle Umgebungsvariablen:**
 > **[Installation und Setup](https://github.com/RettTechSolutions/ConvoyPlan/wiki/Installation-und-Setup)** im Wiki.

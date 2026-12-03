@@ -74,7 +74,9 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 
 | Funktion | Beschreibung | Status |
 |---|---|---:|
-| Setup-Wizard | Ersteinrichtung per Browser ohne SSH-Zugang (4 Schritte inkl. Branding) | ✅ |
+| Installer | `install.sh`/`install.ps1` mit Vorabprüfung (RAM, Platte, Ports, DNS, Architektur), Stack-Dateien vom letzten Release, selbst erzeugtem Datenbankpasswort und Erfolgsmeldung erst nach gesundem Backend; mit `--yes` und `CONVOYPLAN_*`-Variablen ohne Rückfragen ([Details](Installation-und-Setup#ohne-rückfragen-ansible-cloud-init-mehrere-instanzen)) | ✅ |
+| HTTPS im internen Netz | `--tls internal` (`CADDY_TLS_MODE=internal`): Caddys eigene CA für Server ohne Erreichbarkeit aus dem Internet — Voraussetzung für GPS im Fahrer-Link, Passkeys und Offline-Karten ([Details](Installation-und-Setup#https-im-internen-netz)) | ✅ |
+| Setup-Wizard | Ersteinrichtung per Browser ohne SSH-Zugang (4 Schritte inkl. Branding); Domain, E-Mail und HTTPS-Modus aus dem Installer vorausgefüllt | ✅ |
 | Admin-Bereich | Benutzer- (inkl. optionalem Vor-/Nachname), Leitstellen- und Branding-Verwaltung | ✅ |
 | Auto-Updater | Git-Polling-Container aktualisiert die Instanz automatisch bei neuem Commit | ✅ |
 | Update-Status | Admin-UI zeigt Deploy-SHA und GitHub-Stand; manueller Trigger per Button | ✅ |
@@ -85,7 +87,8 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | Kartenregion wechseln | Kartenregion im laufenden Betrieb wechseln (Admin → System) mit Vorabschätzung von Speicher-, Platten- und Zeitbedarf und Live-Fortschritt, ohne nennenswerten Routing-Ausfall; seit `2026.5.0` mehrere Geofabrik-Regionen zu einer Karte kombinierbar, damit Routen auch über Landesgrenzen funktionieren | ✅ |
 | Demo-Modus | Ohne Lizenzschlüssel: Lesezugriff uneingeschränkt, Schreibzugriff gesperrt (HTTP 402) | ✅ |
 | Lizenzaktivierung | Schlüsseleingabe und Instanz-UUID im Admin-Bereich „System"; Cache-Reset ohne Neustart | ✅ |
-| Backup / Restore | `scripts/backup.sh` und `scripts/restore.sh` für DB-Dump und Volumes inkl. Prüfsummen und Retention | ✅ |
+| Meldung an den Lizenzserver | Online meldet die Instanz etwa täglich Fassung, Lizenz-Prüfsumme, Region und Zahlen je Organisation — keine Personen, Positionen oder Konvoinamen; signiert mit eigenem Instanzschlüssel. Ohne Netz per Meldedatei; Schweigen sperrt nichts. Die zuletzt gesendete Nutzlast steht wörtlich unter System → Lizenz ([Details](Lizenz-und-Demo-Modus#meldung-an-den-hersteller)) | ✅ |
+| Backup / Restore | `scripts/backup.sh` und `scripts/restore.sh` für DB-Dump und Volumes (inkl. `caddy_data` mit der Wurzel der internen CA) samt Prüfsummen und Retention; der Installer legt sie auf den Host und richtet auf Wunsch einen täglichen systemd-Timer ein | ✅ |
 | Host-Watchdog | systemd-Timer räumt verwaiste Updater-Container auf und startet abgestürzte Updater neu | ✅ |
 | Systemübersicht | Admin-Reiter mit Hardware-, Container-, Platten- und Portalnutzungskennzahlen sowie offenen Live-Verbindungen, live und im Verlauf; jede Stichprobe trägt die Kennung des Servers (`NODE_ID`) | ✅ |
 | System-API-Keys | Nicht ablaufende, nur lesende API-Keys für eigenes Monitoring (Admin → API-Keys, Geltungsbereich *System*) | ✅ |
