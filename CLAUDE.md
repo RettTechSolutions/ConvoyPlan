@@ -520,7 +520,8 @@ Ausführung in `services/leitstellen_abgleich_lauf.py`, Migration `0080`. Plan:
   unter Leitstellen (`/api/admin/datenbezug`, nur `hosting`, `DatenbezugUebersicht.svelte`). Ein weiterer
   Datensatz geht durch dieselbe `datenbezug.zulassen`. `lizenziert` und die nullbaren Funkfelder bleiben
   im Vertrag, alte Instanzen lesen sie. Plan und nächste Phasen (signierte Stände, weitere Datensätze,
-  SaaS-Funktionen bei `selfhost`): `docs/superpowers/plans/2026-12-02-saas-und-onprem-trennen.md`.
+  SaaS-Funktionen bei `selfhost`) stehen intern im Repo ConvoyPlan-Lizenzserver,
+  `docs/architektur/2026-12-02-saas-und-onprem-trennen.md`.
 - **Zwei Prüfwerte statt `lokal_geaendert`** (`zentral_hash` = `<gebiet>:<funk>`, `-` = nie
   übernommen): Lokale Änderung wird am Inhalt erkannt, kein Bearbeitungsweg muss etwas setzen.
   Getrennt, weil eine Instanz ohne Lizenz ihre Anrufgruppen selbst einträgt — ein gemeinsamer
