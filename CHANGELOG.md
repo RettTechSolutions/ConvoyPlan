@@ -27,6 +27,8 @@ ursprünglichen SemVer-Nummern.
 
 ### Added
 
+- **Meldung an den Lizenzserver.** Ist die Instanz online, meldet sie sich kurz nach dem Start und danach etwa täglich beim Lizenzserver des Herstellers: Fassung, Lizenz (nur Prüfsumme und ID), Region und je Organisation Name und Zahlen — keine Personen, Positionen, Konvoi- oder Ortsnamen, Demo-Organisationen nur als Zahl. Offline läuft die Instanz unverändert weiter. Signiert mit einem Schlüsselpaar der Instanz, das beim ersten Start entsteht. Unter System → Lizenz stehen Stand, „Jetzt melden“, „Meldedatei herunterladen“ (für Instanzen ohne Netz) und im Ausklapper „Was gemeldet wird“ genau die zuletzt gesendete Nutzlast. Eine geprüfte Antwort kann Hinweise zeigen, eine ausdrücklich widerrufene Lizenz beenden und eine Verlängerung einspielen. `LIZENZSERVER_URL=` leer meldet nie, ohne Lizenz schaltet `LIZENZ_MELDUNG=false` ab. Lizenzschlüssel v3 (`CPL3.…`) werden erkannt, sobald die Wurzelschlüssel des Herstellers eingetragen sind; ältere Schlüssel gelten unverändert.
+
 - **Rückläufer per IMAP auswerten.** Unter System → Rückläufer (IMAP) liest die Instanz stündlich das Absenderpostfach (nur lesend) und sperrt Adressen nach endgültigen Rückläufern (RFC 3464, Status 5.x.x) zu Mails von ConvoyPlan; an sie geht danach keine Mail mehr. Sperrliste mit Grund und „Entsperren“, Verfall nach `RETENTION_EMAIL_SPERREN_DAYS` (365). Migration `0077`.
 
 ### Fixed

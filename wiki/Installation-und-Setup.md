@@ -217,6 +217,7 @@ Eine vollständige Vorlage liegt in `.env.example`. Die wichtigsten Variablen:
 | `GRAPHHOPPER_URL` | `http://graphhopper:8989` | URL der Routing-Engine |
 | `APP_BASE_URL` | `https://convoyplan.example.com` | Öffentliche App-Origin (Fallback für CORS in Produktion) |
 | `CORS_ORIGINS` | *(leer)* | Komma-getrennte Allowlist oder `*`; leer = App-Origin aus `APP_BASE_URL`. `*` nur in Entwicklung |
+| `NODE_ID` | *(Hostname des Containers)* | Name dieses Servers in der [Systemübersicht](Systemuebersicht#live-verbindungen-und-knoten) und in `/health`. Auf einem einzelnen Server ohne Belang; mehrere Backends hinter einem Load Balancer werden noch nicht unterstützt |
 
 Sicheren JWT-Secret generieren (die Installer tun das automatisch):
 

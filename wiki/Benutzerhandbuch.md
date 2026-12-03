@@ -228,6 +228,15 @@ GeoJSON-Lagedaten können als zusätzliche Kartenebenen hochgeladen werden (z. B
 
 ---
 
+## Systemstatus in der Planung
+
+In der Planungsansicht zeigt eine kleine Statusleiste über der Karte mit farbigen Punkten, ob die Dienste erreichbar sind (Backend, Datenbank, Routing, Wetter, Sperren über Overpass, Autobahn-API), und daneben 👥 mit der Zahl der gerade aktiven Nutzer. Ein Klick klappt den **Systemstatus** mit Antwortzeiten, Wetter am Startort und der Zahl der Straßensperren auf.
+
+- **Aktive Nutzer** zählt nur Mitglieder der **eigenen Organisation**, die gerade in der Planung sind. Auf einer gemeinsam genutzten Instanz sieht keine Organisation, wie viele bei einer anderen arbeiten. Superadmins, die in einer Organisation nachsehen, zählen nicht mit. In der Demo fehlt die Anzeige, weil jede Demo-Sitzung ihre eigene Organisation hat.
+- **Overpass „ausgelastet"** (gelber Punkt) heißt nur, dass der öffentliche Overpass-Server gerade alle Plätze für diese Instanz belegt hat. Abfragen warten dann kurz und kommen trotzdem durch, notfalls über einen Ausweichserver; ein Ausfall ist das nicht. Den genauen Grund nennt der Tooltip. Auf der öffentlichen Statusseite heißt derselbe Zustand „eingeschränkt".
+
+---
+
 ## Wetter und Sperrungen
 
 ### Wetter

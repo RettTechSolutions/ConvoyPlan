@@ -103,6 +103,14 @@ class Settings(BaseSettings):
     # Meldungen aus der Anwendung dorthin weiter (services/feedback_weiterleitung.py).
     # Leer = keine Weiterleitung (Instanz ohne Verbindung nach außen).
     central_url: str = "https://web.convoyplan.de"
+    # Lizenzserver des Herstellers (services/lizenz_meldung_lauf.py): Die Instanz
+    # meldet dort, wenn sie online ist, Fassung, Lizenz und Zahlen je
+    # Organisation — keine Personen, keine Positionen. Offline läuft sie
+    # unverändert weiter. Leer = nie melden.
+    lizenzserver_url: str = "https://lizenz.convoyplan.de"
+    # Meldung ohne gültige Lizenz abschalten (E9 im Lizenzserver-Plan). Mit
+    # Lizenz gehört die Meldung zum Vertrag und gilt trotzdem.
+    lizenz_meldung: bool = True
     # Firmware-Ablage für Tracker (services/firmware_angebot.py): ein statisches
     # HTTPS-Verzeichnis je Kanal mit manifest.json. Leer = keine Updates anbieten.
     tracker_firmware_url: str = "https://firmware.convoyplan.de"

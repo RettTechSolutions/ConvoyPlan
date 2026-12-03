@@ -1596,6 +1596,49 @@ Wer eine weitere Betreiberfunktion baut, entscheidet sie dort. Tests: `tests/tes
 `frontend/e2e/saas-funktionen.spec.ts`. Anwenderdoku: `wiki/Lizenz-und-Demo-Modus.md`,
 „Was eine selbst betriebene Instanz nicht zeigt".
 
+### Lizenzserver: Meldung, Instanzschlüssel, Lizenz v3
+
+Gegenstelle ist das private Repo **ConvoyPlan-Lizenzserver** (`docs/PROTOKOLL.md` dort,
+Plan `docs/PLAN.md`, Entscheidungen E1–E9). Wer an einem Format dreht, zieht beide Seiten;
+`tests/lizenzserver_attrappe.py` baut die Gegenstelle mit echten Ed25519-Schlüsseln nach,
+**ohne** deren Code — sonst prüften die Tests sich selbst.
+
+- **Schlüsselkette** (`services/lizenz_kette.py`, rein): Wurzeln A/B stehen fest in `WURZELN`,
+  nie aus Umgebung oder Datenbank. Sie zertifizieren Unterschlüssel mit Zweck (`lizenz`,
+  `antwort`, `katalog`) und Laufzeit. **Solange `WURZELN` leer ist** (vor Phase 0), gilt keine
+  Lizenz v3 und keine Antwort des Servers als geprüft — gemeldet wird trotzdem, die Antwort
+  bewirkt nur den Abstand. Die Wurzeln einzutragen ist ein eigener Commit nach der Erzeugung.
+- **Lizenz v3** (`CPL3.<payload>.<sig>.<zertifikat>`) geht durch `lizenz_kette.v3_lesen`, Ablauf
+  und Bindung danach durch dieselben Regeln wie v1/v2 (`license._validate_v3`). Gebunden an
+  `instance_id` **und** `instance_pub`. v1/v2 bleiben unverändert beim Mac-Schlüssel.
+- **Eine Stelle für „gilt die Lizenz"**: `instance.lizenz_pruefen` (Bindung, Sperrliste der
+  Aussteller, Widerruf). `aktuelle_lizenz`, der Lizenzwächter, das Aktivieren und
+  `update_check.current_license` gehen alle darüber. Wer einen weiteren Leser baut, auch.
+- **Instanzschlüssel** (`services/instanz_identitaet.py`): Ed25519, privat verschlüsselt über
+  `crypto.py` in `system_settings` (`lizenz.instanz_schluessel`). `decrypt_secret` gibt einen
+  unlesbaren Wert unverändert zurück — hier heißt das „kein PEM", und es entsteht ein neuer
+  Schlüssel (geänderter `JWT_SECRET`/`MFA_ENCRYPTION_KEY`). Das ist gewollt.
+- **Meldung** (`lizenz_meldung.py` Regeln, `lizenz_meldung_lauf.py` Ausführung): `seq` wird
+  **vor** dem Senden gespeichert (sonst Klon-Verdacht beim Server), jeder Versuch verbraucht
+  eine Nummer, auch die Meldedatei. Nur ein Prozess im Cluster meldet
+  (`pg_try_advisory_lock`). Fehler und unsignierte Antworten sind ein Fehlversuch (1 h, 6 h,
+  24 h), nie ein Ausfall; gesperrt wird nichts wegen Schweigens (E3). Demo-Organisationen gehen
+  nur als Zahl hinaus, ihre Namen tippen Besucher. Ein neues Feld in der Nutzlast ist eine
+  Zusage an den Betreiber: Wiki (`Lizenz-und-Demo-Modus.md`, „Meldung an den Hersteller")
+  und die Negativliste in `test_meldung_enthaelt_zahlen_und_keine_personen` mitziehen.
+- **Wirkung nur aus geprüfter Antwort**: Widerruf speichert den SHA-256 genau des gemeldeten
+  Schlüssels (`lizenz.widerrufen_sha256`, E8) — ein neuer Schlüssel gilt sofort, `widerrufen:
+  false` hebt auf. Gesperrte Aussteller (`lizenz.gesperrte_aussteller`) werden nur länger.
+  `lizenz_neu` wird vor dem Speichern mit `lizenz_pruefen` geprüft. Jede Änderung leert den
+  Cache des Lizenzwächters.
+- **Abschalten**: `LIZENZSERVER_URL=` leer meldet nie; `LIZENZ_MELDUNG=false` nur ohne gültige
+  Lizenz (E9). Tests: conftest leert `lizenzserver_url`.
+
+Portal: `$lib/lizenz/LizenzMeldung.svelte` unter Admin → System → Lizenz; der Ausklapper zeigt
+`letzte_nutzlast` wörtlich. Tests: `tests/test_lizenz_v3.py`, `tests/test_lizenz_meldung.py`,
+`frontend/e2e/lizenz-meldung.spec.ts`. Anwenderdoku: `wiki/Lizenz-und-Demo-Modus.md`,
+`wiki/Sicherheit-und-Datenschutz.md`.
+
 ### Module je Organisation: der Betreiber schaltet frei
 
 Tracker, Aktionsseiten, Branding und KI-Zugriff schaltet der Superadmin je
