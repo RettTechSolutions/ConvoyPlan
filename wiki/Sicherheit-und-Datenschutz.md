@@ -293,6 +293,22 @@ Das Skript ist **destruktiv** und verlangt zur Bestätigung die Eingabe `RESTORE
 
 ---
 
+## Meldung an den Hersteller
+
+Ist die Instanz online, meldet sie dem Lizenzserver des Herstellers Fassung,
+Lizenz (nur Prüfsumme und ID) und je Organisation Name und Zahlen — **keine**
+Personen, Positionen, Konvoi-, Fahrzeug- oder Ortsnamen, Demo-Organisationen nur
+als Zahl. Was genau hinausging, steht unter **Admin** → **System** → **Lizenz**.
+Abschalten und Einzelheiten: [Lizenz und Demo-Modus](Lizenz-und-Demo-Modus#meldung-an-den-hersteller).
+
+Die Meldung ist mit einem Schlüsselpaar der Instanz signiert. Der private Teil
+liegt verschlüsselt in `system_settings` (wie die MFA-Geheimnisse, also mit
+`MFA_ENCRYPTION_KEY` bzw. `JWT_SECRET`). Ein Restore ohne die passende `.env`
+erzeugt deshalb einen neuen Instanzschlüssel; eine an den alten gebundene Lizenz
+muss dann neu ausgestellt werden. Sichern Sie die `.env` mit dem Backup.
+
+---
+
 ## Verschlüsselung at-rest
 
 ConvoyPlan verschlüsselt Anwendungsgeheimnisse selektiv (MFA-TOTP-Secrets via Fernet). Die **vollständige** Verschlüsselung im Ruhezustand erfolgt auf Infrastruktur-Ebene:

@@ -10,11 +10,13 @@ otherwise an attacker could substitute their own key.
 """
 import base64
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+from app.services import lizenz_kette
 
 # Embedded public key — generated once, matches the private key in the Lizenzmanager Keychain
 _PUBLIC_KEY_B64 = "F1iudWdhIPUGHkM58WnFV7hIwzFK6/7UiidEKJ/8Sm0="
@@ -45,6 +47,15 @@ class LicenseInfo:
     max_orgs: int | None = None
     # Ende des Wartungs-/Hostingvertrags (YYYY-MM-DD), leer = keins.
     contract_until: str = ""
+    # Ab v3 (Lizenzserver, ``services/lizenz_kette.py``). ``module`` steht im
+    # Format, gesperrt wird damit noch nichts (O1 im Lizenzserver-Plan).
+    kunde: str = ""
+    instance_pub: str = ""
+    module: list[str] = field(default_factory=list)
+    # Unterschlüssel, der die Lizenz signiert hat, und die Sperrliste, die sie
+    # mitbringt — die Instanz merkt sich die Liste (``lizenz_meldung``).
+    aussteller: str = ""
+    gesperrte_aussteller: list[str] = field(default_factory=list)
 
     @property
     def lts_active(self) -> bool:
@@ -91,16 +102,28 @@ def _b64url_decode(s: str) -> bytes:
     return base64.urlsafe_b64decode(padded)
 
 
-def validate_license(license_key: str, instance_id: str = "") -> LicenseInfo:
+def validate_license(
+    license_key: str,
+    instance_id: str = "",
+    instance_pub: str = "",
+    gesperrt: frozenset[str] | set[str] = frozenset(),
+) -> LicenseInfo:
     """
     Validate a license key.
 
     instance_id – the installation's machine fingerprint (from system_settings).
                   If the license contains an instance_id field, it must match.
                   An empty instance_id skips the binding check (CI / first boot).
+    instance_pub – öffentlicher Instanzschlüssel (``instanz_identitaet``). Bindet
+                  Lizenzen v3; leer überspringt die Prüfung wie bei instance_id.
+    gesperrt    – gesperrte Unterschlüssel (``kid``) aus früheren Antworten des
+                  Lizenzservers. Betrifft nur v3.
     """
     if not license_key or not license_key.strip():
         return LicenseInfo(valid=False, error="No license key configured")
+
+    if lizenz_kette.ist_v3(license_key):
+        return _validate_v3(license_key, instance_id, instance_pub, gesperrt)
 
     try:
         parts = license_key.strip().split(".")
@@ -159,3 +182,54 @@ def validate_license(license_key: str, instance_id: str = "") -> LicenseInfo:
         return LicenseInfo(valid=False, error="Invalid license signature")
     except Exception as e:
         return LicenseInfo(valid=False, error=f"License validation error: {e}")
+
+
+def _validate_v3(
+    license_key: str, instance_id: str, instance_pub: str, gesperrt: frozenset[str] | set[str]
+) -> LicenseInfo:
+    """Lizenz v3: erst die Kette, dann dieselben Regeln wie bei v1/v2."""
+    heute = datetime.now(timezone.utc).date()
+    try:
+        lizenz = lizenz_kette.v3_lesen(license_key, heute, gesperrt)
+    except lizenz_kette.KettenFehler as e:
+        return LicenseInfo(valid=False, version=3, error=f"Invalid license: {e}")
+    p = lizenz.payload
+    try:
+        max_orgs = int(p.get("max_orgs", 0) or 0)
+        info = LicenseInfo(
+            valid=True,
+            license_id=str(p.get("id", "")),
+            customer=str(p.get("customer", "")),
+            email="",
+            issued=str(p.get("issued", "")),
+            expires=str(p.get("expires", "")),
+            instance_id=str(p.get("instance_id", "") or ""),
+            lts_until=str(p.get("lts_until", "") or ""),
+            version=3,
+            contract=str(p.get("contract", "")) or "individuell",
+            max_orgs=max_orgs if max_orgs > 0 else None,
+            contract_until=str(p.get("contract_until", "") or ""),
+            kunde=str(p.get("kunde", "")),
+            instance_pub=str(p.get("instance_pub", "") or ""),
+            module=[str(m) for m in p.get("module") or []],
+            aussteller=lizenz.aussteller,
+            gesperrte_aussteller=sorted(lizenz.gesperrte_aussteller),
+        )
+    except (TypeError, ValueError) as e:
+        return LicenseInfo(valid=False, version=3, error=f"License validation error: {e}")
+
+    if info.expired:
+        info.valid = False
+        info.error = f"License expired on {info.expires}"
+        return info
+    if info.instance_id and instance_id and info.instance_id != instance_id:
+        info.valid = False
+        info.error = "License is not valid for this installation"
+        return info
+    # Ein Datenbank-Dump bringt die instance_id mit, den Schlüssel nur, wenn
+    # auch JWT_SECRET bzw. MFA_ENCRYPTION_KEY mitkommt — die Bindung an den
+    # Schlüssel ist die stärkere.
+    if info.instance_pub and instance_pub and info.instance_pub != instance_pub:
+        info.valid = False
+        info.error = "License is not valid for this installation"
+    return info
