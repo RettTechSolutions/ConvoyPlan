@@ -1,6 +1,7 @@
 """Veröffentlichte, signierte Datenstände statt der Live-Datenbank.
 
-Phase 3 im Plan docs/superpowers/plans/2026-12-02-saas-und-onprem-trennen.md.
+Phase 3 im Plan (intern, Repo ConvoyPlan-Lizenzserver,
+docs/architektur/2026-12-02-saas-und-onprem-trennen.md).
 Bis hierher holte eine Instanz den Leitstellen-Katalog direkt aus der
 Datenbank des Hosting-Servers: eine halbe Bearbeitung im Portal ging beim
 nächsten Abgleich an alle. Jetzt veröffentlicht der Superadmin einen **Stand**

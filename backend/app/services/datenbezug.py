@@ -3,8 +3,9 @@
 Was der Hersteller pflegt (heute der Leitstellen-Katalog), ist die Arbeit, die
 er schützen will. Unter AGPL schützt eine Sperre im Code nichts — der
 Selbsthoster hat den Quelltext. Wirksam ist nur, was **auf diesem Server**
-liegt und ihn nur gegen gültige Lizenz verlässt. Plan:
-docs/superpowers/plans/2026-12-02-saas-und-onprem-trennen.md (Phase 1 und 2).
+liegt und ihn nur gegen gültige Lizenz verlässt. Plan (intern, Repo
+ConvoyPlan-Lizenzserver): docs/architektur/2026-12-02-saas-und-onprem-trennen.md,
+Phase 1 und 2.
 
 Gültig heißt (`pruefen`, ohne Datenbank und Uhr):
 

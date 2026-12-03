@@ -1,6 +1,7 @@
 """Register der gepflegten Datensätze, die der Hosting-Server ausliefert.
 
-Phase 4 im Plan docs/superpowers/plans/2026-12-02-saas-und-onprem-trennen.md: Ein
+Phase 4 im Plan (intern, Repo ConvoyPlan-Lizenzserver,
+docs/architektur/2026-12-02-saas-und-onprem-trennen.md): Ein
 neuer Datensatz ist **ein Eintrag hier**. Veröffentlichen, Änderungsliste,
 Lizenzprüfung (`datenbezug`, Datensatz `<name>.stand`), signierte Auslieferung
 (`datenstand`), die Portal-Karte und das Abholen samt Prüfung auf der Instanz
