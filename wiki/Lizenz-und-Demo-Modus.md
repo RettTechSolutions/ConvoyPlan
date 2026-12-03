@@ -186,24 +186,72 @@ Hostbits werden beim Speichern verworfen: Aus `203.0.113.7/24` wird `203.0.113.0
 
 ## Lizenz beantragen und aktivieren
 
-1. **Instanz-UUID abrufen** — im Admin-Bereich unter **System** oder per API:
+Lizenzen kommen vom Lizenzserver des Herstellers. Gebunden sind sie an die Instanz-UUID
+**und** an den Instanzschlüssel, der beim ersten Start entsteht — eine Lizenz lässt sich
+deshalb nicht auf eine andere Installation kopieren.
 
-   ```http
-   GET /api/license/instance-id
-   ```
+### Mit Aktivierungscode (online)
 
-   Die UUID wird während der Installation erzeugt und identifiziert die Instanz.
+1. Der Hersteller schickt einen **Aktivierungscode**: 16 Zeichen in vier Gruppen,
+   z. B. `ABCD-EFGH-JKMN-PQRS`. Er ist einmal einlösbar und 30 Tage gültig. Die Zeichen 0, 1,
+   I, L und O kommen nicht vor.
+2. Admin-Bereich → **System** → **Mit Aktivierungscode aktivieren**: Code eingeben, Betreiber
+   prüfen (vorgeschlagen ist der Name der ersten Organisation) und **Aktivieren**.
+3. Die Lizenz kommt von selbst, meist binnen einer Minute. Die Seite muss dafür nicht offen
+   bleiben; die Instanz fragt im Hintergrund jede Minute nach, höchstens eine Woche lang.
 
-2. **Lizenzschlüssel anfordern** — mit der UUID beim Anbieter (ConvoyPlan-Lizenzmanager) einen Schlüssel erstellen lassen.
+Mitgesendet werden Instanz-UUID, der öffentliche Instanzschlüssel, die Fassung und der
+Betreiber, signiert mit dem Instanzschlüssel. Gespeichert wird vom Code nur das letzte
+Viertel; eingelöst ist eingelöst.
 
-3. **Aktivieren** — Schlüssel im Admin-Bereich **System** eintragen oder per API:
+Per API:
 
-   ```http
-   POST /api/license/activate
-   { "license_key": "<lizenzschlüssel>" }
-   ```
+```http
+POST /api/license/aktivierung
+{ "code": "ABCD-EFGH-JKMN-PQRS", "betreiber": "FF Musterstadt" }
 
-   Der Schlüssel wird validiert, gespeichert und der Lizenz-Cache ohne Neustart zurückgesetzt.
+GET /api/license/aktivierung      # Stand; fragt nach, solange die Anfrage offen ist
+```
+
+| Meldung | Bedeutung |
+|---|---|
+| „kennt diesen Code nicht, oder er ist abgelaufen oder zurückgezogen“ | Der Server unterscheidet das absichtlich nicht. Code prüfen, sonst beim Hersteller nachfragen. |
+| „schon von einer anderen Instanz eingelöst“ | Codes gelten für genau eine Instanz. |
+| „Die ausgestellte Lizenz gilt hier nicht“ | Die Lizenz kam an, passt aber nicht zu dieser Instanz (z. B. Instanzschlüssel neu erzeugt, weil `JWT_SECRET`/`MFA_ENCRYPTION_KEY` gewechselt wurde). Sie wird nicht gespeichert. |
+
+### Ohne Internet (Aktivierungsdatei)
+
+1. **Aktivierungsdatei herunterladen** — mit Code, wenn einer vorliegt, sonst ohne.
+2. Datei per Mail oder Stick an den Hersteller schicken. Sie ist signiert; ändern lässt sie
+   sich nicht unbemerkt.
+3. Die Lizenz kommt als Textdatei zurück: unter **Lizenzschlüssel** mit **Datei…** laden und
+   **Aktivieren**.
+
+```http
+POST /api/license/aktivierungsdatei
+{ "code": "ABCD-EFGH-JKMN-PQRS", "betreiber": "FF Musterstadt" }   # beides freiwillig
+```
+
+### Schlüssel direkt eintragen
+
+Ältere Schlüssel aus dem Lizenzmanager (`eyJ…`) und Lizenzdateien (`CPL3.…`) gehen weiterhin
+über das Feld **Lizenzschlüssel** oder per API:
+
+```http
+POST /api/license/activate
+{ "license_key": "<lizenzschlüssel>" }
+```
+
+Der Schlüssel wird geprüft, gespeichert und der Lizenz-Cache ohne Neustart zurückgesetzt.
+
+### Verlängern
+
+Läuft eine Lizenz aus, signiert der Lizenzserver die Verlängerung 60 Tage vorher. Eine Instanz,
+die sich meldet, bekommt sie mit der nächsten Meldung und spielt sie selbst ein. Ohne Netz:
+**Meldedatei herunterladen** und schicken; die Verlängerung kommt als Datei zurück.
+
+> Lizenzen v3 gelten erst, wenn die Wurzelschlüssel des Herstellers in dieser Fassung
+> eingetragen sind. Bis dahin läuft die Aktivierung durch, endet aber mit „gilt hier nicht“.
 
 ---
 

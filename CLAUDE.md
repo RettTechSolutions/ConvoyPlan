@@ -1707,12 +1707,22 @@ Plan `docs/PLAN.md`, Entscheidungen E1–E9). Wer an einem Format dreht, zieht b
   false` hebt auf. Gesperrte Aussteller (`lizenz.gesperrte_aussteller`) werden nur länger.
   `lizenz_neu` wird vor dem Speichern mit `lizenz_pruefen` geprüft. Jede Änderung leert den
   Cache des Lizenzwächters.
+- **Aktivieren** (`lizenz_aktivierung.py` Regeln, `lizenz_aktivierung_lauf.py` Ausführung): Code
+  einlösen (`POST /v1/aktivieren`), Lizenz abholen (`GET /v1/lizenz/<anfrage>`) beim Blick ins
+  Portal (höchstens alle 5 s) und in `abholen_loop` (jede Minute, nur mit offener Anfrage, eine
+  Woche lang). Der Code wird geprüft, bevor er hinausgeht (Länge, Alphabet wie beim Server), und
+  nie gespeichert — nur seine letzten vier Zeichen. Gespeichert wird eine Lizenz nur nach
+  `lizenz_pruefen`, auch wenn die Antwort signiert ist. Die Aktivierungsdatei geht per POST, damit
+  der Code nicht in Adresse und Zugriffsprotokoll landet. Im Portal meldet
+  `LizenzAktivierung.svelte` nur einen *beobachteten* Übergang nach „aktiviert“: Das Neuladen des
+  Status hängt die Karte neu ein, und ein Melden beim Laden liefe im Kreis
+  (`e2e/lizenz-aktivierung.spec.ts`).
 - **Abschalten**: `LIZENZSERVER_URL=` leer meldet nie; `LIZENZ_MELDUNG=false` nur ohne gültige
   Lizenz (E9). Tests: conftest leert `lizenzserver_url`.
 
 Portal: `$lib/lizenz/LizenzMeldung.svelte` unter Admin → System → Lizenz; der Ausklapper zeigt
-`letzte_nutzlast` wörtlich. Tests: `tests/test_lizenz_v3.py`, `tests/test_lizenz_meldung.py`,
-`frontend/e2e/lizenz-meldung.spec.ts`. Anwenderdoku: `wiki/Lizenz-und-Demo-Modus.md`,
+`letzte_nutzlast` wörtlich. Tests: `tests/test_lizenz_v3.py`, `tests/test_lizenz_meldung.py`, `tests/test_lizenz_aktivierung.py`,
+`frontend/e2e/lizenz-meldung.spec.ts`, `frontend/e2e/lizenz-aktivierung.spec.ts`. Anwenderdoku: `wiki/Lizenz-und-Demo-Modus.md`,
 `wiki/Sicherheit-und-Datenschutz.md`.
 
 ### Module je Organisation: der Betreiber schaltet frei
