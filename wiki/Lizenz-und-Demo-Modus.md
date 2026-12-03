@@ -253,6 +253,67 @@ Der Lizenzschlüssel kann auf zwei Wegen gesetzt werden:
 
 ---
 
+## Meldung an den Hersteller
+
+Ist die Instanz online, meldet sie sich beim Lizenzserver des Herstellers
+(`https://lizenz.convoyplan.de`) — kurz nach jedem Start und danach etwa einmal
+am Tag. So weiß der Hersteller, welche Fassungen im Einsatz sind und welche
+Lizenz wo läuft. **Offline ist der Normalfall, kein Fehler:** Ohne Verbindung
+läuft die Instanz unverändert weiter, nichts wird gesperrt, weil eine Meldung
+ausbleibt.
+
+**Was gemeldet wird** (und nichts sonst):
+
+| Feld | Inhalt |
+|---|---|
+| Instanz | Instanz-UUID und öffentlicher Instanzschlüssel |
+| Lizenz | SHA-256 des Schlüssels und seine ID — nie der Schlüssel selbst |
+| Fassung | Version, Update-Kanal, Commit |
+| Betrieb | Betriebsart, Demo-Modus ja/nein, Regionspfad der Karte |
+| Je Organisation | Name, Zahl der Fahrzeuge, Planer, Mitglieder, aktiven Tracker, Konvois der letzten 30 Tage, freigegebene Module |
+| Summen | dieselben Zahlen über alle Organisationen, dazu die Zahl der Demo-Organisationen |
+
+**Nicht** gemeldet werden Personen (Namen, Mail-Adressen), Positionen, Konvoi-,
+Fahrzeug- und Ortsnamen. Demo-Organisationen erscheinen nur als Zahl, nicht mit
+Namen. Was zuletzt wirklich hinausging, zeigt **Admin** → **System** →
+**Lizenz** → **Was gemeldet wird**, Feld für Feld.
+
+Jede Meldung ist mit dem Schlüssel der Instanz signiert (erzeugt beim ersten
+Start, verschlüsselt in der Datenbank abgelegt). Die Antwort des Lizenzservers
+ist ebenfalls signiert; die Instanz prüft sie gegen die im Code eingebauten
+Wurzelschlüssel des Herstellers, bevor sie etwas bewirkt:
+
+- **Hinweise** des Herstellers (etwa „diese Fassung hat eine Sicherheitslücke")
+  erscheinen unter **Admin** → **System** → **Lizenz**.
+- **Widerruf:** Eine Lizenz, die der Hersteller ausdrücklich für diese Instanz
+  widerrufen hat, gilt nicht mehr — die Instanz fällt in den Demo-Modus, und das
+  Portal sagt „widerrufen", nicht „ungültig". Hebt der Hersteller den Widerruf
+  auf, gilt sie mit der nächsten Meldung wieder. Ein neuer Schlüssel gilt sofort.
+- **Gesperrte Aussteller:** Schlüssel, die der Hersteller nicht mehr anerkennt,
+  merkt sich die Instanz dauerhaft.
+- **Neue Lizenz:** Eine Verlängerung kann mit der Antwort kommen und gilt sofort.
+  Steht der Schlüssel in `LICENSE_KEY`, bleibt die neue gespeichert, bis die
+  Umgebung nachgezogen ist — das Portal sagt es.
+
+**Ohne Verbindung nach außen** lässt sich die Meldung als Datei schicken:
+**Meldedatei herunterladen** unter **Admin** → **System** → **Lizenz**, per
+Mail oder Stick an den Hersteller. Sie ist signiert wie die Meldung online.
+
+**Abschalten:** `LIZENZSERVER_URL=` (leer) meldet nie. Ohne gültige Lizenz
+schaltet auch `LIZENZ_MELDUNG=false` die Meldung ab; mit Lizenz gehört sie zum
+Vertrag und läuft weiter.
+
+| Variable | Standard | Wirkung |
+|---|---|---|
+| `LIZENZSERVER_URL` | `https://lizenz.convoyplan.de` | Gegenstelle; leer = nie melden |
+| `LIZENZ_MELDUNG` | `true` | `false` = ohne Lizenz nicht melden |
+
+API (nur Superadmins): `GET /api/license/meldung` (Stand, zuletzt gesendete
+Nutzlast, Vorschau der nächsten), `POST /api/license/meldung/jetzt`,
+`GET /api/license/meldedatei`.
+
+---
+
 ## Was ein Lizenzschlüssel erlaubt
 
 Ein Schlüssel schaltet den Demo-Modus ab. Funktionen schaltet er nicht frei —

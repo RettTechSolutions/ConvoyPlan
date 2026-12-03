@@ -32,10 +32,14 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | MFA / TOTP | Zwei-Faktor-Authentifizierung per TOTP im Org-Admin-Panel einrichtbar | ✅ |
 | Passkeys | Anmeldung per WebAuthn (Fingerabdruck, Gesichtserkennung, Geräte-PIN, Sicherheitsschlüssel) ohne Passwort | ✅ |
 | SMTP-Dienst | Passwort-E-Mails direkt aus dem Admin-Panel versenden | ✅ |
+| E-Mail-Prüfung | Adressen werden beim Anlegen von Konten, bei Einladungen und beim Demo-Start auf Zustellbarkeit geprüft (Tippfehler-Vorschlag, Wegwerf-/Beispieldomains, Domain ohne Mailserver); Rückläufer werden per IMAP gelesen und die Adresse gesperrt ([Details](E-Mail-Versand)) | ✅ |
 | Tracking-Links | Freigabe ohne Login als **Viewer** (nur ansehen) oder **Fahrer** (darf ohne Konto ein Fahrzeug wählen und Position/Status senden), optional passwortgeschützt, einzeln widerrufbar mit Zugriffszähler, als QR-Code anzeigbar/druckbar zur Weitergabe an Mitfahrer | ✅ |
 | Branding | Eigenes App-Logo, Farben und Name über Admin-UI konfigurierbar | ✅ |
 | Leitstellen | Leitstellen und Kanalwechselpunkte entlang der Route | ✅ |
 | Org-Leitstellen | Org-eigene Leitstellen und Anpassungen globaler (Rufgruppen, Gebiet) mit Vorschlags-/Freigabe-Workflow, Übersichtskarte und Auswahl fertiger Verwaltungsgrenzen (Kreise/kreisfreie Städte in DE, Bezirke in AT, Kantone in CH/LI) | ✅ |
+| Leitstellen-Katalog | Selbst gehostete Instanzen holen den gepflegten Leitstellenbestand vom Hosting-Server (täglich oder auf Knopfdruck), melden Konflikte statt sie still aufzulösen und reichen eigene Leitstellen als Vorschlag ein; Funkangaben nur mit Lizenz ([Details](Benutzerhandbuch#zentraler-leitstellen-katalog-selbst-gehostete-instanzen)) | ✅ |
+| Kartengebiet je Organisation | Der Superadmin schaltet je Organisation die Länder frei, in denen sie planen darf; Routen, Wegpunkte, Adresssuche und Leitstellenliste bleiben im Gebiet, der Org-Admin sieht es im Reiter *Kartengebiet* ([Details](Lizenz-und-Demo-Modus#kartengebiet-je-organisation)) | ✅ |
+| Aktive Nutzer | Anzeige in der Planung, wer aus der eigenen Organisation gerade online ist (ohne Superadmins, in der Demo ausgeblendet) | ✅ |
 | API-Schlüssel | Org-gebundene API-Keys für programmatischen Zugriff (Admin-Panel) | ✅ |
 
 ---
@@ -56,7 +60,7 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | Verbindungsüberwachung | Anwendungs-Heartbeat erkennt eine still abgerissene Mobilfunkverbindung binnen Sekunden und meldet sie im Klartext | ✅ |
 | Kartenbedienung | Frei drehbare Karte mit Norden-Rückstellung, Fahrtrichtungs-Modus und Folgen des eigenen Fahrzeugs; Richtungspfeile bleiben zur echten Fahrtrichtung ausgerichtet | ✅ |
 | Wetter | Integration über Open-Meteo ohne API-Key | ✅ |
-| Sperrungen | Sperrungen und Baustellen aus Overpass API, Autobahn-API (bund.dev), offenen regionalen Feeds (MobiData BW, Berlin VIZ) und optional DATEX-II/mobilithek, entlang der gesamten Route | ✅ |
+| Sperrungen | Sperrungen und Baustellen aus Overpass API (lange Routen abschnittsweise, Antworten zwischengespeichert), Autobahn-API (bund.dev), offenen regionalen Feeds (MobiData BW, Berlin VIZ) und optional DATEX-II/mobilithek, entlang der gesamten Route | ✅ |
 | Verkehrslage | Live-Fließgeschwindigkeit/Stau über HERE oder TomTom entlang der Route (optionaler API-Key pro Installation) | ✅ |
 | PDF | Marschbefehl als PDF | ✅ |
 | Roadbook | Übersichtskarte und alle Navigationsanweisungen mit Kilometrierung und Planzeiten als PDF zum Ausdrucken | ✅ |
@@ -83,7 +87,7 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | Lizenzaktivierung | Schlüsseleingabe und Instanz-UUID im Admin-Bereich „System"; Cache-Reset ohne Neustart | ✅ |
 | Backup / Restore | `scripts/backup.sh` und `scripts/restore.sh` für DB-Dump und Volumes inkl. Prüfsummen und Retention | ✅ |
 | Host-Watchdog | systemd-Timer räumt verwaiste Updater-Container auf und startet abgestürzte Updater neu | ✅ |
-| Systemübersicht | Admin-Reiter mit Hardware-, Container-, Platten- und Portalnutzungskennzahlen, live und im Verlauf | ✅ |
+| Systemübersicht | Admin-Reiter mit Hardware-, Container-, Platten- und Portalnutzungskennzahlen sowie offenen Live-Verbindungen, live und im Verlauf; jede Stichprobe trägt die Kennung des Servers (`NODE_ID`) | ✅ |
 | System-API-Keys | Nicht ablaufende, nur lesende API-Keys für eigenes Monitoring (Admin → API-Keys, Geltungsbereich *System*) | ✅ |
 | PRTG-Anbindung | `GET /api/admin/system/prtg` liefert die Systemkennzahlen im Kanalformat des Sensortyps „HTTP Data Advanced" | ✅ |
 | Öffentliche Statusseite | `/status` ohne Login: grobkörniger Funktionsstatus je Kernbereich, aktualisiert sich automatisch | ✅ |

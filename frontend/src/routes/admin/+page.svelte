@@ -31,6 +31,7 @@
     import { reiterMerken } from '$lib/reiter-merken.svelte';
     import EmailHinweis from '$lib/email-pruefung/EmailHinweis.svelte';
     import { emailBefund, istFeldpruefung, UNVOLLSTAENDIG, type EmailBefund } from '$lib/email-pruefung/befund';
+    import LizenzMeldung from '$lib/lizenz/LizenzMeldung.svelte';
 
     // ── Auth gate ──────────────────────────────────────────────────────────────
     // /admin is self-gated: when not logged in as a superadmin we render the
@@ -4322,6 +4323,8 @@
                         >
                             {licenseRemoving ? '…' : 'Lizenz entfernen'}
                         </button>
+                    {:else if licenseStatus.revoked}
+                        <span class="badge badge-warn" data-testid="lizenz-widerrufen">Demo-Modus — Lizenz vom Hersteller widerrufen</span>
                     {:else}
                         <span class="badge badge-warn">Demo-Modus — keine gültige Lizenz</span>
                     {/if}
@@ -4398,6 +4401,8 @@
                         <button class="btn-small" onclick={() => navigator.clipboard.writeText(licenseStatus!.instance_id)} title="Kopieren">⎘</button>
                     </div>
                 </div>
+
+                <LizenzMeldung onLizenzGeaendert={() => { loadLicenseStatus(); window.dispatchEvent(new Event(LIZENZ_GEAENDERT)); }} />
 
                 <!-- Lizenzschlüssel eingeben -->
                 <div class="license-input-section">

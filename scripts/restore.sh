@@ -75,6 +75,14 @@ restore_volume() {
 }
 restore_volume "${PROJECT}_logo_uploads" "uploads.tar.gz"
 restore_volume "${PROJECT}_cert_uploads" "certs.tar.gz"
+if [ -f "$SRC/caddy-data.tar.gz" ] && [ -f "$COMPOSE_FILE" ]; then
+    # Caddy schreibt in dieses Volume (Erneuerungen); nicht unter ihm austauschen.
+    docker compose -p "$PROJECT" -f "$COMPOSE_FILE" stop caddy 2>/dev/null || true
+    restore_volume "${PROJECT}_caddy_data" "caddy-data.tar.gz"
+    docker compose -p "$PROJECT" -f "$COMPOSE_FILE" start caddy 2>/dev/null || true
+else
+    restore_volume "${PROJECT}_caddy_data" "caddy-data.tar.gz"
+fi
 
 # Services are restarted by the EXIT trap. Caddy may need a reload to pick up
 # restored TLS material.

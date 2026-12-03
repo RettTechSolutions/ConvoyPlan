@@ -1,6 +1,7 @@
 """Ressourcenschätzung für einen Regionswechsel.
 
-Stützstellen sind die in scripts/install.sh:375 dokumentierten Werte:
+Stützstellen sind die in scripts/install.sh (_region_aufloesen und der
+Abschlusshinweis) dokumentierten Werte:
 Bayern >= 3 GB, Deutschland >= 6 GB, DACH >= 8 GB. Die Extract-Groessen
 dazu stammen aus Task 1, Step 1 (HTTP-HEAD gegen Geofabrik, gemessen am
 2026-09-03):
@@ -24,7 +25,7 @@ die gemessenen Groessen stuetzen die Formel.
 
 Dauer-Koeffizienten (_MINUTES_PER_GB_LOW / _MINUTES_PER_GB_HIGH), Herleitung
 aus denselben drei Stuetzstellen gegen die dokumentierten Dauern
-(scripts/install.sh:375: Bayern 10-20 min, Deutschland 45-90 min, DACH
+(scripts/install.sh, Abschlusshinweis: Bayern 10-20 min, Deutschland 45-90 min, DACH
 60-120 min). Dokumentierte Minuten je GB Extract, mit den gemessenen
 Groessen von oben:
 
