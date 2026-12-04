@@ -36,8 +36,10 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 # Öffentlicher Ed25519-Schlüssel des Herstellers für Datenstände (32 Bytes, base64).
-# Leer = Signatur noch nicht eingerichtet. Nie aus Umgebung oder Datenbank laden.
-OEFFENTLICHER_SCHLUESSEL_B64 = ""
+# Eingetragen 2026-12-04. Leer hieße: Signatur nicht eingerichtet, Katalog wie
+# vorher. Nie aus Umgebung oder Datenbank laden; tauschen nur per Release, bevor
+# der Hosting-Server mit einem neuen privaten Schlüssel signiert.
+OEFFENTLICHER_SCHLUESSEL_B64 = "rlzUOszCEaSSEf65U7oifX4IVbRcCSC76CejhbX8TLM="
 
 # Obergrenze für den entpackten Inhalt — eine Antwort darf die Instanz nicht fluten.
 MAX_ENTPACKT_BYTES = 200 * 1024 * 1024
