@@ -158,8 +158,9 @@
             case 'abbestellt': return 'Der Melder möchte keine E-Mail.';
             case 'keine_adresse': return 'Keine Adresse des Melders bekannt.';
             case 'unzustellbar':
-            case 'gesperrt':
-            case 'aufgegeben': return 'Die Adresse des Melders ist nicht zustellbar.';
+            case 'gesperrt': return 'Die Adresse des Melders ist nicht zustellbar.';
+            // Nach FRIST (7 Tage) SMTP-Fehlern aufgegeben — die Adresse kann stimmen.
+            case 'aufgegeben': return 'Nicht benachrichtigt: der Mailserver war eine Woche lang nicht erreichbar. Die nächste Änderung versucht es erneut.';
             default: return 'Gemailt wird bei geplant, in Arbeit, erledigt, abgelehnt, Duplikat oder einer Antwort.';
         }
     }

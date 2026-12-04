@@ -77,3 +77,15 @@ test('selbst gehostet kein Antwortfeld', async ({ page }) => {
 	await expect(page.getByLabel('Antwort an den Melder')).toHaveCount(0);
 	await expect(page.locator('[data-benachrichtigung]')).toHaveCount(0);
 });
+
+test('aufgegeben ist ein Versandproblem, keine falsche Adresse', async ({ page }) => {
+	// Nach einer Woche SMTP-Fehlern aufgegeben: die Adresse kann stimmen.
+	await meldungOeffnen(page, meldung({ benachrichtigung: 'aufgegeben' }));
+	const zeile = page.locator('[data-benachrichtigung]');
+	await expect(zeile).toContainText('Mailserver');
+	await expect(zeile).not.toContainText('nicht zustellbar');
+
+	await page.goto('about:blank');
+	await meldungOeffnen(page, meldung({ benachrichtigung: 'unzustellbar' }));
+	await expect(page.locator('[data-benachrichtigung]')).toContainText('nicht zustellbar');
+});

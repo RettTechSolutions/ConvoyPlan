@@ -169,7 +169,9 @@ Statuswechsel und jede Löschung steht im Audit-Log
   SMTP-Zugang der Instanz (System → E-Mail), nur mit `INSTANCE_MODE=hosting`.
   Eine Hintergrundschleife prüft jede Minute, was fällig ist. Fehlt SMTP oder
   ist der Server nicht erreichbar, bleibt die Mail vorgemerkt und wird erneut
-  versucht, nach sieben Tagen aufgegeben. Adressen auf der Sperrliste
+  versucht, nach sieben Tagen aufgegeben — das Portal nennt das als Störung des
+  Mailservers, nicht als falsche Adresse, und die nächste Änderung an der
+  Meldung versucht es erneut. Adressen auf der Sperrliste
   (Rückläufer) und sicher unzustellbare Adressen werden nicht wiederholt. Eine
   weitergeleitete Meldung einer älteren Instanz, die das Kästchen noch nicht
   kennt, gilt als *benachrichtigen*.
