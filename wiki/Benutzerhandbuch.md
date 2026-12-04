@@ -306,6 +306,7 @@ Was danach passiert:
 Eine selbst gehostete Instanz holt die gepflegten Leitstellen vom Hersteller-Server – einmal kurz nach dem Start und danach täglich, im Admin-Bereich unter **Leitstellen → Zentraler Katalog** auch auf Knopfdruck (**Jetzt abgleichen**).
 
 - **Nur mit Lizenz.** Der Katalog – Name, Gebiet, Anrufgruppe und Rufgruppen – ist gepflegte Arbeit des Herstellers und kommt nur mit gültigem, an diese Instanz gebundenem Lizenzschlüssel und laufendem Wartungsvertrag (plus 14 Tage). Ohne Lizenz fragt die Instanz gar nicht erst; die Karte sagt, warum. Lehnt der Hersteller-Server ab (Vertrag abgelaufen, Schlüssel für eine andere Instanz, gesperrt), steht sein Grund in der Karte.
+- **Geprüfte Stände.** Der Hersteller veröffentlicht den Katalog in Versionen. Jede Auslieferung ist für eure Instanz signiert; die Instanz prüft sie, bevor sie etwas übernimmt, und die Karte nennt den Stand („Stand 7 ✓"). Besteht ein Stand die Prüfung nicht, wird nichts übernommen.
 - **Was schon da ist, bleibt.** Läuft die Lizenz aus, wird nichts gelöscht; es kommen nur keine neuen Stände mehr.
 - **Eigene Änderungen werden nicht überschrieben.** Ändert die Zentrale einen Eintrag, den ihr auch geändert habt, steht er unter *Konflikte*: **Zentral übernehmen** oder **Eigenen behalten**.
 - **Nichts wird gedoppelt.** Überschneidet sich ein zentraler Eintrag mit einer eigenen Leitstelle, wird er nicht übernommen und unter *Nicht übernommen* genannt.
@@ -314,6 +315,14 @@ Eine selbst gehostete Instanz holt die gepflegten Leitstellen vom Hersteller-Ser
 **Beim Hersteller einreichen** (📤 an einer globalen Leitstelle, nur mit Lizenz): Nach der Prüfung steht sie im Katalog für alle lizenzierten Instanzen, mit Anrufgruppe und Rufgruppen. Reicht nur ein, was dort stehen darf – Rufgruppenpläne sind vielerorts nur für den Dienstgebrauch. Den Stand (eingereicht, abgelehnt mit Grund) zeigt die Liste nach dem nächsten Abgleich.
 
 Ohne Weg nach außen (Behördennetz) setzt ihr `CENTRAL_URL=` leer; dann gibt es keinen Abgleich.
+
+### Rastplätze für Großfahrzeuge
+
+Unter **Admin-Bereich → Rastplätze** liegt das Verzeichnis, aus dem die Planung zu jedem empfohlenen Halt Rastplätze vorschlägt (siehe [Konvoi-Planung](Konvoi-Planung.md#rastplätze-für-großfahrzeuge)).
+
+- **Auf dem Hosting-Server** wird es gepflegt: einzeln anlegen, ändern, löschen, oder als GeoJSON importieren (Punkte; Eigenschaften `name`, `art`, `stellplaetze_lkw` … oder die OSM-Tags eines Overpass-Exports wie `capacity:hgv`, `highway=services`). Was näher als 150 m an einem vorhandenen Eintrag liegt, wird beim Import ausgelassen — ein Import lässt sich wiederholen. Hinaus geht der Bestand erst über **Datenstand · Rastplätze → Stand veröffentlichen**.
+- **Aus OpenStreetMap übernehmen** (nur Hosting-Server): Land wählen, **Vorschau** zeigt, was neu kommt, sich ändert oder entfällt; **Übernehmen** führt es aus. Geholt werden Rastanlagen, Parkplätze an der Autobahn und Parkplätze für Lkw. Liegen mehrere OSM-Objekte an einem Ort (Rastanlage und Lkw-Parkplatz darin), wird daraus ein Eintrag. Von Hand geänderte Einträge – etwa mit nachgetragener Fahrtrichtung, die OSM nicht kennt – und Einträge der Redaktion bleiben unangetastet; entfernt wird nur, was in OSM verschwunden und seit dem Import unverändert ist. Einträge aus OSM tragen die Marke **OSM** und gehen mit Quellenangabe hinaus (© OpenStreetMap-Mitwirkende, ODbL).
+- **Selbst gehostet** ist die Liste nur lesbar. Jeder neue Stand ersetzt sie ganz, beim täglichen Abgleich mit dem Leitstellen-Katalog oder per **Jetzt abgleichen**. Wie beim Katalog nur mit gültiger Lizenz; anders als dort gibt es keinen ungeprüften Weg — ein Stand, der die Signaturprüfung nicht besteht, wird verworfen und die bisherige Liste bleibt.
 
 ---
 

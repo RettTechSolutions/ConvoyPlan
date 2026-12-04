@@ -38,6 +38,29 @@ export interface DurationHalt {
 	is_rest: boolean;
 	after_drive_s: number;
 	covers_break: boolean;
+	/** Rastplätze für Großfahrzeuge vor dem fälligen Punkt (backend/app/services/rastplatz_empfehlung.py). */
+	rastplaetze?: RastplatzVorschlag[];
+}
+export type RastplatzArt = 'autohof' | 'rastanlage' | 'parkplatz' | 'sonstiges';
+export type RastplatzVersorgung = 'tanken' | 'essen' | 'wc' | 'dusche' | 'werkstatt' | 'strom' | 'bewacht';
+export interface RastplatzVorschlag {
+	id: string;
+	name: string;
+	art: RastplatzArt;
+	lat: number;
+	lon: number;
+	km: number;
+	/** So weit vor dem fälligen Punkt — nie dahinter. */
+	vor_km: number;
+	abstand_m: number;
+	stellplaetze_lkw: number | null;
+	/** Lkw-Stellplätze ≥ Fahrzeuge im Verband; null = unbekannt. */
+	reicht: boolean | null;
+	richtung: string | null;
+	versorgung: RastplatzVersorgung[];
+	hinweis: string | null;
+	/** 'osm': © OpenStreetMap-Mitwirkende, ODbL — die Oberfläche nennt die Quelle. */
+	quelle?: 'redaktion' | 'osm';
 }
 /** Ein fälliger Halt, der in einem geplanten Wegpunkt aufgeht („Tankhalt + TH"). */
 export interface ZusammengelegterHalt {
@@ -1618,6 +1641,8 @@ export interface LeitstellenAbgleichErgebnis {
     zeit: string;
     fehler: string | null;
     lizenziert?: boolean;
+    /** Version des signierten Stands; null = unsignierter Katalog (älterer Hosting-Server). */
+    stand?: number | null;
     katalog?: number;
     neu?: number;
     aktualisiert?: number;
@@ -1681,6 +1706,93 @@ export const datenbezugApi = {
     sperren: (art: 'lizenz' | 'instanz', wert: string, grund?: string) =>
         api.post<DatenbezugSperre>('/api/admin/datenbezug/sperren', { art, wert, grund: grund || null }),
     entsperren: (id: string) => api.delete(`/api/admin/datenbezug/sperren/${id}`),
+};
+
+/** Veröffentlichte Datenstände (Hosting-Server, backend/app/services/datenstand.py). */
+export interface DatenstandAenderung {
+    anzahl: number;
+    namen: string[];
+}
+
+export interface DatenstandAenderungen {
+    neu: DatenstandAenderung;
+    geaendert: DatenstandAenderung;
+    entfernt: DatenstandAenderung;
+}
+
+export interface DatenstandUebersicht {
+    datensatz: string;
+    label: string;
+    verlauf: { version: number; erstellt_at: string; erstellt_von: string | null; anzahl: number; aenderungen: DatenstandAenderungen }[];
+    entwurf: DatenstandAenderungen;
+    signatur: { privat_gesetzt: boolean; oeffentlich_im_code: boolean; passen: boolean };
+}
+
+export const datenstandApi = {
+    /** Alle registrierten Datensätze (backend/app/services/datensaetze.py); 404 selbst gehostet. */
+    liste: () => api.get<{ name: string; label: string; version: number | null }[]>('/api/admin/datenstaende'),
+    /** 404 auf einer selbst gehosteten Instanz. */
+    uebersicht: (datensatz: string) => api.get<DatenstandUebersicht>(`/api/admin/datenstaende/${datensatz}`),
+    veroeffentlichen: (datensatz: string) => api.post<DatenstandUebersicht>(`/api/admin/datenstaende/${datensatz}`, {}),
+};
+
+export interface RastplatzDaten {
+    name: string;
+    lat: number;
+    lon: number;
+    art: RastplatzArt;
+    stellplaetze_lkw: number | null;
+    max_laenge_m: number | null;
+    /** Fahrtrichtung, in der die Anlage erreichbar ist (0 = Nord, 90 = Ost); null = beidseitig. */
+    fahrtrichtung_grad: number | null;
+    richtung: string | null;
+    versorgung: RastplatzVersorgung[];
+    hinweis: string | null;
+}
+export interface Rastplatz extends RastplatzDaten {
+    id: string;
+    aktualisiert_at: string | null;
+    quelle: 'redaktion' | 'osm';
+    osm_ref: string | null;
+}
+export interface RastplatzOsmGruppe { anzahl: number; namen: string[]; }
+/** Vorschau bzw. Ergebnis eines OSM-Imports (backend/app/services/rastplatz_osm.py). */
+export interface RastplatzOsmPlan {
+    land: string;
+    neu: RastplatzOsmGruppe;
+    aktualisiert: RastplatzOsmGruppe;
+    unveraendert: number;
+    von_hand: RastplatzOsmGruppe;
+    entfernt: RastplatzOsmGruppe;
+    neben_redaktion: RastplatzOsmGruppe;
+    entfernen_ausgesetzt: boolean;
+}
+export interface RastplatzAbgleich {
+    zeit: string;
+    fehler: string | null;
+    stand: number | null;
+    anzahl: number | null;
+    uebernommen: boolean;
+}
+export interface RastplaetzeUebersicht {
+    /** true auf dem Hosting-Server: hier wird gepflegt. Selbst gehostet nur lesend. */
+    pflege: boolean;
+    eintraege: Rastplatz[];
+    abgleich: RastplatzAbgleich | null;
+    abgleich_aktiv: boolean;
+}
+export interface RastplatzImport { angelegt: number; doppelt: string[]; ungueltig: string[]; }
+
+export const rastplaetzeApi = {
+    liste: () => api.get<RastplaetzeUebersicht>('/api/admin/rastplaetze'),
+    anlegen: (d: RastplatzDaten) => api.post<Rastplatz>('/api/admin/rastplaetze', d),
+    aendern: (id: string, d: RastplatzDaten) => api.put<Rastplatz>(`/api/admin/rastplaetze/${id}`, d),
+    loeschen: (id: string) => api.delete<void>(`/api/admin/rastplaetze/${id}`),
+    importieren: (geojson: { features: unknown[] }) => api.post<RastplatzImport>('/api/admin/rastplaetze/import', { features: geojson.features }),
+    abgleichen: () => api.post<RastplaetzeUebersicht>('/api/admin/rastplaetze/abgleich', {}),
+    osmLaender: () => api.get<{ code: string; name: string }[]>('/api/admin/rastplaetze/osm/laender'),
+    osmVorschau: (land: string) => api.post<RastplatzOsmPlan>('/api/admin/rastplaetze/osm/vorschau', { land }),
+    osmUebernehmen: (land: string) => api.post<RastplatzOsmPlan>('/api/admin/rastplaetze/osm/uebernehmen', { land }),
 };
 
 export interface LeitstelleAenderung {

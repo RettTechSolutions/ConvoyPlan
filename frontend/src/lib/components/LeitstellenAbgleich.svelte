@@ -55,7 +55,7 @@
         <div class="meldung fehler" role="alert">Letzter Versuch {zeit(e.zeit)}: {e.fehler}</div>
     {:else}
         <p class="stand">
-            Letzter Abgleich {zeit(e.zeit)} · {e.katalog} im Katalog ·
+            Letzter Abgleich {zeit(e.zeit)}{#if e.stand} · <span data-testid="abgleich-stand" title="Signierter Datenstand des Herstellers, geprüft">Stand {e.stand} ✓</span>{/if} · {e.katalog} im Katalog ·
             <strong>{e.neu}</strong> neu · <strong>{e.aktualisiert}</strong> aktualisiert ·
             <strong>{e.entfernt}</strong> entfernt · {e.unveraendert} unverändert
         </p>

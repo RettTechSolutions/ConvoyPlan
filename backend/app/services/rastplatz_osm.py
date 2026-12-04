@@ -1,0 +1,288 @@
+"""Rastplätze aus OpenStreetMap übernehmen — Abfrage, Abbildung, Abgleich ohne Netz und Datenbank.
+
+Nur auf dem Hosting-Server, je Land und auf Knopfdruck, erst als Vorschau
+(`api/routes/rastplaetze.py`, Ausführung in `rastplatz_osm_lauf.py`). Die Regeln:
+
+- **Was zählt**: `highway=services` (Rastanlage, Autohof), `highway=rest_area`
+  (Parkplatz an der Autobahn) und `amenity=parking` mit `hgv=yes|designated` oder
+  `capacity:hgv`. Nicht, was `hgv=no` oder `access=private|no` trägt.
+- **Ein Ort, ein Eintrag.** Eine Rastanlage ist in OSM oft eine Fläche *und* ein
+  Lkw-Parkplatz darin. Was näher als `NAH_M` beieinander liegt, wird ein Eintrag —
+  der Ort mit dem höchsten Rang (Rastanlage vor Lkw-Parkplatz vor Parkplatz an der
+  Autobahn), Stellplätze und Versorgung aus allen.
+- **Hand schlägt Import.** Der Import merkt sich, was er geschrieben hat
+  (`osm_hash`). Weicht ein Eintrag davon ab, hat ihn jemand bearbeitet (etwa die
+  Fahrtrichtung nachgetragen, die OSM nicht kennt): er bleibt, wie er ist, und
+  steht in der Vorschau unter „von Hand geändert".
+- **Redaktion schlägt OSM.** Ein OSM-Ort näher als `NAH_M` an einem Eintrag der
+  Redaktion wird nicht angelegt.
+- **Entfernt wird nur, was sicher weg ist**: ein OSM-Eintrag desselben Landes, der
+  im neuen Ergebnis fehlt und seit dem Import unverändert ist. Und nie, wenn das
+  Ergebnis verdächtig klein ist (`MINDESTANTEIL` des Bestands) — eine halbe Antwort
+  sähe sonst aus wie hundert abgerissene Rastplätze.
+
+OSM-Daten stehen unter der ODbL: Wer sie weitergibt, nennt die Quelle (`quelle =
+"osm"` geht mit dem Stand hinaus) und gibt die daraus abgeleitete Datenbank unter
+derselben Lizenz weiter. Der Lizenzschutz des Datenstands hält deshalb für diese
+Einträge nicht wie für die eigene Redaktion — siehe Plan.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass, field
+
+from pydantic import ValidationError
+
+from app.schemas.rastplatz import RastplatzDaten
+from app.services.fuel import haversine_m
+
+NAH_M = 150.0
+MINDESTANTEIL = 0.5
+QL_TIMEOUT_S = 120
+
+# Länder, die importiert werden können (ISO 3166-1), mit Anzeigename.
+LAENDER: dict[str, str] = {
+    "DE": "Deutschland", "AT": "Österreich", "CH": "Schweiz", "NL": "Niederlande",
+    "BE": "Belgien", "LU": "Luxemburg", "FR": "Frankreich", "DK": "Dänemark",
+    "PL": "Polen", "CZ": "Tschechien", "IT": "Italien",
+}
+
+_RANG = {"services": 0, "parking": 1, "rest_area": 2}
+_FALLBACK_NAME = {"autohof": "Autohof", "rastanlage": "Rastanlage", "parkplatz": "Lkw-Parkplatz"}
+
+
+def abfrage(land: str) -> str:
+    """Overpass-QL für ein Land. `out center` liefert Flächen als Mittelpunkt."""
+    if land not in LAENDER:
+        raise ValueError(f"Land {land!r} wird nicht unterstützt")
+    return (
+        f'[out:json][timeout:{QL_TIMEOUT_S}];'
+        f'area["ISO3166-1"="{land}"][admin_level=2]->.land;'
+        '('
+        'nwr["highway"~"^(services|rest_area)$"](area.land);'
+        'nwr["amenity"="parking"]["hgv"~"^(yes|designated)$"](area.land);'
+        'nwr["amenity"="parking"]["capacity:hgv"](area.land);'
+        ');'
+        'out center tags;'
+    )
+
+
+@dataclass
+class Kandidat:
+    osm_ref: str
+    rang: int
+    daten: RastplatzDaten
+    zusammengefasst: list[str] = field(default_factory=list)
+
+
+def _zahl(wert: str | None) -> int | None:
+    if not wert:
+        return None
+    m = re.search(r"\d+", wert)
+    return int(m.group()) if m else None
+
+
+def _laenge(wert: str | None) -> float | None:
+    if not wert:
+        return None
+    m = re.search(r"\d+(?:[.,]\d+)?", wert)
+    if not m:
+        return None
+    v = float(m.group().replace(",", "."))
+    return v if 0 < v <= 100 else None
+
+
+def _ja(tags: dict, schluessel: str) -> bool:
+    return tags.get(schluessel, "").lower() in ("yes", "designated", "customers")
+
+
+def _art_und_rang(tags: dict) -> tuple[str, int] | None:
+    if tags.get("hgv") == "no" or tags.get("access") in ("private", "no"):
+        return None
+    hw = tags.get("highway")
+    name = (tags.get("name") or "").lower()
+    if hw == "services":
+        return ("autohof" if "autohof" in name else "rastanlage"), _RANG["services"]
+    if tags.get("amenity") == "parking":
+        if not (_ja(tags, "hgv") or "capacity:hgv" in tags):
+            return None
+        return ("autohof" if "autohof" in name else "parkplatz"), _RANG["parking"]
+    if hw == "rest_area":
+        return ("autohof" if "autohof" in name else "parkplatz"), _RANG["rest_area"]
+    return None
+
+
+def _versorgung(tags: dict) -> list[str]:
+    v = []
+    if _ja(tags, "fuel") or tags.get("amenity") == "fuel":
+        v.append("tanken")
+    if _ja(tags, "restaurant") or _ja(tags, "food") or _ja(tags, "fast_food"):
+        v.append("essen")
+    if _ja(tags, "toilets"):
+        v.append("wc")
+    if _ja(tags, "shower"):
+        v.append("dusche")
+    if _ja(tags, "supervised") or _ja(tags, "surveillance"):
+        v.append("bewacht")
+    return v
+
+
+def _hinweis(tags: dict) -> str | None:
+    teile = []
+    if _ja(tags, "fee"):
+        teile.append("gebührenpflichtig")
+    if tags.get("maxstay"):
+        teile.append(f"Höchstparkdauer {tags['maxstay']}")
+    if tags.get("opening_hours") and tags["opening_hours"] != "24/7":
+        teile.append(f"Öffnungszeiten {tags['opening_hours']}")
+    return "; ".join(teile)[:2000] or None
+
+
+def eintrag(element: dict) -> Kandidat | None:
+    """Ein Overpass-Element als Kandidat — oder None, wenn es kein Rastplatz für Großfahrzeuge ist."""
+    tags = element.get("tags") or {}
+    art_rang = _art_und_rang(tags)
+    if art_rang is None:
+        return None
+    art, rang = art_rang
+    if element.get("type") == "node":
+        lat, lon = element.get("lat"), element.get("lon")
+    else:
+        mitte = element.get("center") or {}
+        lat, lon = mitte.get("lat"), mitte.get("lon")
+    if lat is None or lon is None:
+        return None
+    ref = f"{element.get('type')}/{element.get('id')}"
+    name = tags.get("name") or tags.get("operator") or _FALLBACK_NAME[art]
+    if not tags.get("name") and tags.get("ref"):
+        name = f"{name} {tags['ref']}"
+    try:
+        daten = RastplatzDaten(
+            name=name[:200], lat=lat, lon=lon, art=art,
+            stellplaetze_lkw=_zahl(tags.get("capacity:hgv")),
+            max_laenge_m=_laenge(tags.get("maxlength")),
+            versorgung=_versorgung(tags),
+            hinweis=_hinweis(tags),
+        )
+    except ValidationError:
+        return None
+    return Kandidat(osm_ref=ref, rang=rang, daten=daten)
+
+
+def _benannt(d: RastplatzDaten) -> bool:
+    return d.name not in _FALLBACK_NAME.values()
+
+
+def aus_overpass(antwort: dict) -> list[Kandidat]:
+    """Alle Elemente abbilden und nahe Orte zu einem Eintrag zusammenfassen."""
+    kandidaten = [k for e in antwort.get("elements") or [] if (k := eintrag(e)) is not None]
+    # Höchster Rang zuerst, darin benannte und solche mit Stellplatzzahl — sie werden der Ort.
+    kandidaten.sort(key=lambda k: (k.rang, not _benannt(k.daten), k.daten.stellplaetze_lkw is None, k.osm_ref))
+    behalten: list[Kandidat] = []
+    for k in kandidaten:
+        ziel = next((b for b in behalten
+                     if haversine_m(b.daten.lon, b.daten.lat, k.daten.lon, k.daten.lat) < NAH_M), None)
+        if ziel is None:
+            behalten.append(k)
+            continue
+        ziel.zusammengefasst.append(k.osm_ref)
+        d = ziel.daten
+        aenderung: dict = {}
+        if d.stellplaetze_lkw is None and k.daten.stellplaetze_lkw is not None:
+            aenderung["stellplaetze_lkw"] = k.daten.stellplaetze_lkw
+        if d.max_laenge_m is None and k.daten.max_laenge_m is not None:
+            aenderung["max_laenge_m"] = k.daten.max_laenge_m
+        versorgung = set(d.versorgung) | set(k.daten.versorgung)
+        if versorgung != set(d.versorgung):
+            aenderung["versorgung"] = list(versorgung)
+        if not _benannt(d) and _benannt(k.daten):
+            aenderung["name"] = k.daten.name
+        if aenderung:
+            ziel.daten = RastplatzDaten(**{**d.model_dump(), **aenderung})
+    return behalten
+
+
+def inhalt_hash(d: RastplatzDaten) -> str:
+    roh = json.dumps(d.model_dump(mode="json"), sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(roh.encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class Bestand:
+    """Ein vorhandener Eintrag, wie der Abgleich ihn braucht."""
+
+    id: str
+    quelle: str
+    daten: RastplatzDaten
+    osm_ref: str | None = None
+    osm_land: str | None = None
+    osm_hash: str | None = None
+
+    @property
+    def von_hand_geaendert(self) -> bool:
+        return self.osm_hash is not None and inhalt_hash(self.daten) != self.osm_hash
+
+
+@dataclass
+class Plan:
+    land: str
+    neu: list[Kandidat] = field(default_factory=list)
+    aktualisieren: list[tuple[Bestand, Kandidat]] = field(default_factory=list)
+    unveraendert: int = 0
+    von_hand: list[Bestand] = field(default_factory=list)
+    entfernen: list[Bestand] = field(default_factory=list)
+    neben_redaktion: list[Kandidat] = field(default_factory=list)
+    entfernen_ausgesetzt: bool = False
+
+
+def planen(land: str, kandidaten: list[Kandidat], bestand: list[Bestand]) -> Plan:
+    plan = Plan(land=land)
+    nach_ref = {b.osm_ref: b for b in bestand if b.osm_ref}
+    # Zusammengefasste Objekte zeigen auf ihren Ort: wechselt in OSM, welches Objekt
+    # der Ort ist, bleibt der Eintrag derselbe.
+    redaktion = [b for b in bestand if b.quelle != "osm"]
+    gesehen: set[str] = set()
+    for k in kandidaten:
+        b = next((nach_ref[r] for r in [k.osm_ref, *k.zusammengefasst]
+                  if r in nach_ref and nach_ref[r].id not in gesehen), None)
+        if b is not None:
+            gesehen.add(b.id)
+            if b.von_hand_geaendert:
+                plan.von_hand.append(b)
+            elif inhalt_hash(k.daten) == b.osm_hash and b.osm_ref == k.osm_ref:
+                plan.unveraendert += 1
+            else:
+                plan.aktualisieren.append((b, k))
+            continue
+        if any(haversine_m(r.daten.lon, r.daten.lat, k.daten.lon, k.daten.lat) < NAH_M for r in redaktion):
+            plan.neben_redaktion.append(k)
+            continue
+        plan.neu.append(k)
+    weg = [b for b in bestand if b.quelle == "osm" and b.osm_land == land and b.id not in gesehen]
+    bisher = sum(1 for b in bestand if b.quelle == "osm" and b.osm_land == land)
+    if weg and len(kandidaten) < MINDESTANTEIL * bisher:
+        plan.entfernen_ausgesetzt = True
+    else:
+        for b in weg:
+            (plan.von_hand if b.von_hand_geaendert else plan.entfernen).append(b)
+    return plan
+
+
+def zusammenfassung(plan: Plan, beispiele: int = 20) -> dict:
+    """Für Vorschau und Ergebnis: Zahlen und je Gruppe die ersten Namen."""
+    def namen(liste):
+        return [x.daten.name for x in liste[:beispiele]]
+
+    return {
+        "land": plan.land,
+        "neu": {"anzahl": len(plan.neu), "namen": namen(plan.neu)},
+        "aktualisiert": {"anzahl": len(plan.aktualisieren),
+                         "namen": [k.daten.name for _, k in plan.aktualisieren[:beispiele]]},
+        "unveraendert": plan.unveraendert,
+        "von_hand": {"anzahl": len(plan.von_hand), "namen": namen(plan.von_hand)},
+        "entfernt": {"anzahl": len(plan.entfernen), "namen": namen(plan.entfernen)},
+        "neben_redaktion": {"anzahl": len(plan.neben_redaktion), "namen": namen(plan.neben_redaktion)},
+        "entfernen_ausgesetzt": plan.entfernen_ausgesetzt,
+    }

@@ -58,6 +58,9 @@ services:
       QUOTA_TRAFFIC_DEMO_PER_HOUR: ${QUOTA_TRAFFIC_DEMO_PER_HOUR:-100}
       # Plausibilitätsprüfung der Demo-Adresse (DNS) — siehe .env.example.
       EMAIL_PLAUSIBILITY_CHECK: ${EMAIL_PLAUSIBILITY_CHECK:-true}
+      # Nur auf dem Hosting-Server: privater Schlüssel, mit dem Datenstände je
+      # Empfänger signiert werden (backend/app/services/datenstand.py).
+      DATENSTAND_SIGNATURSCHLUESSEL: ${DATENSTAND_SIGNATURSCHLUESSEL:-}
       # Vorschlag für den Setup-Assistenten (GET /api/setup/status, nur solange
       # die Ersteinrichtung aussteht): was der Installer abgefragt hat.
       SETUP_DOMAIN: ${DOMAIN:-}

@@ -9,6 +9,8 @@
     import { aenderungText } from '$lib/leitstellen/aenderungen';
     import LeitstellenAbgleich from '$lib/components/LeitstellenAbgleich.svelte';
     import DatenbezugUebersicht from '$lib/components/DatenbezugUebersicht.svelte';
+    import DatenstandVeroeffentlichen from '$lib/components/DatenstandVeroeffentlichen.svelte';
+    import RastplaetzeVerwaltung from '$lib/components/RastplaetzeVerwaltung.svelte';
     import PasskeyVerwaltung from '$lib/components/PasskeyVerwaltung.svelte';
     import { auth } from '$lib/stores/auth';
     import { versionStore } from '$lib/stores/version.svelte';
@@ -17,7 +19,7 @@
     import TabLeiste from '$lib/components/TabLeiste.svelte';
     import { klappbar } from '$lib/klappbar/klappbar';
     import { getStreamTicket } from '$lib/api/client';
-    import { adminApi, mfaApi, leistellenApi, datenbezugApi, type DatenbezugUebersicht as DatenbezugDaten, licenseApi, mcpAdminApi, orgPlanAdminApi, type AdminOrgPlanRow, orgModuleAdminApi, kartengebietAdminApi, type AdminKartengebietZeile, type KartengebietAuswahl, type OrgModul, type OrgModule, type OrgModulKatalog, type OrgPlanCatalogEntry, regionApi, type AdminUser, type AdminUserCreate, type AdminOrg, type Leitstelle, type LeistelleDetail, type LeitstellenAbgleichStatus, type LicenseStatus, type SmtpConfig, type SmtpConfigResponse, type ImapConfig, type ImapConfigResponse, type EmailSperre, type AltbestandEintrag, type ApiKey, type ApiKeyCreated, type DemoSettings, type DemoStats, type DemoSessionInfo, type DemoLeadInfo, type DemoIpLock, type DemoIpAllowlistEntry, type RegionStatus, type RegionPhase, type McpStatus, type McpClient, type McpConnection, type McpOrgPolicy, feedbackAdminApi, type FeedbackReport, type FeedbackStats, type FeedbackStatus, type FeedbackSeverity, type FeedbackKind } from '$lib/api';
+    import { adminApi, mfaApi, leistellenApi, datenbezugApi, datenstandApi, type DatenstandUebersicht, type DatenbezugUebersicht as DatenbezugDaten, licenseApi, mcpAdminApi, orgPlanAdminApi, type AdminOrgPlanRow, orgModuleAdminApi, kartengebietAdminApi, type AdminKartengebietZeile, type KartengebietAuswahl, type OrgModul, type OrgModule, type OrgModulKatalog, type OrgPlanCatalogEntry, regionApi, type AdminUser, type AdminUserCreate, type AdminOrg, type Leitstelle, type LeistelleDetail, type LeitstellenAbgleichStatus, type LicenseStatus, type SmtpConfig, type SmtpConfigResponse, type ImapConfig, type ImapConfigResponse, type EmailSperre, type AltbestandEintrag, type ApiKey, type ApiKeyCreated, type DemoSettings, type DemoStats, type DemoSessionInfo, type DemoLeadInfo, type DemoIpLock, type DemoIpAllowlistEntry, type RegionStatus, type RegionPhase, type McpStatus, type McpClient, type McpConnection, type McpOrgPolicy, feedbackAdminApi, type FeedbackReport, type FeedbackStats, type FeedbackStatus, type FeedbackSeverity, type FeedbackKind } from '$lib/api';
     import { brandingStore, applyBranding, normalizeBranding, BRANDING_DEFAULTS } from '$lib/stores/branding';
     import { brandingApi, type BrandingUpdate } from '$lib/api';
     import SuperadminLogin from '$lib/components/SuperadminLogin.svelte';
@@ -38,8 +40,8 @@
     let authed = $state(false);
 
     // ── Tab ──────────────────────────────────────────────────────────────────
-    let activeTab = $state<'benutzer' | 'organisationen' | 'plaene' | 'api-keys' | 'mcp' | 'meldungen' | 'leitstellen' | 'branding' | 'demo' | 'uebersicht' | 'system'>('benutzer');
-    reiterMerken(['benutzer', 'organisationen', 'plaene', 'api-keys', 'mcp', 'meldungen', 'leitstellen', 'branding', 'demo', 'uebersicht', 'system'], () => activeTab, (r) => (activeTab = r));
+    let activeTab = $state<'benutzer' | 'organisationen' | 'plaene' | 'api-keys' | 'mcp' | 'meldungen' | 'leitstellen' | 'rastplaetze' | 'branding' | 'demo' | 'uebersicht' | 'system'>('benutzer');
+    reiterMerken(['benutzer', 'organisationen', 'plaene', 'api-keys', 'mcp', 'meldungen', 'leitstellen', 'rastplaetze', 'branding', 'demo', 'uebersicht', 'system'], () => activeTab, (r) => (activeTab = r));
 
     /** Was ein Reiter beim Öffnen nachlädt — beim Klick und nach einem Neuladen. */
     function reiterLaden(tab: typeof activeTab) {
@@ -1778,9 +1780,23 @@
         try { abgleich = await leistellenApi.abgleich(); } catch { abgleich = null; }
         // Nur auf dem Hosting-Server; selbst gehostet antwortet der Pfad mit 404.
         try { datenbezug = await datenbezugApi.uebersicht(); } catch { datenbezug = null; }
+        // Je registriertem Datensatz eine Karte; selbst gehostet 404 → keine.
+        try {
+            const liste = await datenstandApi.liste();
+            datenstaende = await Promise.all(liste.map((d) => datenstandApi.uebersicht(d.name)));
+        } catch { datenstaende = []; }
     }
 
     let datenbezug = $state<DatenbezugDaten | null>(null);
+    let datenstaende = $state<DatenstandUebersicht[]>([]);
+    // Datensätze mit eigenem Reiter zeigen ihre Datenstand-Karte dort, nicht unter Leitstellen.
+    const EIGENER_REITER = new Set(['rastplaetze']);
+    async function datenstandNeu(name: string) {
+        try {
+            const d = await datenstandApi.uebersicht(name);
+            datenstaende = datenstaende.map((s) => (s.datensatz === name ? d : s));
+        } catch { /* selbst gehostet: keine Karte */ }
+    }
 
     // Abgleich mit dem zentralen Katalog (nur selbst gehostet aktiv)
     let abgleich = $state<LeitstellenAbgleichStatus | null>(null);
@@ -2399,6 +2415,7 @@
             {#if feedbackStats && feedbackStats.offen > 0}<span class="tab-zaehler">{feedbackStats.offen}</span>{/if}
         </button>
         <button class="tab" class:active={activeTab === 'leitstellen'} onclick={() => waehleReiter('leitstellen')}>Leitstellen</button>
+        <button class="tab" class:active={activeTab === 'rastplaetze'} onclick={() => waehleReiter('rastplaetze')}>Rastplätze</button>
         <button class="tab" class:active={activeTab === 'branding'} onclick={() => waehleReiter('branding')}>Branding</button>
         <button class="tab" class:active={activeTab === 'demo'} onclick={() => waehleReiter('demo')}>Demo</button>
         <button class="tab" class:active={activeTab === 'uebersicht'} onclick={() => waehleReiter('uebersicht')}>Systemübersicht</button>
@@ -3482,6 +3499,13 @@
             <LeitstellenAbgleich status={abgleich} onaktualisiert={abgleichAktualisiert} />
         {/if}
 
+        {#if $auth.is_superadmin}
+            {#each datenstaende.filter((d) => !EIGENER_REITER.has(d.datensatz)) as stand (stand.datensatz)}
+                <DatenstandVeroeffentlichen daten={stand}
+                    onaktualisiert={(d) => (datenstaende = datenstaende.map((s) => (s.datensatz === d.datensatz ? d : s)))} />
+            {/each}
+        {/if}
+
         {#if datenbezug && $auth.is_superadmin}
             <DatenbezugUebersicht daten={datenbezug} onaktualisiert={(d) => (datenbezug = d)} />
         {/if}
@@ -3556,6 +3580,14 @@
     {/if}
 
     <!-- ── Branding ── -->
+    {#if activeTab === 'rastplaetze'}
+        <RastplaetzeVerwaltung ongeaendert={() => datenstandNeu('rastplaetze')} />
+        {#each datenstaende.filter((d) => d.datensatz === 'rastplaetze') as stand (stand.datensatz)}
+            <DatenstandVeroeffentlichen daten={stand}
+                onaktualisiert={(d) => (datenstaende = datenstaende.map((s) => (s.datensatz === d.datensatz ? d : s)))} />
+        {/each}
+    {/if}
+
     {#if activeTab === 'branding'}
     <div class="section branding-panel" use:klappbar={'branding'}>
         <div class="section-header"><strong>Branding</strong></div>

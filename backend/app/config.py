@@ -99,6 +99,10 @@ class Settings(BaseSettings):
     # Organisationen trägt. Entscheidet über Standards, nicht über Funktionen.
     # Unbekannte Werte gelten als "selfhost".
     instance_mode: str = "selfhost"
+    # Privater Ed25519-Schlüssel (32 Bytes, base64), mit dem der Hosting-Server
+    # Datenstände je Empfänger signiert (services/datenstand.py). Nur dort gesetzt;
+    # erzeugt mit scripts/datenschluessel-erzeugen.py. Der öffentliche steht im Code.
+    datenstand_signaturschluessel: str = ""
     # Was der Installer abgefragt hat, als Vorschlag für den Setup-Assistenten
     # (GET /api/setup/status). Ohne sie tippte man die Domain zweimal, und wer im
     # Installer die interne CA gewählt hatte, bekam im Assistenten Let's Encrypt

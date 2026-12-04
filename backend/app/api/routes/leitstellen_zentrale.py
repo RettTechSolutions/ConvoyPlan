@@ -21,6 +21,7 @@ from app.models.leitstelle import Leitstelle
 from app.models.user import User
 from app.schemas.leitstelle import DistrictCode, LeistelleResponse, ZusatzKanal
 from app.services import betriebsart, datenbezug
+from app.services import datenstand_ablage as ablage
 from app.services import leitstellen_abgleich_lauf as lauf
 from app.services import leitstellen_anpassung as anpassung
 from app.services.rate_limit import rate_limit
@@ -84,33 +85,31 @@ async def katalog(request: Request, db: AsyncSession = Depends(get_db)):
     _nur_hosting()
     instanz = request.headers.get(lauf.KOPF_INSTANZ, "")[:64]
     await datenbezug.zulassen(db, request, "leitstellen.katalog", instanz, _schluessel(request))
-    zeilen = (await db.execute(
-        select(Leitstelle).where(Leitstelle.status == "global", Leitstelle.org_id.is_(None)).order_by(Leitstelle.name)
-    )).scalars().all()
-    eintraege = [
-        KatalogEintrag(
-            zentral_id=ls.id,
-            aktualisiert_at=ls.aktualisiert_at,
-            name=ls.name,
-            district_codes=ls.district_codes,
-            geometry=lauf._geojson(ls.geometry),
-            anrufgruppe=ls.anrufgruppe,
-            zusatz_kanaele=[ZusatzKanal(**k) for k in (ls.zusatz_kanaele or [])],
-        )
-        for ls in zeilen
-    ]
-    staende: list[Einreichungsstand] = []
-    for ls in (await db.execute(
-        select(Leitstelle).where(Leitstelle.herkunft_instanz == instanz)
-    )).scalars().all():
-        staende.append(Einreichungsstand(
+    # Seit Phase 3 der veröffentlichte Stand, nicht die Live-Datenbank — auch für
+    # Instanzen, die den signierten Weg (/api/daten/leitstellen/stand) noch nicht
+    # kennen. Bis zum ersten Veröffentlichen bleibt es beim alten Weg.
+    stand = await ablage.aktueller(db, "leitstellen")
+    roh = ablage.inhalt_von(stand)["eintraege"] if stand else await ablage.leitstellen_eintraege(db)
+    eintraege = [KatalogEintrag(**e) for e in sorted(roh, key=lambda e: e["name"])]
+    # `lizenziert` bleibt im Vertrag: ältere Instanzen lesen daraus, ob Funkangaben kamen.
+    return Katalog(lizenziert=True, leitstellen=eintraege, einreichungen=await einreichungen(db, instanz))
+
+
+async def einreichungen(db: AsyncSession, instanz: str) -> list[Einreichungsstand]:
+    """Stand der Einreichungen dieser Instanz — je Empfänger, gehört deshalb in keinen Datenstand."""
+    if not instanz:
+        return []
+    return [
+        Einreichungsstand(
             herkunft_id=ls.herkunft_id,
             status=ls.status,
             hinweis=ls.review_note if ls.status == "rejected" else None,
             zentral_id=ls.id if ls.status == "global" else ls.basis_id,
-        ))
-    # `lizenziert` bleibt im Vertrag: ältere Instanzen lesen daraus, ob Funkangaben kamen.
-    return Katalog(lizenziert=True, leitstellen=eintraege, einreichungen=staende)
+        )
+        for ls in (await db.execute(
+            select(Leitstelle).where(Leitstelle.herkunft_instanz == instanz)
+        )).scalars().all()
+    ]
 
 
 # ── Hosting-Server: Eingang ──────────────────────────────────────────────
