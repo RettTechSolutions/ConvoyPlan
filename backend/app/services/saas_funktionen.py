@@ -3,7 +3,8 @@
 Derselbe Code läuft beim Selbsthoster und auf dem Hosting-Server
 (`services/betriebsart.py`). Ein Teil davon ist Geschäft des Hosting-Betreibers
 und hat auf einer eigenen Instanz keinen Sinn — dort stünde er nur im Weg.
-Plan: docs/superpowers/plans/2026-12-02-saas-und-onprem-trennen.md (Phase 5).
+Plan (intern, Repo ConvoyPlan-Lizenzserver):
+docs/architektur/2026-12-02-saas-und-onprem-trennen.md, Phase 5.
 
 - **Pakete je Organisation** (`org_plan`: Kontingente, Laufzeit, Sperre nach
   Ablauf) gibt es nur auf dem Hosting-Server. Selbst gehostet ist die API 404,

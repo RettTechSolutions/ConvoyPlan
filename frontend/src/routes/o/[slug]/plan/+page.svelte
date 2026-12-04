@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
+	import RastplatzVorschlaege from '$lib/route/RastplatzVorschlaege.svelte';
 	import AppLogo from '$lib/components/AppLogo.svelte';
 	import { klappbar } from '$lib/klappbar/klappbar';
 	import MapView, { type KartenKontext } from '$lib/components/MapView.svelte';
@@ -1262,6 +1263,25 @@
 		} catch { error = 'Fehler beim Hinzufügen des Halts'; }
 	}
 
+	/** „Hier halten": ein gewöhnlicher geplanter Halt am Rastplatz, kein Vorschlag —
+	 *  er gehört dem Menschen, „Halte neu verteilen" fasst ihn nicht an. */
+	async function addRastplatzHalt(halt: import('$lib/api').DurationHalt, platz: import('$lib/api').RastplatzVorschlag) {
+		if (!selected) return;
+		try {
+			await convoysApi.createWaypoint(selected.id, {
+				name: platz.name,
+				type: 'technical_stop',
+				halt_purpose: halt.is_rest ? 'rest' : null,
+				lat: platz.lat,
+				lon: platz.lon,
+				hold_duration_min: halt.duration_min,
+				order_index: selected.waypoints.length,
+				pending_placement: true,
+			});
+			await refreshConvoy();
+		} catch { error = 'Fehler beim Hinzufügen des Halts'; }
+	}
+
 	let neuVerteilenLaeuft = $state(false);
 	async function halteNeuVerteilen() {
 		if (!selected) return;
@@ -1743,6 +1763,13 @@
 													</div>
 													<button class="btn-small" onclick={() => addTHStopWaypoint(halt)}>+ Halt</button>
 												</li>
+												{#if halt.rastplaetze?.length}
+													<li class="th-rast">
+														<RastplatzVorschlaege plaetze={halt.rastplaetze}
+															fahrzeuge={selected?.convoy_vehicles?.length ?? 0}
+															onwaehlen={(p) => addRastplatzHalt(halt, p)} />
+													</li>
+												{/if}
 											{/each}
 										</ul>
 									</div>
@@ -2969,6 +2996,7 @@
 	.th-title { font-weight: 700; font-size: .88rem; color: #7fbde8; }
 	.th-detail { color: rgba(255,255,255,.8); }
 	.th-list { list-style: none; padding: 0; margin: .2rem 0 0; display: flex; flex-direction: column; gap: .3rem; }
+	.th-rast { list-style: none; padding: 0; }
 	.th-item { display: flex; justify-content: space-between; align-items: center; gap: .4rem; padding: .35rem; background: rgba(255,255,255,.06); border-radius: 4px; font-size: .82rem; }
 	.tag.th-tag { background: rgba(52,152,219,.25); color: #7fbde8; }
 	.tag.th-rest-tag { background: rgba(155,89,182,.25); color: #c39bd3; }

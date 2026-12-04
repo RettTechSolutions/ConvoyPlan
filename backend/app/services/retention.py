@@ -25,6 +25,7 @@ from app.services import audit
 from app.services import demo as demo_svc
 from app.services import email as email_svc
 from app.services import bounces
+from app.services import datenbezug
 from app.services import email_plausibel
 
 logger = logging.getLogger(__name__)
@@ -344,6 +345,8 @@ async def run_all(db: AsyncSession) -> dict[str, int]:
         "beitraege": await purge_old_beitraege(db, settings.retention_position_trail_days),
         "beitrag_codes": await purge_expired_beitrag_codes(db),
         "audit_logs": await purge_old_audit_logs(db, settings.retention_audit_days),
+        # Abrufprotokoll des Datenbezugs (nur auf dem Hosting-Server gefüllt).
+        "datenbezug_abrufe": await datenbezug.alte_abrufe_loeschen(db),
         "share_links": await purge_expired_share_links(db, settings.retention_share_links_days),
         # Always purge expired demo sessions — the demo mode can be toggled at
         # runtime (admin panel), so gating on the env flag would leave demo orgs

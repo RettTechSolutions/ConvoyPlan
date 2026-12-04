@@ -24,6 +24,7 @@ from app.config import settings
 from app.database import get_db
 from app.models.convoy import Convoy, ConvoyVehicle
 from app.models.organization import Organization
+from app.models.rastplatz import Rastplatz
 from app.models.route import Route
 from app.models.user import User
 from app.models.waypoint import Waypoint
@@ -31,6 +32,7 @@ from app.schemas.route import BrueckenPruefung, RouteResponse
 from app.services import bruecken as bruecken_svc
 from app.services import durchfahrtshoehe as hoehe_svc
 from app.services import geometry as geo_svc
+from app.services import rastplatz_empfehlung as rastplatz_svc
 from app.services import gewichtsgrenzen as gewicht_svc
 from app.services import routing as routing_svc
 from app.services import schedule as schedule_svc
@@ -148,6 +150,39 @@ def _halteanalyse(
         {"veraltet": veraltet, "neu": len(fehlend)} if veraltet else None
     )
     return analyse
+
+
+async def _rastplaetze_anhaengen(db: AsyncSession, convoy: Convoy, analyse: dict | None,
+                                 route_coords: list[list[float]]) -> None:
+    """Den empfohlenen Halten die Rastplätze davor mitgeben (services/rastplatz_empfehlung.py).
+
+    Beiwerk wie der Kanalwechsel: scheitert es, gibt es die Empfehlung ohne Rastplätze."""
+    halte = (analyse or {}).get("duration_halts") or []
+    box = rastplatz_svc.bbox(route_coords)
+    if not halte or box is None:
+        return
+    try:
+        min_lat, min_lon, max_lat, max_lon = box
+        zeilen = (await db.execute(select(Rastplatz).where(
+            Rastplatz.lat.between(min_lat, max_lat), Rastplatz.lon.between(min_lon, max_lon),
+        ))).scalars().all()
+        plaetze = [
+            rastplatz_svc.Platz(
+                id=str(r.id), name=r.name, lat=r.lat, lon=r.lon, art=r.art,
+                stellplaetze_lkw=r.stellplaetze_lkw, max_laenge_m=r.max_laenge_m,
+                fahrtrichtung_grad=r.fahrtrichtung_grad, richtung=r.richtung,
+                versorgung=tuple(r.versorgung or ()), hinweis=r.hinweis, quelle=r.quelle,
+            )
+            for r in zeilen
+        ]
+        laengen = [cv.vehicle.length_cm for cv in convoy.convoy_vehicles
+                   if getattr(cv, "vehicle", None) is not None and cv.vehicle.length_cm]
+        rastplatz_svc.anhaengen(halte, route_coords, plaetze, len(convoy.convoy_vehicles),
+                                max(laengen) / 100 if laengen else None)
+    except Exception:
+        logger.exception("Rastplätze zu den Halten fehlgeschlagen (Konvoi %s)", getattr(convoy, "id", "?"))
+        for h in halte:
+            h["rastplaetze"] = []
 
 
 def _vorschlaege_abgleichen(
@@ -537,6 +572,7 @@ async def get_route(
     if route.distance_m is not None:
         route_coords = geojson["coordinates"] if geojson else []
         fuel_analysis = _halteanalyse(convoy, route.distance_m, route_coords, route.duration_s or 0, getattr(route, "faehren", None))
+        await _rastplaetze_anhaengen(db, convoy, fuel_analysis, route_coords)
 
     # Departure + destination ETA, recomputed so a reloaded route shows the same
     # total arrival as right after calculation (drive time + all waypoint holds).
@@ -844,6 +880,7 @@ async def calculate_route(
 
     # Fuel analysis
     fuel_analysis = _halteanalyse(convoy, route_data["distance_m"], route_coords, convoy_duration_s, faehren)
+    await _rastplaetze_anhaengen(db, convoy, fuel_analysis, route_coords)
 
     return {
         "id": route.id,

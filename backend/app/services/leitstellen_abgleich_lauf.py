@@ -5,10 +5,10 @@ Datenbank. Gegenstelle ist `CENTRAL_URL` (der Hosting-Server), wie bei den
 Meldungen (`feedback_weiterleitung.py`) — auf dem Hosting-Server selbst und ohne
 `CENTRAL_URL` gibt es keinen Abgleich.
 
-Mit dem Katalog geht die Instanzkennung und, falls vorhanden, der Lizenzschlüssel
-mit (`X-ConvoyPlan-Instanz`, `X-ConvoyPlan-Lizenz`). Funkangaben liefert der
-Hosting-Server nur mit gültigem Schlüssel — Entscheidung des Herstellers, weil
-Rufgruppenpläne vielerorts *VS – Nur für den Dienstgebrauch* sind.
+Mit dem Katalog gehen Instanzkennung und Lizenzschlüssel mit (`X-ConvoyPlan-Instanz`,
+`X-ConvoyPlan-Lizenz`). Seit 2026-12 liefert der Hosting-Server **nur** mit gültiger,
+gebundener Lizenz und laufendem Vertrag (`services/datenbezug.py`); ohne fragt diese
+Instanz gar nicht erst. Bereits übernommene Leitstellen bleiben dann, wie sie sind.
 """
 import asyncio
 import json
@@ -27,13 +27,14 @@ from app.config import settings
 from app.database import AsyncSessionLocal
 from app.models.leitstelle import Leitstelle
 from app.models.settings import SystemSetting
-from app.services import betriebsart
+from app.services import betriebsart, datenstand, datenstand_abruf
 from app.services import leitstellen_abgleich as ab
 from app.services import leitstellen_anpassung as anpassung
 
 logger = logging.getLogger(__name__)
 
 KATALOG_PFAD = "/api/leitstellen/katalog"
+STAND_PFAD = "/api/daten/leitstellen/stand"  # = datenstand_abruf.pfad("leitstellen")
 EINGANG_PFAD = "/api/leitstellen/eingang"
 KOPF_INSTANZ = "X-ConvoyPlan-Instanz"
 KOPF_LIZENZ = "X-ConvoyPlan-Lizenz"
@@ -237,6 +238,10 @@ async def _kollisionen(db: AsyncSession, neue: list[ab.ZentralEintrag]) -> dict[
     return aus
 
 
+def ablehnung(antwort: httpx.Response) -> str:
+    return datenstand_abruf.ablehnung(antwort)
+
+
 # ── Lauf ─────────────────────────────────────────────────────────────────
 
 
@@ -244,26 +249,57 @@ async def katalog_holen(db: AsyncSession, client: httpx.AsyncClient | None = Non
     url = basis()
     if url is None:
         raise AbgleichFehler("Kein zentraler Server eingestellt (CENTRAL_URL).")
-    kopf, _ = await _kopfzeilen(db)
+    kopf, lizenziert = await _kopfzeilen(db)
+    if not lizenziert or KOPF_LIZENZ not in kopf:
+        # Seit 2026-12 gibt der Hosting-Server ohne gültige Lizenz nichts heraus;
+        # fragen wäre nur ein abgelehnter Eintrag in seinem Protokoll.
+        raise AbgleichFehler(
+            "Der zentrale Leitstellen-Katalog steht nur Instanzen mit gültigem Lizenzschlüssel zur "
+            "Verfügung. Lizenz unter System → Lizenz eintragen."
+        )
     eigener = client is None
     client = client or _client()
     try:
-        antwort = await client.get(url + KATALOG_PFAD, headers=kopf)
-    except httpx.HTTPError as exc:
-        raise AbgleichFehler(f"Zentraler Server nicht erreichbar ({exc.__class__.__name__}).") from exc
+        if datenstand.aktiv():
+            daten = await _stand_holen(client, url, kopf)
+            if daten is not None:
+                return daten
+        antwort = await _holen(client, url + KATALOG_PFAD, kopf)
     finally:
         if eigener:
             await client.aclose()
     if antwort.status_code == 404:
         raise AbgleichFehler("Der zentrale Server bietet noch keinen Leitstellen-Katalog an.")
-    if not antwort.is_success:
-        raise AbgleichFehler(f"Zentraler Server antwortet mit HTTP {antwort.status_code}.")
     try:
         daten = antwort.json()
         assert isinstance(daten.get("leitstellen"), list)
     except Exception as exc:
         raise AbgleichFehler("Antwort des zentralen Servers nicht lesbar.") from exc
     return daten
+
+
+async def _holen(client: httpx.AsyncClient, adresse: str, kopf: dict) -> httpx.Response:
+    try:
+        return await datenstand_abruf.get(client, adresse, kopf)
+    except datenstand_abruf.AbrufFehler as exc:
+        raise AbgleichFehler(str(exc)) from exc
+
+
+async def _stand_holen(client: httpx.AsyncClient, url: str, kopf: dict) -> dict | None:
+    """Den signierten Stand holen und prüfen (services/datenstand_abruf.py).
+
+    None, wenn der Hosting-Server ihn nicht anbietet (404: ältere Fassung oder
+    noch nichts veröffentlicht) — dann gilt der Katalog. Ein Stand, der die
+    Prüfung nicht besteht, ist ein Fehler: dann wird **nichts** übernommen, auch
+    nicht ersatzweise der Katalog."""
+    try:
+        abgeholt = await datenstand_abruf.holen(client, url, kopf, "leitstellen")
+    except datenstand_abruf.AbrufFehler as exc:
+        raise AbgleichFehler(str(exc)) from exc
+    if abgeholt is None:
+        return None
+    return {"lizenziert": True, "leitstellen": abgeholt.stand.inhalt["eintraege"],
+            "einreichungen": abgeholt.beilage.get("einreichungen") or [], "stand": abgeholt.stand.version}
 
 
 async def abgleichen(
@@ -343,6 +379,8 @@ async def abgleichen(
         "zeit": jetzt.isoformat(),
         "fehler": None,
         "lizenziert": bool(daten.get("lizenziert")),
+        # Version des signierten Stands; None = Katalog ohne Signatur (älterer Hosting-Server).
+        "stand": daten.get("stand"),
         "katalog": len(zentral),
         "neu": len(plan.von(ab.Neu)),
         "aktualisiert": len([a for a in plan.von(ab.Aktualisieren) if a.lokal_id not in mit_konflikt]),
@@ -436,8 +474,8 @@ async def einreichen(db: AsyncSession, ls: Leitstelle, client: httpx.AsyncClient
     finally:
         if eigener:
             await client.aclose()
-    if antwort.status_code == 403:
-        raise AbgleichFehler("Der zentrale Server nimmt die Lizenz nicht an.")
+    if antwort.status_code in (403, 429):
+        raise AbgleichFehler(ablehnung(antwort))
     if antwort.status_code == 404:
         raise AbgleichFehler("Der zentrale Server nimmt noch keine Leitstellen an.")
     if not antwort.is_success:
@@ -463,4 +501,8 @@ async def abgleich_loop() -> None:
                     logger.info("Leitstellen-Abgleich: %s", ergebnis["fehler"])
             except Exception:
                 logger.warning("Leitstellen-Abgleich gescheitert", exc_info=True)
+            # Weitere Datensätze in derselben Schleife: dieselbe Adresse, dieselbe Lizenz.
+            from app.services import rastplatz_abgleich
+
+            await rastplatz_abgleich.einmal(AsyncSessionLocal)
         await asyncio.sleep(INTERVALL_S)
