@@ -51,6 +51,7 @@ Werten:
 | `user_agent` | die Kennung Ihres Browsers |
 | `app_version` | die Fassung von ConvoyPlan |
 | `viewport` | die Größe des Browserfensters |
+| `benachrichtigen` | ob Sie per E-Mail über den Stand informiert werden wollen |
 | Konto | Name, E-Mail-Adresse und Organisation Ihrer Anmeldung |
 
 Mehr nicht. **Sichtbar ist das alles für den Betreiber dieser Instanz** und — auf
@@ -64,6 +65,18 @@ Dialog sagt im Ausklapper, welcher der beiden Fälle gilt.
 
 Melden kann jedes angemeldete Mitglied, **auch aus einer Demo-Sitzung**.
 Höchstens zehn Meldungen je Stunde.
+
+**Was Sie danach hören**
+
+Mit dem Kästchen *Mich per E-Mail über den Stand informieren* (voreingestellt)
+bekommen Sie eine E-Mail an die Adresse Ihrer Anmeldung, wenn Ihre Meldung
+*eingeplant*, *in Arbeit*, *erledigt*, *abgelehnt* oder als *bereits bekannt*
+abgelegt wird — und wenn es eine Antwort dazu gibt. Die Mail kommt vom
+Hersteller (bzw. vom Hosting-Server, wenn Sie dort angemeldet sind), nennt Titel,
+Kennung, Status und gegebenenfalls die Antwort und enthält keinen Link.
+Antworten auf diese Mail werden nicht gelesen. Wer das Kästchen abwählt, bekommt
+nichts. Auf einer selbst gehosteten Instanz ohne Weiterleitung an den Hersteller
+gibt es das Kästchen nicht — dort mailt niemand.
 
 ---
 
@@ -94,8 +107,20 @@ Bildschirmfoto (Klick öffnet es in voller Größe), Umgebung und Melder.
 Melders und lässt sich davon unabhängig setzen; was der Melder angegeben hat,
 steht weiterhin daneben (*„Gemeldet als …"*).
 
+**Antwort an den Melder** (nur auf dem Hosting-Server) — geht per E-Mail an
+den Melder, zusammen mit dem Status. Darunter steht, was mit der Mail ist:
+vorgemerkt (mit Uhrzeit), zuletzt gesendet, abbestellt, keine Adresse oder nicht
+zustellbar.
+
 **Interne Notiz** — für Einordnung, Ticketnummer, Rückfrage. Der Melder sieht
-sie nicht.
+sie nicht, auch nicht in der Mail.
+
+**Wann gemailt wird.** Bei einem Wechsel auf *geplant*, *in Arbeit*, *erledigt*,
+*abgelehnt* oder *Duplikat* und bei einer neuen oder geänderten Antwort — nicht
+bei *neu* und *gesichtet*. Die Mail geht **fünf Minuten** nach der letzten
+Änderung hinaus und trägt den Stand von dann: Wer sich verklickt und
+zurückstellt, löst keine Mail aus, und wer dreimal umstellt, höchstens eine. Was
+der Melder schon so bekommen hat, geht nicht noch einmal hinaus.
 
 Titel, Beschreibung und Schweregrad lassen sich **nicht** ändern. Eine Meldung
 ist die Aussage des Melders; wer sie umschreiben kann, kann sie auch
@@ -137,6 +162,14 @@ Statuswechsel und jede Löschung steht im Audit-Log
   Anmeldung (eine kostenlose Installation hat nichts, womit sie sich ausweisen
   könnte), höchstens 60 je Stunde und IP, wiederholte Zustellungen werden an
   Instanz und Kennung erkannt.
+- **Benachrichtigung des Melders (Hosting-Server).** Gemailt wird über den
+  SMTP-Zugang der Instanz (System → E-Mail), nur mit `INSTANCE_MODE=hosting`.
+  Eine Hintergrundschleife prüft jede Minute, was fällig ist. Fehlt SMTP oder
+  ist der Server nicht erreichbar, bleibt die Mail vorgemerkt und wird erneut
+  versucht, nach sieben Tagen aufgegeben. Adressen auf der Sperrliste
+  (Rückläufer) und sicher unzustellbare Adressen werden nicht wiederholt. Eine
+  weitergeleitete Meldung einer älteren Instanz, die das Kästchen noch nicht
+  kennt, gilt als *benachrichtigen*.
 - **Ohne gültige Lizenz** bleibt das *Melden* erreichbar; das *Sichten* ist
   gewöhnliche Adminarbeit und bleibt lizenzpflichtig.
 

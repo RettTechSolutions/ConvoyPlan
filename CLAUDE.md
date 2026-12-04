@@ -1497,6 +1497,21 @@ mit `extra="forbid"`, wiederholbar über `herkunft_instanz`+`herkunft_id`). Der 
 fragt `GET /api/feedback/empfaenger` und nennt den Hersteller, solange er es nicht
 besser weiß. Wer an der Nutzlast etwas ändert, zieht den Ausklapper mit.
 
+**Der Melder erfährt, was aus seiner Meldung wird** (`services/melder_benachrichtigung.py`,
+Migration `0082`): Nur der Hosting-Server mailt, auch für weitergeleitete Meldungen. Gemailt
+wird bei `MELDEN_BEI` (geplant, in_arbeit, erledigt, abgelehnt, duplikat) und bei der
+**Antwort an den Melder** (`antwort`) — einem eigenen Feld, weil `admin_note` und `priority`
+nie hinausgehen. `update_feedback` **merkt nur vor** (`vormerken`, `WARTEZEIT` 5 min);
+`benachrichtigung_loop` sendet den dann aktuellen `relevanter_stand`, nur wenn er von
+`benachrichtigt_stand` abweicht — sonst ergäbe Umklicken drei Mails. Versand über
+`email.send_feedback_status_email` → `_send_html_email` (Sperrliste, Kopfzeile), vorher
+`email_plausibel.zustellbar`; gesperrt/unzustellbar wird nicht wiederholt, SMTP-Fehler bis
+`FRIST`. `FOR UPDATE SKIP LOCKED`, damit mehrere Backends nicht doppelt senden. Die Wahl des
+Melders (`benachrichtigen`) kommt aus dem Dialog und reist in der Weiterleitung mit; fehlt sie
+(alte Instanz), gilt `True`. Das Kästchen zeigt der Dialog nur, wenn
+`GET /api/feedback/empfaenger` `benachrichtigt` meldet. Die Mail hat keinen Link. Tests:
+`tests/test_melder_benachrichtigen.py`, `frontend/e2e/feedback-antwort-im-admin.spec.ts`.
+
 `frontend/e2e/feedback-melden.spec.ts` hält die Zusage fest, die man der
 Oberfläche nicht ansieht: der abgeschickte Aufruf enthält die Felder, die der
 Ausklapper „Was mitgeschickt wird" nennt — und kein Feld mehr. Anwenderdoku:
