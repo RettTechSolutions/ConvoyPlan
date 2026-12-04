@@ -404,3 +404,89 @@ async def test_versand_haelt_keine_zeilensperre(hosting, portal, versand, monkey
     monkeypatch.setattr(email_svc, "_send_html_email", _langsam)
     assert await _versenden(6) == 1
     assert gespeichert == [True]
+
+
+def test_meldedatum_in_deutscher_ortszeit():
+    """Kurz nach Mitternacht gemeldet: UTC wäre noch der Vortag."""
+    from datetime import datetime, timezone
+
+    from app.services.email import _meldedatum
+
+    # 23:30 UTC im Winter = 00:30 MEZ, im Sommer 22:30 UTC = 00:30 MESZ
+    assert _meldedatum(datetime(2026, 12, 3, 23, 30, tzinfo=timezone.utc)) == "04.12.2026"
+    assert _meldedatum(datetime(2026, 7, 3, 22, 30, tzinfo=timezone.utc)) == "04.07.2026"
+    assert _meldedatum(datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)) == "04.12.2026"
+
+
+# ── Escaping: Titel, Name, Kennung und Antwort kommen vom Melder ────────────
+# Über /api/feedback/eingang sogar von einer fremden Instanz, ohne Anmeldung.
+
+BOESE = '<img src=x onerror="alert(1)">'
+
+
+async def _rendern(monkeypatch, **werte):
+    async def kein_branding(db):
+        return {}
+
+    monkeypatch.setattr(email_svc, "_get_branding_settings", kein_branding)
+    argumente = dict(
+        recipient_name=None, titel="Titel", kennung="abc", status="erledigt",
+        antwort=None, gemeldet_am=None,
+    )
+    argumente.update(werte)
+    return await email_svc._render_feedback_status_email_async(None, **argumente)
+
+
+@pytest.mark.parametrize("feld", ["recipient_name", "titel", "kennung", "antwort"])
+async def test_jedes_feld_des_melders_wird_escaped(monkeypatch, feld):
+    _, html_body = await _rendern(monkeypatch, **{feld: BOESE})
+    assert "<img" not in html_body
+    assert "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;" in html_body
+
+
+async def test_betreff_ohne_zeilenumbruch(monkeypatch):
+    """Ein Umbruch im Titel ließe den Versand an HeaderParseError scheitern —
+    sieben Tage Wiederholung, dann aufgegeben. Injizieren lässt sich nichts."""
+    from email.mime.multipart import MIMEMultipart
+
+    betreff, _ = await _rendern(monkeypatch, titel="Route\r\nBcc: opfer@example.org\n  weg")
+    assert "\n" not in betreff and "\r" not in betreff
+    assert betreff == "Ihre Meldung: Route Bcc: opfer@example.org weg"
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = betreff
+    msg.as_string()  # wirft nicht
+
+
+# ── Frist: läuft ab der ersten offenen Vormerkung ───────────────────────────
+
+
+async def _vormerkung_zurueckdatieren(bid, tage: int) -> None:
+    async with AsyncSessionLocal() as db:
+        zeile = (await db.execute(select(FeedbackReport).where(FeedbackReport.id == bid))).scalar_one()
+        zeile.benachrichtigung_vorgemerkt_at -= timedelta(days=tage)
+        await db.commit()
+
+
+async def test_speichern_waehrend_stoerung_verlaengert_die_frist_nicht(hosting, portal, versand):
+    """Sechs Tage Mailserver-Störung, dann eine Notiz: aufgegeben wird trotzdem nach
+    sieben Tagen ab der ersten Vormerkung, nicht sieben Tage ab der Notiz."""
+    versand[1].append(ValueError("SMTP nicht konfiguriert"))
+    await _patch(portal, status="erledigt")
+    assert await _versenden(6) == 0
+    await _vormerkung_zurueckdatieren(portal[2], 6)
+
+    await _patch(portal, admin_note="intern, ändert nichts an der Mail")
+    assert await _versenden(2 * 24 * 60) == 0
+    assert mb.zustand(await _zeile(portal[2])) == "aufgegeben"
+
+
+async def test_nach_dem_aufgeben_startet_eine_aenderung_neu(hosting, portal, versand):
+    versand[1].append(ValueError("SMTP nicht konfiguriert"))
+    await _patch(portal, status="erledigt")
+    await _versenden(8 * 24 * 60)
+    assert mb.zustand(await _zeile(portal[2])) == "aufgegeben"
+
+    versand[1].clear()
+    daten = await _patch(portal, antwort="Jetzt aber")
+    assert daten["benachrichtigung"] == "vorgemerkt"
+    assert await _versenden(6) == 1

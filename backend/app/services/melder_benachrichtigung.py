@@ -137,8 +137,12 @@ def _darf(bericht: FeedbackReport) -> bool:
 def vormerken(bericht: FeedbackReport, jetzt: datetime) -> None:
     """Nach einer Änderung im Portal: Mail vormerken oder eine Vormerkung aufheben."""
     if _darf(bericht) and zu_melden(bericht.status, bericht.antwort, bericht.benachrichtigt_stand) is not None:
+        # FRIST läuft ab der ersten offenen Vormerkung. Ist schon eine offen (etwa
+        # während einer Mailserver-Störung), verlängert ein weiteres Speichern sie
+        # nicht; nach dem Aufgeben (faellig leer) beginnt sie neu.
+        if bericht.benachrichtigung_faellig_at is None or bericht.benachrichtigung_vorgemerkt_at is None:
+            bericht.benachrichtigung_vorgemerkt_at = jetzt
         bericht.benachrichtigung_faellig_at = jetzt + WARTEZEIT
-        bericht.benachrichtigung_vorgemerkt_at = jetzt
         bericht.benachrichtigung_fehler = None
     else:
         bericht.benachrichtigung_faellig_at = None
