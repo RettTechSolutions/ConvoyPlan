@@ -69,6 +69,9 @@ class FeedbackUpdate(BaseModel):
     status: str | None = None
     priority: str | None = None
     admin_note: str | None = Field(default=None, max_length=8000)
+    # Geht per Mail an den Melder (services/melder_benachrichtigung.py) — anders
+    # als die Notiz. `""` löscht sie.
+    antwort: str | None = Field(default=None, max_length=8000)
 
     @field_validator("status")
     @classmethod
@@ -187,6 +190,15 @@ class FeedbackReportOut(BaseModel):
     weiterleitung: str | None = None
 
     admin_note: str | None
+    # Benachrichtigung des Melders: die Antwort, seine Wahl und `zustand()`
+    # (aus, abbestellt, keine_adresse, vorgemerkt, gesendet, unzustellbar,
+    # gesperrt, aufgegeben, keine).
+    antwort: str | None = None
+    benachrichtigen: bool = True
+    benachrichtigung: str = "aus"
+    benachrichtigung_faellig_at: datetime | None = None
+    benachrichtigt_at: datetime | None = None
+
     handled_by_email: str | None
     handled_at: datetime | None
 

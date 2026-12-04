@@ -108,3 +108,178 @@ def test_zustand_gesendet_und_fehler(hosting):
     assert mb.zustand(_bericht(benachrichtigt_at=JETZT)) == "gesendet"
     assert mb.zustand(_bericht(benachrichtigt_at=JETZT, benachrichtigung_fehler="unzustellbar")) == "unzustellbar"
     assert mb.zustand(_bericht()) == "keine"
+
+
+# ── Durch die App: Portal merkt vor, die Schleife versendet ───────────────────
+
+from httpx import ASGITransport, AsyncClient  # noqa: E402
+from sqlalchemy import delete, select  # noqa: E402
+
+from app.database import AsyncSessionLocal, engine  # noqa: E402
+from app.models.user import User  # noqa: E402
+from app.services import email as email_svc  # noqa: E402
+from tests.aktionsseite_fixtures import _token, h  # noqa: E402
+
+
+@pytest.fixture
+async def portal():
+    """Superadmin, Client und eine gespeicherte Meldung; danach aufgeräumt."""
+    from app.main import app
+
+    async with AsyncSessionLocal() as db:
+        admin = User(email=f"mb-su-{uuid.uuid4().hex[:8]}@test.invalid", hashed_password="x", is_superadmin=True)
+        bericht = _bericht(admin_note="intern: Kunde nervt")
+        db.add_all([admin, bericht])
+        await db.commit()
+        token = _token(admin.id, admin.token_version, is_superadmin=True)
+        ids = (admin.id, bericht.id)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client, h(token), ids[1]
+    async with AsyncSessionLocal() as db:
+        await db.execute(delete(FeedbackReport).where(FeedbackReport.id == ids[1]))
+        await db.execute(delete(User).where(User.id == ids[0]))
+        await db.commit()
+    await engine.dispose()
+
+
+@pytest.fixture
+def versand(monkeypatch):
+    """Stellt `_send_html_email`; sammelt (Empfänger, Betreff, HTML)."""
+    gesendet: list[tuple[str, str, str]] = []
+    fehler: list[Exception] = []
+
+    async def _send(db, empfaenger, betreff, html_body, app_name="ConvoyPlan"):
+        if fehler:
+            raise fehler[0]
+        gesendet.append((empfaenger, betreff, html_body))
+
+    monkeypatch.setattr(email_svc, "_send_html_email", _send)
+    return gesendet, fehler
+
+
+async def _patch(portal, **koerper) -> dict:
+    client, kopf, bid = portal
+    resp = await client.patch(f"/api/admin/feedback/{bid}", json=koerper, headers=kopf)
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+async def _versenden(minuten: float) -> int:
+    async with AsyncSessionLocal() as db:
+        return await mb.versenden_faellige(db, jetzt=datetime.now(timezone.utc) + timedelta(minutes=minuten))
+
+
+async def _zeile(bid) -> FeedbackReport:
+    async with AsyncSessionLocal() as db:
+        return (await db.execute(select(FeedbackReport).where(FeedbackReport.id == bid))).scalar_one()
+
+
+async def test_patch_merkt_vor(hosting, portal, versand):
+    daten = await _patch(portal, status="geplant")
+    assert daten["benachrichtigung"] == "vorgemerkt"
+    assert daten["benachrichtigung_faellig_at"]
+    assert versand[0] == []
+
+
+async def test_versenden_nach_wartezeit(hosting, portal, versand):
+    await _patch(portal, status="geplant")
+    assert await _versenden(6) == 1
+    (empfaenger, betreff, html_body), = versand[0]
+    assert empfaenger == "melder@feuerwehr-beispiel.de"
+    assert "Route rechnet nicht neu" in betreff
+    assert "eingeplant" in html_body
+    assert "Kunde nervt" not in html_body
+    assert "<a " not in html_body
+    assert "nicht gelesen" in html_body
+    zeile = await _zeile(portal[2])
+    assert mb.zustand(zeile) == "gesendet"
+
+
+async def test_vor_wartezeit_nichts(hosting, portal, versand):
+    await _patch(portal, status="geplant")
+    assert await _versenden(4) == 0
+    assert versand[0] == []
+
+
+async def test_umklicken_ergibt_eine_mail(hosting, portal, versand):
+    await _patch(portal, status="geplant")
+    await _patch(portal, status="neu")
+    await _patch(portal, status="geplant")
+    assert await _versenden(6) == 1
+    assert len(versand[0]) == 1 and "eingeplant" in versand[0][0][2]
+
+
+async def test_zurueckgestellt_mailt_nicht(hosting, portal, versand):
+    await _patch(portal, status="erledigt")
+    await _patch(portal, status="gesichtet")
+    assert await _versenden(6) == 0
+
+
+async def test_notiz_allein_mailt_nicht(hosting, portal, versand):
+    await _patch(portal, status="erledigt")
+    await _versenden(6)
+    daten = await _patch(portal, admin_note="noch eine Notiz")
+    assert daten["benachrichtigung"] == "gesendet"
+    assert await _versenden(12) == 0
+    assert len(versand[0]) == 1
+
+
+async def test_antwort_wird_gemailt(hosting, portal, versand):
+    daten = await _patch(portal, status="gesichtet", antwort="  Behoben in 2026.12  ")
+    assert daten["antwort"] == "Behoben in 2026.12"
+    await _versenden(6)
+    assert "Behoben in 2026.12" in versand[0][0][2]
+
+
+async def test_antwort_wird_escaped(hosting, portal, versand):
+    await _patch(portal, antwort="<script>x</script>")
+    await _versenden(6)
+    assert "<script>" not in versand[0][0][2]
+
+
+async def test_leere_antwort_loescht(hosting, portal, versand):
+    await _patch(portal, antwort="Hallo")
+    daten = await _patch(portal, antwort="")
+    assert daten["antwort"] is None
+
+
+async def test_gesperrte_adresse(hosting, portal, versand):
+    versand[1].append(email_svc.AdresseGesperrt("melder@feuerwehr-beispiel.de", "hart"))
+    await _patch(portal, status="erledigt")
+    assert await _versenden(6) == 0
+    zeile = await _zeile(portal[2])
+    assert mb.zustand(zeile) == "gesperrt"
+    versand[1].clear()
+    assert await _versenden(60) == 0
+
+
+async def test_unzustellbare_adresse(hosting, portal, versand, monkeypatch):
+    from app.services import email_plausibel
+
+    async def _nein(adresse):
+        return email_plausibel.Befund(ok=False, grund="kein_mx")
+
+    monkeypatch.setattr(email_plausibel, "zustellbar", _nein)
+    await _patch(portal, status="erledigt")
+    assert await _versenden(6) == 0
+    assert mb.zustand(await _zeile(portal[2])) == "unzustellbar"
+
+
+async def test_smtp_fehler_bleibt_vorgemerkt(hosting, portal, versand):
+    versand[1].append(ValueError("SMTP nicht konfiguriert"))
+    await _patch(portal, status="erledigt")
+    assert await _versenden(6) == 0
+    assert mb.zustand(await _zeile(portal[2])) == "vorgemerkt"
+
+
+async def test_nach_frist_aufgegeben(hosting, portal, versand):
+    versand[1].append(ValueError("SMTP nicht konfiguriert"))
+    await _patch(portal, status="erledigt")
+    assert await _versenden(8 * 24 * 60) == 0
+    assert mb.zustand(await _zeile(portal[2])) == "aufgegeben"
+
+
+async def test_selfhost_patch_ohne_vormerkung(selfhost, portal, versand):
+    daten = await _patch(portal, status="erledigt")
+    assert daten["benachrichtigung"] == "aus"
+    assert await _versenden(6) == 0

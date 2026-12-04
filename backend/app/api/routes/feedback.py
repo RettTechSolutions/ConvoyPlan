@@ -54,6 +54,7 @@ from app.services import audit
 from app.services import betriebsart
 from app.services import feedback as feedback_svc
 from app.services import feedback_weiterleitung
+from app.services import melder_benachrichtigung
 from app.services.rate_limit import rate_limit
 
 router = APIRouter(prefix="/feedback", tags=["feedback"])
@@ -298,6 +299,11 @@ def _out(bericht: FeedbackReport, *, handled_by_email: str | None = None) -> Fee
         has_screenshot=bool(bericht.screenshot_name),
         herkunft=bericht.herkunft_url or bericht.herkunft_instanz,
         weiterleitung=bericht.weiterleitung,
+        antwort=bericht.antwort,
+        benachrichtigen=bericht.benachrichtigen is not False,
+        benachrichtigung=melder_benachrichtigung.zustand(bericht),
+        benachrichtigung_faellig_at=bericht.benachrichtigung_faellig_at,
+        benachrichtigt_at=bericht.benachrichtigt_at,
         screenshot_bytes=bericht.screenshot_bytes,
         admin_note=bericht.admin_note,
         handled_by_email=handled_by_email,
@@ -460,6 +466,12 @@ async def update_feedback(
     for feld in ("status", "priority", "admin_note"):
         if feld in felder and felder[feld] is not None:
             setattr(bericht, feld, felder[feld])
+    if "antwort" in felder:
+        bericht.antwort = (felder["antwort"] or "").strip() or None
+
+    # Mail an den Melder vormerken — gesendet wird nach der Wartezeit der dann
+    # aktuelle Stand (services/melder_benachrichtigung.py).
+    melder_benachrichtigung.vormerken(bericht, datetime.now(timezone.utc))
 
     # Wer zuletzt angefasst hat, steht in der Zeile — nicht nur im Audit-Log.
     # Im Portal ist das die Antwort auf „kümmert sich da schon jemand drum?",
@@ -477,7 +489,10 @@ async def update_feedback(
         actor_email=admin.email,
         target_type="feedback_report",
         target_id=str(bericht.id),
-        detail={"vorher": vorher, "nachher": {"status": bericht.status, "priority": bericht.priority}},
+        detail={
+            "vorher": vorher,
+            "nachher": {"status": bericht.status, "priority": bericht.priority, "antwort": bool(bericht.antwort)},
+        },
     )
     return _out(bericht, handled_by_email=admin.email)
 
