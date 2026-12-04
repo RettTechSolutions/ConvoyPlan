@@ -21,12 +21,21 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.0] – 2026-12-04
+
+Enthält auch alles, was mit den automatischen Fix-Releases 2026.11.6 bis 2026.11.9 bereits ausgeliefert wurde.
+
 ### Changed
 
+- **Leitstellen-Katalog nur mit gültiger Lizenz.** Der Hosting-Server gibt Katalog und Einreichen nur noch an Instanzen mit gültiger, an die Instanz gebundener Lizenz heraus (vorher gab es Name und Gebiet frei). Ohne Lizenz fragt die Instanz gar nicht erst; eine Ablehnung zeigt sie mit Grund an und löscht nichts. Jeder Abruf steht auf dem Hosting-Server im Protokoll (nur Prüfsumme des Schlüssels, 180 Tage) und ist je Stunde begrenzt; Lizenzen und Instanzen lassen sich im Superadmin-Portal sperren. Migration `0083`.
 - **Marschbefehl nach FwDV 100, Anlage 4.** Das PDF folgt jetzt dem Muster der Dienstvorschrift: Kopf mit Abgangsort, -datum und -zeit, „Befehl für den Marsch in den Raum …“ und Karte; unter den Hauptziffern 1–5 die Unterpunkte der FwDV in deren Reihenfolge (u. a. Eigene Lage, Zuteilung/Unterstellung von Kräften, Marschführer/in, Schließende/r, Marschabstand, Marschüberwachung und Verkehrssicherung, Marschpausen getrennt nach Technischen Halten und Rasten, die vier Punkte der Versorgung, Platz der Führungskraft); Anlagen und Verteiler ohne Ziffer, Unterschrift mit Name und Dienststellung. Jede Hauptziffer steht auch leer da. Die Marschgeschwindigkeit nennt zusätzlich die theoretische Durchschnittsgeschwindigkeit. Beflaggung, Durchlaufpunkte, Fahrzeugmaße, Durchfahrtshöhen und Gewichtsgrenzen stehen unter „Besondere Einzelheiten je nach Lage“, die Kanalwechsel unter den Kommunikationsverbindungen. 20 neue Felder im Formular (Migration `0076`), in der Word-Vorlage und im MCP-Werkzeug `konvoi_aktualisieren`; bestehende Vorlagen bleiben gültig.
 
 ### Added
 
+- **Signierte Datenstände.** Gepflegte Datensätze gehen nur noch als vom Superadmin veröffentlichter Stand hinaus (Leitstellen → *Datenstand*), signiert je Auslieferung und Empfänger-Instanz; die Instanz prüft die Signatur und übernimmt bei einem Fehler nichts. Solange der Prüfschlüssel in der Instanz nicht eingetragen ist, gilt der Katalog wie bisher. Neu in der `.env` des Hosting-Servers: `DATENSTAND_SIGNATURSCHLUESSEL`. Migration `0084`.
+- **Rastplätze für Großfahrzeuge.** Die Halte-Empfehlung schlägt vor dem fälligen Punkt passende Rastplätze vor (Korridor neben der Route, Fahrtrichtung, Länge des längsten Fahrzeugs, Stellplätze); „Hier halten“ legt den Halt an. Gepflegt werden sie auf dem Hosting-Server, auch per Import aus OpenStreetMap je Land mit Vorschau; Instanzen spiegeln den signierten Stand. Migrationen `0085`, `0086`.
+- **Melder erfahren, was aus ihrer Meldung wird.** Der Hosting-Server mailt bei Statuswechsel (geplant, in Arbeit, erledigt, abgelehnt, Duplikat) und bei einer Antwort an den Melder, auch für weitergeleitete Meldungen; im Dialog lässt es sich abwählen. Migration `0082`.
+- **Installer für den Betrieb beim Kunden.** `--yes` und `CONVOYPLAN_*`-Variablen für Installationen ohne Rückfragen, Vorabprüfung (RAM, Platte, Ports, DNS, Architektur), Stack-Dateien vom letzten Release statt von `main`, zufälliges und geprüftes Datenbankpasswort, Erfolg erst nach gesundem Backend, Backup-Skripte samt systemd-Timer. `--tls internal` nimmt Caddys eigene CA für Server ohne Erreichbarkeit aus dem Internet; der Setup-Assistent übernimmt Domain, E-Mail und Modus aus dem Installer. Backup und Wiederherstellung sichern `caddy_data` mit.
 - **Lizenzen und Antworten des Lizenzservers werden geprüft.** Die öffentlichen Wurzelschlüssel des Herstellers sind eingetragen. Damit gelten Lizenzen im neuen Format (`CPL3.…`, per Aktivierungscode oder Datei) — vorher lehnte die Instanz sie mit „Wurzel A unbekannt“ ab — und Verlängerung, Widerruf und Hinweise aus der Meldung an den Lizenzserver wirken, sofern die Antwort signiert ist. Bestehende Lizenzschlüssel gelten unverändert. Keine Migration.
 - **Betreiberfunktionen nur, wo sie gelten.** Eine selbst betriebene Instanz zeigt keine Pläne je Organisation mehr (Reiter „Pläne“ und die Admin-API gibt es nur bei `INSTANCE_MODE=hosting`; ein Plan aus einer eingespielten Sicherung sperrt dort niemanden). Module und Kartengebiet je Organisation erscheinen bei `hosting` oder ab der zweiten Organisation, sonst gilt der Standard. Portal und Org-Admin fragen dafür `GET /api/admin/funktionen` bzw. `GET /api/org/funktionen`. Der Demo-Modus bleibt unverändert.
 - **Aktivieren mit Code.** Unter System → Lizenz lässt sich ein Aktivierungscode des Herstellers eingeben; die Lizenz kommt danach von selbst vom Lizenzserver, meist binnen einer Minute, auch wenn die Seite zu ist. Ohne Internet gibt es dieselbe Anfrage als Aktivierungsdatei zum Verschicken; die Lizenz, die als Datei zurückkommt, lädt **Datei…** ins Schlüsselfeld. Lizenzen sind an Instanz-UUID und Instanzschlüssel gebunden; eine Lizenz, die hier nicht gilt, wird nicht gespeichert.
@@ -45,6 +54,7 @@ ursprünglichen SemVer-Nummern.
 
 ### Security
 
+- **Backend-Image mit aktuellem Debian-Sicherheitsstand** (OpenSSL und zstd, HIGH).
 - **Updater- und GraphHopper-Image mit aktuellem Alpine-Sicherheitsstand.** openssl CVE-2026-124709 (HIGH) steckte noch in beiden Images, weil `apk upgrade` aus dem Build-Cache kam. Ein Build-Argument `ALPINE_SICHERHEITSSTAND` erzwingt jetzt einen frischen Lauf, wie `DEBIAN_SICHERHEITSSTAND` bei medien und osmium. Beim Update wird der GraphHopper-Container getauscht und lädt den vorhandenen Graphen neu (Routing-Pause von einigen Minuten); neu gebaut wird der Graph nicht.
 - **Updater: cosign 3.1.6.** Behebt CVE-2026-78661 (DoS in `golang.org/x/net/html`) im cosign-Binary. Der Eintrag in `.trivyignore` gilt nur noch für das Compose-Plugin aus `docker:cli`, für das es noch kein korrigiertes Release gibt; neue Frist 2027-01-13.
 
@@ -1131,7 +1141,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.11.5...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.0...HEAD
+[2026.12.0]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.11.5...v2026.12.0
 [2026.11.5]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.11.4...v2026.11.5
 [2026.11.4]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.11.1...v2026.11.4
 [2026.11.1]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.11.0...v2026.11.1
