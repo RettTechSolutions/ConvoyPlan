@@ -115,6 +115,15 @@ Test: `docker/updater/tests/test_env_kanal.sh` (ohne Docker). Wer eine weitere
 Datei per `source` in `update-images.sh` einbindet, mountet sie in den drei
 Container-Tests mit, die das Skript ausführen.
 
+Umgekehrt **liest** der Updater die `.env` vor jedem Deploy (`_host_env_laden`, ebenfalls in
+`env-kanal.sh`) und gibt sie Compose als `COMPOSE_ENV_FILES`. Vorher interpolierte er nur mit
+seiner eigenen Umgebung, also mit der Liste beim Dienst `updater` in `docker-compose.yml`, und
+der fehlten über vierzig Variablen. Jedes Update startete das Backend deshalb mit den Vorgaben:
+`INSTANCE_MODE` stand wieder auf `selfhost`, `MFA_ENCRYPTION_KEY` war leer (2026-12-04). Die Umgebung
+geht in Compose vor die Datei, deshalb gelten Kanal-Tags und Rollback weiter. Den Pfad bekommt
+der Restart-Helper nicht, weil es ihn dort nicht gibt. Eine neue Variable braucht keinen
+Eintrag beim Updater mehr.
+
 ### Automatische Updates warten auf leere Sitzungen
 
 Solange Nutzer oder Demo-Nutzer aktiv sind (Aktivitäts-Registry, `activity.py`, fünf

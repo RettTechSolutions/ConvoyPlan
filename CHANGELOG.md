@@ -21,6 +21,18 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Behoben
+
+- **Automatische Updates setzten Einstellungen aus der `.env` zurück.** Der Updater
+  baute die Container mit seiner eigenen Umgebung neu, und die enthielt nur einen Teil
+  der Variablen. `INSTANCE_MODE`, `MFA_ENCRYPTION_KEY`, `DATENSTAND_SIGNATURSCHLUESSEL`,
+  `CENTRAL_URL`, `LIZENZSERVER_URL` und rund vierzig weitere fielen nach jedem Update
+  auf ihre Vorgaben zurück. Auf dem Hosting-Server hieß das: danach selbst gehostet, keine
+  Rastplatzpflege mehr. Der Updater liest jetzt vor jedem Deploy die `.env` des Hosts.
+  Wer eine eigene Einstellung gesetzt hat, sollte nach dem Update dieses Releases einmal
+  `docker compose up -d` im Installationsverzeichnis ausführen: Der Neustart, den das
+  Update selbst auslöst, läuft noch mit dem alten Updater.
+
 ## [2026.12.4] – 2026-12-04
 
 Das saubere Release nach dem fehlerhaften 2026.12.2. Gegenüber 2026.12.3 neu: Hosting nur mit Lizenzmodul (siehe unten) und die Prüfung der Release-Tags. Keine Migration.

@@ -432,7 +432,7 @@ _spawn_restart_helper() {
     # Write with a restrictive umask and delete it right after `docker run` has
     # read it, to minimise the window in which secrets sit on disk.
     local env_file=/tmp/updater-restart-env
-    ( umask 077; env | grep -Ev '^(_|PATH|PWD|SHLVL|HOSTNAME|HOME|OLDPWD)=' > "${env_file}" )
+    ( umask 077; env | grep -Ev '^(_|PATH|PWD|SHLVL|HOSTNAME|HOME|OLDPWD|COMPOSE_ENV_FILES)=' > "${env_file}" )
 
     docker run -d --rm \
         --name "${COMPOSE_PROJECT}-updater-restart-$(date +%s)" \
@@ -646,6 +646,10 @@ do_update() {
     # Image-Tags des aktiven Kanals exportieren (:latest / :beta / :nightly),
     # damit docker compose pull/up die richtigen Refs interpoliert.
     _apply_channel_images
+
+    # Die .env des Hosts fuer Compose (Begruendung in env-kanal.sh) — ohne sie
+    # startete das Backend mit den Vorgaben statt mit INSTANCE_MODE & Co.
+    _host_env_laden
 
     # Vor dem ersten Pull: stammen die Ziel-Images wirklich aus diesem Repo?
     # Fehlschlag heisst abbrechen, nicht warnen — ein unsigniertes Image hier
