@@ -183,6 +183,7 @@ async def _lifespan(_app: FastAPI):
     from app.jobs.metrics import metrics_collector_loop
     from app.services.lizenz_ablauf import lizenz_ablauf_loop
     from app.services.feedback_weiterleitung import weiterleitung_loop
+    from app.services.melder_benachrichtigung import benachrichtigung_loop
     from app.services.anwesenheit import anwesenheit_loop
     from app.services.aktionsseite_telegram import telegram_schleife
     from app.services.leitstellen_abgleich_lauf import abgleich_loop
@@ -203,6 +204,9 @@ async def _lifespan(_app: FastAPI):
     # Selbst gehostet: Meldungen, deren sofortige Weiterleitung an den
     # Hersteller scheiterte, erneut zustellen (alle zehn Minuten).
     feedback_task = asyncio.create_task(weiterleitung_loop())
+    # Hosting-Server: dem Melder den Stand seiner Meldung mailen, sobald die
+    # Wartezeit nach einer Änderung im Portal um ist.
+    melder_task = asyncio.create_task(benachrichtigung_loop())
     # Meldet dem Updater, ob Nutzer angemeldet sind — solange hält er ein
     # automatisches Update zurück (docker/updater/anwesenheit.sh).
     anwesenheit_task = asyncio.create_task(anwesenheit_loop())
@@ -233,13 +237,14 @@ async def _lifespan(_app: FastAPI):
         metrics_task.cancel()
         expiry_task.cancel()
         feedback_task.cancel()
+        melder_task.cancel()
         anwesenheit_task.cancel()
         telegram_task.cancel()
         abgleich_task.cancel()
         meldung_task.cancel()
         abholen_task.cancel()
         outcome = await asyncio.gather(
-            notify_task, alert_task, metrics_task, expiry_task, feedback_task, anwesenheit_task,
+            notify_task, alert_task, metrics_task, expiry_task, feedback_task, melder_task, anwesenheit_task,
             telegram_task, abgleich_task, meldung_task, abholen_task,
             return_exceptions=True,
         )

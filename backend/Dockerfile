@@ -13,10 +13,11 @@ WORKDIR /app
 # (fpdf2) laden DejaVu aus /usr/share/fonts — das Slim-Image hat keine Schriften.
 # Bis #521 kamen sie unbemerkt über libgdal-dev → fontconfig mit. Der `test`
 # lässt den Bau scheitern, statt dass erst der erste PDF-Export mit 500 endet.
-# Debian 13 security fixes: CVE-2026-124851 (libzstd1), CVE-2026-107494 und
-# CVE-2026-124709 (OpenSSL, QUIC). Assert the installed versions so a stale
-# base layer — or a cached layer of this RUN — cannot silently leave the
-# vulnerable library in place.
+# Debian 13 security fixes for CVE-2026-124851 (libzstd1) and
+# CVE-2026-107494/CVE-2026-124709 (OpenSSL). Assert the installed versions so a
+# stale base layer cannot silently leave the vulnerable library in place — and
+# so the changed command busts the GHA layer cache, which otherwise keeps
+# serving the old `apt-get upgrade` result as long as the base digest stands.
 RUN apt-get update && apt-get upgrade -y \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libzstd1)" ge '1.5.7+dfsg-1+deb13u1' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libssl3t64)" ge '3.5.10-1~deb13u1' \

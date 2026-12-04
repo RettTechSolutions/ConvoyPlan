@@ -38,6 +38,10 @@ class FeedbackCreate(BaseModel):
     # — die gilt für die dekodierten Bytes.
     screenshot: str | None = Field(default=None, max_length=6_000_000)
 
+    # Ob der Melder per Mail über den Stand informiert werden will
+    # (services/melder_benachrichtigung.py).
+    benachrichtigen: bool = True
+
     @field_validator("kind")
     @classmethod
     def _kind(cls, v: str) -> str:
@@ -69,6 +73,9 @@ class FeedbackUpdate(BaseModel):
     status: str | None = None
     priority: str | None = None
     admin_note: str | None = Field(default=None, max_length=8000)
+    # Geht per Mail an den Melder (services/melder_benachrichtigung.py) — anders
+    # als die Notiz. `""` löscht sie.
+    antwort: str | None = Field(default=None, max_length=8000)
 
     @field_validator("status")
     @classmethod
@@ -124,6 +131,9 @@ class FeedbackEingang(BaseModel):
     reporter_name: str | None = Field(default=None, max_length=200)
     reporter_role: str | None = Field(default=None, max_length=20)
     is_demo: bool = False
+    # Seit 0082. Eine ältere Instanz schickt das Feld nicht; ihr Melder gilt als
+    # einverstanden — eine Mail über die eigene Meldung ist erwartbar.
+    benachrichtigen: bool = True
 
     page_url: str | None = Field(default=None, max_length=500)
     user_agent: str | None = Field(default=None, max_length=400)
@@ -146,6 +156,9 @@ class FeedbackEmpfaenger(BaseModel):
     """Wer eine Meldung zu sehen bekommt — für den Hinweis im Dialog."""
 
     hersteller: bool
+    # Ob jemand den Melder über den Stand informiert: der Hosting-Server selbst
+    # oder der Hersteller, an den weitergeleitet wird.
+    benachrichtigt: bool
 
 
 class FeedbackReportOut(BaseModel):
@@ -187,6 +200,15 @@ class FeedbackReportOut(BaseModel):
     weiterleitung: str | None = None
 
     admin_note: str | None
+    # Benachrichtigung des Melders: die Antwort, seine Wahl und `zustand()`
+    # (aus, abbestellt, keine_adresse, vorgemerkt, gesendet, unzustellbar,
+    # gesperrt, aufgegeben, keine).
+    antwort: str | None = None
+    benachrichtigen: bool = True
+    benachrichtigung: str = "aus"
+    benachrichtigung_faellig_at: datetime | None = None
+    benachrichtigt_at: datetime | None = None
+
     handled_by_email: str | None
     handled_at: datetime | None
 

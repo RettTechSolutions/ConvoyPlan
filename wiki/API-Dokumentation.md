@@ -326,6 +326,7 @@ Nur für Benutzer mit Superadmin-Rolle zugänglich.
 | `GET/PUT` | `/api/admin/settings/update-mode` | Update-Modus (Automatisch/Benachrichtigen) lesen/setzen |
 | `GET/PUT` | `/api/admin/settings/smtp` | SMTP-Konfiguration lesen/setzen |
 | `GET/PUT` | `/api/admin/settings/traffic-keys` | HERE-/TomTom-API-Keys lesen (ohne Klartext) und setzen |
+| `GET` | `/api/admin/funktionen` | Welche Betreiberfunktionen diese Instanz zeigt: `betriebsart`, `plaene` (nur bei `INSTANCE_MODE=hosting`), `module` und `kartengebiet` (bei `hosting` oder ab der zweiten Organisation) |
 
 ### E-Mail-Vorlagen
 
@@ -398,6 +399,17 @@ Jede Demo-Nutzung läuft als eigene, befristete Organisation (`is_demo=true`). D
 | `GET` | `/api/license/instance-id` | Instanz-UUID abfragen (für Lizenzbeantragung) |
 | `GET` | `/api/license/status` | Lizenzstatus, `demo_mode` und `key_source` |
 | `POST` | `/api/license/activate` | Lizenzschlüssel validieren, speichern und Cache zurücksetzen |
+| `DELETE` | `/api/license/` | Gespeicherten Lizenzschlüssel entfernen (zurück in den Demo-Modus) |
+| `GET` | `/api/license/mode` | Öffentlich: nur `{demo_mode}` für den Hinweis im Frontend |
+| `GET` | `/api/license/aktivierung` | Stand der Aktivierung per Code; ist eine Anfrage offen, wird dabei beim Lizenzserver nachgefragt |
+| `POST` | `/api/license/aktivierung` | Aktivierungscode beim Lizenzserver einlösen (signiert mit dem Instanzschlüssel); die Lizenz wird danach automatisch abgeholt |
+| `DELETE` | `/api/license/aktivierung` | Anzeige der letzten Aktivierung leeren (ändert beim Lizenzserver nichts) |
+| `POST` | `/api/license/aktivierungsdatei` | Dieselbe Anfrage als signierte Datei — für Instanzen ohne Internet, Code optional |
+| `GET` | `/api/license/meldung` | Stand der Meldung an den Lizenzserver samt zuletzt gesendeter Nutzlast |
+| `POST` | `/api/license/meldung/jetzt` | Sofort melden statt auf den nächsten Durchgang zu warten |
+| `GET` | `/api/license/meldedatei` | Meldung als signierte Datei — für Instanzen ohne Internet |
+
+Alle Endpunkte außer `mode` erfordern die Superadmin-Rolle. Vom Aktivierungscode werden nur die letzten vier Zeichen gespeichert; eine Lizenz wird nur übernommen, wenn sie für diese Instanz gilt. Siehe **[Lizenz und Demo-Modus](Lizenz-und-Demo-Modus)**.
 
 > Im Demo-Modus (kein gültiger Lizenzschlüssel) sind alle schreibenden Operationen (POST/PUT/PATCH/DELETE) mit **HTTP 402** gesperrt.
 
@@ -570,6 +582,7 @@ Eingehende Updates vom Server:
 | `DELETE` | `/api/organizations/{org_id}` | Organisation löschen |
 | `GET` | `/api/organizations/{org_id}/export` | Alle Daten der Organisation als ZIP (Org-Admin, nur mit Anmeldung, nicht per API-Key) |
 | `POST` | `/api/organizations/{org_id}/members` | Bestehenden Benutzer per E-Mail zur Org hinzufügen (Org-Admin-Rolle erforderlich) — löst eine Benachrichtigungs-Mail mit Org-Login-Link an den neuen Mitglied aus |
+| `GET` | `/api/org/funktionen` | Welche Betreiberfunktionen der Org-Admin sieht (`plaene`, `module`, `kartengebiet`; ohne Betriebsart) |
 
 > Siehe auch **[Multi-Tenancy](Multi-Tenancy)**.
 

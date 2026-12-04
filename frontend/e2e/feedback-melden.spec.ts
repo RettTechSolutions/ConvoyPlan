@@ -49,7 +49,7 @@ test('mitgeschickt wird genau das, was der Ausklapper nennt', async ({ page }) =
 	// Die letzte Zeile beschreibt das Konto in Worten; die Felder davor sind
 	// die Schlüssel, die tatsächlich im Aufruf stehen.
 	const genannteFelder = genannt.filter((t) => t !== 'Konto');
-	expect(genannteFelder).toEqual(['page_url', 'user_agent', 'app_version', 'viewport']);
+	expect(genannteFelder).toEqual(['page_url', 'user_agent', 'app_version', 'viewport', 'benachrichtigen']);
 
 	await meldungAusfuellen(page, 'Route rechnet nicht neu', 'Nach dem Speichern bleibt die alte Route stehen.');
 	await page.getByRole('button', { name: 'Absenden' }).click();
@@ -60,8 +60,21 @@ test('mitgeschickt wird genau das, was der Ausklapper nennt', async ({ page }) =
 	// Inhalt der Meldung + genau die genannten Umgebungsfelder. Kein Feld mehr:
 	// keine Cookies, keine Kennungen, nichts aus dem `localStorage`.
 	expect(Object.keys(daten!).sort()).toEqual(
-		['app_version', 'description', 'kind', 'page_url', 'screenshot', 'severity', 'title', 'user_agent', 'viewport'],
+		[
+			'app_version',
+			'benachrichtigen',
+			'description',
+			'kind',
+			'page_url',
+			'screenshot',
+			'severity',
+			'title',
+			'user_agent',
+			'viewport',
+		],
 	);
+	// Standardmäßig will der Melder hören, was aus seiner Meldung wird.
+	expect(daten!.benachrichtigen).toBe(true);
 	expect(daten!.kind).toBe('bug');
 	expect(daten!.screenshot).toBeNull();
 	expect(daten!.page_url).toContain('/?k=feedback');
@@ -132,4 +145,39 @@ test('auf dem Hosting-Server liest nur der Betreiber', async ({ page }) => {
 	const hinweis = page.locator('.umgebung .hinweis');
 	await expect(hinweis).toHaveAttribute('data-empfaenger', 'betreiber');
 	await expect(hinweis).not.toContainText('Hersteller');
+});
+
+test('abgewähltes Kästchen geht als false hinaus', async ({ page }) => {
+	const kaestchen = page.getByLabel('Mich per E-Mail über den Stand informieren');
+	await expect(kaestchen).toBeChecked();
+	await kaestchen.uncheck();
+	await page.getByText('Was mitgeschickt wird').click();
+	await expect(page.locator('.umgebung dt', { hasText: 'benachrichtigen' }).locator('+ dd')).toHaveText('nein');
+
+	await meldungAusfuellen(page, 'Route rechnet nicht neu', 'Nach dem Speichern bleibt die alte Route stehen.');
+	await page.getByRole('button', { name: 'Absenden' }).click();
+	await expect(page.getByText('Die Meldung ist angekommen.')).toBeVisible();
+	expect((await nutzlast(page))!.benachrichtigen).toBe(false);
+});
+
+test('ohne jemanden, der benachrichtigt, kein Kästchen und kein Versprechen', async ({ page }) => {
+	// Selbst gehostet ohne Weiterleitung: niemand mailt dem Melder.
+	await page.goto(`${HUELLE}&hersteller=0&benachrichtigt=0`);
+	await expect(page.getByRole('dialog')).toBeVisible();
+	await expect(page.getByLabel('Mich per E-Mail über den Stand informieren')).toHaveCount(0);
+
+	await meldungAusfuellen(page, 'Route rechnet nicht neu', 'Nach dem Speichern bleibt die alte Route stehen.');
+	await page.getByRole('button', { name: 'Absenden' }).click();
+	await expect(page.getByText('Die Meldung ist angekommen.')).toBeVisible();
+	expect((await nutzlast(page))!.benachrichtigen).toBe(false);
+});
+
+test('aus einer Demo-Sitzung kein Kästchen — die Adresse ist keine', async ({ page }) => {
+	await page.goto(`${HUELLE}&demo=1`);
+	await expect(page.getByRole('dialog')).toBeVisible();
+	await meldungAusfuellen(page, 'Route rechnet nicht neu', 'Nach dem Speichern bleibt die alte Route stehen.');
+	await expect(page.getByLabel('Mich per E-Mail über den Stand informieren')).toHaveCount(0);
+	await page.getByRole('button', { name: 'Absenden' }).click();
+	await expect(page.getByText('Die Meldung ist angekommen.')).toBeVisible();
+	expect((await nutzlast(page))!.benachrichtigen).toBe(false);
 });
