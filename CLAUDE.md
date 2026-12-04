@@ -1497,6 +1497,26 @@ mit `extra="forbid"`, wiederholbar über `herkunft_instanz`+`herkunft_id`). Der 
 fragt `GET /api/feedback/empfaenger` und nennt den Hersteller, solange er es nicht
 besser weiß. Wer an der Nutzlast etwas ändert, zieht den Ausklapper mit.
 
+**Der Melder erfährt, was aus seiner Meldung wird** (`services/melder_benachrichtigung.py`,
+Migration `0082`): Nur der Hosting-Server mailt, auch für weitergeleitete Meldungen. Gemailt
+wird bei `MELDEN_BEI` (geplant, in_arbeit, erledigt, abgelehnt, duplikat) und bei der
+**Antwort an den Melder** (`antwort`) — einem eigenen Feld, weil `admin_note` und `priority`
+nie hinausgehen. `update_feedback` **merkt nur vor** (`vormerken`, `WARTEZEIT` 5 min);
+`benachrichtigung_loop` sendet, was `zu_melden` **je Bestandteil** neu findet (Status aus
+`MELDEN_BEI` oder Antwort, gegen `benachrichtigt_stand`) — Umklicken ergibt eine Mail, „zurück
+auf gesichtet" nach einer Antwort keine. Versand über `email.send_feedback_status_email` →
+`_send_html_email` (Sperrliste, Kopfzeile), vorher `einzelne_adresse` (der Eingang ist offen,
+`reporter_email` ist eine Behauptung — eine Liste darin wären mehrere Empfänger) und
+`email_plausibel.zustellbar`; Demo-Meldungen bekommen nichts. **Keine Zeilensperre über SMTP**:
+beanspruchen (`ANSPRUCH`, `SKIP LOCKED`) und festschreiben, dann senden, dann das Ergebnis je
+Mail festschreiben — sonst blockiert ein hängender Mailserver das Portal, und ein Neustart
+mitten im Stapel schickt doppelt. Gesperrt/unzustellbar wird nicht wiederholt, SMTP-Fehler bis
+`FRIST` ab `benachrichtigung_vorgemerkt_at`. Die Wahl des
+Melders (`benachrichtigen`) kommt aus dem Dialog und reist in der Weiterleitung mit; fehlt sie
+(alte Instanz), gilt `True`. Das Kästchen zeigt der Dialog nur, wenn
+`GET /api/feedback/empfaenger` `benachrichtigt` meldet und die Sitzung keine Demo ist. Die Mail hat keinen Link. Tests:
+`tests/test_melder_benachrichtigen.py`, `frontend/e2e/feedback-antwort-im-admin.spec.ts`.
+
 `frontend/e2e/feedback-melden.spec.ts` hält die Zusage fest, die man der
 Oberfläche nicht ansieht: der abgeschickte Aufruf enthält die Felder, die der
 Ausklapper „Was mitgeschickt wird" nennt — und kein Feld mehr. Anwenderdoku:

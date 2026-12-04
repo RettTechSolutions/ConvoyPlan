@@ -18,6 +18,7 @@ Template keys (stored in system_settings, editable by superadmin):
 from __future__ import annotations
 
 import html
+from datetime import datetime
 import logging
 import re
 import ssl
@@ -717,6 +718,96 @@ async def send_demo_followup_email(
         recipient_name=recipient_name,
         unsubscribe_url=unsubscribe_url,
         contact_url=contact_url,
+    )
+    await _send_html_email(db, recipient_email, subject, html_body)
+
+
+# ── Stand einer Meldung an den Melder (services/melder_benachrichtigung.py) ──
+#
+# Fest im Code, nicht im Vorlagen-Editor: Die Mail trägt nur Titel, Status und
+# die Antwort des Betreibers. Kein Link — ein Melder einer anderen Instanz
+# könnte hier nichts öffnen —, und der Hinweis, dass niemand Antworten liest.
+
+FEEDBACK_STATUS_TEXT = {
+    "geplant": "ist eingeplant.",
+    "in_arbeit": "wird gerade bearbeitet.",
+    "erledigt": "ist erledigt.",
+    "abgelehnt": "wird nicht umgesetzt.",
+    "duplikat": "ist bereits bekannt und wird mit einer anderen Meldung zusammen bearbeitet.",
+}
+
+
+async def _render_feedback_status_email_async(
+    db: AsyncSession,
+    recipient_name: str | None,
+    titel: str,
+    kennung: str,
+    status: str | None,
+    antwort: str | None,
+    gemeldet_am: datetime | None,
+) -> tuple[str, str]:
+    """Betreff und HTML der Mail über den Stand einer Meldung."""
+    branding = await _get_branding_settings(db)
+    app_name = branding.get("branding.app_name", "ConvoyPlan")
+    color_primary = html.escape(branding.get("branding.color_primary", "#E23D28"))
+    logo_block = _build_logo_block(
+        branding.get("branding.logo_main", ""), app_name, _app_settings.app_base_url.rstrip("/")
+    )
+
+    gruss = f"Hallo {html.escape(recipient_name)}," if recipient_name else "Hallo,"
+    datum = f" vom {gemeldet_am:%d.%m.%Y}" if gemeldet_am else ""
+    absatz = 'style="margin:0 0 16px;font-size:15px;color:#444;line-height:1.6;"'
+    teile = [f"<p {absatz}>{gruss}<br/>es gibt Neues zu Ihrer Meldung{datum}:</p>"]
+    teile.append(
+        '<p style="margin:0 0 16px;font-size:17px;font-weight:700;color:#1a1a2e;">'
+        f"{html.escape(titel)}</p>"
+    )
+    if status in FEEDBACK_STATUS_TEXT:
+        teile.append(f"<p {absatz}>Ihre Meldung {FEEDBACK_STATUS_TEXT[status]}</p>")
+    if antwort:
+        text = html.escape(antwort).replace("\n", "<br/>")
+        teile.append(
+            '<table role="presentation" cellpadding="0" cellspacing="0" width="100%" '
+            'style="background:#f8f9fa;border:1px solid #e0e0e8;border-radius:8px;margin-bottom:20px;">'
+            '<tr><td style="padding:16px 20px;font-size:15px;color:#1a1a2e;line-height:1.5;">'
+            f'<p style="margin:0 0 8px;font-size:13px;color:#666;">Antwort</p>{text}</td></tr></table>'
+        )
+    teile.append(
+        '<p style="margin:0;font-size:13px;color:#888;line-height:1.5;">'
+        f"Kennung der Meldung: {html.escape(kennung)}. Diese Nachricht wurde automatisch "
+        "verschickt; Antworten auf diese Mail werden nicht gelesen.</p>"
+    )
+
+    html_body = f"""<!DOCTYPE html>
+<html lang="de">
+<head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/></head>
+<body style="margin:0;padding:0;background:#f4f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background:#f4f5f7;padding:40px 16px;">
+    <tr><td align="center">
+      <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width:520px;">
+        <tr><td style="background:{color_primary};border-radius:10px 10px 0 0;padding:28px 40px;text-align:center;">{logo_block}</td></tr>
+        <tr><td style="background:#ffffff;border-radius:0 0 10px 10px;padding:36px 40px;">{"".join(teile)}</td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>"""
+    return f"Ihre Meldung: {titel}", html_body
+
+
+async def send_feedback_status_email(
+    db: AsyncSession,
+    recipient_email: str,
+    recipient_name: str | None,
+    titel: str,
+    kennung: str,
+    status: str | None,
+    antwort: str | None,
+    gemeldet_am: datetime | None,
+) -> None:
+    """Dem Melder den Stand seiner Meldung mitteilen. Wirft wie `_send_html_email`."""
+    subject, html_body = await _render_feedback_status_email_async(
+        db, recipient_name, titel, kennung, status, antwort, gemeldet_am
     )
     await _send_html_email(db, recipient_email, subject, html_body)
 

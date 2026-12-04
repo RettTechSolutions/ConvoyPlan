@@ -74,6 +74,7 @@ export interface FeedbackPayload {
 	app_version?: string | null;
 	viewport?: string | null;
 	screenshot?: string | null;
+	benachrichtigen?: boolean;
 }
 
 /**
@@ -90,15 +91,33 @@ declare global {
 	}
 }
 
+// Die Sitzung für `orgStore` (der Melde-Dialog fragt ihn nach der Demo).
+// `?demo=1` spielt eine Demo-Sitzung.
+export const authApi = {
+	me: async () => ({
+		user_id: 'u-1',
+		email: 'melder@example.org',
+		is_superadmin: false,
+		org_id: 'o-1',
+		org_slug: 'ff',
+		org_name: 'FF Musterstadt',
+		role: 'planer',
+		is_demo: new URLSearchParams(location.search).get('demo') === '1',
+	}),
+	logout: async () => {},
+};
+
 export const feedbackApi = {
 	submit: async (data: FeedbackPayload) => {
 		window.__letzteMeldung = data;
 		window.__meldungen = (window.__meldungen ?? 0) + 1;
 		return { id: 'f-1', kind: data.kind, created_at: '2026-09-19T10:00:00Z' };
 	},
-	// `?hersteller=0` spielt den Hosting-Server, sonst eine selbst gehostete Instanz.
+	// `?hersteller=0` spielt den Hosting-Server, sonst eine selbst gehostete Instanz;
+	// `?benachrichtigt=0` eine Instanz, bei der niemand dem Melder mailt.
 	empfaenger: async () => ({
 		hersteller: new URLSearchParams(location.search).get('hersteller') !== '0',
+		benachrichtigt: new URLSearchParams(location.search).get('benachrichtigt') !== '0',
 	}),
 };
 

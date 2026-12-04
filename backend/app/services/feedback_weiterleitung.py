@@ -118,6 +118,8 @@ async def nutzlast(bericht: FeedbackReport, instanz_id: str) -> dict:
         "app_version": bericht.app_version,
         "viewport": bericht.viewport,
         "screenshot": await _screenshot_als_data_url(bericht),
+        # Der Hersteller mailt dem Melder nur, wenn er es so gewählt hat.
+        "benachrichtigen": bericht.benachrichtigen is not False,
     }
 
 

@@ -13,6 +13,7 @@
 	 */
 	import { onMount } from 'svelte';
 	import { feedbackStore } from '$lib/stores/feedback';
+	import { orgStore } from '$lib/stores/org';
 	import { feedbackApi, type FeedbackKind, type FeedbackSeverity } from '$lib/api';
 	import { ApiError } from '$lib/api/client';
 	import {
@@ -45,12 +46,23 @@
 	// sie ausbleibt —, sagt der Dialog es: wer zu viele Empfänger nennt, hat
 	// niemanden getäuscht, wer einen verschweigt, schon.
 	let anHersteller = $state(true);
+	// Ob jemand dem Melder den Stand mailt (Hosting-Server oder Hersteller,
+	// `services/melder_benachrichtigung.py`). Ohne Antwort: ja — das Kästchen
+	// ist eine Wahl, kein Versprechen, und abwählen kann man immer.
+	let benachrichtigtInstanz = $state(true);
+	let benachrichtigen = $state(true);
+	// Ein Demo-Konto hat keine echte Adresse (`…@demo.local`) — ihm eine Mail
+	// anzubieten, wäre ein Versprechen, das nie eingelöst wird.
+	const benachrichtigt = $derived(benachrichtigtInstanz && !$orgStore?.is_demo);
 
 	onMount(() => {
 		kannAufnehmen = aufnahmeMoeglich();
 		feedbackApi
 			.empfaenger()
-			.then((e) => (anHersteller = e.hersteller))
+			.then((e) => {
+				anHersteller = e.hersteller;
+				benachrichtigtInstanz = e.benachrichtigt;
+			})
 			.catch(() => {});
 	});
 
@@ -143,6 +155,7 @@
 				severity,
 				screenshot,
 				...UMGEBUNG(),
+				benachrichtigen: benachrichtigt && benachrichtigen,
 			});
 			gesendet = true;
 		} catch (e) {
@@ -295,6 +308,13 @@
 						/>
 					</div>
 
+					{#if benachrichtigt}
+						<label class="benachrichtigen">
+							<input type="checkbox" bind:checked={benachrichtigen} />
+							Mich per E-Mail über den Stand informieren
+						</label>
+					{/if}
+
 					<details class="umgebung" bind:open={umgebungOffen}>
 						<summary>Was mitgeschickt wird</summary>
 						<dl>
@@ -302,6 +322,8 @@
 								<dt>{schluessel}</dt>
 								<dd>{wert ?? '—'}</dd>
 							{/each}
+							<dt>benachrichtigen</dt>
+							<dd>{benachrichtigt && benachrichtigen ? 'ja' : 'nein'}</dd>
 							<dt>Konto</dt>
 							<dd>Name, E-Mail-Adresse und Organisation Ihrer Anmeldung</dd>
 						</dl>
@@ -316,6 +338,12 @@
 							<p class="hinweis" data-empfaenger="betreiber">
 								Sichtbar ist das alles nur für den Betreiber dieser Instanz — nicht für
 								andere Organisationen und nicht öffentlich.
+							</p>
+						{/if}
+						{#if benachrichtigt && benachrichtigen}
+							<p class="hinweis-mail" data-benachrichtigung>
+								Sie bekommen eine E-Mail an die Adresse Ihrer Anmeldung, wenn sich der
+								Stand Ihrer Meldung ändert — mit Status und gegebenenfalls einer Antwort.
 							</p>
 						{/if}
 					</details>
@@ -488,12 +516,21 @@
 		font-size: var(--text-xs);
 		padding: 0;
 	}
-	.hinweis {
+	.hinweis,
+	.hinweis-mail {
 		margin: 0.25rem 0 0;
 		font-size: var(--text-xs);
 		color: var(--text-muted);
 		line-height: 1.45;
 	}
+	.benachrichtigen {
+		display: flex;
+		align-items: center;
+		gap: 0.45rem;
+		font-size: var(--text-sm);
+		cursor: pointer;
+	}
+
 	.umgebung {
 		border: 1px solid var(--border);
 		border-radius: 6px;

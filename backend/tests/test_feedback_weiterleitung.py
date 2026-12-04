@@ -85,7 +85,7 @@ def test_nie_an_sich_selbst(selfhost, monkeypatch):
 # ── Melden merkt vor ─────────────────────────────────────────────────────────
 
 
-async def _melden(monkeypatch) -> FeedbackReport:
+async def _melden(monkeypatch, **mehr) -> FeedbackReport:
     from app.api.routes import feedback as feedback_route
 
     user = MagicMock(id=uuid.uuid4(), email="m@example.org", full_name="M", is_demo=False)
@@ -113,7 +113,7 @@ async def _melden(monkeypatch) -> FeedbackReport:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             resp = await client.post(
                 "/api/feedback",
-                json={"kind": "bug", "title": "Route hängt", "description": "Die Route rechnet nicht neu."},
+                json={"kind": "bug", "title": "Route hängt", "description": "Die Route rechnet nicht neu.", **mehr},
             )
     finally:
         app.dependency_overrides.clear()
@@ -303,4 +303,63 @@ async def test_dialog_erfaehrt_ob_der_hersteller_mitliest(monkeypatch, modus, er
     monkeypatch.setattr(settings, "app_base_url", "https://ff.example.net")
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         resp = await client.get("/api/feedback/empfaenger")
-    assert resp.status_code == 200 and resp.json() == {"hersteller": erwartet}
+    # Benachrichtigt wird in beiden Fällen: vom Hosting-Server selbst bzw. vom
+    # Hersteller, an den weitergeleitet wird.
+    assert resp.status_code == 200 and resp.json() == {"hersteller": erwartet, "benachrichtigt": True}
+
+
+async def test_empfaenger_nennt_benachrichtigung(selfhost, monkeypatch):
+    """Selbst gehostet ohne Weiterleitung mailt niemand — der Dialog darf es nicht anbieten."""
+    monkeypatch.setattr(settings, "central_url", "")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get("/api/feedback/empfaenger")
+    assert resp.json() == {"hersteller": False, "benachrichtigt": False}
+
+
+# ── Einwilligung zur Benachrichtigung ────────────────────────────────────────
+
+
+async def test_dialog_ohne_angabe_will_benachrichtigt_werden(hosting, monkeypatch):
+    zeile = await _melden(monkeypatch)
+    assert zeile.benachrichtigen is True
+
+
+async def test_dialog_abbestellt(hosting, monkeypatch):
+    zeile = await _melden(monkeypatch, benachrichtigen=False)
+    assert zeile.benachrichtigen is False
+
+
+async def test_nutzlast_nimmt_die_wahl_mit(selfhost):
+    assert (await fw.nutzlast(_bericht(), "inst-1"))["benachrichtigen"] is True
+    abbestellt = _bericht()
+    abbestellt.benachrichtigen = False
+    assert (await fw.nutzlast(abbestellt, "inst-1"))["benachrichtigen"] is False
+
+
+async def _eingang_speichern(monkeypatch, koerper) -> FeedbackReport:
+    from app.api.routes import feedback as feedback_route
+
+    monkeypatch.setattr(feedback_route.audit, "record", AsyncMock())
+    db = _db_mit([])
+    db.execute.return_value.scalar_one_or_none.return_value = None
+    gespeichert = {}
+    db.add = MagicMock(side_effect=lambda z: gespeichert.setdefault("z", z))
+
+    async def _refresh(z):
+        z.created_at = JETZT
+
+    db.refresh.side_effect = _refresh
+    resp = await _post_eingang(db, koerper)
+    assert resp.status_code == 201, resp.text
+    return gespeichert["z"]
+
+
+async def test_eingang_ohne_benachrichtigen(hosting, monkeypatch):
+    """Eine alte Instanz kennt das Feld nicht — ihr Melder gilt als einverstanden."""
+    z = await _eingang_speichern(monkeypatch, _eingang())
+    assert z.benachrichtigen is True
+
+
+async def test_eingang_abbestellt(hosting, monkeypatch):
+    z = await _eingang_speichern(monkeypatch, _eingang(benachrichtigen=False))
+    assert z.benachrichtigen is False
