@@ -64,9 +64,17 @@ git commit -m "chore: release v2026.1.1"
 ### 3. Tag and push
 
 ```bash
-git tag v2026.1.1
-git push origin main --tags
+git fetch origin
+git tag v2026.1.1 origin/main   # never a bare `git tag` in a stale checkout
+git push origin v2026.1.1
 ```
+
+Tag the merged release-prep commit on `origin/main`, not whatever `HEAD` happens
+to be. On 2026-12-04 `v2026.12.2` was tagged in an outdated checkout on a commit
+from 2026-10-20 and moved `:latest` six weeks back. `release.yml` now refuses a
+stable tag that does not contain the previous stable release or is not on `main`
+(step *Tag baut auf dem vorigen Release auf*). If it trips: delete the tag and
+its GitHub release, set the tag on `origin/main` again, push.
 
 > **Note:** Releases are strictly tag-driven. Merging to `main` does **not**
 > build `:latest` or deploy anything — only pushing a `v*.*.*` tag (or a manual
