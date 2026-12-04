@@ -143,6 +143,7 @@ async def submit_feedback(
         reporter_name=ctx.user.full_name or None,
         reporter_role=ctx.role,
         is_demo=bool(getattr(ctx.user, "is_demo", False)),
+        benachrichtigen=data.benachrichtigen,
         page_url=data.page_url,
         user_agent=data.user_agent,
         app_version=data.app_version,
@@ -185,7 +186,8 @@ async def feedback_empfaenger() -> FeedbackEmpfaenger:
     Datenschutzerklärung. Ohne Anmeldung: eine Aussage über die Instanz, nicht
     über eine Person.
     """
-    return FeedbackEmpfaenger(hersteller=feedback_weiterleitung.ist_aktiv())
+    weiter = feedback_weiterleitung.ist_aktiv()
+    return FeedbackEmpfaenger(hersteller=weiter, benachrichtigt=weiter or betriebsart.ist_hosting())
 
 
 @router.post(
@@ -243,6 +245,7 @@ async def feedback_eingang(
         reporter_name=data.reporter_name,
         reporter_role=data.reporter_role,
         is_demo=data.is_demo,
+        benachrichtigen=data.benachrichtigen,
         page_url=data.page_url,
         user_agent=data.user_agent,
         app_version=data.app_version,

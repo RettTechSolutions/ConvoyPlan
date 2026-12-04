@@ -2531,6 +2531,8 @@ export interface FeedbackPayload {
 	viewport?: string | null;
 	/** Data-URL (PNG, JPEG oder WebP) — siehe `FeedbackModal.svelte`. */
 	screenshot?: string | null;
+	/** Ob der Melder per Mail über den Stand informiert werden will. */
+	benachrichtigen?: boolean;
 }
 
 export interface FeedbackSubmitted {
@@ -2586,7 +2588,8 @@ export interface FeedbackStats {
 export const feedbackApi = {
 	submit: (data: FeedbackPayload) => api.post<FeedbackSubmitted>('/api/feedback', data),
 	/** Ob die Meldung auch an den Hersteller geht — für den Hinweis im Dialog. */
-	empfaenger: () => api.get<{ hersteller: boolean }>('/api/feedback/empfaenger'),
+	empfaenger: () =>
+		api.get<{ hersteller: boolean; benachrichtigt: boolean }>('/api/feedback/empfaenger'),
 };
 
 export interface FeedbackFilter {

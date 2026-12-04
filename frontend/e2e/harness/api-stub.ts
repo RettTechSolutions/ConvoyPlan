@@ -74,6 +74,7 @@ export interface FeedbackPayload {
 	app_version?: string | null;
 	viewport?: string | null;
 	screenshot?: string | null;
+	benachrichtigen?: boolean;
 }
 
 /**
@@ -96,9 +97,11 @@ export const feedbackApi = {
 		window.__meldungen = (window.__meldungen ?? 0) + 1;
 		return { id: 'f-1', kind: data.kind, created_at: '2026-09-19T10:00:00Z' };
 	},
-	// `?hersteller=0` spielt den Hosting-Server, sonst eine selbst gehostete Instanz.
+	// `?hersteller=0` spielt den Hosting-Server, sonst eine selbst gehostete Instanz;
+	// `?benachrichtigt=0` eine Instanz, bei der niemand dem Melder mailt.
 	empfaenger: async () => ({
 		hersteller: new URLSearchParams(location.search).get('hersteller') !== '0',
+		benachrichtigt: new URLSearchParams(location.search).get('benachrichtigt') !== '0',
 	}),
 };
 
