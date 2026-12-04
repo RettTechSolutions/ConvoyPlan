@@ -93,3 +93,44 @@ _env_kanal_abgleichen() {
         log "WARNUNG: ${dir}/.env konnte nicht auf den Kanal-Tag :${tag} gesetzt werden — ein 'docker compose pull' von Hand zoege weiter die Tags aus der .env."
     fi
 }
+
+# ── Die .env des Hosts fuer `docker compose` im Updater ─────────────────────
+#
+# Der Updater ruft `docker compose pull/up` aus SEINEM Container. Interpoliert
+# wird dabei nur mit seiner eigenen Umgebung — und die enthaelt nur, was
+# docker-compose.yml beim Dienst `updater` ausdruecklich durchreicht. Die Liste
+# dort war nie vollstaendig: INSTANCE_MODE, MFA_ENCRYPTION_KEY,
+# DATENSTAND_SIGNATURSCHLUESSEL, CENTRAL_URL, LIZENZSERVER_URL und rund vierzig
+# weitere fehlten. Jedes automatische Update baute das Backend deshalb mit den
+# Vorgaben neu (`${INSTANCE_MODE:-selfhost}`): Der Hosting-Server lief nach dem
+# Update als selbst gehostet, Rastplaetze liessen sich nicht mehr pflegen
+# (gemeldet 2026-12-04), und mit dem MFA-Schluessel fielen TOTP-Geheimnisse und
+# Instanzschluessel aus. Ein Nachtrag in der Liste haette nicht geholfen: der
+# Updater interpoliert seinen eigenen Dienst ebenfalls nur mit seiner Umgebung,
+# eine neue Zeile dort kaeme nie an.
+#
+# Deshalb liest der Updater vor jedem Deploy die .env neben der Compose-Datei
+# (Hilfscontainer wie oben) und gibt sie Compose als COMPOSE_ENV_FILES mit.
+# Rangfolge in Compose: Umgebung vor Env-Datei — die Kanal-Tags aus
+# _apply_channel_images und der Rollback (BACKEND_IMAGE=…) gelten weiter.
+# Fehlt die .env oder ist sie nicht lesbar, bleibt es beim bisherigen Weg.
+HOST_ENV_DATEI="${HOST_ENV_DATEI:-/tmp/host.env}"
+
+_host_env_laden() {
+    local dir
+    if [ -z "${STACK_FILE_PATH:-}" ] || [ "${STACK_FILE_PATH}" = "/dev/null" ]; then
+        unset COMPOSE_ENV_FILES
+        return 0
+    fi
+    dir="$(dirname "${STACK_FILE_PATH}")"
+
+    if ( umask 077; docker run --rm -v "${dir}:/stack:ro" "${ENV_KANAL_HELPER_IMAGE}" \
+            sh -c '[ -f /stack/.env ] && cat /stack/.env' > "${HOST_ENV_DATEI}" 2>/dev/null ) \
+        && [ -s "${HOST_ENV_DATEI}" ]; then
+        export COMPOSE_ENV_FILES="${HOST_ENV_DATEI}"
+    else
+        rm -f "${HOST_ENV_DATEI}"
+        unset COMPOSE_ENV_FILES
+        log "WARNUNG: ${dir}/.env nicht lesbar — docker compose kennt nur die Variablen, die der Updater selbst hat."
+    fi
+}

@@ -140,6 +140,50 @@ STACK_FILE_PATH=/dev/null _env_kanal_abgleichen nightly
 check "STACK_FILE_PATH=/dev/null (Altinstallation): gar kein Hilfscontainer" \
     "$(wc -l < "$DOCKER_CALLS" | tr -d ' ')" "0"
 
+# ── Teil 2b: die .env des Hosts fuer docker compose ─────────────────────────
+# Anlass (2026-12-04): Nach jedem automatischen Update lief der Hosting-Server
+# als selbst gehostet — der Updater interpolierte die Compose-Datei nur mit
+# seiner eigenen Umgebung, und INSTANCE_MODE stand nicht darin.
+printf 'INSTANCE_MODE=hosting\nMFA_ENCRYPTION_KEY=mfa-geheim\n' > "$INST/.env"
+chmod 600 "$INST/.env"
+export HOST_ENV_DATEI="$TMP/host.env"
+unset COMPOSE_ENV_FILES
+
+: > "$LOG"; : > "$DOCKER_CALLS"
+_host_env_laden
+check "mit .env: COMPOSE_ENV_FILES zeigt auf die Kopie" "${COMPOSE_ENV_FILES:-}" "$HOST_ENV_DATEI"
+check "die Kopie ist die .env des Hosts" "$(cat "$HOST_ENV_DATEI")" "$(cat "$INST/.env")"
+check "die Kopie ist nur fuer den Updater lesbar (Geheimnisse darin)" "$(stat -c %a "$HOST_ENV_DATEI")" "600"
+check "die .env des Hosts bleibt unangetastet" "$(stat -c %a "$INST/.env")" "600"
+
+rm -f "$INST/.env"
+: > "$LOG"
+_host_env_laden
+check "ohne .env: COMPOSE_ENV_FILES nicht gesetzt (Compose braeche sonst ab)" "${COMPOSE_ENV_FILES-unset}" "unset"
+check "ohne .env: keine Kopie liegen gelassen" "$([ -e "$HOST_ENV_DATEI" ] && echo da || echo fehlt)" "fehlt"
+grep -q "nicht lesbar" "$LOG"; check "ohne .env: Warnung im Log" "$?" "0"
+
+export COMPOSE_ENV_FILES=/irgendwo
+STACK_FILE_PATH=/dev/null _host_env_laden
+check "STACK_FILE_PATH=/dev/null: COMPOSE_ENV_FILES nicht gesetzt" "${COMPOSE_ENV_FILES-unset}" "unset"
+
+# Mit dem echten Compose gegen die echte docker-compose.yml: Kommt der Wert aus
+# der .env im Backend an, und schlaegt die Umgebung (Kanal-Tag) die Datei?
+ECHTES_DOCKER="$(PATH="${PATH#"$TMP/bin:"}" command -v docker || true)"
+if [ -n "$ECHTES_DOCKER" ] && "$ECHTES_DOCKER" compose version >/dev/null 2>&1; then
+    printf 'POSTGRES_PASSWORD=pw\nINSTANCE_MODE=hosting\nBACKEND_IMAGE=%s/backend:latest\n' "$P" > "$TMP/echt.env"
+    cfg="$(env -i PATH="$PATH" HOME="$TMP" BACKEND_IMAGE="$P/backend:nightly" \
+        COMPOSE_ENV_FILES="$TMP/echt.env" \
+        "$ECHTES_DOCKER" compose -p envtest -f "$UPDATER_DIR/../../docker-compose.yml" \
+        config backend 2>&1)"
+    echo "$cfg" | grep -q 'INSTANCE_MODE: hosting'
+    check "echtes Compose: INSTANCE_MODE aus der .env kommt im Backend an" "$?" "0"
+    echo "$cfg" | grep -q "image: $P/backend:nightly"
+    check "echtes Compose: der Kanal-Tag aus der Umgebung schlaegt die .env" "$?" "0"
+else
+    echo "skip — docker compose nicht verfuegbar, Gegenprobe mit echtem Compose entfaellt"
+fi
+
 # ── Teil 3: die Verdrahtung ─────────────────────────────────────────────────
 # Ohne `source` im Updater und ohne COPY im Image waere alles oben totes Holz.
 grep -q '^source /env-kanal.sh$' "$UPDATER_DIR/update-images.sh"
@@ -148,5 +192,9 @@ grep -q '^    _env_kanal_pruefen$' "$UPDATER_DIR/update-images.sh"
 check "die Hauptschleife ruft den Abgleich" "$?" "0"
 grep -q '^COPY env-kanal.sh /env-kanal.sh$' "$UPDATER_DIR/Dockerfile"
 check "das Updater-Image enthaelt env-kanal.sh" "$?" "0"
+grep -q '^    _host_env_laden$' "$UPDATER_DIR/update-images.sh"
+check "do_update laedt die .env des Hosts vor dem Deploy" "$?" "0"
+grep -q 'OLDPWD|COMPOSE_ENV_FILES)=' "$UPDATER_DIR/update-images.sh"
+check "der Restart-Helper bekommt den Pfad im Updater nicht mit (gibt es dort nicht)" "$?" "0"
 
 exit $FAILED
