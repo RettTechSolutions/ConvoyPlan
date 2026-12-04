@@ -171,3 +171,13 @@ test('ohne jemanden, der benachrichtigt, kein Kästchen und kein Versprechen', a
 	await expect(page.getByText('Die Meldung ist angekommen.')).toBeVisible();
 	expect((await nutzlast(page))!.benachrichtigen).toBe(false);
 });
+
+test('aus einer Demo-Sitzung kein Kästchen — die Adresse ist keine', async ({ page }) => {
+	await page.goto(`${HUELLE}&demo=1`);
+	await expect(page.getByRole('dialog')).toBeVisible();
+	await meldungAusfuellen(page, 'Route rechnet nicht neu', 'Nach dem Speichern bleibt die alte Route stehen.');
+	await expect(page.getByLabel('Mich per E-Mail über den Stand informieren')).toHaveCount(0);
+	await page.getByRole('button', { name: 'Absenden' }).click();
+	await expect(page.getByText('Die Meldung ist angekommen.')).toBeVisible();
+	expect((await nutzlast(page))!.benachrichtigen).toBe(false);
+});

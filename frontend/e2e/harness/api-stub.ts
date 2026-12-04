@@ -91,6 +91,22 @@ declare global {
 	}
 }
 
+// Die Sitzung für `orgStore` (der Melde-Dialog fragt ihn nach der Demo).
+// `?demo=1` spielt eine Demo-Sitzung.
+export const authApi = {
+	me: async () => ({
+		user_id: 'u-1',
+		email: 'melder@example.org',
+		is_superadmin: false,
+		org_id: 'o-1',
+		org_slug: 'ff',
+		org_name: 'FF Musterstadt',
+		role: 'planer',
+		is_demo: new URLSearchParams(location.search).get('demo') === '1',
+	}),
+	logout: async () => {},
+};
+
 export const feedbackApi = {
 	submit: async (data: FeedbackPayload) => {
 		window.__letzteMeldung = data;

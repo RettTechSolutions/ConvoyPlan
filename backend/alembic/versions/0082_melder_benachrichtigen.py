@@ -32,6 +32,10 @@ def upgrade() -> None:
         "feedback_reports",
         sa.Column("benachrichtigung_faellig_at", sa.DateTime(timezone=True), nullable=True),
     )
+    op.add_column(
+        "feedback_reports",
+        sa.Column("benachrichtigung_vorgemerkt_at", sa.DateTime(timezone=True), nullable=True),
+    )
     op.add_column("feedback_reports", sa.Column("benachrichtigt_at", sa.DateTime(timezone=True), nullable=True))
     op.add_column("feedback_reports", sa.Column("benachrichtigt_stand", sa.String(80), nullable=True))
     op.add_column("feedback_reports", sa.Column("benachrichtigung_fehler", sa.String(32), nullable=True))
@@ -47,6 +51,7 @@ def downgrade() -> None:
     op.drop_column("feedback_reports", "benachrichtigung_fehler")
     op.drop_column("feedback_reports", "benachrichtigt_stand")
     op.drop_column("feedback_reports", "benachrichtigt_at")
+    op.drop_column("feedback_reports", "benachrichtigung_vorgemerkt_at")
     op.drop_column("feedback_reports", "benachrichtigung_faellig_at")
     op.drop_column("feedback_reports", "antwort")
     op.drop_column("feedback_reports", "benachrichtigen")

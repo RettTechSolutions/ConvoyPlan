@@ -126,6 +126,8 @@ async def portal():
     """Superadmin, Client und eine gespeicherte Meldung; danach aufgeräumt."""
     from app.main import app
 
+    # Verbindungen aus einem früheren Test hängen an dessen Event-Loop.
+    await engine.dispose()
     async with AsyncSessionLocal() as db:
         admin = User(email=f"mb-su-{uuid.uuid4().hex[:8]}@test.invalid", hashed_password="x", is_superadmin=True)
         bericht = _bericht(admin_note="intern: Kunde nervt")
@@ -283,3 +285,122 @@ async def test_selfhost_patch_ohne_vormerkung(selfhost, portal, versand):
     daten = await _patch(portal, status="erledigt")
     assert daten["benachrichtigung"] == "aus"
     assert await _versenden(6) == 0
+
+
+# ── Nachbesserungen aus dem Review ───────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "adresse",
+    ["a@x.de, b@y.de", "a@x.de;b@y.de", "Max <a@x.de>", "a@x.de b@y.de", "a@b@x.de", "ohne-at", "a@x.de\nBcc: b@y.de"],
+)
+def test_nur_eine_einzelne_adresse(adresse):
+    assert mb.einzelne_adresse(adresse) is False
+
+
+def test_einzelne_adresse_ok():
+    assert mb.einzelne_adresse("melder@feuerwehr-beispiel.de") is True
+
+
+async def test_mehrere_empfaenger_werden_nicht_angeschrieben(hosting, portal, versand):
+    async with AsyncSessionLocal() as db:
+        zeile = (await db.execute(select(FeedbackReport).where(FeedbackReport.id == portal[2]))).scalar_one()
+        zeile.reporter_email = "a@x.de, b@y.de"
+        await db.commit()
+    await _patch(portal, status="abgelehnt")
+    assert await _versenden(6) == 0
+    assert versand[0] == []
+    assert mb.zustand(await _zeile(portal[2])) == "unzustellbar"
+
+
+def test_status_zurueck_nach_gemailter_antwort_mailt_nicht(hosting):
+    b = _bericht(status="geplant", antwort="H")
+    b.benachrichtigt_stand = mb.zu_melden(b.status, b.antwort, None)
+    for status, antwort in (("gesichtet", "H"), ("neu", "H"), ("geplant", "H"), ("geplant", None), ("geplant", "  H ")):
+        b.status, b.antwort = status, antwort
+        mb.vormerken(b, JETZT)
+        assert b.benachrichtigung_faellig_at is None, (status, antwort)
+
+
+def test_neuer_status_oder_neue_antwort_mailt(hosting):
+    b = _bericht(status="geplant", antwort="H")
+    b.benachrichtigt_stand = mb.zu_melden(b.status, b.antwort, None)
+    b.status = "erledigt"
+    mb.vormerken(b, JETZT)
+    assert b.benachrichtigung_faellig_at is not None
+    b.status, b.antwort = "geplant", "Neu"
+    mb.vormerken(b, JETZT)
+    assert b.benachrichtigung_faellig_at is not None
+
+
+async def test_antwort_dann_gesichtet_eine_mail(hosting, portal, versand):
+    await _patch(portal, status="geplant", antwort="H")
+    await _versenden(6)
+    await _patch(portal, status="gesichtet")
+    assert await _versenden(12) == 0
+    assert len(versand[0]) == 1
+
+
+def test_demo_meldung_wird_nicht_angeschrieben(hosting):
+    b = _bericht(status="erledigt", is_demo=True, reporter_email="demo-ab12@demo.local")
+    mb.vormerken(b, JETZT)
+    assert b.benachrichtigung_faellig_at is None
+    assert mb.zustand(b) == "keine_adresse"
+
+
+async def test_jede_mail_wird_einzeln_festgeschrieben(hosting, portal, versand, monkeypatch):
+    """Ein Abbruch nach der ersten Mail darf sie beim nächsten Lauf nicht wiederholen."""
+    await _patch(portal, status="erledigt")
+    async with AsyncSessionLocal() as db:
+        zweite = _bericht(status="erledigt", title="Zweite Meldung")
+        zweite.benachrichtigung_faellig_at = datetime.now(timezone.utc)
+        db.add(zweite)
+        await db.commit()
+        zweite_id = zweite.id
+    try:
+        echt = mb._senden_ergebnis_schreiben
+        aufrufe = []
+
+        async def _nach_erster_abbrechen(*a, **k):
+            await echt(*a, **k)
+            aufrufe.append(1)
+            if len(aufrufe) == 1:
+                raise RuntimeError("Neustart mitten im Stapel")
+
+        monkeypatch.setattr(mb, "_senden_ergebnis_schreiben", _nach_erster_abbrechen)
+        with pytest.raises(RuntimeError):
+            await _versenden(6)
+        monkeypatch.setattr(mb, "_senden_ergebnis_schreiben", echt)
+        await _versenden(6 + 15)
+        # Je Meldung genau eine Mail, keine doppelt.
+        assert sorted(e[1] for e in versand[0]) == sorted(
+            ["Ihre Meldung: Route rechnet nicht neu", "Ihre Meldung: Zweite Meldung"]
+        )
+    finally:
+        async with AsyncSessionLocal() as db:
+            await db.execute(delete(FeedbackReport).where(FeedbackReport.id == zweite_id))
+            await db.commit()
+
+
+async def test_versand_haelt_keine_zeilensperre(hosting, portal, versand, monkeypatch):
+    """Während die Mail hinausgeht, kann der Admin speichern (keine Sperre über SMTP)."""
+    await _patch(portal, status="erledigt")
+    gespeichert = []
+
+    async def _langsam(db, empfaenger, betreff, html_body, app_name="ConvoyPlan"):
+        import asyncio
+
+        async with AsyncSessionLocal() as andere:
+            zeile = (
+                await andere.execute(
+                    select(FeedbackReport).where(FeedbackReport.id == portal[2]).with_for_update(nowait=True)
+                )
+            ).scalar_one()
+            zeile.admin_note = "während des Versands"
+            await andere.commit()
+            gespeichert.append(True)
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr(email_svc, "_send_html_email", _langsam)
+    assert await _versenden(6) == 1
+    assert gespeichert == [True]

@@ -23,11 +23,16 @@
 	import LocationSearch from '$lib/components/LocationSearch.svelte';
 	import type { BrueckenPruefung, DurchfahrtshoeheEntry, FuelAnalysis, GewichtsgrenzeEntry } from '$lib/api';
 	import { feedbackStore } from '$lib/stores/feedback';
+	import { orgStore } from '$lib/stores/org';
 	import Kontextmenue from '$lib/kontextmenue/Kontextmenue.svelte';
 	import { kontextmenue, kopieren, reihenfolgeEintraege, TRENNER } from '$lib/kontextmenue/menue';
 
 	const welche = new URLSearchParams(location.search).get('k') ?? 'share';
-	if (welche === 'feedback') feedbackStore.open('bug');
+	if (welche === 'feedback') {
+		feedbackStore.open('bug');
+		// Wie im Org-Layout: die Sitzung ist geladen, bevor jemand meldet.
+		orgStore.load('ff');
+	}
 
 	/** Ein Verband, wie ihn die Planungsseite zum Bearbeiten hineinreicht. */
 	const konvoi = $state({

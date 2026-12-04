@@ -76,7 +76,8 @@ Hersteller (bzw. vom Hosting-Server, wenn Sie dort angemeldet sind), nennt Titel
 Kennung, Status und gegebenenfalls die Antwort und enthält keinen Link.
 Antworten auf diese Mail werden nicht gelesen. Wer das Kästchen abwählt, bekommt
 nichts. Auf einer selbst gehosteten Instanz ohne Weiterleitung an den Hersteller
-gibt es das Kästchen nicht — dort mailt niemand.
+gibt es das Kästchen nicht — dort mailt niemand —, ebenso wenig in einer
+Demo-Sitzung, deren Konto keine echte Adresse hat.
 
 ---
 
@@ -120,7 +121,9 @@ sie nicht, auch nicht in der Mail.
 bei *neu* und *gesichtet*. Die Mail geht **fünf Minuten** nach der letzten
 Änderung hinaus und trägt den Stand von dann: Wer sich verklickt und
 zurückstellt, löst keine Mail aus, und wer dreimal umstellt, höchstens eine. Was
-der Melder schon so bekommen hat, geht nicht noch einmal hinaus.
+der Melder schon bekommen hat, geht nicht noch einmal hinaus — auch nicht, wenn
+der Status zwischendurch auf *gesichtet* zurückgeht oder die Antwort gelöscht und
+wieder eingetragen wird.
 
 Titel, Beschreibung und Schweregrad lassen sich **nicht** ändern. Eine Meldung
 ist die Aussage des Melders; wer sie umschreiben kann, kann sie auch

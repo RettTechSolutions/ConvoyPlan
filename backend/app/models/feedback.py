@@ -144,6 +144,9 @@ class FeedbackReport(Base):
     benachrichtigung_faellig_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, index=True
     )
+    # Seit wann vorgemerkt — von hier zählt die Frist, nach der aufgegeben wird;
+    # `benachrichtigung_faellig_at` rückt bei jedem Versuch vor.
+    benachrichtigung_vorgemerkt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     benachrichtigt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Der zuletzt gemailte Stand (`relevanter_stand`) — gleich heißt: nichts Neues.
     benachrichtigt_stand: Mapped[str | None] = mapped_column(String(80), nullable=True)

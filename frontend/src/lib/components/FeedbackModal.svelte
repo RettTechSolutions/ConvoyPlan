@@ -13,6 +13,7 @@
 	 */
 	import { onMount } from 'svelte';
 	import { feedbackStore } from '$lib/stores/feedback';
+	import { orgStore } from '$lib/stores/org';
 	import { feedbackApi, type FeedbackKind, type FeedbackSeverity } from '$lib/api';
 	import { ApiError } from '$lib/api/client';
 	import {
@@ -48,8 +49,11 @@
 	// Ob jemand dem Melder den Stand mailt (Hosting-Server oder Hersteller,
 	// `services/melder_benachrichtigung.py`). Ohne Antwort: ja — das Kästchen
 	// ist eine Wahl, kein Versprechen, und abwählen kann man immer.
-	let benachrichtigt = $state(true);
+	let benachrichtigtInstanz = $state(true);
 	let benachrichtigen = $state(true);
+	// Ein Demo-Konto hat keine echte Adresse (`…@demo.local`) — ihm eine Mail
+	// anzubieten, wäre ein Versprechen, das nie eingelöst wird.
+	const benachrichtigt = $derived(benachrichtigtInstanz && !$orgStore?.is_demo);
 
 	onMount(() => {
 		kannAufnehmen = aufnahmeMoeglich();
@@ -57,7 +61,7 @@
 			.empfaenger()
 			.then((e) => {
 				anHersteller = e.hersteller;
-				benachrichtigt = e.benachrichtigt;
+				benachrichtigtInstanz = e.benachrichtigt;
 			})
 			.catch(() => {});
 	});
