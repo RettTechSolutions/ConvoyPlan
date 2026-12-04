@@ -1651,9 +1651,11 @@ Plan `docs/PLAN.md`, Entscheidungen E1–E9). Wer an einem Format dreht, zieht b
 
 - **Schlüsselkette** (`services/lizenz_kette.py`, rein): Wurzeln A/B stehen fest in `WURZELN`,
   nie aus Umgebung oder Datenbank. Sie zertifizieren Unterschlüssel mit Zweck (`lizenz`,
-  `antwort`, `katalog`) und Laufzeit. **Solange `WURZELN` leer ist** (vor Phase 0), gilt keine
-  Lizenz v3 und keine Antwort des Servers als geprüft — gemeldet wird trotzdem, die Antwort
-  bewirkt nur den Abstand. Die Wurzeln einzutragen ist ein eigener Commit nach der Erzeugung.
+  `antwort`, `katalog`) und Laufzeit. Eingetragen seit 2026-12-04; seitdem muss jede Antwort
+  des Servers signiert sein. **Wäre `WURZELN` leer**, gälte keine Lizenz v3 und keine Antwort
+  als geprüft — gemeldet würde trotzdem, die Antwort bewirkte nur den Abstand. Eine Wurzel zu
+  tauschen heißt: neue Fassung ausliefern, **bevor** der Server mit ihr signiert.
+  `test_eingebaute_wurzeln` hält die Werte fest.
 - **Lizenz v3** (`CPL3.<payload>.<sig>.<zertifikat>`) geht durch `lizenz_kette.v3_lesen`, Ablauf
   und Bindung danach durch dieselben Regeln wie v1/v2 (`license._validate_v3`). Gebunden an
   `instance_id` **und** `instance_pub`. v1/v2 bleiben unverändert beim Mac-Schlüssel.

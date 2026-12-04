@@ -20,11 +20,15 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-# Öffentliche Wurzeln (base64url, 32 Bytes). Leer, solange der Hersteller sie
-# nicht offline erzeugt hat (Phase 0 im Lizenzserver-Plan): Dann gilt keine
-# Lizenz v3 und keine Antwort des Lizenzservers als geprüft — gemeldet wird
-# trotzdem, nur die Antwort bleibt ohne Wirkung.
-WURZELN: dict[str, str] = {}
+# Öffentliche Wurzeln (base64url, 32 Bytes), erzeugt am 2026-12-04 mit
+# ``tools/wurzel.py`` aus dem Lizenzserver-Repo; dieselben Werte stehen dort in
+# ``WURZELN`` des Stacks. A signiert die Unterschlüssel, B ist die Reserve.
+# Wären sie leer, gälte keine Lizenz v3 und keine Antwort des Lizenzservers als
+# geprüft — gemeldet würde trotzdem, nur bliebe die Antwort ohne Wirkung.
+WURZELN: dict[str, str] = {
+    "A": "QyHEZFxdgB2HyfUyEOqqVC-0RzGEL9HWB5x-k_1HrjI",
+    "B": "GWfXo9b0MnNh9RrHagOfbCLeJhjajg2e6wX9uwQ1aRQ",
+}
 
 ZWECKE = frozenset({"lizenz", "antwort", "katalog"})
 V3_PRAEFIX = "CPL3."

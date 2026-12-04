@@ -125,3 +125,13 @@ def test_altschluessel_gehen_den_alten_weg(kette):
 def test_lizenz_sha256():
     assert lizenz_kette.lizenz_sha256("  abc \n") == lizenz_kette.lizenz_sha256("abc")
     assert len(lizenz_kette.lizenz_sha256("abc")) == 64
+
+
+def test_eingebaute_wurzeln():
+    """Die Werte des Herstellers, nicht leer und nicht vertauscht: Wer sie ändert,
+    macht jede ausgestellte Lizenz v3 ungültig."""
+    assert lizenz_kette.WURZELN == {
+        "A": "QyHEZFxdgB2HyfUyEOqqVC-0RzGEL9HWB5x-k_1HrjI",
+        "B": "GWfXo9b0MnNh9RrHagOfbCLeJhjajg2e6wX9uwQ1aRQ",
+    }
+    assert set(lizenz_kette.wurzeln()) == {"A", "B"}
