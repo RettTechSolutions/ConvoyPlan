@@ -927,6 +927,15 @@
         }
     }
 
+    async function schluesselHinweisQuittieren() {
+        try {
+            await licenseApi.instanzschluesselHinweisQuittieren();
+            if (licenseStatus) licenseStatus = { ...licenseStatus, instanzschluessel_neu: null };
+        } catch (e: unknown) {
+            licenseError = e instanceof Error ? e.message : 'Hinweis konnte nicht ausgeblendet werden';
+        }
+    }
+
     async function loadLicenseStatus() {
         licenseLoading = true;
         licenseError = '';
@@ -4439,6 +4448,28 @@
             {#if licenseLoading}
                 <p class="hint">Lade…</p>
             {:else if licenseStatus}
+                <!-- Instanzschlüssel neu erzeugt: Bis 2026.12.5 geschah das bei jedem
+                     automatischen Update still, und die gebundene Lizenz galt nicht
+                     mehr. Stand nur im Log (instanz_identitaet.NEU_ERZEUGT). -->
+                {#if licenseStatus.instanzschluessel_neu}
+                    <div class="warn-bar" data-testid="instanzschluessel-neu" style="margin-bottom:.75rem">
+                        <strong>Instanzschlüssel neu erzeugt</strong>
+                        (am {new Date(licenseStatus.instanzschluessel_neu.seit).toLocaleString('de-DE')}).
+                        Der alte war nicht mehr lesbar — meist, weil <code>MFA_ENCRYPTION_KEY</code>
+                        oder <code>JWT_SECRET</code> sich geändert haben.
+                        {#if licenseStatus.instanzschluessel_neu.lizenz_betroffen}
+                            <span data-testid="instanzschluessel-lizenz-betroffen">
+                                Die gespeicherte Lizenz ist an den alten Schlüssel gebunden und gilt hier nicht mehr —
+                                bitte neu aktivieren.
+                            </span>
+                        {/if}
+                        Zwei-Faktor-Codes, die mit dem alten Schlüssel eingerichtet wurden, sind ebenfalls
+                        nicht mehr lesbar; betroffene Konten richten sie neu ein.
+                        <button class="btn-small" style="margin-left:.5rem" onclick={schluesselHinweisQuittieren}>
+                            Verstanden
+                        </button>
+                    </div>
+                {/if}
                 <!-- Status-Badge -->
                 <div class="license-status-row">
                     {#if licenseStatus.valid}
@@ -5559,6 +5590,7 @@
     .tab.active { color: var(--color-primary); background: var(--surface-2); font-weight: 600; border-bottom: 2px solid var(--color-primary); }
 
     .error-bar { background: var(--color-primary-hover); color: white; padding: .4rem .75rem; border-radius: 4px; margin-bottom: 1rem; display: flex; justify-content: space-between; }
+    .warn-bar { background: rgba(200,140,20,.12); border: 1px solid rgba(200,140,20,.45); color: var(--text, inherit); padding: .6rem .75rem; border-radius: 4px; line-height: 1.5; }
     .error-bar button { background: none; border: none; color: white; cursor: pointer; }
     /* overflow-x: Breite Tabellen scrollen innerhalb der Karte statt rechts
        über den Kartenrand hinauszulaufen. */

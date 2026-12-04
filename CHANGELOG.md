@@ -21,6 +21,19 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Geändert
+
+- **Nach dem Aktivieren meldet die Instanz sich gleich beim Lizenzserver**, nicht erst
+  nach rund 24 Stunden. Vorher stand eine frisch aktivierte Instanz dort bis zum nächsten
+  Tag als „Demo".
+
+### Hinzugefügt
+
+- **Hinweis, wenn der Instanzschlüssel neu erzeugt wurde.** Das Admin-Portal zeigt unter
+  System → Lizenz, wann und warum (meist geänderter `MFA_ENCRYPTION_KEY`/`JWT_SECRET`),
+  ob die gespeicherte Lizenz deshalb nicht mehr gilt und dass Zwei-Faktor-Codes betroffen
+  sind. Bisher stand das nur im Log.
+
 ## [2026.12.5] – 2026-12-04
 
 ### Behoben

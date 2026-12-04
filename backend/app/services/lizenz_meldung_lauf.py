@@ -270,6 +270,8 @@ async def _anwenden(db: AsyncSession, wirkung: lm.Wirkung) -> list[str]:
         elif wirkung.lizenz_neu.strip() != (await get_saved_license_key(db)).strip():
             await save_license_key(db, wirkung.lizenz_neu)
             geaendert.append("lizenz_neu")
+        if info.valid:
+            await instanz_identitaet.hinweis_erledigen_wenn_gebunden(db, info)
 
     await db.commit()
     if geaendert:
@@ -374,6 +376,42 @@ async def meldedatei(db: AsyncSession) -> dict:
     return lm.meldedatei(identitaet.signieren, koerper)
 
 
+# Weckt meldung_loop vor dem nächsten planmäßigen Termin (bis zu 24 h). Gesetzt nach
+# jeder neu gespeicherten Lizenz: Sonst zeigt der Lizenzserver einen Tag lang den
+# Stand von vorher — gemeldet am 2026-12-04, „Demo" und „selfhost" nach der Aktivierung
+# einer Hosting-Lizenz. Ohne laufende Schleife (Tests, Skripte) bewirkt es nichts.
+_angestossen = False
+_wecker: asyncio.Event | None = None
+BALD_VERZUG_S = 5
+
+
+def bald_melden() -> None:
+    """Die nächste Meldung vorziehen. Wirft nicht, wartet nicht."""
+    global _angestossen
+    _angestossen = True
+    if _wecker is not None:
+        _wecker.set()
+
+
+def angestossen() -> bool:
+    return _angestossen
+
+
+async def _warten(abstand: float) -> None:
+    global _angestossen, _wecker
+    # Je Durchgang ein frisches Event: Ein asyncio.Event gehört der Schleife, in der
+    # zuerst darauf gewartet wurde.
+    _wecker = asyncio.Event()
+    if not _angestossen:
+        try:
+            await asyncio.wait_for(_wecker.wait(), timeout=abstand)
+        except asyncio.TimeoutError:
+            return
+    _angestossen = False
+    # Kurz warten: Wer bald_melden ruft, steckt meist noch in seiner Transaktion.
+    await asyncio.sleep(BALD_VERZUG_S)
+
+
 async def meldung_loop() -> None:
     """Kurz nach dem Start melden, danach im Abstand, den der Server vorgibt.
 
@@ -391,5 +429,5 @@ async def meldung_loop() -> None:
             raise
         except Exception:
             logger.exception("Meldung an den Lizenzserver: unerwarteter Fehler")
-        await asyncio.sleep(abstand)
+        await _warten(abstand)
 

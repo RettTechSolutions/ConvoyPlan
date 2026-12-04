@@ -431,6 +431,10 @@ Achtung beim Instanzschlüssel: Er liegt verschlüsselt in der Datenbank, mit
 `MFA_ENCRYPTION_KEY` bzw. `JWT_SECRET`. Ändert sich eines davon, erzeugt die Instanz
 einen neuen Schlüssel, und die Lizenz gilt dort nicht mehr. Auf dem Hosting-Server
 heißt das: zurück zu selbst gehostet, bis eine neu gebundene Lizenz eingespielt ist.
+Das Admin-Portal sagt es unter **System → Lizenz** mit einem Hinweis (Zeitpunkt, Ursache,
+ob die Lizenz betroffen ist); er verschwindet mit „Verstanden" oder sobald eine an den
+neuen Schlüssel gebundene Lizenz da ist. Nach dem Aktivieren meldet sich die Instanz
+gleich beim Lizenzserver, nicht erst am nächsten Tag.
 
 ## Pläne je Organisation (Hosting)
 

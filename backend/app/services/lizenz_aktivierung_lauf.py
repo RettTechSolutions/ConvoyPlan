@@ -25,7 +25,7 @@ from app.config import settings
 from app.database import AsyncSessionLocal
 from app.models.organization import Organization
 from app.models.settings import SystemSetting
-from app.services import betriebsart, instanz_identitaet
+from app.services import betriebsart, instanz_identitaet, lizenz_meldung_lauf
 from app.services import lizenz_aktivierung as la
 from app.services import lizenz_meldung as lm
 from app.services.instance import (
@@ -215,8 +215,11 @@ async def _lizenz_uebernehmen(db: AsyncSession, lizenz: str) -> tuple[str, str |
         return la.UNGUELTIG, f"Die ausgestellte Lizenz gilt hier nicht: {info.error}"
     if lizenz.strip() != (await get_saved_license_key(db)).strip():
         await save_license_key(db, lizenz.strip())
+    await instanz_identitaet.hinweis_erledigen_wenn_gebunden(db, info)
     reset_license_cache()
     await betriebsart.aktualisieren(db)
+    # Der Lizenzserver soll den neuen Stand gleich sehen, nicht erst in 24 h.
+    lizenz_meldung_lauf.bald_melden()
     return la.AKTIVIERT, None
 
 
