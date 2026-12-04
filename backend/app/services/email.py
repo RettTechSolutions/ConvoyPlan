@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import html
 from datetime import datetime
+from zoneinfo import ZoneInfo
 import logging
 import re
 import ssl
@@ -737,6 +738,18 @@ FEEDBACK_STATUS_TEXT = {
 }
 
 
+_ORTSZEIT = ZoneInfo("Europe/Berlin")
+
+
+def _meldedatum(zeitpunkt: datetime) -> str:
+    """Datum der Meldung, wie der Melder es kennt: deutsche Ortszeit, nicht UTC.
+
+    In der Datenbank steht UTC; eine Meldung kurz nach Mitternacht trüge sonst
+    das Datum des Vortags.
+    """
+    return f"{zeitpunkt.astimezone(_ORTSZEIT):%d.%m.%Y}"
+
+
 async def _render_feedback_status_email_async(
     db: AsyncSession,
     recipient_name: str | None,
@@ -755,7 +768,7 @@ async def _render_feedback_status_email_async(
     )
 
     gruss = f"Hallo {html.escape(recipient_name)}," if recipient_name else "Hallo,"
-    datum = f" vom {gemeldet_am:%d.%m.%Y}" if gemeldet_am else ""
+    datum = f" vom {_meldedatum(gemeldet_am)}" if gemeldet_am else ""
     absatz = 'style="margin:0 0 16px;font-size:15px;color:#444;line-height:1.6;"'
     teile = [f"<p {absatz}>{gruss}<br/>es gibt Neues zu Ihrer Meldung{datum}:</p>"]
     teile.append(

@@ -404,3 +404,15 @@ async def test_versand_haelt_keine_zeilensperre(hosting, portal, versand, monkey
     monkeypatch.setattr(email_svc, "_send_html_email", _langsam)
     assert await _versenden(6) == 1
     assert gespeichert == [True]
+
+
+def test_meldedatum_in_deutscher_ortszeit():
+    """Kurz nach Mitternacht gemeldet: UTC wäre noch der Vortag."""
+    from datetime import datetime, timezone
+
+    from app.services.email import _meldedatum
+
+    # 23:30 UTC im Winter = 00:30 MEZ, im Sommer 22:30 UTC = 00:30 MESZ
+    assert _meldedatum(datetime(2026, 12, 3, 23, 30, tzinfo=timezone.utc)) == "04.12.2026"
+    assert _meldedatum(datetime(2026, 7, 3, 22, 30, tzinfo=timezone.utc)) == "04.07.2026"
+    assert _meldedatum(datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)) == "04.12.2026"
