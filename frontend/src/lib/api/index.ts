@@ -2541,6 +2541,17 @@ export interface FeedbackSubmitted {
 	created_at: string;
 }
 
+export type FeedbackBenachrichtigung =
+	| 'aus'
+	| 'abbestellt'
+	| 'keine_adresse'
+	| 'vorgemerkt'
+	| 'gesendet'
+	| 'unzustellbar'
+	| 'gesperrt'
+	| 'aufgegeben'
+	| 'keine';
+
 export interface FeedbackReport {
 	id: string;
 	kind: FeedbackKind;
@@ -2569,6 +2580,14 @@ export interface FeedbackReport {
 	/** Selbst gehostet: Stand der Weiterleitung an den Hersteller. */
 	weiterleitung: 'offen' | 'erledigt' | 'aufgegeben' | null;
 	admin_note: string | null;
+	/** Antwort an den Melder — geht per Mail hinaus, anders als `admin_note`. */
+	antwort: string | null;
+	/** Ob der Melder Mails über den Stand will. */
+	benachrichtigen: boolean;
+	/** Was mit der Mail an den Melder ist (`services/melder_benachrichtigung.zustand`). */
+	benachrichtigung: FeedbackBenachrichtigung;
+	benachrichtigung_faellig_at: string | null;
+	benachrichtigt_at: string | null;
 	handled_by_email: string | null;
 	handled_at: string | null;
 	created_at: string;
@@ -2613,7 +2632,7 @@ export const feedbackAdminApi = {
 	stats: () => api.get<FeedbackStats>('/api/admin/feedback/stats', null),
 	update: (
 		id: string,
-		data: { status?: FeedbackStatus; priority?: FeedbackSeverity; admin_note?: string }
+		data: { status?: FeedbackStatus; priority?: FeedbackSeverity; admin_note?: string; antwort?: string }
 	) => api.patch<FeedbackReport>(`/api/admin/feedback/${id}`, data, null),
 	remove: (id: string) => api.delete(`/api/admin/feedback/${id}`, null),
 	/** Die Adresse des Bildschirmfotos — hinter der Superadmin-Sitzung. */

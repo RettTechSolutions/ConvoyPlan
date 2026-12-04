@@ -1,0 +1,79 @@
+import { test, expect, type Page } from '@playwright/test';
+import { mockApi, GRUNDLAGE, BENUTZER, ORGS } from './kontextmenue-attrappe';
+
+/**
+ * Die Antwort an den Melder im Admin-Portal (Reiter „Meldungen"):
+ * - sie ist ein eigenes Feld und geht als `antwort` hinaus — nie als interne
+ *   Notiz, und die Notiz nie mit ihr (`services/melder_benachrichtigung.py`);
+ * - das Portal sagt, was mit der Mail ist (vorgemerkt, gesendet, abbestellt …);
+ * - selbst gehostet mailt niemand: dann gibt es weder Feld noch Zustand.
+ */
+
+function meldung(extra: Record<string, unknown> = {}) {
+	return {
+		id: 'm-1', kind: 'bug', title: 'Route rechnet nicht neu',
+		description: 'Nach dem Speichern bleibt die alte Route stehen.',
+		severity: 'normal', priority: 'normal', status: 'neu',
+		org_id: null, org_slug: 'ff', org_name: 'FF Musterstadt', org_vorhanden: true,
+		user_id: null, reporter_email: 'melder@example.org', reporter_name: 'Max Melder', reporter_role: 'planer',
+		is_demo: false, page_url: null, user_agent: null, app_version: null, viewport: null,
+		has_screenshot: false, screenshot_bytes: null, herkunft: null, weiterleitung: null,
+		admin_note: 'intern', antwort: null, benachrichtigen: true, benachrichtigung: 'keine',
+		benachrichtigung_faellig_at: null, benachrichtigt_at: null,
+		handled_by_email: null, handled_at: null,
+		created_at: '2026-12-01T09:00:00Z', updated_at: '2026-12-01T09:00:00Z',
+		...extra,
+	};
+}
+
+const STATS = { gesamt: 1, offen: 1, bugs_offen: 1, features_offen: 0, kritisch_offen: 0, neu_7_tage: 1, je_status: { neu: 1 } };
+
+async function meldungOeffnen(page: Page, m: Record<string, unknown>, nachPatch: Record<string, unknown> = m) {
+	const aufrufe = await mockApi(page, {
+		...GRUNDLAGE,
+		'GET /api/admin/users': BENUTZER,
+		'GET /api/admin/organizations': ORGS,
+		'GET /api/admin/feedback': [m],
+		'GET /api/admin/feedback/stats': STATS,
+		'PATCH /api/admin/feedback/m-1': nachPatch,
+	});
+	await page.goto('/admin', { waitUntil: 'domcontentloaded' });
+	await page.locator('.tab', { hasText: 'Meldungen' }).click();
+	await page.locator('.meldungs-zeile', { hasText: 'Route rechnet nicht neu' }).click();
+	return aufrufe;
+}
+
+test('Antwort geht als eigenes Feld hinaus, nicht als Notiz', async ({ page }) => {
+	const aufrufe = await meldungOeffnen(page, meldung(), meldung({ antwort: 'Behoben in 2026.12', benachrichtigung: 'vorgemerkt', benachrichtigung_faellig_at: '2026-12-04T10:05:00Z' }));
+	await page.getByLabel('Antwort an den Melder').fill('Behoben in 2026.12');
+	await page.getByRole('button', { name: 'Antwort speichern' }).click();
+	await expect.poll(() => aufrufe.filter((a) => a.methode === 'PATCH').map((a) => a.koerper)).toEqual([
+		{ antwort: 'Behoben in 2026.12' },
+	]);
+	await expect(page.locator('[data-benachrichtigung]')).toHaveAttribute('data-benachrichtigung', 'vorgemerkt');
+});
+
+test('die Notiz geht ohne die Antwort hinaus', async ({ page }) => {
+	const aufrufe = await meldungOeffnen(page, meldung());
+	await page.getByLabel('Antwort an den Melder').fill('noch nicht gespeichert');
+	await page.getByRole('button', { name: 'Notiz speichern' }).click();
+	await expect.poll(() => aufrufe.filter((a) => a.methode === 'PATCH').map((a) => a.koerper)).toEqual([
+		{ admin_note: 'intern' },
+	]);
+});
+
+test('Zustand der Benachrichtigung wird genannt', async ({ page }) => {
+	await meldungOeffnen(page, meldung({ benachrichtigung: 'vorgemerkt', benachrichtigung_faellig_at: '2026-12-04T10:05:00Z' }));
+	await expect(page.locator('[data-benachrichtigung]')).toContainText('Mail geht um');
+
+	await page.goto('about:blank');
+	await meldungOeffnen(page, meldung({ benachrichtigung: 'abbestellt', benachrichtigen: false }));
+	await expect(page.locator('[data-benachrichtigung]')).toContainText('möchte keine E-Mail');
+});
+
+test('selbst gehostet kein Antwortfeld', async ({ page }) => {
+	await meldungOeffnen(page, meldung({ benachrichtigung: 'aus' }));
+	await expect(page.getByText('Interne Notiz')).toBeVisible();
+	await expect(page.getByLabel('Antwort an den Melder')).toHaveCount(0);
+	await expect(page.locator('[data-benachrichtigung]')).toHaveCount(0);
+});

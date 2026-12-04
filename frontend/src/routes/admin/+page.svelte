@@ -69,6 +69,7 @@
     let feedbackError = $state('');
     let feedbackDetail = $state<FeedbackReport | null>(null);
     let feedbackNote = $state('');
+    let feedbackAntwort = $state('');
     let feedbackBusy = $state(false);
     // Standard: nur, was noch auf dem Tisch liegt. Wer das Archiv sehen will,
     // klickt es an — umgekehrt hätte man beim Öffnen des Reiters erst einmal
@@ -135,9 +136,32 @@
     function openFeedback(item: FeedbackReport) {
         feedbackDetail = item;
         feedbackNote = item.admin_note ?? '';
+        feedbackAntwort = item.antwort ?? '';
     }
 
-    async function patchFeedback(data: { status?: FeedbackStatus; priority?: FeedbackSeverity; admin_note?: string }) {
+    function feedbackUhrzeit(iso: string): string {
+        return new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    /** Was mit der Mail an den Melder ist — für die Zeile unter dem Antwortfeld. */
+    function benachrichtigungText(m: FeedbackReport): string {
+        switch (m.benachrichtigung) {
+            case 'vorgemerkt':
+                return m.benachrichtigung_faellig_at
+                    ? `Mail geht um ${feedbackUhrzeit(m.benachrichtigung_faellig_at)} hinaus (aktueller Stand).`
+                    : 'Mail ist vorgemerkt.';
+            case 'gesendet':
+                return m.benachrichtigt_at ? `Zuletzt benachrichtigt am ${feedbackDatum(m.benachrichtigt_at)}.` : 'Benachrichtigt.';
+            case 'abbestellt': return 'Der Melder möchte keine E-Mail.';
+            case 'keine_adresse': return 'Keine Adresse des Melders bekannt.';
+            case 'unzustellbar':
+            case 'gesperrt':
+            case 'aufgegeben': return 'Die Adresse des Melders ist nicht zustellbar.';
+            default: return 'Gemailt wird bei geplant, in Arbeit, erledigt, abgelehnt, Duplikat oder einer Antwort.';
+        }
+    }
+
+    async function patchFeedback(data: { status?: FeedbackStatus; priority?: FeedbackSeverity; admin_note?: string; antwort?: string }) {
         if (!feedbackDetail) return;
         feedbackBusy = true;
         feedbackError = '';
@@ -3441,8 +3465,23 @@
                                 {/if}
                             </dl>
 
+                            {#if feedbackDetail.benachrichtigung !== 'aus'}
+                                <label class="d-notiz d-antwort">
+                                    <span>Antwort an den Melder <em>— wird per E-Mail verschickt</em></span>
+                                    <textarea bind:value={feedbackAntwort} rows="3" maxlength="8000" placeholder="z. B. „Behoben in der nächsten Fassung.“"></textarea>
+                                </label>
+                                <p class="d-benachrichtigung" data-benachrichtigung={feedbackDetail.benachrichtigung}>
+                                    ✉ {benachrichtigungText(feedbackDetail)}
+                                </p>
+                                <div class="d-aktionen">
+                                    <button class="btn-small primary" disabled={feedbackBusy} onclick={() => patchFeedback({ antwort: feedbackAntwort })}>
+                                        Antwort speichern
+                                    </button>
+                                </div>
+                            {/if}
+
                             <label class="d-notiz">
-                                <span>Interne Notiz</span>
+                                <span>Interne Notiz <em>— nur für Sie</em></span>
                                 <textarea bind:value={feedbackNote} rows="3" maxlength="8000" placeholder="Einordnung, Ticketnummer, Rückfrage …"></textarea>
                             </label>
                             <div class="d-aktionen">
@@ -5605,6 +5644,11 @@
     .d-notiz { display: flex; flex-direction: column; gap: .25rem; font-size: var(--text-xs); color: var(--text-muted); }
     .d-notiz textarea { width: 100%; padding: .45rem .55rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-1); color: var(--text-1); font: inherit; font-size: var(--text-sm); resize: vertical; }
     .d-aktionen { display: flex; gap: .5rem; margin-top: .5rem; }
+    .d-notiz em { font-style: normal; color: var(--text-muted); }
+    .d-antwort { margin-bottom: .1rem; }
+    .d-antwort span { color: var(--text-1); }
+    .d-benachrichtigung { margin: .3rem 0 0; font-size: var(--text-xs); color: var(--text-muted); }
+    .d-antwort + .d-benachrichtigung + .d-aktionen { margin-bottom: 1rem; }
     .badge-ok { background: rgba(107,127,77,.2); color: #a8c070; border: 1px solid rgba(107,127,77,.4); }
     .badge-update { background: rgba(210,120,30,.2); color: #e8a050; border: 1px solid rgba(210,120,30,.4); }
     .badge-warn { background: rgba(180,60,40,.15); color: var(--color-primary); border: 1px solid rgba(180,60,40,.3); }
