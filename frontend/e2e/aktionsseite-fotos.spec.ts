@@ -12,7 +12,9 @@ import { test, expect } from '@playwright/test';
 // Gemountet in der Hülle (`e2e/harness/`, `?k=aktion`), `$lib/api` gestubbt.
 
 const HUELLE = 'http://localhost:4174/?k=aktion&mit_seite=1';
-const TOKEN = '7712345678:AAFh3kQx9Lm2Pw8Zr5Tn1Vb6Yc4Hd0Gs7Jq';
+// Erfunden, und bewusst nicht im Format eines echten Bot-Tokens (Ziffern, ":",
+// 35 Zeichen): das hielt GitHubs Secret Scanning für einen geleakten Token.
+const TOKEN = '000000:NUR-TEST-kein-echter-Bot-Token';
 
 async function aufrufe(page: import('@playwright/test').Page) {
 	return (await page.evaluate(() => window.__telegramAufrufe)) ?? [];

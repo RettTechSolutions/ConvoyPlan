@@ -274,8 +274,6 @@ declare global {
 	}
 }
 
-export const BOT_TOKEN = '7712345678:AAFh3kQx9Lm2Pw8Zr5Tn1Vb6Yc4Hd0Gs7Jq';
-
 const suche = new URLSearchParams(location.search);
 let bot: TelegramBotStand = { eingerichtet: false };
 const telegramSeite: AktionsseiteTelegram = {
