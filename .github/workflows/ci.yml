@@ -555,6 +555,14 @@ jobs:
       # gleich ob/wann der Auto-Update-Check zwischenzeitlich zuschlaegt.
       BACKEND_IMAGE: convoyplan-backend:latest
       GRAPHHOPPER_IMAGE: convoyplan-graphhopper:latest
+      # Der Backend-Container startet hier mit frischer Datenbank, also mit neuer
+      # Instanzkennung und neuem Instanzschlüssel. Mit der Vorgabe aus
+      # docker-compose.yml meldete sich jeder Lauf beim echten Lizenzserver und
+      # stand dort als eigene Instanz (0.0.0-dev, Demo, keine Organisation).
+      # Leer heißt: nie melden (compose liest `${LIZENZSERVER_URL-…}` ohne Doppelpunkt).
+      LIZENZSERVER_URL: ""
+      # Dasselbe für den Leitstellen-Abgleich und die Meldungen an den Hersteller.
+      CENTRAL_URL: ""
       UPDATER_IMAGE: convoyplan-updater:latest
       # Geofabrik-Spiegel (.github/region-spiegel/, Begruendung in spiegel.py):
       # Jeder `docker compose`-Aufruf im Job liest die Erweiterung mit. Der
