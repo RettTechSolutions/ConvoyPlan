@@ -23,7 +23,11 @@ ursprünglichen SemVer-Nummern.
 
 ## [2026.12.4] – 2026-12-04
 
-Das saubere Release nach dem fehlerhaften 2026.12.2. Inhaltlich wie 2026.12.3; wer das schon hat, bekommt nur die Versionsnummer. Keine Migration.
+Das saubere Release nach dem fehlerhaften 2026.12.2. Gegenüber 2026.12.3 neu: Hosting nur mit Lizenzmodul (siehe unten) und die Prüfung der Release-Tags. Keine Migration.
+
+### Wichtig beim Update
+
+- **Der Hosting-Server braucht vor dem Update eine Lizenz mit dem Modul `hosting`.** `INSTANCE_MODE=hosting` allein reicht nicht mehr: Hosting gilt nur mit einer Lizenz v3, die das Modul `hosting` trägt und an genau diese Instanz gebunden ist (Instanz-UUID und Instanzschlüssel). Fehlt sie, läuft die Instanz als `selfhost` weiter — Rastplätze und Datenstände lassen sich nicht mehr bearbeiten oder veröffentlichen, Pläne, Meldungsannahme und Agenten-Auskunft fehlen. Das Log nennt den Grund (`keine Hosting-Erlaubnis (…)`), ebenso das Admin-Portal unter System → Lizenz. Ein Ablauf der Lizenz nimmt die Erlaubnis nicht weg, Widerruf und fremde Bindung schon. Selbst betriebene Instanzen betrifft das nicht.
 
 ### Added
 
@@ -42,7 +46,7 @@ Das saubere Release nach dem fehlerhaften 2026.12.2. Inhaltlich wie 2026.12.3; w
 
 ## [2026.12.3] – 2026-12-04
 
-Korrektur-Release: setzt `:latest` wieder auf den aktuellen Stand. Enthält alles, was unter 2026.12.4 steht, außer der Prüfung der Release-Tags. Die Release-Notes nennen nur die PR-Liste.
+Korrektur-Release: setzt `:latest` wieder auf den aktuellen Stand. Enthält, was unter 2026.12.4 steht, außer der Lizenzpflicht für Hosting und der Prüfung der Release-Tags. Die Release-Notes nennen nur die PR-Liste.
 
 ## [2026.12.2] – 2026-12-04
 
