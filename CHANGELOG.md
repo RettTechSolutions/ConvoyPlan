@@ -21,6 +21,16 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.1] – 2026-12-04
+
+### Added
+
+- **Signierte Datenstände werden geprüft, Rastplätze kommen auf jede Instanz.** Der öffentliche Schlüssel des Herstellers für Datenstände ist eingetragen. Instanzen mit Lizenz holen Leitstellen und Rastplätze jetzt als signierten Stand vom Hosting-Server und übernehmen ihn nur, wenn Signatur, Prüfsumme und Empfänger-Instanz stimmen; bei einem Fehler bleibt der bisherige Bestand. Solange der Hosting-Server noch keinen Leitstellen-Stand veröffentlicht hat, gilt der Katalog wie bisher. Keine Migration.
+
+### Fixed
+
+- **Abgebrochene Melder-Benachrichtigung nicht mehr als „unzustellbar“ angezeigt.** Gab der Versand nach sieben Tagen SMTP-Fehlern auf, nannte das Portal die Adresse des Melders unzustellbar, obwohl der Mailserver gestört war. Jetzt mit eigenem Text und dem Hinweis, dass die nächste Änderung erneut vormerkt.
+
 ## [2026.12.0] – 2026-12-04
 
 Enthält auch alles, was mit den automatischen Fix-Releases 2026.11.6 bis 2026.11.9 bereits ausgeliefert wurde.
@@ -1141,7 +1151,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.0...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.1...HEAD
+[2026.12.1]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.0...v2026.12.1
 [2026.12.0]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.11.5...v2026.12.0
 [2026.11.5]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.11.4...v2026.11.5
 [2026.11.4]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.11.1...v2026.11.4

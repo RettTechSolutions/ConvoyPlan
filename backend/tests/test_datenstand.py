@@ -259,3 +259,14 @@ async def test_nur_auf_dem_hosting_server_und_nur_bekannte_datensaetze(client, c
     monkeypatch.setattr(settings, "instance_mode", "hosting")
     assert (await client.get("/api/admin/datenstaende/fahrzeuge", headers=h(chef))).status_code == 404
     assert (await client.get("/api/admin/datenstaende/leitstellen")).status_code in (401, 403)
+
+
+def test_eingebauter_schluessel():
+    """Der öffentliche Schlüssel im Code ist der des Herstellers (eingetragen 2026-12-04).
+
+    Ändert sich dieser Wert, lehnt jede ausgelieferte Instanz die Stände des
+    Hosting-Servers ab, bis sie das Release mit dem neuen Schlüssel hat.
+    """
+    assert ds.OEFFENTLICHER_SCHLUESSEL_B64 == "rlzUOszCEaSSEf65U7oifX4IVbRcCSC76CejhbX8TLM="
+    assert len(base64.b64decode(ds.OEFFENTLICHER_SCHLUESSEL_B64)) == 32
+    assert ds.aktiv()
