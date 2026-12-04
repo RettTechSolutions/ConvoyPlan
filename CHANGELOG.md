@@ -21,6 +21,10 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Added
+
+- **Signierte Datenstände werden geprüft, Rastplätze kommen auf jede Instanz.** Der öffentliche Schlüssel des Herstellers für Datenstände ist eingetragen. Instanzen mit Lizenz holen Leitstellen und Rastplätze jetzt als signierten Stand vom Hosting-Server und übernehmen ihn nur, wenn Signatur, Prüfsumme und Empfänger-Instanz stimmen; bei einem Fehler bleibt der bisherige Bestand. Solange der Hosting-Server noch keinen Leitstellen-Stand veröffentlicht hat, gilt der Katalog wie bisher. Keine Migration.
+
 ## [2026.12.0] – 2026-12-04
 
 Enthält auch alles, was mit den automatischen Fix-Releases 2026.11.6 bis 2026.11.9 bereits ausgeliefert wurde.
