@@ -21,6 +21,8 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.6] – 2026-12-04
+
 ### Geändert
 
 - **Nach dem Aktivieren meldet die Instanz sich gleich beim Lizenzserver**, nicht erst
@@ -1204,7 +1206,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.5...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.6...HEAD
+[2026.12.6]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.5...v2026.12.6
 [2026.12.5]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.4...v2026.12.5
 [2026.12.4]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.3...v2026.12.4
 [2026.12.3]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.1...v2026.12.3
