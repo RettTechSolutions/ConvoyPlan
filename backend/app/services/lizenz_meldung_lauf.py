@@ -274,6 +274,7 @@ async def _anwenden(db: AsyncSession, wirkung: lm.Wirkung) -> list[str]:
     await db.commit()
     if geaendert:
         reset_license_cache()
+        await betriebsart.aktualisieren(db)
     return geaendert
 
 

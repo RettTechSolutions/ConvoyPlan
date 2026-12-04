@@ -78,7 +78,8 @@ services:
       # Betriebsart: "selfhost" (eine Organisation betreibt ihre eigene
       # Instanz) oder "hosting" (der Server, der viele Organisationen trägt).
       # Entscheidet über Standards, nicht über Funktionen — siehe
-      # backend/app/services/betriebsart.py.
+      # backend/app/services/betriebsart.py. "hosting" gilt nur mit einer an
+      # diese Instanz gebundenen Lizenz mit dem Modul "hosting", sonst selfhost.
       INSTANCE_MODE: ${INSTANCE_MODE:-selfhost}
       # Name dieses Servers im Verbund mehrerer (backend/app/services/knoten.py).
       # Leer = Hostname des Containers.
@@ -301,13 +302,11 @@ services:
     restart: unless-stopped
     environment:
       PORT: ${FRONTEND_PORT:-3000}
-      # Betriebsart, wie beim Backend. Hier entscheidet sie über den Standard
-      # der Agenten-Auskunft.
-      INSTANCE_MODE: ${INSTANCE_MODE:-selfhost}
       # Auskunft über das Produkt für Suchmaschinen und KI-Agenten: llms.txt,
       # die Well-Known-Dokumente, die Markdown-Fassungen der Seiten und die
       # Seiten /about, /pricing, /developers, /docs, /contact, /privacy.
-      # Leer = nach Betriebsart: an bei "hosting", aus bei "selfhost".
+      # Leer = nach Betriebsart, die das Backend meldet (Hosting nur mit
+      # Lizenzmodul "hosting"): an beim Hosting-Server, sonst aus.
       # "true"/"false" übersteuert. Die Anwendung selbst ändert sich dadurch nicht.
       AGENT_DISCOVERY: ${AGENT_DISCOVERY:-}
       # Nachweis der Domain gegenüber OpenAI, falls diese Instanz als

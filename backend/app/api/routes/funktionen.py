@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import OrgCtx, get_org_context, require_superadmin
 from app.database import get_db
 from app.models.user import User
-from app.services import saas_funktionen
+from app.services import betriebsart, saas_funktionen
 
 admin_router = APIRouter(prefix="/admin/funktionen", tags=["admin"])
 org_router = APIRouter(prefix="/org/funktionen", tags=["organizations"])
@@ -21,11 +21,23 @@ class FunktionenAntwort(BaseModel):
     plaene: bool
     module: bool
     kartengebiet: bool
+    # INSTANCE_MODE=hosting gesetzt, aber ohne Erlaubnis aus der Lizenz oder mit
+    # abgelaufener: der Grund, sonst None. Das Portal zeigt ihn oben an.
+    hosting_hinweis: str | None = None
+    hosting_erlaubt: bool = False
 
 
 @admin_router.get("", response_model=FunktionenAntwort)
 async def fuer_portal(db: AsyncSession = Depends(get_db), _: User = Depends(require_superadmin)):
-    return FunktionenAntwort(**(await saas_funktionen.stand(db)).__dict__)
+    z = betriebsart.zustand()
+    hinweis = None
+    if z["gewuenscht"] == betriebsart.HOSTING and (not z["hosting_erlaubt"] or z["hosting_lizenz_abgelaufen"]):
+        hinweis = z["hosting_grund"]
+    return FunktionenAntwort(
+        **(await saas_funktionen.stand(db)).__dict__,
+        hosting_hinweis=hinweis,
+        hosting_erlaubt=z["hosting_erlaubt"] and z["gewuenscht"] == betriebsart.HOSTING,
+    )
 
 
 class OrgFunktionen(BaseModel):

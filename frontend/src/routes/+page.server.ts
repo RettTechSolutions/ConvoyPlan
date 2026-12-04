@@ -11,7 +11,7 @@ import { buildContext, discoveryEnabled } from '$lib/server/agent/dispatch';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url, fetch }) => {
-	if (!discoveryEnabled()) {
+	if (!(await discoveryEnabled())) {
 		return { agentDiscovery: false, base: url.origin, demoHint: false };
 	}
 	const ctx = await buildContext(url, fetch);

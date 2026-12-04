@@ -25,16 +25,41 @@ const BACKEND = 'http://backend:8000';
 /**
  * Ob die Agenten-Auskunft auf dieser Instanz eingeschaltet ist.
  *
- * `AGENT_DISCOVERY` entscheidet, wenn es gesetzt ist. Sonst die Betriebsart
- * (`INSTANCE_MODE`, siehe `backend/app/services/betriebsart.py`): an auf dem
- * Hosting-Server, aus auf einer selbst gehosteten Instanz. Eine Feuerwehr, die
- * ConvoyPlan für sich betreibt, braucht keine `/pricing`-Seite und keine
- * Agent-Card, die Suchmaschinen auf ihre Einsatzinstanz hinweisen.
+ * `AGENT_DISCOVERY` entscheidet, wenn es gesetzt ist. Sonst die Betriebsart:
+ * an auf dem Hosting-Server, aus auf einer selbst gehosteten Instanz. Eine
+ * Feuerwehr, die ConvoyPlan für sich betreibt, braucht keine `/pricing`-Seite
+ * und keine Agent-Card, die Suchmaschinen auf ihre Einsatzinstanz hinweisen.
+ *
+ * Die Betriebsart sagt das **Backend** (`hosting` in `/api/status/capabilities`),
+ * nicht `INSTANCE_MODE` hier: Hosting gilt nur mit Lizenzmodul `hosting`
+ * (`backend/app/services/betriebsart.py`), und das kennt nur das Backend.
  */
-export function discoveryEnabled(): boolean {
+export async function discoveryEnabled(): Promise<boolean> {
 	const raw = (env.AGENT_DISCOVERY ?? '').trim().toLowerCase();
 	if (raw !== '') return !['false', '0', 'no', 'off'].includes(raw);
-	return (env.INSTANCE_MODE ?? '').trim().toLowerCase() === 'hosting';
+	return istHosting();
+}
+
+let hostingStand: { wert: boolean; at: number } | null = null;
+
+/**
+ * Betriebsart aus dem Backend, eine Minute zwischengespeichert. Ein Fehlschlag
+ * behält den letzten Stand (ohne einen: nicht hosting) und wird ebenfalls eine
+ * Minute gemerkt — sonst fragte jede Anfrage erneut, solange das Backend fehlt.
+ */
+async function istHosting(): Promise<boolean> {
+	if (hostingStand && Date.now() - hostingStand.at < CACHE_MS) return hostingStand.wert;
+	let wert = hostingStand?.wert ?? false;
+	try {
+		const resp = await fetch(`${BACKEND}/api/status/capabilities`, {
+			signal: AbortSignal.timeout(3000)
+		});
+		if (resp.ok) wert = ((await resp.json()) as { hosting?: unknown }).hosting === true;
+	} catch {
+		// letzter Stand bleibt
+	}
+	hostingStand = { wert, at: Date.now() };
+	return wert;
 }
 
 // ── Kontext ─────────────────────────────────────────────────────────────
@@ -276,7 +301,7 @@ export async function dispatch(
 
 	// Die robots.txt gibt es auf jeder Instanz, auch ohne Agenten-Auskunft —
 	// dann in der knappen Fassung ohne Verweise auf Dokumente, die fehlen.
-	if (!discoveryEnabled()) {
+	if (!(await discoveryEnabled())) {
 		return path === '/robots.txt' && ['GET', 'HEAD'].includes(request.method)
 			? text(docs.robotsTxtMinimal(), 'text/plain')
 			: null;

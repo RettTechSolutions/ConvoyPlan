@@ -21,19 +21,36 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
-## [2026.12.2] – 2026-12-04
+## [2026.12.4] – 2026-12-04
+
+Das saubere Release nach dem fehlerhaften 2026.12.2. Inhaltlich wie 2026.12.3; wer das schon hat, bekommt nur die Versionsnummer. Keine Migration.
 
 ### Added
 
 - **Signierte Datenstände werden geprüft, Rastplätze kommen auf jede Instanz.** Der öffentliche Schlüssel des Herstellers für Datenstände ist eingetragen. Instanzen mit Lizenz holen Leitstellen und Rastplätze jetzt als signierten Stand vom Hosting-Server und übernehmen ihn nur, wenn Signatur, Prüfsumme und Empfänger-Instanz stimmen; bei einem Fehler bleibt der bisherige Bestand. Solange der Hosting-Server noch keinen Leitstellen-Stand veröffentlicht hat, gilt der Katalog wie bisher. Keine Migration.
 
+### Changed
+
+- **Mail an den Melder als Vorlage.** Der Wortlaut der Mail an den Melder ist jetzt die Vorlage *Stand einer Meldung* im Reiter Meldungen (nur Hosting-Server), mit Vorschau, Testmail und Zurücksetzen.
+- **Release-Tags werden vor dem Bau geprüft.** Der Release-Workflow baut nur noch, wenn der getaggte Commit auf `main` oder einer LTS-Linie liegt, das vorige Release enthält und nicht vor einer Release-Vorbereitung liegt. Sonst bricht er ab, bevor ein Image entsteht.
+
 ### Fixed
 
+- **Antwort an den Melder geht nicht mehr still verloren.** Wer eine Antwort tippte und dann eine andere Meldung öffnete oder die Meldung schloss, verlor sie ohne Rückfrage. Jetzt steht „Noch nicht gespeichert“ am Feld, Wechseln und Schließen fragen nach, und der Browser warnt beim Verlassen der Seite.
+- **Abgelehnte Empfängeradresse wird nicht wiederholt.** Lehnt der Mailserver den Melder dauerhaft ab (5xx), gilt die Adresse als unzustellbar; vorher wurde sieben Tage lang wiederholt und am Ende eine Störung des Mailservers gemeldet.
 - **Mail an den Melder: Datum in Ortszeit, Betreff auf einer Zeile.** Eine Meldung zwischen Mitternacht und 1 bzw. 2 Uhr trug in der Mail das Datum des Vortags. Ein Zeilenumbruch im Titel ließ den Versand scheitern, der danach sieben Tage wiederholt und aufgegeben wurde; der Titel wird im Betreff jetzt auf eine Zeile gezogen.
+
+## [2026.12.3] – 2026-12-04
+
+Korrektur-Release: setzt `:latest` wieder auf den aktuellen Stand. Enthält alles, was unter 2026.12.4 steht, außer der Prüfung der Release-Tags. Die Release-Notes nennen nur die PR-Liste.
+
+## [2026.12.2] – 2026-12-04
+
+**Fehlerhaft, nicht installieren.** Der Tag lag auf einem Commit vom 20.10.2026; der Release-Lauf baute daraus `:latest`. Stable-Installationen, die das Update zogen, starteten das Backend nicht (die Datenbank war neuer als der Code) und rollten automatisch auf ihren vorigen Stand zurück; Daten wurden nicht verändert. Was für 2026.12.2 vorbereitet war, kam mit 2026.12.3.
 
 ## [2026.12.1] – 2026-12-04
 
-Wurde vor dem Merge der vorbereiteten Änderungen getaggt und enthält gegenüber 2026.12.0 nichts, was Anwender bemerken. Der Schlüssel für signierte Datenstände kam erst mit 2026.12.2.
+Wurde vor dem Merge der vorbereiteten Änderungen getaggt und enthält gegenüber 2026.12.0 nichts, was Anwender bemerken. Der Schlüssel für signierte Datenstände kam erst mit 2026.12.3.
 
 ## [2026.12.0] – 2026-12-04
 
@@ -1156,7 +1173,9 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.2...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.4...HEAD
+[2026.12.4]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.3...v2026.12.4
+[2026.12.3]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.1...v2026.12.3
 [2026.12.2]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.1...v2026.12.2
 [2026.12.1]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.0...v2026.12.1
 [2026.12.0]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.11.5...v2026.12.0

@@ -61,7 +61,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	// Ab hier geht es um die Seiten selbst. Alles Folgende ist abschaltbar —
 	// eine rein interne Instanz muss Agenten nichts anbieten.
-	if (agent.discoveryEnabled() && !event.url.pathname.startsWith('/_app/')) {
+	if (!event.url.pathname.startsWith('/_app/') && (await agent.discoveryEnabled())) {
 		const accept = event.request.headers.get('accept') ?? '';
 
 		if (event.url.searchParams.get('mode') === 'agent') {
@@ -85,7 +85,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	const response = await resolve(event);
 
-	if (agent.discoveryEnabled()) {
+	if (await agent.discoveryEnabled()) {
 		const type = response.headers.get('content-type') ?? '';
 		if (type.includes('text/html')) {
 			// Ein 404 für eine Maschine ist ein Markdown-Dokument mit Wegweiser,

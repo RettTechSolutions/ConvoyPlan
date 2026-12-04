@@ -87,6 +87,13 @@ async def gesperrte_aussteller(db: AsyncSession) -> frozenset[str]:
     return frozenset(str(w) for w in werte) if isinstance(werte, list) else frozenset()
 
 
+async def ist_widerrufen(db: AsyncSession, key: str) -> bool:
+    """Ob der Lizenzserver genau diesen Schlüssel widerrufen hat (E8)."""
+    from app.services import lizenz_kette
+
+    return bool(key.strip()) and await _wert(db, WIDERRUFEN_SCHLUESSEL) == lizenz_kette.lizenz_sha256(key)
+
+
 async def lizenz_pruefen(db: AsyncSession, key: str) -> "LicenseInfo":
     """Einen Schlüssel für diese Instanz prüfen — mit allem, was sie weiß.
 

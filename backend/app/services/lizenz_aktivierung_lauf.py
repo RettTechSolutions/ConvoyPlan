@@ -25,7 +25,7 @@ from app.config import settings
 from app.database import AsyncSessionLocal
 from app.models.organization import Organization
 from app.models.settings import SystemSetting
-from app.services import instanz_identitaet
+from app.services import betriebsart, instanz_identitaet
 from app.services import lizenz_aktivierung as la
 from app.services import lizenz_meldung as lm
 from app.services.instance import (
@@ -216,6 +216,7 @@ async def _lizenz_uebernehmen(db: AsyncSession, lizenz: str) -> tuple[str, str |
     if lizenz.strip() != (await get_saved_license_key(db)).strip():
         await save_license_key(db, lizenz.strip())
     reset_license_cache()
+    await betriebsart.aktualisieren(db)
     return la.AKTIVIERT, None
 
 
