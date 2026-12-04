@@ -12,7 +12,7 @@ from app.config import settings
 from app.database import get_db
 from app.middleware.license_guard import reset_license_cache
 from app.models.user import User
-from app.services import audit
+from app.services import audit, betriebsart
 from app.services import (
     lizenz_ablauf,
     lizenz_aktivierung,
@@ -87,6 +87,9 @@ async def _status_antwort(db: AsyncSession, info, instance_id: str, key_source: 
         # Ausdrücklich widerrufen vom Lizenzserver (E8) — nicht abgelaufen,
         # nicht falsch: Das Portal sagt das so.
         "revoked": info.error == "License revoked",
+        # Hosting nur mit Lizenzmodul ``hosting`` (betriebsart.py): Wunsch aus
+        # INSTANCE_MODE, Erlaubnis und Grund — das Portal nennt beides.
+        "hosting": betriebsart.zustand(),
     }
 
 
@@ -115,6 +118,7 @@ async def activate_license(
 
     await save_license_key(db, data.license_key.strip())
     reset_license_cache()
+    await betriebsart.aktualisieren(db)
     await audit.record(
         db, audit.LICENSE_ACTIVATED, request=request, actor_id=current.id,
         actor_email=current.email, detail={"license_id": info.license_id, "customer": info.customer},
@@ -131,6 +135,7 @@ async def remove_license(
     """Remove the stored license key, reverting to demo mode."""
     await save_license_key(db, "")
     reset_license_cache()
+    await betriebsart.aktualisieren(db)
     return {"demo_mode": True}
 
 

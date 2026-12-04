@@ -299,6 +299,12 @@
     async function loadFunktionen() {
         try { funktionen = await funktionenApi.portal(); } catch { funktionen = null; }
     }
+    // Die Hosting-Erlaubnis hängt an der Lizenz: nach jeder Änderung neu fragen.
+    $effect(() => {
+        const neu = () => loadFunktionen();
+        window.addEventListener(LIZENZ_GEAENDERT, neu);
+        return () => window.removeEventListener(LIZENZ_GEAENDERT, neu);
+    });
     $effect(() => {
         // Ein gemerkter Reiter, den es hier nicht gibt, fällt auf die Organisationen zurück.
         if (activeTab === 'plaene' && !zeigePlaene) waehleReiter('organisationen');
@@ -2471,6 +2477,18 @@
         </div>
     </div>
 
+    {#if funktionen?.hosting_hinweis}
+        <div class="error-bar" role="alert" data-testid="hosting-hinweis">
+            {#if funktionen.hosting_erlaubt}
+                Hosting-Server: {funktionen.hosting_hinweis}. Der Betrieb läuft weiter — bitte die Lizenz verlängern.
+            {:else}
+                <code>INSTANCE_MODE=hosting</code> ist gesetzt, die Instanz läuft aber als selbst gehostet:
+                {funktionen.hosting_hinweis}. Hosting braucht eine an diese Instanz gebundene Lizenz mit dem Modul
+                <code>hosting</code> (System → Lizenz).
+            {/if}
+        </div>
+    {/if}
+
     <TabLeiste aktiv={activeTab}>
         <button class="tab" class:active={activeTab === 'benutzer'} onclick={() => waehleReiter('benutzer')}>Benutzer</button>
         <button class="tab" class:active={activeTab === 'organisationen'} onclick={() => waehleReiter('organisationen')}>Organisationen</button>
@@ -4459,6 +4477,20 @@
                                         <span class="badge badge-warn" title="Neuen Schlüssel beim Anbieter anfordern — danach Demo-Modus">
                                             {licenseStatus.expires_in_days === 0 ? 'läuft heute ab' : licenseStatus.expires_in_days === 1 ? 'läuft morgen ab' : `läuft in ${licenseStatus.expires_in_days} Tagen ab`}
                                         </span>
+                                    {/if}
+                                </span>
+                            </div>
+                        {/if}
+                        {#if licenseStatus.hosting?.gewuenscht === 'hosting'}
+                            <div class="update-row" data-testid="lizenz-hosting">
+                                <span class="update-label">Hosting-Server</span>
+                                <span>
+                                    {#if licenseStatus.hosting.hosting_erlaubt}
+                                        <span class="badge badge-ok">erlaubt</span>
+                                        {#if licenseStatus.hosting.hosting_lizenz_abgelaufen}<span class="hint">{licenseStatus.hosting.hosting_grund}</span>{/if}
+                                    {:else}
+                                        <span class="badge badge-warn">nicht erlaubt — läuft als selbst gehostet</span>
+                                        <span class="hint">{licenseStatus.hosting.hosting_grund}</span>
                                     {/if}
                                 </span>
                             </div>

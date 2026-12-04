@@ -412,6 +412,26 @@ es die zweite gibt, erscheinen Module und Kartengebiet im Admin-Portal. Ein Plan
 der auf einer eigenen Instanz trotzdem in der Datenbank steht (etwa aus einer
 eingespielten Sicherung des Hosting-Servers), sperrt dort niemanden.
 
+## Hosting-Server nur mit Lizenz
+
+Als Hosting-Server läuft eine Instanz nur, wenn **beides** stimmt:
+
+1. `INSTANCE_MODE=hosting` steht in der `.env` (genau so, ohne Leerzeichen und ohne `#`),
+2. die eingespielte Lizenz ist eine Lizenz v3 mit dem Modul **`hosting`** und an genau
+   diese Instanz gebunden (Instanz-UUID **und** Instanzschlüssel). Das Modul stellt nur
+   der Hersteller aus.
+
+Fehlt eins davon, läuft die Instanz als selbst gehostet weiter. Oben im Admin-Portal
+steht dann, warum, und unter **System → Lizenz** steht die Zeile „Hosting-Server“.
+Ein Ablauf der Lizenz nimmt die Erlaubnis **nicht** weg (das Portal warnt), ein
+Widerruf durch den Hersteller schon. Geprüft wird beim Start, nach jeder Änderung an
+der Lizenz und alle fünf Minuten.
+
+Achtung beim Instanzschlüssel: Er liegt verschlüsselt in der Datenbank, mit
+`MFA_ENCRYPTION_KEY` bzw. `JWT_SECRET`. Ändert sich eines davon, erzeugt die Instanz
+einen neuen Schlüssel, und die Lizenz gilt dort nicht mehr. Auf dem Hosting-Server
+heißt das: zurück zu selbst gehostet, bis eine neu gebundene Lizenz eingespielt ist.
+
 ## Pläne je Organisation (Hosting)
 
 Nur auf dem Hosting-Server (`INSTANCE_MODE=hosting`).

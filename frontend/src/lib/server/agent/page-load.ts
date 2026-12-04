@@ -33,7 +33,7 @@ export async function loadInfoPage(
 ): Promise<InfoPageData> {
 	// Abgeschaltete Agenten-Auskunft heißt: diese Seiten gibt es nicht. Eine
 	// rein interne Instanz soll keine Produktseiten ausliefern.
-	if (!discoveryEnabled()) error(404, 'Nicht gefunden');
+	if (!(await discoveryEnabled())) error(404, 'Nicht gefunden');
 
 	const ctx = await buildContext(url, fetchFn);
 	const rendered = renderMarkdown(BUILDERS[name](ctx));

@@ -1846,6 +1846,14 @@ export interface LicenseStatus {
     module?: string[];
     /** Vom Lizenzserver ausdrücklich widerrufen — nicht abgelaufen, nicht falsch. */
     revoked?: boolean;
+    /** Hosting nur mit Lizenzmodul `hosting` (backend/app/services/betriebsart.py). */
+    hosting?: {
+        betriebsart: string;
+        gewuenscht: string;
+        hosting_erlaubt: boolean;
+        hosting_grund: string;
+        hosting_lizenz_abgelaufen: boolean;
+    };
 }
 
 /** Ein Hinweis des Lizenzservers an die Superadmins dieser Instanz. */
@@ -2536,6 +2544,10 @@ export interface OrgFunktionen {
 
 export interface Funktionen extends OrgFunktionen {
     betriebsart: 'selfhost' | 'hosting' | string;
+    /** INSTANCE_MODE=hosting ohne Erlaubnis aus der Lizenz (oder abgelaufen): der Grund. */
+    hosting_hinweis?: string | null;
+    /** Hosting gewünscht und von der Lizenz erlaubt (Modul `hosting`). */
+    hosting_erlaubt?: boolean;
 }
 
 export const funktionenApi = {
