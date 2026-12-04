@@ -1674,8 +1674,8 @@ Tests: `tests/test_lizenz_organisationsgrenze.py`, `tests/test_org_plan_grenzen.
 
 ### Betreiberfunktionen nach Betriebsart: was eine eigene Instanz nicht zeigt
 
-`services/saas_funktionen.py` ist die eine Stelle (Plan Phase 5,
-`docs/superpowers/plans/2026-12-02-saas-und-onprem-trennen.md`):
+`services/saas_funktionen.py` ist die eine Stelle (Plan Phase 5, intern im Repo
+ConvoyPlan-Lizenzserver, `docs/architektur/2026-12-02-saas-und-onprem-trennen.md`):
 
 - **Pläne nur bei `hosting`.** `org_plans.admin_router` hängt an `nur_plaene` (sonst 404), und
   `org_plan.fuer_org` gibt selbst gehostet `None` — ein Plan aus einer eingespielten Sicherung
