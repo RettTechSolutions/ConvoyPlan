@@ -168,6 +168,37 @@ jobs:
           echo "lts=${lts}" >> "$GITHUB_OUTPUT"
           echo "Resolved APP_VERSION=${version} (prerelease=${prerelease}, newest=${newest}, lts=${lts})"
 
+      # Ein Release, das :latest bewegt, muss auf dem vorigen aufbauen. Am
+      # 2026-12-04 wurde v2026.12.2 in einer veralteten Arbeitskopie auf einen
+      # Commit vom 20.10. gesetzt (122 Commits hinter main) — als hoechste
+      # Nummer bekam er :latest, und Stable bot jeder Installation das
+      # Zurueckspringen um sechs Wochen an, ueber 20 Migrationen hinweg, die
+      # der alte Code nicht kennt. Die Nummer allein sagt nichts ueber den
+      # Stand; die Abstammung schon. Geprueft von
+      # .github/workflows/tests/test_release_abstammung.sh.
+      - name: Tag baut auf dem vorigen Release auf
+        if: steps.appver.outputs.newest == 'true' && steps.appver.outputs.prerelease == 'false' && steps.appver.outputs.lts == 'false'
+        env:
+          VERSION: ${{ steps.appver.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "${GITHUB_REF}" == refs/tags/* ]] || exit 0
+          vorher="$(git tag -l 'v*' | grep -v -- '-' | sed 's/^v//' \
+            | grep -vxF "${VERSION}" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n1 || true)"
+          if [ -z "${vorher}" ]; then
+            echo "Kein früheres Release — nichts zu prüfen."
+            exit 0
+          fi
+          if ! git merge-base --is-ancestor "v${vorher}^{commit}" HEAD; then
+            echo "::error::v${VERSION} ($(git rev-parse --short HEAD)) enthält v${vorher} ($(git rev-parse --short "v${vorher}^{commit}")) nicht. Der Tag steht auf einem älteren oder fremden Stand und würde :latest dorthin zurückwerfen. Tag löschen und auf main neu setzen (RELEASING.md)."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::v${VERSION} ($(git rev-parse --short HEAD)) liegt nicht auf main. Ein Release, das :latest bewegt, kommt von main; Korrekturen älterer Linien laufen über lts/<JAHR>.<MASTER> (RELEASING.md)."
+            exit 1
+          fi
+          echo "v${VERSION} baut auf v${vorher} auf und liegt auf main."
+
       # GHCR-Repositorynamen muessen klein geschrieben sein. metadata-action
       # macht das fuer seine Tags selbst; die cosign-Aufrufe unten brauchen den
       # Namen aber roh.
