@@ -61,7 +61,7 @@ async def test_both_templates_are_listed_with_their_purpose():
 
     assert resp.status_code == 200
     by_kind = {row["kind"]: row for row in resp.json()}
-    assert set(by_kind) == {"password", "demo_followup"}
+    assert set(by_kind) == {"password", "demo_followup", "feedback_status"}
     assert all(row["description"] for row in by_kind.values())
     # Ohne hinterlegte Fassung gilt der mitgelieferte Standard.
     assert not any(row["is_custom"] for row in by_kind.values())
@@ -76,7 +76,7 @@ async def test_an_unknown_template_is_a_404_not_a_crash():
 # ── Platzhalter ───────────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["password", "demo_followup"])
+@pytest.mark.parametrize("kind", ["password", "demo_followup", "feedback_status"])
 async def test_every_advertised_placeholder_is_actually_substituted(kind):
     """Der Editor listet die Platzhalter als das, was man einsetzen darf. Stünde
     dort einer, den das Rendering gar nicht kennt, landete er beim ersten
@@ -96,7 +96,7 @@ async def test_every_advertised_placeholder_is_actually_substituted(kind):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["password", "demo_followup"])
+@pytest.mark.parametrize("kind", ["password", "demo_followup", "feedback_status"])
 async def test_the_default_uses_no_placeholder_the_editor_hides(kind):
     """Die Gegenrichtung: Ein Platzhalter in der Vorlage, der nicht in der Liste
     steht, ist für den Bearbeitenden unsichtbar — er streicht ihn versehentlich
@@ -223,7 +223,7 @@ async def test_an_account_without_an_address_cannot_send_itself_a_test():
 # ── Vorschau ──────────────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["password", "demo_followup"])
+@pytest.mark.parametrize("kind", ["password", "demo_followup", "feedback_status"])
 async def test_the_preview_renders_the_real_thing(kind):
     """Gerendert wird mit derselben Funktion wie die echte Mail; eine eigene
     Vorschau-Implementierung liefe irgendwann auseinander."""

@@ -1582,12 +1582,17 @@ auf gesichtet" nach einer Antwort keine. Versand über `email.send_feedback_stat
 `email_plausibel.zustellbar`; Demo-Meldungen bekommen nichts. **Keine Zeilensperre über SMTP**:
 beanspruchen (`ANSPRUCH`, `SKIP LOCKED`) und festschreiben, dann senden, dann das Ergebnis je
 Mail festschreiben — sonst blockiert ein hängender Mailserver das Portal, und ein Neustart
-mitten im Stapel schickt doppelt. Gesperrt/unzustellbar wird nicht wiederholt, SMTP-Fehler bis
+mitten im Stapel schickt doppelt. Gesperrt/unzustellbar wird nicht wiederholt — ebenso ein
+Empfänger, den der Mailserver mit 5xx ablehnt (`_dauerhaft_abgelehnt`; 4xx, Anmeldung, Verbindung
+bleiben Fehler) —, SMTP-Fehler bis
 `FRIST` ab `benachrichtigung_vorgemerkt_at` — der **ersten** offenen Vormerkung; ein
 weiteres Speichern während einer Störung verlängert sie nicht, erst nach dem Aufgeben beginnt sie neu. Die Wahl des
 Melders (`benachrichtigen`) kommt aus dem Dialog und reist in der Weiterleitung mit; fehlt sie
 (alte Instanz), gilt `True`. Das Kästchen zeigt der Dialog nur, wenn
-`GET /api/feedback/empfaenger` `benachrichtigt` meldet und die Sitzung keine Demo ist. Die Mail hat keinen Link. Tests:
+`GET /api/feedback/empfaenger` `benachrichtigt` meldet und die Sitzung keine Demo ist. Der Wortlaut ist die
+Vorlage `feedback_status` im Editor (Reiter Meldungen, nur `hosting`); ihre Bausteine (`gruss`, `titel`,
+`status_block`, `antwort_block` …) sind fertiges, escaptes HTML, der Betreff wird auf eine Zeile gezogen —
+was der Melder schreibt, kommt so durch jede Vorlage unverändert als Text an. Im Standard kein Link. Tests:
 `tests/test_melder_benachrichtigen.py`, `frontend/e2e/feedback-antwort-im-admin.spec.ts`.
 
 `frontend/e2e/feedback-melden.spec.ts` hält die Zusage fest, die man der

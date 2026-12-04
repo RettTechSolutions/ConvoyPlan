@@ -142,3 +142,34 @@ test('gespeicherte Antwort: kein Hinweis, Schließen ohne Rückfrage', async ({ 
 	await expect(page.getByLabel('Antwort an den Melder')).toHaveCount(0);
 	expect(gefragt).toBe(false);
 });
+
+// Der Wortlaut der Mail an den Melder ist eine Vorlage wie die übrigen
+// (`feedback_status`, routes/email_template.py) — und steht nur dort, wo gemailt wird.
+async function meldungenMitBetriebsart(page: Page, betriebsart: string) {
+	await mockApi(page, {
+		...GRUNDLAGE,
+		'GET /api/admin/users': BENUTZER,
+		'GET /api/admin/organizations': ORGS,
+		'GET /api/admin/feedback': [meldung()],
+		'GET /api/admin/feedback/stats': STATS,
+		'GET /api/admin/funktionen': { betriebsart, plaene: betriebsart === 'hosting', module: true, kartengebiet: true },
+		'GET /api/admin/email-templates/feedback_status': {
+			kind: 'feedback_status', label: 'Stand einer Meldung', description: 'Geht an den Melder.',
+			subject: 'Ihre Meldung: {titel}', html: '<p>{gruss}</p>', is_custom: false,
+			placeholders: ['gruss', 'titel', 'status_block', 'antwort_block', 'kennung'],
+		},
+	});
+	await page.goto('/admin', { waitUntil: 'domcontentloaded' });
+	await page.locator('.tab', { hasText: 'Meldungen' }).click();
+	await expect(page.locator('.meldungs-zeile', { hasText: 'Route rechnet nicht neu' })).toBeVisible();
+}
+
+test('Hosting-Server: die Vorlage der Melder-Mail steht im Reiter Meldungen', async ({ page }) => {
+	await meldungenMitBetriebsart(page, 'hosting');
+	await expect(page.getByText('E-Mail-Vorlage: Stand einer Meldung')).toBeVisible();
+});
+
+test('selbst gehostet: keine Vorlage für eine Mail, die nie verschickt wird', async ({ page }) => {
+	await meldungenMitBetriebsart(page, 'selfhost');
+	await expect(page.getByText('E-Mail-Vorlage: Stand einer Meldung')).toHaveCount(0);
+});

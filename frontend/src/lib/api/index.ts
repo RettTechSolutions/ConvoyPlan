@@ -2591,7 +2591,7 @@ export const kartengebietApi = {
 };
 
 /** Kennung einer verwaltbaren Vorlage (siehe backend/app/api/routes/email_template.py). */
-export type EmailTemplateKind = 'password' | 'demo_followup';
+export type EmailTemplateKind = 'password' | 'demo_followup' | 'feedback_status';
 
 export interface EmailTemplate {
     kind: EmailTemplateKind;

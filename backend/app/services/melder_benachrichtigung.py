@@ -49,6 +49,7 @@ from dataclasses import dataclass
 from email.utils import parseaddr
 from datetime import datetime, timedelta, timezone
 
+import aiosmtplib
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -179,6 +180,16 @@ class _Mail:
     gemeldet_am: datetime | None
 
 
+def _dauerhaft_abgelehnt(exc: Exception) -> bool:
+    """Lehnt der Mailserver den Empfänger mit 5xx ab, ändert eine Woche Warten
+    nichts daran (RFC 5321, 4.2.1). 4xx (Postfach voll, Greylisting) ist
+    vorübergehend und wird wiederholt; ebenso alles, was nicht am Empfänger
+    liegt — Anmeldung, Verbindung, Absender —, denn das behebt der Betreiber.
+    """
+    fehler = exc.recipients if isinstance(exc, aiosmtplib.SMTPRecipientsRefused) else [exc]
+    return bool(fehler) and all(500 <= f.code < 600 for f in fehler)
+
+
 async def _zustellen(db: AsyncSession, mail: _Mail) -> str:
     """Die Mail verschicken. Ergebnis: gesendet, unzustellbar, gesperrt oder fehler."""
     # Über das Modul, damit Tests den Versand stellen können.
@@ -194,6 +205,13 @@ async def _zustellen(db: AsyncSession, mail: _Mail) -> str:
     except email_svc.AdresseGesperrt:
         await db.rollback()
         return GESPERRT
+    except (aiosmtplib.SMTPRecipientsRefused, aiosmtplib.SMTPRecipientRefused) as exc:
+        await db.rollback()
+        if _dauerhaft_abgelehnt(exc):
+            logger.info("Melder zu Meldung %s abgelehnt (%s) — nicht wiederholt", mail.bericht_id, exc)
+            return UNZUSTELLBAR
+        logger.info("Benachrichtigung zu Meldung %s nicht verschickt (%s) — später erneut", mail.bericht_id, exc)
+        return _FEHLER
     except Exception as exc:
         # Auch ein Datenbankfehler beim Lesen der Einstellungen landet hier —
         # danach ist die Transaktion unbrauchbar, deshalb zurückrollen.

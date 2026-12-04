@@ -424,11 +424,15 @@ def test_meldedatum_in_deutscher_ortszeit():
 BOESE = '<img src=x onerror="alert(1)">'
 
 
-async def _rendern(monkeypatch, **werte):
+async def _rendern(monkeypatch, vorlage: tuple[str, str] | None = None, **werte):
     async def kein_branding(db):
         return {}
 
+    async def vorlage_holen(db, subject_key, html_key, default_subject, default_html):
+        return vorlage or (default_subject, default_html)
+
     monkeypatch.setattr(email_svc, "_get_branding_settings", kein_branding)
+    monkeypatch.setattr(email_svc, "get_template", vorlage_holen)
     argumente = dict(
         recipient_name=None, titel="Titel", kennung="abc", status="erledigt",
         antwort=None, gemeldet_am=None,
@@ -490,3 +494,69 @@ async def test_nach_dem_aufgeben_startet_eine_aenderung_neu(hosting, portal, ver
     daten = await _patch(portal, antwort="Jetzt aber")
     assert daten["benachrichtigung"] == "vorgemerkt"
     assert await _versenden(6) == 1
+
+
+# ── Vorlage: im Editor des Superadmins anpassbar (M-7) ──────────────────────
+
+
+async def test_hinterlegte_vorlage_wird_benutzt(monkeypatch):
+    betreff, html_body = await _rendern(
+        monkeypatch,
+        vorlage=("[{app_name}] {titel}", "<p>{gruss}</p><h1>{titel}</h1>{status_block}{antwort_block}<i>{kennung}</i>"),
+        recipient_name="Max", titel="Karte <grau>", kennung="k-1", antwort="Behoben",
+    )
+    assert betreff == "[ConvoyPlan] Karte <grau>"  # Betreff ist Text, kein HTML
+    assert "<h1>Karte &lt;grau&gt;</h1>" in html_body
+    assert "Hallo Max," in html_body
+    assert "ist erledigt." in html_body
+    assert "Behoben" in html_body and "<i>k-1</i>" in html_body
+
+
+async def test_vorlage_betreff_bleibt_einzeilig(monkeypatch):
+    betreff, _ = await _rendern(monkeypatch, vorlage=("{titel}", "x"), titel="a\r\nBcc: b@example.org")
+    assert "\n" not in betreff and "\r" not in betreff
+
+
+async def test_wert_mit_platzhalter_wird_nicht_erneut_ersetzt(monkeypatch):
+    """Der Titel kommt vom Melder; ein „{kennung}" darin bleibt Text."""
+    _, html_body = await _rendern(monkeypatch, titel="{kennung}", kennung="geheim-nicht")
+    assert "{kennung}" in html_body
+
+
+# ── Dauerhaft abgelehnter Empfänger: nicht sieben Tage wiederholen (M-1) ─────
+
+
+def _abgelehnt(code: int) -> Exception:
+    import aiosmtplib
+
+    return aiosmtplib.SMTPRecipientsRefused(
+        [aiosmtplib.SMTPRecipientRefused(code, "mailbox unavailable", "melder@feuerwehr-beispiel.de")]
+    )
+
+
+async def test_empfaenger_dauerhaft_abgelehnt_ist_unzustellbar(hosting, portal, versand):
+    versand[1].append(_abgelehnt(550))
+    await _patch(portal, status="erledigt")
+    assert await _versenden(6) == 0
+    assert mb.zustand(await _zeile(portal[2])) == "unzustellbar"
+    versand[1].clear()
+    assert await _versenden(60) == 0  # nicht wiederholt
+
+
+async def test_empfaenger_voruebergehend_abgelehnt_wird_wiederholt(hosting, portal, versand):
+    versand[1].append(_abgelehnt(450))
+    await _patch(portal, status="erledigt")
+    assert await _versenden(6) == 0
+    assert mb.zustand(await _zeile(portal[2])) == "vorgemerkt"
+    versand[1].clear()
+    assert await _versenden(60) == 1
+
+
+async def test_anmeldung_am_mailserver_gescheitert_wird_wiederholt(hosting, portal, versand):
+    """Ein Fehler der eigenen Instanz behebt der Admin — die Adresse stimmt."""
+    import aiosmtplib
+
+    versand[1].append(aiosmtplib.SMTPAuthenticationError(535, "authentication failed"))
+    await _patch(portal, status="erledigt")
+    assert await _versenden(6) == 0
+    assert mb.zustand(await _zeile(portal[2])) == "vorgemerkt"

@@ -294,6 +294,8 @@
     const zeigePlaene = $derived(funktionen?.plaene ?? true);
     const zeigeModule = $derived(funktionen?.module ?? true);
     const zeigeKartengebiet = $derived(funktionen?.kartengebiet ?? true);
+    // Den Melder benachrichtigt nur der Hosting-Server (melder_benachrichtigung.py).
+    const zeigeMelderVorlage = $derived((funktionen?.betriebsart ?? 'hosting') === 'hosting');
     async function loadFunktionen() {
         try { funktionen = await funktionenApi.portal(); } catch { funktionen = null; }
     }
@@ -3565,6 +3567,15 @@
                 </div>
             {/if}
         </div>
+
+        <!-- ── Wortlaut der Mail an den Melder — gemailt wird nur auf dem Hosting-Server ── -->
+        {#if zeigeMelderVorlage}
+            <EmailTemplateEditor
+                kind="feedback_status"
+                title="E-Mail-Vorlage: Stand einer Meldung"
+                klappId="meldung-vorlage"
+            />
+        {/if}
     {/if}
 
     {#if activeTab === 'leitstellen'}

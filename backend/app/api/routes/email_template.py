@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
@@ -35,11 +36,16 @@ from app.services.email import (
     DEFAULT_DEMO_FOLLOWUP_SUBJECT,
     DEFAULT_EMAIL_TEMPLATE_HTML,
     DEFAULT_EMAIL_TEMPLATE_SUBJECT,
+    DEFAULT_FEEDBACK_STATUS_HTML,
+    DEFAULT_FEEDBACK_STATUS_SUBJECT,
     DEMO_FOLLOWUP_HTML_KEY,
     DEMO_FOLLOWUP_SUBJECT_KEY,
+    FEEDBACK_STATUS_HTML_KEY,
+    FEEDBACK_STATUS_SUBJECT_KEY,
     PASSWORD_HTML_KEY,
     PASSWORD_SUBJECT_KEY,
     _render_demo_followup_email_async,
+    _render_feedback_status_email_async,
     _render_password_email_async,
     _send_html_email,
     is_smtp_configured,
@@ -93,6 +99,18 @@ async def _preview_demo_followup(db: AsyncSession) -> tuple[str, str]:
     )
 
 
+async def _preview_feedback_status(db: AsyncSession) -> tuple[str, str]:
+    return await _render_feedback_status_email_async(
+        db=db,
+        recipient_name="Max Mustermann",
+        titel="Route endet vor dem Ziel",
+        kennung="3f2a9c1e-musterexemplar",
+        status="erledigt",
+        antwort="Danke für die Meldung — behoben ab der nächsten Fassung.",
+        gemeldet_am=datetime(2026, 11, 2, 9, 30, tzinfo=UTC),
+    )
+
+
 KINDS: dict[str, TemplateKind] = {
     "password": TemplateKind(
         slug="password",
@@ -128,6 +146,24 @@ KINDS: dict[str, TemplateKind] = {
             "logo_block", "color_primary", "contact_url", "unsubscribe_url",
         ),
         preview=_preview_demo_followup,
+    ),
+    "feedback_status": TemplateKind(
+        slug="feedback_status",
+        label="Stand einer Meldung",
+        description=(
+            "Geht auf dem Hosting-Server an den Melder eines Fehlers oder "
+            "Wunsches, wenn sich der Status ändert oder eine Antwort "
+            "eingetragen wird — fünf Minuten nach der letzten Änderung."
+        ),
+        subject_key=FEEDBACK_STATUS_SUBJECT_KEY,
+        html_key=FEEDBACK_STATUS_HTML_KEY,
+        default_subject=DEFAULT_FEEDBACK_STATUS_SUBJECT,
+        default_html=DEFAULT_FEEDBACK_STATUS_HTML,
+        placeholders=(
+            "gruss", "titel", "datum", "status_block", "antwort_block",
+            "kennung", "app_name", "logo_block", "color_primary",
+        ),
+        preview=_preview_feedback_status,
     ),
 }
 
