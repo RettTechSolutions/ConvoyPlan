@@ -18,12 +18,15 @@ from app.database import get_db
 from app.models.kartengebiet import KartengebietUmriss
 from app.models.organization import Organization
 from app.models.user import User
-from app.services import audit, betriebsart, geofabrik
+from app.services import audit, betriebsart, geofabrik, saas_funktionen
 from app.services import kartengebiet as kg
 
 logger = logging.getLogger(__name__)
 
-admin_router = APIRouter(prefix="/admin/kartengebiete", tags=["kartengebiet"])
+# Wie die Module: Hosting-Server oder mehr als eine Organisation (services/saas_funktionen.py).
+admin_router = APIRouter(
+    prefix="/admin/kartengebiete", tags=["kartengebiet"], dependencies=[Depends(saas_funktionen.nur_verwaltung_je_org)]
+)
 org_router = APIRouter(prefix="/org/kartengebiet", tags=["kartengebiet"])
 
 

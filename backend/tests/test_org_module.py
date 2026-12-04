@@ -25,7 +25,7 @@ from app.models.org_mcp_policy import OrganizationMcpPolicy
 from app.models.org_module import OrganizationModule
 from app.models.organization import Organization
 from app.models.user import User
-from app.services import betriebsart, org_mcp_policy, org_module, positionsverlauf
+from app.services import betriebsart, org_mcp_policy, org_module, positionsverlauf, saas_funktionen
 from tests.aktionsseite_fixtures import (  # noqa: F401 — Fixtures, per Import aktiviert
     _token,
     aktion,
@@ -72,6 +72,12 @@ def test_jede_org_route_hat_ihr_modul():
 @pytest.fixture
 def hosting(monkeypatch):
     monkeypatch.setattr(settings, "instance_mode", "hosting")
+
+
+def _anzahl(n: int):
+    async def anzahl(_db) -> int:
+        return n
+    return anzahl
 
 
 @pytest.fixture
@@ -144,7 +150,10 @@ async def test_superadmin_schaltet_frei(aktion, client, chef, hosting):
     assert katalog["standard"] is False and katalog["betriebsart"] == "hosting"
 
 
-async def test_selbst_gehostet_laesst_sich_sperren(aktion, client, chef):
+async def test_selbst_gehostet_mit_mehreren_organisationen_laesst_sich_sperren(aktion, client, chef, monkeypatch):
+    # Mehr als eine Organisation gibt es selbst gehostet nur mit passender Lizenz
+    # (services/saas_funktionen.py); dann regelt der Superadmin auch hier die Module.
+    monkeypatch.setattr(saas_funktionen, "anzahl_organisationen", _anzahl(2))
     r = await client.put(
         f"/api/admin/modules/organizations/{aktion.org_id}",
         json={"branding": False},
@@ -154,7 +163,16 @@ async def test_selbst_gehostet_laesst_sich_sperren(aktion, client, chef):
     assert (await client.get("/api/org/branding", headers=h(aktion.admin))).status_code == 403
 
 
-async def test_nur_der_superadmin_schaltet(aktion, client):
+async def test_selbst_gehostet_mit_einer_organisation_gibt_es_keine_modulverwaltung(aktion, client, chef, monkeypatch):
+    monkeypatch.setattr(saas_funktionen, "anzahl_organisationen", _anzahl(1))
+    assert (await client.get("/api/admin/modules/catalog", headers=h(chef))).status_code == 404
+    r = await client.put(f"/api/admin/modules/organizations/{aktion.org_id}", json={"branding": False}, headers=h(chef))
+    assert r.status_code == 404
+    # Der Standard gilt: alles frei.
+    assert all((await client.get("/api/org/modules", headers=h(aktion.admin))).json().values())
+
+
+async def test_nur_der_superadmin_schaltet(aktion, client, hosting):
     r = await client.put(
         f"/api/admin/modules/organizations/{aktion.org_id}",
         json={"tracker": True},
@@ -163,7 +181,7 @@ async def test_nur_der_superadmin_schaltet(aktion, client):
     assert r.status_code == 403
 
 
-async def test_unbekanntes_modul_wird_abgewiesen(aktion, client, chef):
+async def test_unbekanntes_modul_wird_abgewiesen(aktion, client, chef, hosting):
     r = await client.put(
         f"/api/admin/modules/organizations/{aktion.org_id}",
         json={"warp": True},

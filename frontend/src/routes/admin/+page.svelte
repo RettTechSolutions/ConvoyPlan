@@ -16,7 +16,7 @@
     import TabLeiste from '$lib/components/TabLeiste.svelte';
     import { klappbar } from '$lib/klappbar/klappbar';
     import { getStreamTicket } from '$lib/api/client';
-    import { adminApi, mfaApi, leistellenApi, licenseApi, mcpAdminApi, orgPlanAdminApi, type AdminOrgPlanRow, orgModuleAdminApi, kartengebietAdminApi, type AdminKartengebietZeile, type KartengebietAuswahl, type OrgModul, type OrgModule, type OrgModulKatalog, type OrgPlanCatalogEntry, regionApi, type AdminUser, type AdminUserCreate, type AdminOrg, type Leitstelle, type LeistelleDetail, type LeitstellenAbgleichStatus, type LicenseStatus, type SmtpConfig, type SmtpConfigResponse, type ImapConfig, type ImapConfigResponse, type EmailSperre, type AltbestandEintrag, type ApiKey, type ApiKeyCreated, type DemoSettings, type DemoStats, type DemoSessionInfo, type DemoLeadInfo, type DemoIpLock, type DemoIpAllowlistEntry, type RegionStatus, type RegionPhase, type McpStatus, type McpClient, type McpConnection, type McpOrgPolicy, feedbackAdminApi, type FeedbackReport, type FeedbackStats, type FeedbackStatus, type FeedbackSeverity, type FeedbackKind } from '$lib/api';
+    import { adminApi, mfaApi, leistellenApi, funktionenApi, type Funktionen, licenseApi, mcpAdminApi, orgPlanAdminApi, type AdminOrgPlanRow, orgModuleAdminApi, kartengebietAdminApi, type AdminKartengebietZeile, type KartengebietAuswahl, type OrgModul, type OrgModule, type OrgModulKatalog, type OrgPlanCatalogEntry, regionApi, type AdminUser, type AdminUserCreate, type AdminOrg, type Leitstelle, type LeistelleDetail, type LeitstellenAbgleichStatus, type LicenseStatus, type SmtpConfig, type SmtpConfigResponse, type ImapConfig, type ImapConfigResponse, type EmailSperre, type AltbestandEintrag, type ApiKey, type ApiKeyCreated, type DemoSettings, type DemoStats, type DemoSessionInfo, type DemoLeadInfo, type DemoIpLock, type DemoIpAllowlistEntry, type RegionStatus, type RegionPhase, type McpStatus, type McpClient, type McpConnection, type McpOrgPolicy, feedbackAdminApi, type FeedbackReport, type FeedbackStats, type FeedbackStatus, type FeedbackSeverity, type FeedbackKind } from '$lib/api';
     import { brandingStore, applyBranding, normalizeBranding, BRANDING_DEFAULTS } from '$lib/stores/branding';
     import { brandingApi, type BrandingUpdate } from '$lib/api';
     import SuperadminLogin from '$lib/components/SuperadminLogin.svelte';
@@ -237,8 +237,26 @@
         }
     });
 
+    // ── Betreiberfunktionen nach Betriebsart ──
+    // backend/app/services/saas_funktionen.py: Pakete nur auf dem Hosting-Server,
+    // Module und Kartengebiet je Organisation dort oder ab der zweiten
+    // Organisation. Solange die Antwort fehlt (älteres Backend, Fehler), bleibt
+    // alles sichtbar — lieber eine überzählige Spalte als eine fehlende Funktion.
+    let funktionen = $state<Funktionen | null>(null);
+    const zeigePlaene = $derived(funktionen?.plaene ?? true);
+    const zeigeModule = $derived(funktionen?.module ?? true);
+    const zeigeKartengebiet = $derived(funktionen?.kartengebiet ?? true);
+    async function loadFunktionen() {
+        try { funktionen = await funktionenApi.portal(); } catch { funktionen = null; }
+    }
+    $effect(() => {
+        // Ein gemerkter Reiter, den es hier nicht gibt, fällt auf die Organisationen zurück.
+        if (activeTab === 'plaene' && !zeigePlaene) waehleReiter('organisationen');
+    });
+
     /** Load all portal data — called on mount (if already authed) and after login. */
     async function initPortal() {
+        await loadFunktionen();
         reiterLaden(activeTab);
         await loadUsers();
         await loadLeitstellen();
@@ -549,7 +567,9 @@
             [orgs, users] = await Promise.all([adminApi.listOrgs(), users.length ? Promise.resolve(users) : adminApi.listUsers()]);
         } catch { orgsError = 'Organisationen konnten nicht geladen werden'; }
         finally { orgsLoading = false; }
-        await Promise.all([loadModule(), loadKartengebiete()]);
+        // Die Zahl der Organisationen entscheidet mit — nach dem Anlegen der zweiten neu fragen.
+        await loadFunktionen();
+        await Promise.all([zeigeModule ? loadModule() : null, zeigeKartengebiet ? loadKartengebiete() : null]);
     }
 
     // ── Kartengebiet je Organisation ──
@@ -2386,7 +2406,9 @@
     <TabLeiste aktiv={activeTab}>
         <button class="tab" class:active={activeTab === 'benutzer'} onclick={() => waehleReiter('benutzer')}>Benutzer</button>
         <button class="tab" class:active={activeTab === 'organisationen'} onclick={() => waehleReiter('organisationen')}>Organisationen</button>
-        <button class="tab" class:active={activeTab === 'plaene'} onclick={() => waehleReiter('plaene')}>Pläne</button>
+        {#if zeigePlaene}
+            <button class="tab" class:active={activeTab === 'plaene'} onclick={() => waehleReiter('plaene')}>Pläne</button>
+        {/if}
         <button class="tab" class:active={activeTab === 'api-keys'} onclick={() => waehleReiter('api-keys')}>API-Keys</button>
         <button class="tab" class:active={activeTab === 'mcp'} onclick={() => waehleReiter('mcp')}>MCP</button>
         <button class="tab" class:active={activeTab === 'meldungen'} onclick={() => waehleReiter('meldungen')}>
@@ -2637,7 +2659,7 @@
                 </div>
             </div>
 
-            {#if modulKatalog}
+            {#if modulKatalog && zeigeModule}
                 <p class="hint" style="margin:-.25rem 0 .75rem">
                     <strong>Module</strong> schalten Sie je Organisation frei; ein gesperrtes Modul sieht der
                     Org-Admin als ausgegrauten Reiter, und das Backend lehnt es ab (Tracker schweigen,
@@ -2657,8 +2679,8 @@
                             <th>Code (Slug)</th>
                             <th>Inhaber</th>
                             <th>Mitglieder</th>
-                            <th title="Klick schaltet ein Modul für diese Organisation frei oder sperrt es">Module</th>
-                            <th title="Länder, in denen die Organisation planen darf">Kartengebiet</th>
+                            {#if zeigeModule}<th title="Klick schaltet ein Modul für diese Organisation frei oder sperrt es">Module</th>{/if}
+                            {#if zeigeKartengebiet}<th title="Länder, in denen die Organisation planen darf">Kartengebiet</th>{/if}
                             <th></th>
                         </tr>
                     </thead>
@@ -2666,7 +2688,7 @@
                         {#each sortedOrgs as org, i}
                             {#if org.is_demo && (i === 0 || !sortedOrgs[i - 1].is_demo)}
                                 <tr class="group-divider-row">
-                                    <td colspan="7">▶ Demo-Sitzungen ({demoOrgCount}) — temporär, werden automatisch gelöscht</td>
+                                    <td colspan={5 + Number(zeigeModule) + Number(zeigeKartengebiet)}>▶ Demo-Sitzungen ({demoOrgCount}) — temporär, werden automatisch gelöscht</td>
                                 </tr>
                             {/if}
                             <tr class:demo-row={org.is_demo} use:kontextmenue={() => orgEintraege(org)}>
@@ -2674,7 +2696,7 @@
                                 <td><code>{org.slug}</code></td>
                                 <td class="hint email-cell">{org.owner_email ?? '–'}</td>
                                 <td>{org.member_count}</td>
-                                <td class="module-cell">
+                                {#if zeigeModule}<td class="module-cell">
                                     {#if org.is_demo}
                                         <span class="hint" title="Demo-Organisationen haben immer alle Module">alle</span>
                                     {:else if modulKatalog && orgModule[org.id]}
@@ -2689,8 +2711,8 @@
                                             >{orgModule[org.id][m.modul] ? '✓' : '🔒'} {m.label}</button>
                                         {/each}
                                     {/if}
-                                </td>
-                                <td class="module-cell" data-testid="kartengebiet-{org.slug}">
+                                </td>{/if}
+                                {#if zeigeKartengebiet}<td class="module-cell" data-testid="kartengebiet-{org.slug}">
                                     {#if org.is_demo}
                                         <span class="hint" title="Demo-Organisationen planen in der ganzen Region">ganze Region</span>
                                     {:else}
@@ -2703,7 +2725,7 @@
                                             <span class="hint" title="Keine Entscheidung — es gilt der Standard dieser Instanz">(Standard)</span>
                                         {/if}
                                     {/if}
-                                </td>
+                                </td>{/if}
                                 <td class="actions-cell">
                                     <div>
                                         <button class="btn-small" onclick={() => openEditOrgModal(org)} title="Inhaber ändern">✎</button>
@@ -2714,7 +2736,7 @@
                             </tr>
                         {/each}
                         {#if orgs.length === 0}
-                            <tr><td colspan="7" class="hint" style="text-align:center">Keine Organisationen vorhanden.</td></tr>
+                            <tr><td colspan={5 + Number(zeigeModule) + Number(zeigeKartengebiet)} class="hint" style="text-align:center">Keine Organisationen vorhanden.</td></tr>
                         {/if}
                     </tbody>
                 </table>

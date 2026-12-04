@@ -2362,6 +2362,26 @@ export const orgModuleAdminApi = {
         api.put<AdminOrgModulZeile>(`/api/admin/modules/organizations/${orgId}`, werte),
 };
 
+/**
+ * Welche Betreiberfunktionen diese Instanz zeigt (backend/app/services/saas_funktionen.py):
+ * Pakete nur auf dem Hosting-Server, Module und Kartengebiet je Organisation dort
+ * oder ab der zweiten Organisation.
+ */
+export interface OrgFunktionen {
+    plaene: boolean;
+    module: boolean;
+    kartengebiet: boolean;
+}
+
+export interface Funktionen extends OrgFunktionen {
+    betriebsart: 'selfhost' | 'hosting' | string;
+}
+
+export const funktionenApi = {
+    portal: () => api.get<Funktionen>('/api/admin/funktionen'),
+    org: () => api.get<OrgFunktionen>('/api/org/funktionen'),
+};
+
 export const orgModuleApi = {
     get: () => api.get<OrgModule>('/api/org/modules'),
 };

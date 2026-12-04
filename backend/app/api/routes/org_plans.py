@@ -21,9 +21,10 @@ from app.database import get_db
 from app.models.org_plan import OrganizationPlan
 from app.models.organization import Organization
 from app.models.user import User
-from app.services import audit, org_plan
+from app.services import audit, org_plan, saas_funktionen
 
-admin_router = APIRouter(prefix="/admin/plans", tags=["plans"])
+# Pakete sind Geschäft des Hosting-Betreibers: selbst gehostet 404 (services/saas_funktionen.py).
+admin_router = APIRouter(prefix="/admin/plans", tags=["plans"], dependencies=[Depends(saas_funktionen.nur_plaene)])
 org_router = APIRouter(prefix="/org/plan", tags=["plans"])
 
 
