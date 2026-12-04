@@ -63,10 +63,34 @@ git commit -m "chore: release v2026.1.1"
 
 ### 3. Tag and push
 
+Merge the release prep through the queue first, then tag **the SHA of the
+merged commit from a fresh fetch** — never a bare `git tag`, which tags
+whatever happens to be checked out locally:
+
 ```bash
-git tag v2026.1.1
-git push origin main --tags
+git fetch origin main --tags
+git log -3 --oneline origin/main        # the release-prep commit is on top
+git tag -a v2026.1.1 <sha> -m "ConvoyPlan 2026.1.1"
+git push origin v2026.1.1
 ```
+
+Push only the one tag. `git push --tags` also pushes every stale local tag;
+on 2026-12-04 a local `v2026.12.2` pointing at a commit from October went out
+that way and became `:latest`.
+
+`release.yml` refuses a tag before building anything (step *Tag-Commit
+prüfen*, tested by `.github/workflows/tests/test_release_tag_commit.sh`) if
+its commit
+
+- is on neither `main` nor an `lts/<YEAR>.<MASTER>` branch,
+- does not contain the highest release below its version, or
+- sits behind a release prep: the branch's `frontend/package.json` already
+  names this version (or a higher one), the commit does not.
+
+A broken tag that already went out is the "previous release" for the next
+version and fails the second rule for it. Skip over it (as 2026.12.3 skipped
+the broken 2026.12.2 — the next version's previous release is then a good one)
+or delete the tag before tagging again.
 
 > **Note:** Releases are strictly tag-driven. Merging to `main` does **not**
 > build `:latest` or deploy anything — only pushing a `v*.*.*` tag (or a manual

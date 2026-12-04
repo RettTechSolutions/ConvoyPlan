@@ -50,6 +50,78 @@ jobs:
         with:
           fetch-depth: 0   # need full history + tags for `git describe`
 
+      # Am 2026-12-04 lag v2026.12.2 auf einem Commit vom 20.10. — getaggt in
+      # einer veralteten Arbeitskopie ohne SHA. Der Lauf baute daraus :latest,
+      # jede Stable-Installation zog den Oktober-Stand, und nur der
+      # Fail-closed-Start des Backends (Datenbank neuer als der Code) mit dem
+      # Rollback des Updaters hielt die Instanzen am Laufen. Drei Regeln, jede
+      # fuer sich haette es abgefangen; ein Verstoss bricht vor dem Bau ab:
+      #   1. Der Commit liegt auf main oder einer LTS-Linie (lts/<JAHR>.<MASTER>).
+      #   2. Das hoechste Release unter dieser Version ist sein Vorfahr — ein
+      #      Release enthaelt alles, was das vorige ausgeliefert hat.
+      #   3. Er liegt nicht hinter einem vorbereiteten Release: Nennt die Linie
+      #      in frontend/package.json schon diese Version (oder eine hoehere),
+      #      muss der Commit sie auch nennen.
+      # Ein workflow_dispatch ohne Tag baut den ausgecheckten Branch und wird
+      # nicht geprueft. Geprueft von .github/workflows/tests/test_release_tag_commit.sh.
+      - name: Tag-Commit prüfen
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+          basis="${version%%-*}"
+          commit="$(git rev-parse "${GITHUB_REF}^{commit}")"
+          fehler=0
+          fehlt() { echo "::error::${tag} (${commit:0:7}): $*"; fehler=1; }
+          # a liegt numerisch unter b (YYYY.MASTER.FIX, 2026.10 > 2026.9)
+          unter() {
+            [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" \
+              | sort -t. -k1,1n -k2,2n -k3,3n | head -n1)" = "$1" ]
+          }
+          pkg_version() {
+            git show "$1:frontend/package.json" 2>/dev/null \
+              | sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1
+          }
+
+          # 1. Auf welcher Linie liegt der Commit?
+          linie=""
+          if git merge-base --is-ancestor "$commit" refs/remotes/origin/main 2>/dev/null; then
+            linie="refs/remotes/origin/main"
+          else
+            for ref in $(git for-each-ref --format='%(refname)' 'refs/remotes/origin/lts/*'); do
+              if git merge-base --is-ancestor "$commit" "$ref"; then linie="$ref"; break; fi
+            done
+          fi
+          if [ -z "$linie" ]; then
+            fehlt "Commit liegt weder auf main noch auf einer LTS-Linie."
+          fi
+
+          # 2. Enthaelt er das vorige Release?
+          vorig=""
+          for v in $(git tag -l 'v*' | grep -v -- '-' | sed 's/^v//'); do
+            if unter "$v" "$basis" && { [ -z "$vorig" ] || unter "$vorig" "$v"; }; then vorig="$v"; fi
+          done
+          if [ -n "$vorig" ] && ! git merge-base --is-ancestor "v${vorig}^{commit}" "$commit"; then
+            fehlt "enthält v${vorig} nicht — der Commit liegt vor dem vorigen Release ($(git log -1 --format='%h %cs' "$commit") gegen $(git log -1 --format='%h %cs' "v${vorig}^{commit}"))."
+          fi
+
+          # 3. Liegt er hinter einem vorbereiteten Release?
+          if [ -n "$linie" ]; then
+            am_commit="$(pkg_version "$commit")"
+            auf_linie="$(pkg_version "$linie")"
+            if [ -n "$auf_linie" ] && ! unter "$auf_linie" "$basis" \
+               && [ -n "$am_commit" ] && unter "$am_commit" "$basis"; then
+              fehlt "frontend/package.json nennt ${am_commit}, ${linie#refs/remotes/origin/} schon ${auf_linie} — der Commit liegt vor der Release-Vorbereitung."
+            fi
+          fi
+
+          if [ "$fehler" -ne 0 ]; then
+            echo "Tag auf den richtigen Commit setzen, immer mit SHA aus einem frischen Fetch (RELEASING.md)."
+            exit 1
+          fi
+          echo "${tag} auf ${commit:0:7} (${linie#refs/remotes/origin/}), vorige Version ${vorig:-keine}: ok"
+
       - name: Determine app version
         id: appver
         run: |

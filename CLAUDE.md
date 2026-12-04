@@ -1936,7 +1936,8 @@ Was in `.github/workflows/ci.yml` blockierend läuft, ist die verbindliche Liste
   `Shell – Updater und Entrypoint`. Derselbe Job fährt auch die Suiten
   unter `.github/`, die **Shell in einer YAML-Datei** prüfen: die Entscheidung
   in `.github/actions/build-or-reuse/`, den Nachweisschritt des Region-Jobs
-  und die Versionsnummer des automatischen Releases (`.github/workflows/tests/`). Beide **schneiden ihr Original aus der
+  die Versionsnummer des automatischen Releases und den Tag-Commit eines Releases
+  (`.github/workflows/tests/`). Beide **schneiden ihr Original aus der
   YAML-Datei heraus**, statt es nachzubauen — ein Nachbau prüft die Kopie. Wer
   dort einen weiteren Test anlegt, braucht nichts zu verdrahten: der Job
   sammelt `test_*.sh` aus allen fünf Verzeichnissen ein (dazu `scripts/tests/`, Installer und Caddy-Entrypoint).
