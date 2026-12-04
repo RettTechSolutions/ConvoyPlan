@@ -405,7 +405,7 @@ async def test_superadmin_schaltet_frei(org, client, chef, hosting, umrisse, gra
     assert [land["pfad"] for land in zeile["laender"]] == ["europe/germany"]
 
 
-async def test_nicht_jedes_land_und_nicht_keins(org, client, chef, umrisse):
+async def test_nicht_jedes_land_und_nicht_keins(org, client, chef, umrisse, hosting):
     aktion = org
     url = f"/api/admin/kartengebiete/organizations/{aktion.org_id}"
     r = await client.put(url, json={"laender": ["europe/atlantis"]}, headers=h(chef))
@@ -414,7 +414,7 @@ async def test_nicht_jedes_land_und_nicht_keins(org, client, chef, umrisse):
     assert r.status_code == 422
 
 
-async def test_nur_der_superadmin(org, client):
+async def test_nur_der_superadmin(org, client, hosting):
     aktion = org
     url = f"/api/admin/kartengebiete/organizations/{aktion.org_id}"
     r = await client.put(url, json={"laender": None}, headers=h(aktion.admin))
@@ -471,7 +471,7 @@ async def test_fehlender_umriss_wird_nachgeladen_und_abgelegt(org, client, hosti
     kg.vergessen()
 
 
-async def test_auswahl_aus_dem_index(client, chef, monkeypatch):
+async def test_auswahl_aus_dem_index(client, chef, monkeypatch, hosting):
     features = [
         _feature("europe", None, None, box(-10, 35, 30, 70), "europe"),
         _feature("germany", "europe", ["DE"], DEUTSCHLAND, "europe/germany"),

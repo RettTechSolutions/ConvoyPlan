@@ -77,9 +77,13 @@ async def test_lese_link_zaehlt_nicht(verband, frische_fahrer_links):
     assert await _zaehlt(frische_fahrer_links) == 0
 
 
-async def test_fahrer_link_einer_gesperrten_organisation_zaehlt_nicht(verband, frische_fahrer_links):
+async def test_fahrer_link_einer_gesperrten_organisation_zaehlt_nicht(verband, frische_fahrer_links, monkeypatch):
     # Plan abgelaufen, Kulanz vorbei: die Organisation ist nur noch lesbar
     # (org_plan.ist_gesperrt) — ein offener Fahrer-Link hält dann kein Update auf.
+    # Pläne gibt es nur auf dem Hosting-Server (services/saas_funktionen.py).
+    from app.services import saas_funktionen
+
+    monkeypatch.setattr(saas_funktionen, "plaene", lambda art=None: True)
     marker = uuid.uuid4().hex[:8]
     async with AsyncSessionLocal() as db:
         org = Organization(name=f"Gesperrt {marker}", slug=f"g{marker[:7]}", owner_id=verband.user_id)

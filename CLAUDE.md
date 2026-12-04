@@ -1672,6 +1672,28 @@ Tests: `tests/test_lizenz_organisationsgrenze.py`, `tests/test_org_plan_grenzen.
 `frontend/e2e/org-plan-hinweis.spec.ts` (wer den Hinweis sieht). Anwenderdoku:
 `wiki/Lizenz-und-Demo-Modus.md`.
 
+### Betreiberfunktionen nach Betriebsart: was eine eigene Instanz nicht zeigt
+
+`services/saas_funktionen.py` ist die eine Stelle (Plan Phase 5,
+`docs/superpowers/plans/2026-12-02-saas-und-onprem-trennen.md`):
+
+- **Pläne nur bei `hosting`.** `org_plans.admin_router` hängt an `nur_plaene` (sonst 404), und
+  `org_plan.fuer_org` gibt selbst gehostet `None` — ein Plan aus einer eingespielten Sicherung
+  sperrt dort niemanden, die API, die ihn ändern könnte, gibt es dort nicht.
+- **Module und Kartengebiet je Organisation** bei `hosting` **oder ab der zweiten
+  Organisation** (Demo zählt nicht; `nur_verwaltung_je_org` an beiden Admin-Routern). Mehr als
+  eine gibt es selbst gehostet nur mit Lizenz (`max_orgs`) — das ist die Kopplung an die Lizenz,
+  ohne zweite Funktionssperre im Code. Die Regeln (`org_module`, `kartengebiet`) bleiben
+  unverändert; bei einer Organisation gilt ihr Standard.
+- **Das Frontend fragt** (`GET /api/admin/funktionen`, `GET /api/org/funktionen`) statt Betriebsart
+  oder Organisationszahl zu kennen; ohne Antwort zeigt es alles. Reiter „Pläne", Spalten
+  „Module"/„Kartengebiet" im Portal, Reiter „Kartengebiet" im Org-Admin.
+- **Der Demo-Modus bleibt** auch selbst gehostet (standardmäßig aus, als Schulungs-Sandbox nützlich).
+
+Wer eine weitere Betreiberfunktion baut, entscheidet sie dort. Tests: `tests/test_saas_funktionen.py`,
+`frontend/e2e/saas-funktionen.spec.ts`. Anwenderdoku: `wiki/Lizenz-und-Demo-Modus.md`,
+„Was eine selbst betriebene Instanz nicht zeigt".
+
 ### Lizenzserver: Meldung, Instanzschlüssel, Lizenz v3
 
 Gegenstelle ist das private Repo **ConvoyPlan-Lizenzserver** (`docs/PROTOKOLL.md` dort,
