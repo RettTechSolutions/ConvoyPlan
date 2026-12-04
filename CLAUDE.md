@@ -1951,7 +1951,7 @@ Was in `.github/workflows/ci.yml` blockierend läuft, ist die verbindliche Liste
   GraphHopper-Entrypoint; sie tragen den Regionswechsel und laufen im Job
   `Shell – Updater und Entrypoint`. Derselbe Job fährt auch die Suiten
   unter `.github/`, die **Shell in einer YAML-Datei** prüfen: die Entscheidung
-  in `.github/actions/build-or-reuse/`, den Nachweisschritt des Region-Jobs
+  in `.github/actions/build-or-reuse/`, den Nachweisschritt des Region-Jobs,
   die Versionsnummer des automatischen Releases und den Tag-Commit eines Releases
   (`.github/workflows/tests/`). Beide **schneiden ihr Original aus der
   YAML-Datei heraus**, statt es nachzubauen — ein Nachbau prüft die Kopie. Wer
