@@ -540,13 +540,13 @@ Ausführung in `services/leitstellen_abgleich_lauf.py`, Migration `0080`. Plan:
   Signatur und `expires`, **gebunden** (ein Schlüssel ohne `instance_id` gälte überall, die Kennung im
   Kopf gibt der Client selbst an), `contract_until` + 14 Tage, nicht gesperrt. Ablehnung ist 403 bzw.
   429 mit `detail.grund`/`detail.meldung`; die Instanz zeigt die Meldung und löscht nichts, ohne eigene
-  gültige Lizenz fragt sie gar nicht erst. Jede Anfrage steht in `datenbezug_abrufe` (Migration `0082`,
+  gültige Lizenz fragt sie gar nicht erst. Jede Anfrage steht in `datenbezug_abrufe` (Migration `0083`,
   nur SHA-256 des Schlüssels, 180 Tage), je Schlüssel und Datensatz `GRENZE_JE_STUNDE`, gezählt in der
   Datenbank (hält über mehrere Backends). Sperren (Lizenz oder Instanz) und Übersicht im Superadmin-Portal
   unter Leitstellen (`/api/admin/datenbezug`, nur `hosting`, `DatenbezugUebersicht.svelte`). Ein weiterer
   Datensatz geht durch dieselbe `datenbezug.zulassen`.
 - **Veröffentlichte, signierte Stände** (`services/datenstand.py`, Ablage `datenstand_ablage.py`,
-  Tabelle `datenstaende`, Migration `0083`): Hinaus geht nur, was der Superadmin unter Leitstellen →
+  Tabelle `datenstaende`, Migration `0084`): Hinaus geht nur, was der Superadmin unter Leitstellen →
   *Datenstand* veröffentlicht hat — über `GET /api/daten/leitstellen/stand` **und** über den alten
   Katalog (bis zum ersten Veröffentlichen live). Signiert wird **je Auslieferung** über Datensatz,
   Version, SHA-256 der entpackten Bytes und die Instanzkennung des Empfängers; die Instanz prüft mit
@@ -594,7 +594,7 @@ Tests: `tests/test_leitstellen_abgleich.py` (Regeln), `tests/test_leitstellen_ab
 ### Rastplätze für Großfahrzeuge: der zweite gepflegte Datensatz
 
 Erster Datensatz nach den Leitstellen, über dasselbe Register (`datensaetze.RASTPLAETZE`, Name
-`rastplaetze`). Tabelle `rastplaetze` (Migration `0084`, `lat`/`lon` als Zahlen, kein PostGIS),
+`rastplaetze`). Tabelle `rastplaetze` (Migration `0085`, `lat`/`lon` als Zahlen, kein PostGIS),
 Vertrag `schemas/rastplatz.py` (`RastplatzEintrag` ist zugleich der Inhalt des Stands — Felder nur
 hinzufügen, die Instanz liest mit `extra="ignore"`). Drei Regeln:
 
@@ -615,7 +615,7 @@ hinzufügen, die Instanz liest mit `extra="ignore"`). Drei Regeln:
   „Halte neu verteilen" ersetzt ihn nie.
 
 **Import aus OpenStreetMap** (`services/rastplatz_osm.py` rein, `rastplatz_osm_lauf.py` führt aus,
-Migration `0085`, Karte *Aus OpenStreetMap übernehmen*): je Land, erst Vorschau, dann Übernehmen —
+Migration `0086`, Karte *Aus OpenStreetMap übernehmen*): je Land, erst Vorschau, dann Übernehmen —
 der Server rechnet den Plan dabei neu, der Client schickt nur das Land; beide über den
 Zwischenspeicher von `overpass` (6 h). Nahe Objekte (< `NAH_M`) werden **ein** Eintrag (Rastanlage
 vor Lkw-Parkplatz vor Parkplatz an der Autobahn). `osm_hash` ist der Inhalt, den der Import zuletzt

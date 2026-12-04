@@ -3,16 +3,16 @@
 Auf dem Hosting-Server gepflegt, auf selbst gehosteten Instanzen ein Spiegel des
 signierten Stands. Keine Bestandsdaten.
 
-Revision ID: 0084
-Revises: 0083
+Revision ID: 0085
+Revises: 0084
 Create Date: 2026-12-02
 """
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0084"
-down_revision = "0083"
+revision = "0085"
+down_revision = "0084"
 branch_labels = None
 depends_on = None
 

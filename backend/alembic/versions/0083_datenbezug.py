@@ -5,16 +5,16 @@ laufendem Vertrag hinaus (services/datenbezug.py). Jede Anfrage steht im
 Protokoll, auch die abgelehnten; Sperren pflegt der Superadmin. Beides wird nur
 auf dem Hosting-Server gefüllt. Keine Bestandsdaten.
 
-Revision ID: 0082
-Revises: 0081
+Revision ID: 0083
+Revises: 0082
 Create Date: 2026-12-02
 """
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0082"
-down_revision = "0081"
+revision = "0083"
+down_revision = "0082"
 branch_labels = None
 depends_on = None
 

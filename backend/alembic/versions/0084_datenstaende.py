@@ -5,16 +5,16 @@ Live-Datenbank des Hosting-Servers, sondern als veröffentlichten Stand mit
 Version und Änderungsliste (services/datenstand.py). Nur auf dem Hosting-Server
 gefüllt; keine Bestandsdaten — bis zum ersten Veröffentlichen gilt der alte Weg.
 
-Revision ID: 0083
-Revises: 0082
+Revision ID: 0084
+Revises: 0083
 Create Date: 2026-12-02
 """
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0083"
-down_revision = "0082"
+revision = "0084"
+down_revision = "0083"
 branch_labels = None
 depends_on = None
 

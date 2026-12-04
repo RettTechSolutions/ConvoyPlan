@@ -5,15 +5,15 @@ ODbL). `osm_ref`, `osm_land` und `osm_hash` bleiben auf dem Hosting-Server: der
 Hash ist der Inhalt, den der letzte Import geschrieben hat — weicht der Eintrag
 davon ab, hat ihn jemand von Hand geändert, und ein neuer Import lässt ihn stehen.
 
-Revision ID: 0085
-Revises: 0084
+Revision ID: 0086
+Revises: 0085
 Create Date: 2026-12-02
 """
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0085"
-down_revision = "0084"
+revision = "0086"
+down_revision = "0085"
 branch_labels = None
 depends_on = None
 
