@@ -136,7 +136,27 @@
         }
     }
 
+    /** Antwort an den Melder getippt, aber nicht gespeichert — das Backend trimmt, also hier auch. */
+    const antwortUngespeichert = $derived(
+        !!feedbackDetail &&
+            feedbackDetail.benachrichtigung !== 'aus' &&
+            feedbackAntwort.trim() !== (feedbackDetail.antwort ?? '')
+    );
+
+    /** Vor dem Wechsel oder Schließen: eine ungespeicherte Antwort nicht stillschweigend verwerfen. */
+    function antwortVerwerfen(): boolean {
+        return !antwortUngespeichert || confirm('Die Antwort an den Melder ist noch nicht gespeichert. Verwerfen?');
+    }
+
+    $effect(() => {
+        if (!antwortUngespeichert) return;
+        const warnen = (e: BeforeUnloadEvent) => e.preventDefault();
+        window.addEventListener('beforeunload', warnen);
+        return () => window.removeEventListener('beforeunload', warnen);
+    });
+
     function openFeedback(item: FeedbackReport) {
+        if (!antwortVerwerfen()) return;
         feedbackDetail = item;
         feedbackNote = item.admin_note ?? '';
         feedbackAntwort = item.antwort ?? '';
@@ -274,6 +294,8 @@
     const zeigePlaene = $derived(funktionen?.plaene ?? true);
     const zeigeModule = $derived(funktionen?.module ?? true);
     const zeigeKartengebiet = $derived(funktionen?.kartengebiet ?? true);
+    // Den Melder benachrichtigt nur der Hosting-Server (melder_benachrichtigung.py).
+    const zeigeMelderVorlage = $derived((funktionen?.betriebsart ?? 'hosting') === 'hosting');
     async function loadFunktionen() {
         try { funktionen = await funktionenApi.portal(); } catch { funktionen = null; }
     }
@@ -3426,7 +3448,7 @@
                         {:else}
                             <div class="d-kopf">
                                 <h3>{feedbackDetail.kind === 'bug' ? '🐞' : '💡'} {feedbackDetail.title}</h3>
-                                <button class="btn-small" onclick={() => (feedbackDetail = null)} title="Schließen">✕</button>
+                                <button class="btn-small" onclick={() => { if (antwortVerwerfen()) feedbackDetail = null; }} title="Schließen">✕</button>
                             </div>
 
                             <div class="d-steuerung">
@@ -3515,6 +3537,9 @@
                                     <span>Antwort an den Melder <em>— wird per E-Mail verschickt</em></span>
                                     <textarea bind:value={feedbackAntwort} rows="3" maxlength="8000" placeholder="z. B. „Behoben in der nächsten Fassung.“"></textarea>
                                 </label>
+                                {#if antwortUngespeichert}
+                                    <p class="d-ungespeichert" data-ungespeichert>Noch nicht gespeichert — erst „Antwort speichern" verschickt sie.</p>
+                                {/if}
                                 <p class="d-benachrichtigung" data-benachrichtigung={feedbackDetail.benachrichtigung}>
                                     ✉ {benachrichtigungText(feedbackDetail)}
                                 </p>
@@ -3542,6 +3567,15 @@
                 </div>
             {/if}
         </div>
+
+        <!-- ── Wortlaut der Mail an den Melder — gemailt wird nur auf dem Hosting-Server ── -->
+        {#if zeigeMelderVorlage}
+            <EmailTemplateEditor
+                kind="feedback_status"
+                title="E-Mail-Vorlage: Stand einer Meldung"
+                klappId="meldung-vorlage"
+            />
+        {/if}
     {/if}
 
     {#if activeTab === 'leitstellen'}
@@ -5712,7 +5746,9 @@
     .d-antwort { margin-bottom: .1rem; }
     .d-antwort span { color: var(--text-1); }
     .d-benachrichtigung { margin: .3rem 0 0; font-size: var(--text-xs); color: var(--text-muted); }
-    .d-antwort + .d-benachrichtigung + .d-aktionen { margin-bottom: 1rem; }
+    .d-ungespeichert { margin: .3rem 0 0; font-size: var(--text-xs); color: var(--color-primary); font-weight: 600; }
+    .d-antwort + .d-benachrichtigung + .d-aktionen,
+    .d-antwort + .d-ungespeichert + .d-benachrichtigung + .d-aktionen { margin-bottom: 1rem; }
     .badge-ok { background: rgba(107,127,77,.2); color: #a8c070; border: 1px solid rgba(107,127,77,.4); }
     .badge-update { background: rgba(210,120,30,.2); color: #e8a050; border: 1px solid rgba(210,120,30,.4); }
     .badge-warn { background: rgba(180,60,40,.15); color: var(--color-primary); border: 1px solid rgba(180,60,40,.3); }

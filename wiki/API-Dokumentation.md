@@ -330,7 +330,7 @@ Nur für Benutzer mit Superadmin-Rolle zugänglich.
 
 ### E-Mail-Vorlagen
 
-Betreff und HTML der verschickten Mails sind vom Superadmin anpassbar und liegen in `system_settings`. `{kind}` ist derzeit `password` (Zugangsdaten) oder `demo_followup` (Nachfrage nach der Demo).
+Betreff und HTML der verschickten Mails sind vom Superadmin anpassbar und liegen in `system_settings`. `{kind}` ist derzeit `password` (Zugangsdaten), `demo_followup` (Nachfrage nach der Demo) oder `feedback_status` (Stand einer Meldung, an den Melder).
 
 | Methode | Endpunkt | Beschreibung |
 |---|---|---|

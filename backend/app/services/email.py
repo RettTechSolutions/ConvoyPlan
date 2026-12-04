@@ -312,6 +312,8 @@ PASSWORD_SUBJECT_KEY = "email.template.subject"
 PASSWORD_HTML_KEY = "email.template.html"
 DEMO_FOLLOWUP_SUBJECT_KEY = "email.template.demo_followup.subject"
 DEMO_FOLLOWUP_HTML_KEY = "email.template.demo_followup.html"
+FEEDBACK_STATUS_SUBJECT_KEY = "email.template.feedback_status.subject"
+FEEDBACK_STATUS_HTML_KEY = "email.template.feedback_status.html"
 
 
 async def get_template(
@@ -725,8 +727,10 @@ async def send_demo_followup_email(
 
 # ── Stand einer Meldung an den Melder (services/melder_benachrichtigung.py) ──
 #
-# Fest im Code, nicht im Vorlagen-Editor: Die Mail trägt nur Titel, Status und
-# die Antwort des Betreibers. Kein Link — ein Melder einer anderen Instanz
+# Im Vorlagen-Editor anpassbar (`feedback_status`). Die Bausteine sind fertiges,
+# escaptes HTML (`gruss`, `titel`, `status_block`, `antwort_block`); was davon
+# vom Melder kommt, kann deshalb nichts in die Mail schreiben, gleich wie die
+# Vorlage aussieht. Im Standard: kein Link — ein Melder einer anderen Instanz
 # könnte hier nichts öffnen —, und der Hinweis, dass niemand Antworten liest.
 
 FEEDBACK_STATUS_TEXT = {
@@ -736,6 +740,29 @@ FEEDBACK_STATUS_TEXT = {
     "abgelehnt": "wird nicht umgesetzt.",
     "duplikat": "ist bereits bekannt und wird mit einer anderen Meldung zusammen bearbeitet.",
 }
+
+DEFAULT_FEEDBACK_STATUS_SUBJECT = "Ihre Meldung: {titel}"
+
+DEFAULT_FEEDBACK_STATUS_HTML = """<!DOCTYPE html>
+<html lang="de">
+<head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/></head>
+<body style="margin:0;padding:0;background:#f4f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background:#f4f5f7;padding:40px 16px;">
+    <tr><td align="center">
+      <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width:520px;">
+        <tr><td style="background:{color_primary};border-radius:10px 10px 0 0;padding:28px 40px;text-align:center;">{logo_block}</td></tr>
+        <tr><td style="background:#ffffff;border-radius:0 0 10px 10px;padding:36px 40px;">
+          <p style="margin:0 0 16px;font-size:15px;color:#444;line-height:1.6;">{gruss}<br/>es gibt Neues zu Ihrer Meldung{datum}:</p>
+          <p style="margin:0 0 16px;font-size:17px;font-weight:700;color:#1a1a2e;">{titel}</p>
+          {status_block}
+          {antwort_block}
+          <p style="margin:0;font-size:13px;color:#888;line-height:1.5;">Kennung der Meldung: {kennung}. Diese Nachricht wurde automatisch verschickt; Antworten auf diese Mail werden nicht gelesen.</p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>"""
 
 
 _ORTSZEIT = ZoneInfo("Europe/Berlin")
@@ -750,6 +777,12 @@ def _meldedatum(zeitpunkt: datetime) -> str:
     return f"{zeitpunkt.astimezone(_ORTSZEIT):%d.%m.%Y}"
 
 
+def _einzeilig(text: str) -> str:
+    """Für den Betreff: ein Umbruch darin ließe den Versand am Header scheitern
+    (HeaderParseError) — und sieben Tage lang wiederholen."""
+    return " ".join(text.split())
+
+
 async def _render_feedback_status_email_async(
     db: AsyncSession,
     recipient_name: str | None,
@@ -762,52 +795,54 @@ async def _render_feedback_status_email_async(
     """Betreff und HTML der Mail über den Stand einer Meldung."""
     branding = await _get_branding_settings(db)
     app_name = branding.get("branding.app_name", "ConvoyPlan")
-    color_primary = html.escape(branding.get("branding.color_primary", "#E23D28"))
-    logo_block = _build_logo_block(
-        branding.get("branding.logo_main", ""), app_name, _app_settings.app_base_url.rstrip("/")
+    subject_tpl, html_tpl = await get_template(
+        db, FEEDBACK_STATUS_SUBJECT_KEY, FEEDBACK_STATUS_HTML_KEY,
+        DEFAULT_FEEDBACK_STATUS_SUBJECT, DEFAULT_FEEDBACK_STATUS_HTML,
     )
 
-    gruss = f"Hallo {html.escape(recipient_name)}," if recipient_name else "Hallo,"
-    datum = f" vom {_meldedatum(gemeldet_am)}" if gemeldet_am else ""
-    absatz = 'style="margin:0 0 16px;font-size:15px;color:#444;line-height:1.6;"'
-    teile = [f"<p {absatz}>{gruss}<br/>es gibt Neues zu Ihrer Meldung{datum}:</p>"]
-    teile.append(
-        '<p style="margin:0 0 16px;font-size:17px;font-weight:700;color:#1a1a2e;">'
-        f"{html.escape(titel)}</p>"
-    )
+    status_block = ""
     if status in FEEDBACK_STATUS_TEXT:
-        teile.append(f"<p {absatz}>Ihre Meldung {FEEDBACK_STATUS_TEXT[status]}</p>")
+        status_block = (
+            '<p style="margin:0 0 16px;font-size:15px;color:#444;line-height:1.6;">'
+            f"Ihre Meldung {FEEDBACK_STATUS_TEXT[status]}</p>"
+        )
+    antwort_block = ""
     if antwort:
         text = html.escape(antwort).replace("\n", "<br/>")
-        teile.append(
+        antwort_block = (
             '<table role="presentation" cellpadding="0" cellspacing="0" width="100%" '
             'style="background:#f8f9fa;border:1px solid #e0e0e8;border-radius:8px;margin-bottom:20px;">'
             '<tr><td style="padding:16px 20px;font-size:15px;color:#1a1a2e;line-height:1.5;">'
             f'<p style="margin:0 0 8px;font-size:13px;color:#666;">Antwort</p>{text}</td></tr></table>'
         )
-    teile.append(
-        '<p style="margin:0;font-size:13px;color:#888;line-height:1.5;">'
-        f"Kennung der Meldung: {html.escape(kennung)}. Diese Nachricht wurde automatisch "
-        "verschickt; Antworten auf diese Mail werden nicht gelesen.</p>"
-    )
-
-    html_body = f"""<!DOCTYPE html>
-<html lang="de">
-<head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/></head>
-<body style="margin:0;padding:0;background:#f4f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-  <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background:#f4f5f7;padding:40px 16px;">
-    <tr><td align="center">
-      <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width:520px;">
-        <tr><td style="background:{color_primary};border-radius:10px 10px 0 0;padding:28px 40px;text-align:center;">{logo_block}</td></tr>
-        <tr><td style="background:#ffffff;border-radius:0 0 10px 10px;padding:36px 40px;">{"".join(teile)}</td></tr>
-      </table>
-    </td></tr>
-  </table>
-</body>
-</html>"""
-    # Der Titel kommt vom Melder: ein Umbruch darin ließe den Versand am
-    # Header scheitern (HeaderParseError), also auf eine Zeile ziehen.
-    return f"Ihre Meldung: {' '.join(titel.split())}", html_body
+    datum = f" vom {_meldedatum(gemeldet_am)}" if gemeldet_am else ""
+    html_values = {
+        "app_name": html.escape(app_name),
+        "logo_block": _build_logo_block(
+            branding.get("branding.logo_main", ""), app_name,
+            _app_settings.app_base_url.rstrip("/"),
+        ),
+        "color_primary": html.escape(branding.get("branding.color_primary", "#E23D28")),
+        "gruss": f"Hallo {html.escape(recipient_name)}," if recipient_name else "Hallo,",
+        "datum": datum,
+        "titel": html.escape(titel),
+        "status_block": status_block,
+        "antwort_block": antwort_block,
+        "kennung": html.escape(kennung),
+    }
+    # Der Betreff ist Text, kein HTML: dort nichts escapen, aber alles auf eine Zeile.
+    subject_values = {
+        **html_values,
+        "app_name": _einzeilig(app_name),
+        "gruss": "",
+        "titel": _einzeilig(titel),
+        "status_block": "",
+        "antwort_block": "",
+        "kennung": _einzeilig(kennung),
+        "logo_block": "",
+    }
+    subject = _einzeilig(_safe_format(subject_tpl, subject_values))
+    return subject, _safe_format(html_tpl, html_values)
 
 
 async def send_feedback_status_email(

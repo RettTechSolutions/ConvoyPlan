@@ -111,7 +111,9 @@ steht weiterhin daneben (*„Gemeldet als …"*).
 **Antwort an den Melder** (nur auf dem Hosting-Server) — geht per E-Mail an
 den Melder, zusammen mit dem Status. Darunter steht, was mit der Mail ist:
 vorgemerkt (mit Uhrzeit), zuletzt gesendet, abbestellt, keine Adresse oder nicht
-zustellbar.
+zustellbar. Verschickt wird erst nach *Antwort speichern*; bis dahin steht
+„Noch nicht gespeichert" am Feld, und wer zu einer anderen Meldung wechselt, die
+Meldung schließt oder die Seite verlässt, wird vorher gefragt.
 
 **Interne Notiz** — für Einordnung, Ticketnummer, Rückfrage. Der Melder sieht
 sie nicht, auch nicht in der Mail.
@@ -173,9 +175,17 @@ Statuswechsel und jede Löschung steht im Audit-Log
   verlängert das nicht) — das Portal nennt das als Störung des
   Mailservers, nicht als falsche Adresse, und die nächste Änderung an der
   Meldung versucht es erneut. Adressen auf der Sperrliste
-  (Rückläufer) und sicher unzustellbare Adressen werden nicht wiederholt. Eine
+  (Rückläufer), sicher unzustellbare Adressen und Empfänger, die der
+  Mailserver dauerhaft ablehnt (5xx, etwa „Postfach unbekannt"), werden nicht
+  wiederholt; ein volles Postfach oder Greylisting (4xx) schon. Eine
   weitergeleitete Meldung einer älteren Instanz, die das Kästchen noch nicht
   kennt, gilt als *benachrichtigen*.
+- **Wortlaut der Mail.** Unten im Reiter *Meldungen* steht der Abschnitt
+  **E-Mail-Vorlage: Stand einer Meldung** (nur auf dem Hosting-Server) — Betreff
+  und HTML, mit Vorschau, Testmail und *Auf Standard zurücksetzen*, wie bei den
+  übrigen Vorlagen. Was vom Melder stammt (Name, Titel) und die Antwort setzt
+  ConvoyPlan als fertigen Text ein; HTML darin wird nie ausgeführt, gleich wie
+  die Vorlage aussieht.
 - **Ohne gültige Lizenz** bleibt das *Melden* erreichbar; das *Sichten* ist
   gewöhnliche Adminarbeit und bleibt lizenzpflichtig.
 
