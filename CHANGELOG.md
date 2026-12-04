@@ -21,7 +21,7 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
-## [2026.12.1] – 2026-12-04
+## [2026.12.2] – 2026-12-04
 
 ### Added
 
@@ -29,7 +29,11 @@ ursprünglichen SemVer-Nummern.
 
 ### Fixed
 
-- **Abgebrochene Melder-Benachrichtigung nicht mehr als „unzustellbar“ angezeigt.** Gab der Versand nach sieben Tagen SMTP-Fehlern auf, nannte das Portal die Adresse des Melders unzustellbar, obwohl der Mailserver gestört war. Jetzt mit eigenem Text und dem Hinweis, dass die nächste Änderung erneut vormerkt.
+- **Mail an den Melder: Datum in Ortszeit, Betreff auf einer Zeile.** Eine Meldung zwischen Mitternacht und 1 bzw. 2 Uhr trug in der Mail das Datum des Vortags. Ein Zeilenumbruch im Titel ließ den Versand scheitern, der danach sieben Tage wiederholt und aufgegeben wurde; der Titel wird im Betreff jetzt auf eine Zeile gezogen.
+
+## [2026.12.1] – 2026-12-04
+
+Wurde vor dem Merge der vorbereiteten Änderungen getaggt und enthält gegenüber 2026.12.0 nichts, was Anwender bemerken. Der Schlüssel für signierte Datenstände kam erst mit 2026.12.2.
 
 ## [2026.12.0] – 2026-12-04
 
@@ -55,6 +59,7 @@ Enthält auch alles, was mit den automatischen Fix-Releases 2026.11.6 bis 2026.1
 
 ### Fixed
 
+- **Abgebrochene Melder-Benachrichtigung nicht mehr als „unzustellbar“ angezeigt.** Gab der Versand nach sieben Tagen SMTP-Fehlern auf, nannte das Portal die Adresse des Melders unzustellbar, obwohl der Mailserver gestört war. Jetzt mit eigenem Text und dem Hinweis, dass die nächste Änderung erneut vormerkt.
 - **SMTP-Passwort blieb beim Speichern nicht erhalten.** Das Formular verspricht „leer lassen = nicht ändern“, das Backend überschrieb das gespeicherte Passwort aber mit dem leeren Feld.
 - **Adressprüfung auch beim Anlegen von Konten.** Superadmin („Anlegen“, „Anlegen & Einladen“) und Org-Admin („Einladen“) legen kein Konto mehr an Beispiel-, Wegwerf- oder Domains ohne Mailserver an; bei vermuteten Tippfehlern steht „Meintest du …?“ am Feld, mit „Nein, trotzdem anlegen/einladen“.
 - **Verständlichere Absage beim Demo-Start.** Statt „Bitte später nochmal versuchen“ für jeden Fehler: eine unvollständige Adresse (`max@gmx`) steht als Hinweis am Feld, Server- und Verbindungsfehler werden als solche benannt, und „Erneut versuchen“ führt zurück ins Formular.
@@ -1151,7 +1156,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.1...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.2...HEAD
+[2026.12.2]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.1...v2026.12.2
 [2026.12.1]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.0...v2026.12.1
 [2026.12.0]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.11.5...v2026.12.0
 [2026.11.5]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.11.4...v2026.11.5
