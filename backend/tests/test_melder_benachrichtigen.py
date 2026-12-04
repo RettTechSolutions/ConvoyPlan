@@ -455,3 +455,38 @@ async def test_betreff_ohne_zeilenumbruch(monkeypatch):
     msg = MIMEMultipart("alternative")
     msg["Subject"] = betreff
     msg.as_string()  # wirft nicht
+
+
+# ── Frist: läuft ab der ersten offenen Vormerkung ───────────────────────────
+
+
+async def _vormerkung_zurueckdatieren(bid, tage: int) -> None:
+    async with AsyncSessionLocal() as db:
+        zeile = (await db.execute(select(FeedbackReport).where(FeedbackReport.id == bid))).scalar_one()
+        zeile.benachrichtigung_vorgemerkt_at -= timedelta(days=tage)
+        await db.commit()
+
+
+async def test_speichern_waehrend_stoerung_verlaengert_die_frist_nicht(hosting, portal, versand):
+    """Sechs Tage Mailserver-Störung, dann eine Notiz: aufgegeben wird trotzdem nach
+    sieben Tagen ab der ersten Vormerkung, nicht sieben Tage ab der Notiz."""
+    versand[1].append(ValueError("SMTP nicht konfiguriert"))
+    await _patch(portal, status="erledigt")
+    assert await _versenden(6) == 0
+    await _vormerkung_zurueckdatieren(portal[2], 6)
+
+    await _patch(portal, admin_note="intern, ändert nichts an der Mail")
+    assert await _versenden(2 * 24 * 60) == 0
+    assert mb.zustand(await _zeile(portal[2])) == "aufgegeben"
+
+
+async def test_nach_dem_aufgeben_startet_eine_aenderung_neu(hosting, portal, versand):
+    versand[1].append(ValueError("SMTP nicht konfiguriert"))
+    await _patch(portal, status="erledigt")
+    await _versenden(8 * 24 * 60)
+    assert mb.zustand(await _zeile(portal[2])) == "aufgegeben"
+
+    versand[1].clear()
+    daten = await _patch(portal, antwort="Jetzt aber")
+    assert daten["benachrichtigung"] == "vorgemerkt"
+    assert await _versenden(6) == 1

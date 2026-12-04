@@ -1583,7 +1583,8 @@ auf gesichtet" nach einer Antwort keine. Versand über `email.send_feedback_stat
 beanspruchen (`ANSPRUCH`, `SKIP LOCKED`) und festschreiben, dann senden, dann das Ergebnis je
 Mail festschreiben — sonst blockiert ein hängender Mailserver das Portal, und ein Neustart
 mitten im Stapel schickt doppelt. Gesperrt/unzustellbar wird nicht wiederholt, SMTP-Fehler bis
-`FRIST` ab `benachrichtigung_vorgemerkt_at`. Die Wahl des
+`FRIST` ab `benachrichtigung_vorgemerkt_at` — der **ersten** offenen Vormerkung; ein
+weiteres Speichern während einer Störung verlängert sie nicht, erst nach dem Aufgeben beginnt sie neu. Die Wahl des
 Melders (`benachrichtigen`) kommt aus dem Dialog und reist in der Weiterleitung mit; fehlt sie
 (alte Instanz), gilt `True`. Das Kästchen zeigt der Dialog nur, wenn
 `GET /api/feedback/empfaenger` `benachrichtigt` meldet und die Sitzung keine Demo ist. Die Mail hat keinen Link. Tests:
