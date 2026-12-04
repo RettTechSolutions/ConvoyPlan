@@ -111,7 +111,9 @@ steht weiterhin daneben (*„Gemeldet als …"*).
 **Antwort an den Melder** (nur auf dem Hosting-Server) — geht per E-Mail an
 den Melder, zusammen mit dem Status. Darunter steht, was mit der Mail ist:
 vorgemerkt (mit Uhrzeit), zuletzt gesendet, abbestellt, keine Adresse oder nicht
-zustellbar.
+zustellbar. Verschickt wird erst nach *Antwort speichern*; bis dahin steht
+„Noch nicht gespeichert" am Feld, und wer zu einer anderen Meldung wechselt, die
+Meldung schließt oder die Seite verlässt, wird vorher gefragt.
 
 **Interne Notiz** — für Einordnung, Ticketnummer, Rückfrage. Der Melder sieht
 sie nicht, auch nicht in der Mail.
