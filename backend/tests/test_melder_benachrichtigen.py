@@ -416,3 +416,42 @@ def test_meldedatum_in_deutscher_ortszeit():
     assert _meldedatum(datetime(2026, 12, 3, 23, 30, tzinfo=timezone.utc)) == "04.12.2026"
     assert _meldedatum(datetime(2026, 7, 3, 22, 30, tzinfo=timezone.utc)) == "04.07.2026"
     assert _meldedatum(datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)) == "04.12.2026"
+
+
+# ── Escaping: Titel, Name, Kennung und Antwort kommen vom Melder ────────────
+# Über /api/feedback/eingang sogar von einer fremden Instanz, ohne Anmeldung.
+
+BOESE = '<img src=x onerror="alert(1)">'
+
+
+async def _rendern(monkeypatch, **werte):
+    async def kein_branding(db):
+        return {}
+
+    monkeypatch.setattr(email_svc, "_get_branding_settings", kein_branding)
+    argumente = dict(
+        recipient_name=None, titel="Titel", kennung="abc", status="erledigt",
+        antwort=None, gemeldet_am=None,
+    )
+    argumente.update(werte)
+    return await email_svc._render_feedback_status_email_async(None, **argumente)
+
+
+@pytest.mark.parametrize("feld", ["recipient_name", "titel", "kennung", "antwort"])
+async def test_jedes_feld_des_melders_wird_escaped(monkeypatch, feld):
+    _, html_body = await _rendern(monkeypatch, **{feld: BOESE})
+    assert "<img" not in html_body
+    assert "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;" in html_body
+
+
+async def test_betreff_ohne_zeilenumbruch(monkeypatch):
+    """Ein Umbruch im Titel ließe den Versand an HeaderParseError scheitern —
+    sieben Tage Wiederholung, dann aufgegeben. Injizieren lässt sich nichts."""
+    from email.mime.multipart import MIMEMultipart
+
+    betreff, _ = await _rendern(monkeypatch, titel="Route\r\nBcc: opfer@example.org\n  weg")
+    assert "\n" not in betreff and "\r" not in betreff
+    assert betreff == "Ihre Meldung: Route Bcc: opfer@example.org weg"
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = betreff
+    msg.as_string()  # wirft nicht

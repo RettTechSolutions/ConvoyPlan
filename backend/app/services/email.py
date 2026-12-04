@@ -805,7 +805,9 @@ async def _render_feedback_status_email_async(
   </table>
 </body>
 </html>"""
-    return f"Ihre Meldung: {titel}", html_body
+    # Der Titel kommt vom Melder: ein Umbruch darin ließe den Versand am
+    # Header scheitern (HeaderParseError), also auf eine Zeile ziehen.
+    return f"Ihre Meldung: {' '.join(titel.split())}", html_body
 
 
 async def send_feedback_status_email(
