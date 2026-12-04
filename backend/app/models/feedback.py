@@ -20,7 +20,7 @@ sagt, wie schlimm es sich *im Einsatz* angefühlt hat.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -134,6 +134,21 @@ class FeedbackReport(Base):
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     handled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    # ── Benachrichtigung des Melders (services/melder_benachrichtigung.py) ────
+    # Die Wahl des Melders im Dialog; reist mit der Weiterleitung mit.
+    benachrichtigen: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # Die Antwort an den Melder — anders als `admin_note` geht sie hinaus.
+    antwort: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Vorgemerkt: ab wann die Mail hinaus darf. Leer = nichts vorgemerkt.
+    benachrichtigung_faellig_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    benachrichtigt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Der zuletzt gemailte Stand (`relevanter_stand`) — gleich heißt: nichts Neues.
+    benachrichtigt_stand: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    # "unzustellbar", "gesperrt", "aufgegeben" — oder leer.
+    benachrichtigung_fehler: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True
