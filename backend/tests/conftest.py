@@ -141,6 +141,20 @@ def keine_weiterleitung_an_den_hersteller():
 
 
 @pytest.fixture(autouse=True)
+def hosting_erlaubt():
+    """Hosting braucht eine Lizenz mit dem Modul ``hosting`` (``betriebsart.py``).
+    Tests, die ``instance_mode`` auf ``hosting`` setzen, prüfen den Hosting-Server,
+    nicht die Lizenz — für sie gilt die Erlaubnis. ``test_hosting_nur_mit_lizenz.py``
+    setzt sie selbst."""
+    from app.services import betriebsart
+
+    vorher = betriebsart._erlaubnis
+    betriebsart.setzen(betriebsart.Erlaubnis(True, "Testvorgabe"))
+    yield
+    betriebsart._erlaubnis = vorher
+
+
+@pytest.fixture(autouse=True)
 def keine_meldung_an_den_lizenzserver():
     """Nicht an lizenz.convoyplan.de melden. Tests der Meldung setzen die
     Adresse selbst und stellen den Server."""

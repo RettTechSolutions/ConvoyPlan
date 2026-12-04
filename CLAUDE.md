@@ -1458,7 +1458,8 @@ aus), `tests/test_mcp_toggle.py` (Routentabelle mit und ohne App-Client),
 
 Derselbe Code läuft beim Selbsthoster und auf dem Hosting-Server; `INSTANCE_MODE`
 (`selfhost`, Standard, oder `hosting`) entscheidet über **Standards**, nicht über
-Funktionen (`services/betriebsart.py`, im Frontend über dieselbe Umgebungsvariable).
+Funktionen (`services/betriebsart.py`; das Frontend fragt `hosting` in
+`/api/status/capabilities`, es liest `INSTANCE_MODE` nicht).
 Unbekannte Werte gelten als `selfhost` — die zurückhaltende Seite. Heute hängen daran:
 die Agenten-Auskunft (aus bei `selfhost`, solange `AGENT_DISCOVERY` leer ist) und die
 Meldungen (Weiterleiten bzw. Annehmen, siehe dort) und die Module neuer
@@ -1468,6 +1469,21 @@ Migrationen. **Der Hosting-Server braucht `INSTANCE_MODE=hosting` in seiner `.en
 sonst fehlen dort Agenten-Auskunft und Annahme, und neue Organisationen bekommen
 alle Module. Abgleich der Leitstellen zwischen
 Instanzen: siehe „Leitstellen zwischen Instanzen" oben.
+
+**Hosting nur mit Lizenz** (seit 2026-12): `INSTANCE_MODE=hosting` ist der Wunsch, die
+Erlaubnis kommt aus einer Lizenz v3 mit dem Modul `hosting` (Lizenzserver,
+`ausstellen.MODULE`, nur gebunden ausstellbar), gebunden an `instance_id` **und**
+`instance_pub` — die Regel prüft die Bindung selbst (`erlaubnis_aus_lizenz`), weil
+`_validate_v3` sie nach dem Ablauf und bei leeren Werten überspringt. Ablauf nimmt die
+Erlaubnis nicht (sonst stünden Katalog und Datenstände aller Kundeninstanzen still),
+Widerruf, gesperrter Aussteller und fremde Bindung schon. `aktuell()` bleibt synchron:
+die Erlaubnis liegt im Speicher und wird beim Start (`_lifespan`), nach jeder
+Lizenzänderung (überall, wo `reset_license_cache()` steht — wer eine weitere Stelle baut,
+ruft `betriebsart.aktualisieren(db)` mit) und alle fünf Minuten (`erlaubnis_loop`) gesetzt.
+Ohne Erlaubnis meldet das Portal den Grund (`hosting_hinweis` in `/api/admin/funktionen`).
+Unter AGPL ein Zaun für Ehrliche; den Datenbestand schützt die Signatur der Datenstände.
+Tests erlauben Hosting per Autouse-Fixture (`hosting_erlaubt` in `conftest.py`);
+`tests/test_hosting_nur_mit_lizenz.py` prüft die Regel selbst.
 
 ### Auskunft für Agenten (llms.txt, Well-Known, Markdown)
 

@@ -94,20 +94,29 @@ async def test_auf_dem_hosting_server_gilt_derselbe_plan(org, client, hosting):
 async def test_funktionen_fuer_portal_und_org_admin(org, client, selfhost, monkeypatch):
     _anzahl(monkeypatch, 1)
     r = await client.get("/api/admin/funktionen", headers=_h(org.chef))
-    assert r.json() == {"betriebsart": "selfhost", "plaene": False, "module": False, "kartengebiet": False}
+    assert r.json() == {
+        "betriebsart": "selfhost", "plaene": False, "module": False, "kartengebiet": False,
+        "hosting_hinweis": None, "hosting_erlaubt": False,
+    }
     r = await client.get("/api/org/funktionen", headers=_h(org.admin))
     assert r.json() == {"plaene": False, "module": False, "kartengebiet": False}
     assert (await client.get("/api/admin/kartengebiete/organizations", headers=_h(org.chef))).status_code == 404
 
     _anzahl(monkeypatch, 2)
     r = await client.get("/api/admin/funktionen", headers=_h(org.chef))
-    assert r.json() == {"betriebsart": "selfhost", "plaene": False, "module": True, "kartengebiet": True}
+    assert r.json() == {
+        "betriebsart": "selfhost", "plaene": False, "module": True, "kartengebiet": True,
+        "hosting_hinweis": None, "hosting_erlaubt": False,
+    }
     assert (await client.get("/api/admin/kartengebiete/organizations", headers=_h(org.chef))).status_code == 200
 
 
 async def test_funktionen_auf_dem_hosting_server(org, client, hosting):
     r = await client.get("/api/admin/funktionen", headers=_h(org.chef))
-    assert r.json() == {"betriebsart": "hosting", "plaene": True, "module": True, "kartengebiet": True}
+    assert r.json() == {
+        "betriebsart": "hosting", "plaene": True, "module": True, "kartengebiet": True,
+        "hosting_hinweis": None, "hosting_erlaubt": True,
+    }
 
 
 async def test_funktionen_nur_mit_anmeldung(client):

@@ -14,7 +14,7 @@ from app.services import weather as weather_svc
 from app.services import overpass as overpass_svc
 from app.services import autobahn as autobahn_svc
 from app.services import traffic_flow as traffic_flow_svc
-from app.services import graph_aufbau, region_switch
+from app.services import betriebsart, graph_aufbau, region_switch
 
 router = APIRouter(prefix="/status", tags=["status"])
 
@@ -317,6 +317,9 @@ async def capabilities(db: AsyncSession = Depends(get_db)):
         "mcp_url": "/mcp" if mcp_mount.ist_aktiv() else None,
         "demo_enabled": demo_enabled,
         "docs_enabled": docs_ui.docs_enabled(),
+        # Hosting-Server (Betriebsart mit Lizenzmodul ``hosting``). Das Frontend
+        # schaltet daran die Agenten-Auskunft, wenn AGENT_DISCOVERY leer ist.
+        "hosting": betriebsart.ist_hosting(),
         "rest_api": "/api",
         "public_openapi": "/openapi.json",
         "agent_instructions": "/agents.md",

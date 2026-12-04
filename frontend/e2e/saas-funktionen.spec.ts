@@ -58,6 +58,22 @@ test('Hosting-Server: der Reiter „Pläne" ist da', async ({ page }) => {
 	await expect(page.locator('.tab', { hasText: 'Pläne' })).toHaveCount(1);
 });
 
+// Hosting nur mit Lizenzmodul `hosting` (backend/app/services/betriebsart.py): Ist
+// INSTANCE_MODE=hosting gesetzt, die Lizenz erlaubt es aber nicht, läuft die Instanz
+// still als selbst gehostet — das Portal muss das oben sagen, nicht erst im Reiter.
+test('Hosting gewünscht, aber nicht lizenziert: Hinweis oben mit Grund', async ({ page }) => {
+	await portal(page, { ...EIGEN, hosting_hinweis: 'Die Lizenz enthält das Modul hosting nicht', hosting_erlaubt: false });
+	const hinweis = page.getByTestId('hosting-hinweis');
+	await expect(hinweis).toContainText('INSTANCE_MODE=hosting');
+	await expect(hinweis).toContainText('Die Lizenz enthält das Modul hosting nicht');
+	await expect(page.locator('.tab', { hasText: 'Pläne' })).toHaveCount(0);
+});
+
+test('Hosting erlaubt: kein Hinweis', async ({ page }) => {
+	await portal(page, { betriebsart: 'hosting', plaene: true, module: true, kartengebiet: true, hosting_hinweis: null, hosting_erlaubt: true });
+	await expect(page.getByTestId('hosting-hinweis')).toHaveCount(0);
+});
+
 test('Org-Admin: ohne Kartengebiet je Organisation kein Reiter', async ({ page }) => {
 	await mockApi(page, {
 		...GRUNDLAGE,

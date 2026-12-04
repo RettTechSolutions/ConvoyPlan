@@ -222,6 +222,11 @@ async def _lifespan(_app: FastAPI):
     # Holt eine per Aktivierungscode angefragte Lizenz ab, solange sie aussteht
     # (lizenz_aktivierung_lauf.py) — ohne offene Anfrage kein Netzverkehr.
     abholen_task = asyncio.create_task(abholen_loop())
+    # Hosting nur mit Lizenz (betriebsart.py): vor der ersten Anfrage prüfen,
+    # danach regelmäßig — ein zweites Backend erfährt Lizenzänderungen so auch.
+    from app.services import betriebsart
+
+    erlaubnis_task = asyncio.create_task(betriebsart.erlaubnis_loop(await betriebsart.aktualisieren_sicher()))
     try:
         # Der Streamable-HTTP-Transport des MCP-Servers braucht eine laufende
         # Task-Group. Ohne das scheitert der erste MCP-Request mit einem
@@ -243,9 +248,10 @@ async def _lifespan(_app: FastAPI):
         abgleich_task.cancel()
         meldung_task.cancel()
         abholen_task.cancel()
+        erlaubnis_task.cancel()
         outcome = await asyncio.gather(
             notify_task, alert_task, metrics_task, expiry_task, feedback_task, melder_task, anwesenheit_task,
-            telegram_task, abgleich_task, meldung_task, abholen_task,
+            telegram_task, abgleich_task, meldung_task, abholen_task, erlaubnis_task,
             return_exceptions=True,
         )
         logger.debug("Hintergrund-Tasks beendet: %r", outcome)

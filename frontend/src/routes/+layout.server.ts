@@ -7,11 +7,12 @@
  * und muss entscheiden, wohin „Datenschutz" zeigt: auf die eigene Seite der
  * Instanz oder, wenn es die nicht gibt, auf die des Herstellers.
  *
- * Der Wert kommt aus der Umgebung und hängt weder an Parametern noch an der
+ * Der Wert kommt aus der Umgebung bzw. der Betriebsart des Backends (eine
+ * Minute zwischengespeichert) und hängt weder an Parametern noch an der
  * Anfrage. SvelteKit führt diese Funktion deshalb einmal je Seitenaufruf aus
  * und nicht bei jeder Navigation.
  */
 import { discoveryEnabled } from '$lib/server/agent/dispatch';
 import type { LayoutServerLoad } from './$types';
 
-export const load: LayoutServerLoad = () => ({ agentDiscovery: discoveryEnabled() });
+export const load: LayoutServerLoad = async () => ({ agentDiscovery: await discoveryEnabled() });
