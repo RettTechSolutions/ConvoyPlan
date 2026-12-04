@@ -32,7 +32,7 @@ FROM debian:trixie-slim
 # rot, waehrend osmium mit gleicher Basis gruen war. Meldet Trivy einen Befund,
 # den Debian schon behoben hat: Datum hochsetzen. Die Aenderung bewegt den
 # Tree-Hash, also baut auch das ausgelieferte Image neu.
-ARG DEBIAN_SICHERHEITSSTAND=2026-11-13
+ARG DEBIAN_SICHERHEITSSTAND=2026-12-04
 RUN echo "Debian-Sicherheitsstand ${DEBIAN_SICHERHEITSSTAND}" \
  && apt-get update \
  && apt-get upgrade -y \
