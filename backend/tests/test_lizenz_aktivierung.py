@@ -30,6 +30,7 @@ from app.models.settings import SystemSetting
 from app.models.user import User
 from app.services import instanz_identitaet, lizenz_kette
 from app.services import lizenz_aktivierung as la
+from app.services import lizenz_meldung_lauf as meldung_lauf
 from app.services import lizenz_aktivierung_lauf as lauf
 from app.services.instance import aktuelle_lizenz, get_or_create_instance_id
 from tests.lizenzserver_attrappe import Kette, Server, b64_lesen
@@ -161,6 +162,9 @@ async def test_online_aktivieren_bis_zur_gueltigen_lizenz(server, superadmin):
     assert daten["zustand"] == la.AKTIVIERT
     assert daten["code_ende"] == "PQRS"
     assert await _gueltig()
+    # Der Lizenzserver soll den neuen Stand gleich sehen, nicht erst nach 24 h.
+    assert meldung_lauf.angestossen()
+    meldung_lauf._angestossen = False
 
     anfrage = server.aktivierungen[0]
     async with AsyncSessionLocal() as db:

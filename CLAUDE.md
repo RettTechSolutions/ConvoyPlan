@@ -1768,7 +1768,13 @@ Plan `docs/PLAN.md`, Entscheidungen E1–E9). Wer an einem Format dreht, zieht b
 - **Instanzschlüssel** (`services/instanz_identitaet.py`): Ed25519, privat verschlüsselt über
   `crypto.py` in `system_settings` (`lizenz.instanz_schluessel`). `decrypt_secret` gibt einen
   unlesbaren Wert unverändert zurück — hier heißt das „kein PEM", und es entsteht ein neuer
-  Schlüssel (geänderter `JWT_SECRET`/`MFA_ENCRYPTION_KEY`). Das ist gewollt.
+  Schlüssel (geänderter `JWT_SECRET`/`MFA_ENCRYPTION_KEY`). Das ist gewollt — aber nicht
+  still: `laden` vermerkt es in `lizenz.instanz_schluessel_neu` (`NEU_ERZEUGT`), das Portal zeigt
+  es unter System → Lizenz (`instanzschluessel_neu` im Status, `lizenz_betroffen` bei einer v3
+  mit anderem `instance_pub`) bis „Verstanden" (`DELETE /api/license/instanzschluessel-hinweis`)
+  oder bis eine an den neuen Schlüssel gebundene Lizenz ankommt (`hinweis_erledigen_wenn_gebunden`,
+  beim Aktivieren, Abholen und aus `lizenz_neu`). Bis 2026.12.5 geschah das bei jedem Update.
+  Tests: `tests/test_instanzschluessel_neu.py`, `frontend/e2e/instanzschluessel-neu.spec.ts`.
 - **Meldung** (`lizenz_meldung.py` Regeln, `lizenz_meldung_lauf.py` Ausführung): `seq` wird
   **vor** dem Senden gespeichert (sonst Klon-Verdacht beim Server), jeder Versuch verbraucht
   eine Nummer, auch die Meldedatei. Nur ein Prozess im Cluster meldet
@@ -1792,6 +1798,10 @@ Plan `docs/PLAN.md`, Entscheidungen E1–E9). Wer an einem Format dreht, zieht b
   `LizenzAktivierung.svelte` nur einen *beobachteten* Übergang nach „aktiviert“: Das Neuladen des
   Status hängt die Karte neu ein, und ein Melden beim Laden liefe im Kreis
   (`e2e/lizenz-aktivierung.spec.ts`).
+- **Gleich melden, nicht in 24 h**: Aktivieren, Abholen, Speichern und Entfernen einer Lizenz
+  rufen `lizenz_meldung_lauf.bald_melden()`; `meldung_loop` wartet über `_warten` und meldet
+  `BALD_VERZUG_S` danach, statt erst nach dem Abstand. Sonst zeigte der Lizenzserver bis zum
+  nächsten Tag „selfhost · Demo". Wer einen weiteren Weg baut, der die Lizenz ändert, ruft es mit.
 - **Abschalten**: `LIZENZSERVER_URL=` leer meldet nie; `LIZENZ_MELDUNG=false` nur ohne gültige
   Lizenz (E9). Tests: conftest leert `lizenzserver_url`.
 

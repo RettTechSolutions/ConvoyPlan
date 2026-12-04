@@ -14,6 +14,7 @@ from app.middleware.license_guard import reset_license_cache
 from app.models.user import User
 from app.services import audit, betriebsart
 from app.services import (
+    instanz_identitaet,
     lizenz_ablauf,
     lizenz_aktivierung,
     lizenz_aktivierung_lauf,
@@ -90,7 +91,35 @@ async def _status_antwort(db: AsyncSession, info, instance_id: str, key_source: 
         # Hosting nur mit Lizenzmodul ``hosting`` (betriebsart.py): Wunsch aus
         # INSTANCE_MODE, Erlaubnis und Grund — das Portal nennt beides.
         "hosting": betriebsart.zustand(),
+        # Instanzschlüssel neu erzeugt, weil der alte nicht mehr lesbar war
+        # (instanz_identitaet.NEU_ERZEUGT). None = nichts offen.
+        "instanzschluessel_neu": await _schluessel_hinweis(db, info),
     }
+
+
+async def _schluessel_hinweis(db: AsyncSession, info) -> dict | None:
+    # Erst laden: Ist der Schlüssel gerade unlesbar geworden, entsteht der Hinweis hier.
+    pub = (await instanz_identitaet.laden(db)).pub
+    seit = await instanz_identitaet.neu_erzeugt_seit(db)
+    if not seit:
+        return None
+    return {
+        "seit": seit,
+        # Eine Lizenz v3, die an einen anderen Schlüssel gebunden ist: Sie gilt hier
+        # nicht mehr, und eine Hosting-Erlaubnis daraus auch nicht.
+        "lizenz_betroffen": bool(info.version == 3 and info.instance_pub and info.instance_pub != pub),
+    }
+
+
+@router.delete("/instanzschluessel-hinweis")
+async def instanzschluessel_hinweis_quittieren(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_superadmin),
+):
+    """Den Hinweis auf einen neu erzeugten Instanzschlüssel ausblenden."""
+    await instanz_identitaet.hinweis_quittieren(db)
+    await db.commit()
+    return {"ok": True}
 
 
 def _ablauf_warnen(info, heute) -> bool:
@@ -117,8 +146,11 @@ async def activate_license(
         raise HTTPException(status_code=422, detail=info.error)
 
     await save_license_key(db, data.license_key.strip())
+    await instanz_identitaet.hinweis_erledigen_wenn_gebunden(db, info)
+    await db.commit()
     reset_license_cache()
     await betriebsart.aktualisieren(db)
+    lizenz_meldung_lauf.bald_melden()
     await audit.record(
         db, audit.LICENSE_ACTIVATED, request=request, actor_id=current.id,
         actor_email=current.email, detail={"license_id": info.license_id, "customer": info.customer},
@@ -136,6 +168,7 @@ async def remove_license(
     await save_license_key(db, "")
     reset_license_cache()
     await betriebsart.aktualisieren(db)
+    lizenz_meldung_lauf.bald_melden()
     return {"demo_mode": True}
 
 

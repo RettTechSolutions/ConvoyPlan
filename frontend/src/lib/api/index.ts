@@ -1854,6 +1854,12 @@ export interface LicenseStatus {
         hosting_grund: string;
         hosting_lizenz_abgelaufen: boolean;
     };
+    /**
+     * Der Instanzschlüssel wurde neu erzeugt, weil der alte nicht mehr lesbar war
+     * (MFA_ENCRYPTION_KEY oder JWT_SECRET geändert). `lizenz_betroffen`: die
+     * gespeicherte Lizenz v3 ist an den alten gebunden. null = nichts offen.
+     */
+    instanzschluessel_neu?: { seit: string; lizenz_betroffen: boolean } | null;
 }
 
 /** Ein Hinweis des Lizenzservers an die Superadmins dieser Instanz. */
@@ -2479,6 +2485,8 @@ export const licenseApi = {
     activate: (license_key: string) =>
         api.post<LicenseStatus>('/api/license/activate', { license_key }),
     remove: () => api.delete<{ demo_mode: boolean }>('/api/license/'),
+    instanzschluesselHinweisQuittieren: () =>
+        api.delete<{ ok: boolean }>('/api/license/instanzschluessel-hinweis'),
     meldung: () => api.get<LizenzMeldung>('/api/license/meldung'),
     jetztMelden: () =>
         api.post<LizenzMeldung & { ok: boolean; fehler: string | null }>('/api/license/meldung/jetzt', {}),

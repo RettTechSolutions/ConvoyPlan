@@ -14,10 +14,11 @@ alten gebundene Lizenz v3 gilt dann nicht mehr, und das ist richtig so.
 """
 import logging
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,6 +28,12 @@ from app.services import crypto, lizenz_kette
 logger = logging.getLogger(__name__)
 
 SCHLUESSEL = "lizenz.instanz_schluessel"
+# Wann der Schlüssel zuletzt neu erzeugt wurde, weil der alte nicht mehr lesbar war.
+# Bis 2026.12.5 verlor jedes automatische Update MFA_ENCRYPTION_KEY, der Schlüssel
+# wechselte still, und die gebundene Hosting-Lizenz galt nicht mehr — bemerkt hat es
+# niemand, weil es nur im Log stand. Das Portal zeigt den Hinweis, bis ein Superadmin
+# ihn quittiert oder eine an den neuen Schlüssel gebundene Lizenz gespeichert wird.
+NEU_ERZEUGT = "lizenz.instanz_schluessel_neu"
 
 
 @dataclass(frozen=True)
@@ -76,6 +83,7 @@ async def laden(db: AsyncSession) -> Identitaet:
         )
         neu = Ed25519PrivateKey.generate()
         zeile.value = crypto.encrypt_secret(_pem(neu))
+        await _vermerken(db)
         await db.commit()
         return Identitaet(neu)
 
@@ -93,3 +101,36 @@ async def laden(db: AsyncSession) -> Identitaet:
     if privat is None:  # pragma: no cover — gerade selbst geschrieben
         raise RuntimeError("Instanzschlüssel nach dem Anlegen nicht lesbar")
     return Identitaet(privat)
+
+
+async def _vermerken(db: AsyncSession) -> None:
+    jetzt = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    await db.execute(
+        insert(SystemSetting)
+        .values(key=NEU_ERZEUGT, value=jetzt)
+        .on_conflict_do_update(index_elements=["key"], set_={"value": jetzt})
+    )
+
+
+async def neu_erzeugt_seit(db: AsyncSession) -> str | None:
+    """Zeitpunkt des letzten Neuerzeugens, solange der Hinweis offen ist."""
+    return (
+        await db.execute(select(SystemSetting.value).where(SystemSetting.key == NEU_ERZEUGT))
+    ).scalar_one_or_none() or None
+
+
+async def hinweis_quittieren(db: AsyncSession) -> None:
+    await db.execute(delete(SystemSetting).where(SystemSetting.key == NEU_ERZEUGT))
+
+
+def lizenz_gebunden_an(info, pub: str) -> bool:
+    """Ist ``info`` (aus ``lizenz_pruefen``) eine gültige Lizenz v3 für genau diesen Schlüssel?"""
+    return bool(info.valid and info.version == 3 and info.instance_pub and info.instance_pub == pub)
+
+
+async def hinweis_erledigen_wenn_gebunden(db: AsyncSession, info) -> None:
+    """Nach dem Speichern einer Lizenz: Gilt sie für den jetzigen Schlüssel, ist der
+    Hinweis erledigt — genau das wäre die Abhilfe gewesen. Committet nicht."""
+    if await neu_erzeugt_seit(db) and lizenz_gebunden_an(info, (await laden(db)).pub):
+        await hinweis_quittieren(db)
+
