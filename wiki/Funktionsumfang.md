@@ -10,6 +10,7 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 |---|---|---:|
 | Karte | Interaktive OSM-Karte mit Planungsansicht, konfigurierbarer Kartenregion (Standard DACH-Fokusmaske: Deutschland, Österreich, Schweiz, Liechtenstein) und Hell-/Dunkel-Kartendesign | ✅ |
 | Wegpunkte | Start, Ziel, Wegpunkte, Kontrollpunkte und technische Halte | ✅ |
+| Rastplätze für Großfahrzeuge | Zu jedem empfohlenen Halt bis zu drei Autohöfe, Rastanlagen oder Lkw-Parkplätze auf den 30 km davor, an der Strecke und in Fahrtrichtung; „Hier halten“ legt den Halt an ([Details](Konvoi-Planung#rastplätze-für-großfahrzeuge)) | ✅ |
 | Routenberechnung | GraphHopper-Routing über selbst gehosteten Dienst | ✅ |
 | Zeitplan | Automatische Ankunfts- und Abfahrtszeiten | ✅ |
 | Marschgeschwindigkeiten | Separate innerörtliche und außerörtliche Geschwindigkeit | ✅ |
@@ -37,7 +38,7 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | Branding | Eigenes App-Logo, Farben und Name über Admin-UI konfigurierbar | ✅ |
 | Leitstellen | Leitstellen und Kanalwechselpunkte entlang der Route | ✅ |
 | Org-Leitstellen | Org-eigene Leitstellen und Anpassungen globaler (Rufgruppen, Gebiet) mit Vorschlags-/Freigabe-Workflow, Übersichtskarte und Auswahl fertiger Verwaltungsgrenzen (Kreise/kreisfreie Städte in DE, Bezirke in AT, Kantone in CH/LI) | ✅ |
-| Leitstellen-Katalog | Selbst gehostete Instanzen holen den gepflegten Leitstellenbestand vom Hosting-Server (täglich oder auf Knopfdruck), melden Konflikte statt sie still aufzulösen und reichen eigene Leitstellen als Vorschlag ein; Funkangaben nur mit Lizenz ([Details](Benutzerhandbuch#zentraler-leitstellen-katalog-selbst-gehostete-instanzen)) | ✅ |
+| Leitstellen-Katalog | Selbst gehostete Instanzen holen den gepflegten Leitstellenbestand vom Hosting-Server (täglich oder auf Knopfdruck), melden Konflikte statt sie still aufzulösen und reichen eigene Leitstellen als Vorschlag ein; nur mit gültiger, an die Instanz gebundener Lizenz, jeder Stand signiert und vor der Übernahme geprüft ([Details](Benutzerhandbuch#zentraler-leitstellen-katalog-selbst-gehostete-instanzen)) | ✅ |
 | Kartengebiet je Organisation | Der Superadmin schaltet je Organisation die Länder frei, in denen sie planen darf; Routen, Wegpunkte, Adresssuche und Leitstellenliste bleiben im Gebiet, der Org-Admin sieht es im Reiter *Kartengebiet* ([Details](Lizenz-und-Demo-Modus#kartengebiet-je-organisation)) | ✅ |
 | Aktive Nutzer | Anzeige in der Planung, wer aus der eigenen Organisation gerade online ist (ohne Superadmins, in der Demo ausgeblendet) | ✅ |
 | API-Schlüssel | Org-gebundene API-Keys für programmatischen Zugriff (Admin-Panel) | ✅ |

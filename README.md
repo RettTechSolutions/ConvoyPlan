@@ -40,10 +40,10 @@
 ConvoyPlan ist eine selbst gehostete Web-Anwendung, die Einsatzorganisationen (BOS) bei der strukturierten Planung und Durchführung von Marschverbänden und Konvoifahrten unterstützt. Die Software läuft vollständig on-premise und erfordert keine Cloud-Dienste.
 
 - 🗺️ **Kartenbasierte Marschplanung** mit OpenStreetMap, MapLibre GL und selbst gehostetem GraphHopper-Routing – Standard DACH-Raum (DE, AT, CH, LI), im Admin-Panel auf beliebige Geofabrik-Regionen erweiterbar und mehrere Regionen zu einer Karte kombinierbar.
-- 🚒 **Fahrzeug- und Verbandsverwaltung** mit Wegpunkten, Kontrollpunkten, technischen Halten und automatischer Zeitplanung.
+- 🚒 **Fahrzeug- und Verbandsverwaltung** mit Wegpunkten, Kontrollpunkten, technischen Halten und automatischer Zeitplanung; zu jedem empfohlenen Halt schlägt die Planung passende **Rastplätze für Großfahrzeuge** vor dem fälligen Punkt vor.
 - 📄 **Marschbefehl-PDF nach FwDV 100, Anlage 4** (oder aus eigener Word-Vorlage), **Roadbook (Karte + Navigationsanweisungen) sowie GPX- und JSON-Export** für Weitergabe und Nachbearbeitung.
 - 📡 **Live-Tracking per WebSocket** mit Fahrzeugstatus, Mannschaftsstärke, Betriebsstofflage (inkl. Reichweite für Verbrenner und E-Fahrzeuge), Projektion auf die Route und Wegpunkt-/Kanalwechsel-Meldungen.
-- 📞 **Leitstellen und Kanalwechsel** – global gepflegt, je Organisation anpassbar mit Vorschlag an den Betreiber; selbst gehostete Instanzen gleichen den Bestand mit dem zentralen Katalog ab.
+- 📞 **Leitstellen und Kanalwechsel** – global gepflegt, je Organisation anpassbar mit Vorschlag an den Betreiber; selbst gehostete Instanzen mit gültiger Lizenz gleichen den Bestand mit dem zentralen Katalog ab (signierte, geprüfte Stände).
 - 🌤️ **Wetter- und Verkehrsdaten** über Open-Meteo, Overpass, Autobahn-API, offene Feeds und optional HERE/TomTom.
 - 🏢 **Multi-Tenancy** mit Org-Code-Slug, org-spezifischem Branding, Rollenmodell, vollständiger Datenisolation und freischaltbarem Kartengebiet je Organisation.
 - 🔒 **Sicherheit & Datenschutz** – MFA/TOTP, Passkeys (WebAuthn), Security-Härtung, Audit-Log, DSGVO-Werkzeuge, Backup/Restore.
