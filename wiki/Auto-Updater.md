@@ -53,6 +53,16 @@ Stable-Image zurück. Angefasst werden nur Einträge, die auf ein Image dieses
 Projekts mit Tag zeigen; ein eigener Mirror oder ein Digest (`@sha256:…`) bleibt
 stehen.
 
+Umgekehrt **liest** der Updater die `.env` vor jedem Deploy und gibt sie an Docker
+Compose weiter. Bis Version 2026.12.4 interpolierte er die Compose-Datei nur mit
+seiner eigenen Umgebung, und darin fehlten viele Einstellungen aus der `.env`
+(z. B. `INSTANCE_MODE`, `MFA_ENCRYPTION_KEY`): Jedes automatische Update startete
+das Backend dann mit den Vorgaben neu. Eine Variable, die ihr in der `.env`
+ergänzt, gilt damit auch nach einem automatischen Update — ein zusätzlicher
+Eintrag beim Dienst `updater` in der `docker-compose.yml` ist nicht nötig.
+Kanal-Tags und ein Rollback des Updaters haben weiterhin Vorrang vor den Werten
+aus der Datei.
+
 ### LTS-Kanal
 
 Der LTS-Kanal gehört zum Wartungsvertrag. Wählbar ist er nur, wenn der

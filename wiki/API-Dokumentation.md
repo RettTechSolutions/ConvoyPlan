@@ -326,7 +326,27 @@ Nur für Benutzer mit Superadmin-Rolle zugänglich.
 | `GET/PUT` | `/api/admin/settings/update-mode` | Update-Modus (Automatisch/Benachrichtigen) lesen/setzen |
 | `GET/PUT` | `/api/admin/settings/smtp` | SMTP-Konfiguration lesen/setzen |
 | `GET/PUT` | `/api/admin/settings/traffic-keys` | HERE-/TomTom-API-Keys lesen (ohne Klartext) und setzen |
-| `GET` | `/api/admin/funktionen` | Welche Betreiberfunktionen diese Instanz zeigt: `betriebsart`, `plaene` (nur bei `INSTANCE_MODE=hosting`), `module` und `kartengebiet` (bei `hosting` oder ab der zweiten Organisation) |
+| `GET` | `/api/admin/funktionen` | Welche Betreiberfunktionen diese Instanz zeigt: `betriebsart`, `plaene` (nur bei `INSTANCE_MODE=hosting`), `module` und `kartengebiet` (bei `hosting` oder ab der zweiten Organisation); `hosting_hinweis` nennt den Grund, wenn `INSTANCE_MODE=hosting` gesetzt ist, die Lizenz das Modul *hosting* aber nicht (mehr) erlaubt; `hosting_erlaubt` sagt, ob der Hosting-Betrieb gilt |
+
+### Gepflegte Datensätze und Rastplätze
+
+Datenstände und Datenbezug gibt es nur auf dem Hosting-Server (sonst 404). Rastplätze sind selbst gehostet nur lesbar und kommen dort als signierter Stand vom Hosting-Server.
+
+| Methode | Endpunkt | Beschreibung |
+|---|---|---|
+| `GET` | `/api/admin/datenstaende` | Registrierte Datensätze mit aktueller Version |
+| `GET` | `/api/admin/datenstaende/{datensatz}` | Veröffentlichte Stände, Änderungen gegenüber dem letzten Stand, Signatur eingerichtet? |
+| `POST` | `/api/admin/datenstaende/{datensatz}` | Jetzigen Bestand als neuen Stand veröffentlichen (ohne Änderung keine neue Version) |
+| `GET` | `/api/admin/datenbezug` | Abrufe je Lizenz der letzten 30 Tage, letzte Ablehnungen, Sperren |
+| `POST` | `/api/admin/datenbezug/sperren` | Lizenz (Fingerabdruck) oder Instanz vom Datenbezug ausschließen |
+| `DELETE` | `/api/admin/datenbezug/sperren/{id}` | Sperre aufheben |
+| `GET/POST` | `/api/admin/rastplaetze` | Rastplätze auflisten bzw. anlegen (Schreiben nur auf dem Hosting-Server, sonst 409) |
+| `PUT/DELETE` | `/api/admin/rastplaetze/{id}` | Rastplatz ändern bzw. löschen |
+| `POST` | `/api/admin/rastplaetze/import` | GeoJSON-Punkte importieren; näher als 150 m an einem vorhandenen wird ausgelassen |
+| `GET` | `/api/admin/rastplaetze/osm/laender` | Länder für den Import aus OpenStreetMap |
+| `POST` | `/api/admin/rastplaetze/osm/vorschau` | Was ein OSM-Import für ein Land ändern würde, ohne zu schreiben |
+| `POST` | `/api/admin/rastplaetze/osm/uebernehmen` | OSM-Import für ein Land ausführen (der Server rechnet den Plan selbst neu) |
+| `POST` | `/api/admin/rastplaetze/abgleich` | Selbst gehostet: signierten Stand jetzt holen und übernehmen |
 
 ### E-Mail-Vorlagen
 
@@ -397,7 +417,8 @@ Jede Demo-Nutzung läuft als eigene, befristete Organisation (`is_demo=true`). D
 | Methode | Endpunkt | Beschreibung |
 |---|---|---|
 | `GET` | `/api/license/instance-id` | Instanz-UUID abfragen (für Lizenzbeantragung) |
-| `GET` | `/api/license/status` | Lizenzstatus, `demo_mode` und `key_source` |
+| `GET` | `/api/license/status` | Lizenzstatus, `demo_mode` und `key_source`; `instanzschluessel_neu` meldet einen neu erzeugten Instanzschlüssel (Zeitpunkt, Ursache, `lizenz_betroffen`) |
+| `DELETE` | `/api/license/instanzschluessel-hinweis` | Hinweis auf den neu erzeugten Instanzschlüssel quittieren („Verstanden“); verschwindet sonst von selbst, sobald eine an den neuen Schlüssel gebundene Lizenz ankommt |
 | `POST` | `/api/license/activate` | Lizenzschlüssel validieren, speichern und Cache zurücksetzen |
 | `DELETE` | `/api/license/` | Gespeicherten Lizenzschlüssel entfernen (zurück in den Demo-Modus) |
 | `GET` | `/api/license/mode` | Öffentlich: nur `{demo_mode}` für den Hinweis im Frontend |
@@ -409,7 +430,7 @@ Jede Demo-Nutzung läuft als eigene, befristete Organisation (`is_demo=true`). D
 | `POST` | `/api/license/meldung/jetzt` | Sofort melden statt auf den nächsten Durchgang zu warten |
 | `GET` | `/api/license/meldedatei` | Meldung als signierte Datei — für Instanzen ohne Internet |
 
-Alle Endpunkte außer `mode` erfordern die Superadmin-Rolle. Vom Aktivierungscode werden nur die letzten vier Zeichen gespeichert; eine Lizenz wird nur übernommen, wenn sie für diese Instanz gilt. Siehe **[Lizenz und Demo-Modus](Lizenz-und-Demo-Modus)**.
+Alle Endpunkte außer `mode` erfordern die Superadmin-Rolle. Aktivieren, Abholen, Speichern und Entfernen einer Lizenz stoßen die Meldung an den Lizenzserver gleich an, nicht erst beim nächsten Tagesdurchgang. Vom Aktivierungscode werden nur die letzten vier Zeichen gespeichert; eine Lizenz wird nur übernommen, wenn sie für diese Instanz gilt. Siehe **[Lizenz und Demo-Modus](Lizenz-und-Demo-Modus)**.
 
 > Im Demo-Modus (kein gültiger Lizenzschlüssel) sind alle schreibenden Operationen (POST/PUT/PATCH/DELETE) mit **HTTP 402** gesperrt.
 
@@ -609,6 +630,22 @@ Org-Admin-Rolle erforderlich (außer dem öffentlichen Slug-Endpunkt). Die Overr
 | `GET/POST/PUT/DELETE` | `/api/org/leitstellen/` | Org-eigene Leitstellen verwalten |
 | `POST` | `/api/org/leitstellen/{id}/submit` | Org-Leitstelle als globalen Vorschlag einreichen |
 | `GET` | `/api/org/leitstellen/geojson` | Sichtbare Leitstellengebiete als GeoJSON (Übersichtskarte) |
+
+### Leitstellen-Katalog und Datenstände zwischen Instanzen
+
+Der Hosting-Server (`INSTANCE_MODE=hosting`) liefert den gepflegten Bestand an selbst gehostete Instanzen aus; die Instanz holt ihn mit ihrem Lizenzschlüssel. Ohne gültige, an die anfragende Instanz gebundene Lizenz mit laufendem Wartungsvertrag (plus 14 Tage) antworten Katalog, Stand und Eingang mit **403**, bei überschrittener Stundengrenze mit **429** — jeweils mit `detail.grund` und `detail.meldung`.
+
+| Methode | Endpunkt | Beschreibung |
+|---|---|---|
+| `GET` | `/api/daten/{datensatz}/stand` | Nur Hosting-Server: veröffentlichter Stand eines Datensatzes (`leitstellen`, `rastplaetze`), signiert für die anfragende Instanz; 404, solange nichts veröffentlicht ist |
+| `GET` | `/api/leitstellen/katalog` | Nur Hosting-Server: Leitstellen-Katalog samt Stand der eigenen Einreichungen (älterer Weg, bis zum ersten Veröffentlichen live) |
+| `POST` | `/api/leitstellen/eingang` | Nur Hosting-Server: Leitstelle einer Instanz als Vorschlag annehmen |
+| `GET/POST` | `/api/leitstellen/abgleich` | Nur selbst gehostet, Superadmin: Stand des Abgleichs bzw. „Jetzt abgleichen“ |
+| `POST` | `/api/leitstellen/{id}/zentral-uebernehmen` | Konflikt auflösen: zentralen Stand übernehmen |
+| `POST` | `/api/leitstellen/{id}/zentral-behalten` | Konflikt auflösen: eigenen Stand behalten |
+| `POST` | `/api/leitstellen/{id}/zentral-einreichen` | Globale Leitstelle beim Hersteller einreichen (nur mit Lizenz) |
+
+Hintergrund: [Benutzerhandbuch](Benutzerhandbuch#zentraler-leitstellen-katalog-selbst-gehostete-instanzen).
 
 ---
 
