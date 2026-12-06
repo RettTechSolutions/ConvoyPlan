@@ -141,6 +141,8 @@ Retention-Container → periodischer Daten-Purge
 | [Rollen & Berechtigungen](Rollen) | Rollenmodell und Zugriffsrechte |
 | [Teilen](Teilen) | Tracking-Links ohne Login: Viewer- und Fahrer-Links, Passwortschutz, Widerruf |
 | [Aktionsseite](Aktionsseite) | Konvois öffentlich zeigen: verzögert, vergröbert, über den EventTracker |
+| [Fotos posten (Telegram)](Telegram-Fotos-posten) | Anleitung für die Telegram-Gruppe eines Konvois: was posten, was daraus wird |
+| [Presse: Beiträge freigeben](Telegram-Presse-Freigabe) | Anleitung für die Pressestelle: eintragen, freigeben, Text ändern, `/ab`, zurückziehen |
 | [Tracker](Tracker) | Feste Ortungsgeräte im Fahrzeug: koppeln, einrichten, Update-Kanäle |
 | [FAQ](FAQ) | Häufige Fragen |
 

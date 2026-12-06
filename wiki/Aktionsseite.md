@@ -86,6 +86,11 @@ Die Presse gibt sie dort frei; erst dann erscheinen sie auf der Aktionsseite —
   Haken *Absender auf den Beiträgen nennen* heraus: Dann speichert ConvoyPlan
   keinen Namen mehr, und die schon gespeicherten der Seite werden gelöscht.
 
+> **Zum Weitergeben:** [Fotos aus dem Konvoi posten](Telegram-Fotos-posten) für
+> alle in der Gruppe, [Presse: Beiträge freigeben](Telegram-Presse-Freigabe) für
+> die Pressestelle. Beide Anleitungen schickt der Bot auch selbst in Kurzform:
+> als angeheftete Nachricht nach `/verbinden` und als Antwort auf `/presse CODE`.
+
 ### Einrichten
 
 **Org-Admin → Aktionsseiten** (Rolle *Admin*):

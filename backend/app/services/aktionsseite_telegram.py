@@ -98,13 +98,43 @@ AUDIT_BEITRAG = {
 AUDIT_TEXT = "org.aktionsseite.beitrag_text_geaendert"
 AUDIT_TERMIN = "org.aktionsseite.beitrag_terminiert"
 
+# Die Antwort auf /verbinden ist zugleich die angeheftete Anleitung der Gruppe —
+# geschrieben für die, die posten, nicht für die, die einrichten. Ausführlich:
+# wiki/Telegram-Fotos-posten.md; wer hier etwas ändert, zieht die Seite mit.
 TEXT_VERBUNDEN = (
     "Verbunden mit „{konvoi}“ auf der Aktionsseite „{seite}“.\n\n"
-    "Fotos und Videos (bis 60 Sekunden, mit Ton) hier können nach Freigabe durch die Presse "
-    "öffentlich erscheinen, mindestens {minuten} Minuten verzögert und nie genauer als die Karte. "
-    "Links zu Instagram, YouTube, Facebook oder TikTok auch, als Link — "
-    "als Antwort auf ein Foto gehören sie zu dessen Zeit und Ort. "
-    "Zurückziehen geht über den Knopf am Beitrag, nicht übers Löschen in Telegram."
+    "📌 So postet ihr\n"
+    "• Fotos einfach hier schicken, ein paar Worte in die Bildunterschrift. Mehrere als Album "
+    "= ein Beitrag.\n"
+    "• Videos bis 60 Sekunden, als Video, nicht als Datei. Der Ton geht mit.\n"
+    "• Links zu Instagram, YouTube, Facebook oder TikTok — als Antwort auf ein Foto gehören "
+    "sie zu dessen Zeit und Ort.\n"
+    "• Nicht weiterleiten, direkt schicken.\n\n"
+    "🔒 Was dann passiert\n"
+    "• Öffentlich wird nur, was die Presse freigibt, mindestens {minuten} Minuten verzögert "
+    "und nie genauer als die Karte. Fotos von einer Rast erst nach der Weiterfahrt.\n"
+    "• GPS-Daten im Foto werden entfernt, euer Name steht nicht auf der Seite.\n"
+    "• Schreibt, was passiert, nicht wo ihr gerade steht oder übernachtet.\n"
+    "• Achtet auf Menschen im Bild, Papiere und das, was man im Video hört.\n\n"
+    "↩️ Doch nicht? Der Presse Bescheid geben — Löschen in Telegram nimmt nichts von der Seite.\n"
+    "Wer nicht möchte, dass seine Bilder öffentlich werden, postet hier keine Fotos."
+)
+# Die Kurzanleitung für die Presse, gleich nach dem Eintragen. Ausführlich:
+# wiki/Telegram-Presse-Freigabe.md; wer hier etwas ändert, zieht die Seite mit.
+TEXT_PRESSE_EINGETRAGEN = (
+    "Du gibst jetzt Beiträge für „{seite}“ frei.\n\n"
+    "📍 Wo: Die Beiträge erscheinen in den Telegram-Gruppen der Konvois, nicht hier. "
+    "Du musst dort Mitglied sein. Zu jedem Beitrag schicke ich dort eine Karte mit Knöpfen.\n\n"
+    "✅ Freigeben — erscheint nach der Verzögerung der Seite, nie früher.\n"
+    "✏️ Text ändern — dann auf meine Frage antworten; „-“ heißt ohne Text.\n"
+    "❌ Ablehnen — geht nicht hinaus.\n"
+    "↩️ Zurückziehen — nimmt einen Beitrag sofort wieder von der Seite. Löschen in "
+    "Telegram reicht dafür nicht.\n"
+    "⏰ /ab 18:00 oder /ab 27.12. 18:00 als Antwort auf die Karte — erst ab dann. "
+    "/ab - nimmt den Termin weg. Freigeben musst du trotzdem.\n\n"
+    "Vor dem Freigeben kurz prüfen: Sind alle Erkennbaren einverstanden (Kinder, "
+    "Grenzbeamte, Empfänger)? Verrät der Text, wo der Konvoi gerade steht oder übernachtet? "
+    "Papiere oder Bildschirme im Bild? Videos mit Ton vorher anhören."
 )
 TEXT_CODE_UNBEKANNT = "Der Code ist unbekannt oder abgelaufen. Einen neuen gibt es im Org-Admin."
 TEXT_SCHON_ANDERS = "Diese Gruppe (oder dieses Thema) ist schon mit einem anderen Konvoi verbunden."
@@ -470,11 +500,7 @@ async def _privat(lauf: _Lauf, nachricht: dict) -> None:
         target_type="aktionsseite", target_id=str(code.tracker_id),
         detail={"telegram_user_id": von["id"], "name": eintrag.display_name},
     )
-    await lauf.antworten(
-        nachricht,
-        f"Du gibst jetzt Beiträge für „{seite.title}“ frei. "
-        "Die Knöpfe an den Beiträgen in den Gruppen gelten ab sofort für dich.",
-    )
+    await lauf.antworten(nachricht, TEXT_PRESSE_EINGETRAGEN.format(seite=seite.title))
 
 
 async def _code(lauf: _Lauf, roh: str, art: str) -> PublicTrackerCode | None:

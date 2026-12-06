@@ -8,6 +8,9 @@ Gegen die gestellte Bot-API aus ``test_aktionsseite_telegram.py``. Zusagen:
 - Kommt er in eine fremde Gruppe, erklärt er, wie man ihn verbindet.
 - Neue Mitglieder erfahren, was mit ihren Fotos geschieht — einmal, nicht bei
   jedem Beitritt, und die vorige Begrüßung verschwindet.
+- Die angeheftete Anleitung sagt denen, die posten, was sie tun können und was
+  daraus wird; wer sich als Presse einträgt, bekommt seine Kurzanleitung gleich
+  mit. Ausführlich: ``wiki/Telegram-Fotos-posten.md``, ``wiki/Telegram-Presse-Freigabe.md``.
 """
 import io
 
@@ -24,6 +27,7 @@ from tests.aktionsseite_fixtures import (  # noqa: F401 — Fixtures, per Import
 from tests.test_aktionsseite_telegram import (  # noqa: F401 — Fixtures und Helfer
     GRUPPE,
     _nachricht,
+    _presse,
     _update,
     _verbunden,
     seite,
@@ -167,3 +171,41 @@ async def test_neue_mitglieder_werden_begruesst_einmal_je_minute(aktion, seite, 
 async def test_ohne_verbindung_keine_begruessung(aktion, seite, telegram):
     await _update("message", _nachricht(new_chat_members=[{"id": 11, "is_bot": False, "first_name": "Anna"}]))
     assert telegram.gesendet("sendMessage") == []
+
+
+# ── Anleitungen ────────────────────────────────────────────────────────────
+
+
+async def test_angeheftete_anleitung_erklaert_das_posten(aktion, seite, telegram):
+    await _verbunden(aktion, seite)
+    [anleitung] = [t for t in _texte(telegram) if t.startswith("Verbunden mit")]
+    for zusage in (
+        "Album",                 # mehrere Fotos = ein Beitrag
+        "60 Sekunden",           # Grenze für Videos
+        "Ton geht mit",          # wer filmt, soll das wissen
+        "Nicht weiterleiten",    # nimmt der Bot nicht an
+        "freigibt",              # nichts geht ohne Presse hinaus
+        "Minuten verzögert",
+        "GPS-Daten",
+        "nicht wo ihr",          # der Text darf den Ort nicht verraten
+        "Löschen in Telegram",   # nimmt nichts von der Seite
+        "postet hier keine Fotos",
+    ):
+        assert zusage in anleitung, zusage
+    assert len(anleitung) < 4096  # Grenze von Telegram
+
+
+async def test_presse_bekommt_beim_eintragen_ihre_kurzanleitung(aktion, seite, telegram):
+    await _presse(seite, von=301)
+    antwort = _texte(telegram)[-1]
+    assert antwort.startswith("Du gibst jetzt Beiträge für")
+    for zusage in (
+        "in den Telegram-Gruppen",  # nicht im Privatchat
+        "Mitglied",
+        "Freigeben", "Text ändern", "Ablehnen", "Zurückziehen",
+        "/ab 18:00", "/ab -",
+        "nie früher",
+        "Löschen in Telegram",
+        "Videos mit Ton",
+    ):
+        assert zusage in antwort, zusage

@@ -870,6 +870,11 @@ von dann. Wer eine Karte sendet oder bearbeitet, geht über `_karte_senden`/
 **Befehle im Bot** (`BEFEHLE`, `setMyCommands` je Ort): beim Eintragen und beim Start jeder
 Abholschleife, Fehler nur im Log. Wer einen Befehl hinzufügt oder umbenennt, zieht die Liste
 mit; `tests/test_aktionsseite_bot_befehle.py` prüft, dass der Bot jeden angebotenen versteht.
+**Anleitungen**: Die Antwort auf `/verbinden` (`TEXT_VERBUNDEN`, zugleich die angeheftete Nachricht)
+und die auf `/presse CODE` (`TEXT_PRESSE_EINGETRAGEN`) sind die Kurzfassungen von
+`wiki/Telegram-Fotos-posten.md` bzw. `wiki/Telegram-Presse-Freigabe.md` (beide im Anwenderhandbuch).
+Wer eine Regel am Bot ändert (Grenzen, Knöpfe, `/ab`), zieht Bot-Text und Wiki-Seite mit;
+`tests/test_aktionsseite_gruppe_einrichten.py` hält fest, was die Kurzfassungen sagen müssen.
 **Gruppe einrichten** (`services/aktionsseite_gruppe.py`): nach `/verbinden` und bei `my_chat_member`
 → Admin in einer verbundenen Gruppe Beschreibung, Bild (gezeichnet aus Konvoifarbe und Kürzel —
 Org-Logos sind oft SVG, das Backend rastert keine) und Anleitung anheften; **nie den Titel**, nie für
