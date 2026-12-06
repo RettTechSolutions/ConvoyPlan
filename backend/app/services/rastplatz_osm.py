@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from dataclasses import dataclass, field
 
@@ -171,6 +172,43 @@ def eintrag(element: dict) -> Kandidat | None:
     return Kandidat(osm_ref=ref, rang=rang, daten=daten)
 
 
+class _Raster:
+    """Orte nach Lage, damit „gibt es einen näher als NAH_M?" nur die Nachbarschaft prüft.
+
+    Jeder gegen jeden kostete bei einem ganzen Land Minuten (Deutschland: über
+    10 000 Orte), und das in der Event-Loop. Zellen von NAH_M in Nord-Süd-Richtung;
+    in Ost-West werden Längengrade zum Pol hin kürzer, deshalb prüft `erster` dort
+    entsprechend mehr Spalten. Das Ergebnis ist dasselbe wie jeder gegen jeden: der
+    *zuerst eingetragene* Ort in Reichweite, die Entfernung exakt per Haversine.
+    """
+
+    _GRAD = NAH_M / (6_371_000 * math.pi / 180)  # NAH_M in Breitengrad, Erdradius wie haversine_m
+
+    def __init__(self) -> None:
+        self._zellen: dict[tuple[int, int], list[tuple[int, float, float, object]]] = {}
+        self._anzahl = 0
+
+    def _zelle(self, lat: float, lon: float) -> tuple[int, int]:
+        return math.floor(lat / self._GRAD), math.floor(lon / self._GRAD)
+
+    def eintragen(self, lat: float, lon: float, wert: object) -> None:
+        self._zellen.setdefault(self._zelle(lat, lon), []).append((self._anzahl, lat, lon, wert))
+        self._anzahl += 1
+
+    def erster(self, lat: float, lon: float) -> object | None:
+        zeile, spalte = self._zelle(lat, lon)
+        # Breitengrad, an dem ein Nachbar in Reichweite liegen kann und Längengrade am kürzesten sind.
+        cos = math.cos(math.radians(min(89.9, abs(lat) + 2 * self._GRAD)))
+        breit = math.ceil(1 / cos)
+        bester: tuple[int, object] | None = None
+        for z in (zeile - 1, zeile, zeile + 1):
+            for s in range(spalte - breit, spalte + breit + 1):
+                for nr, b_lat, b_lon, wert in self._zellen.get((z, s), ()):
+                    if (bester is None or nr < bester[0]) and haversine_m(b_lon, b_lat, lon, lat) < NAH_M:
+                        bester = (nr, wert)
+        return None if bester is None else bester[1]
+
+
 def _benannt(d: RastplatzDaten) -> bool:
     return d.name not in _FALLBACK_NAME.values()
 
@@ -181,11 +219,12 @@ def aus_overpass(antwort: dict) -> list[Kandidat]:
     # Höchster Rang zuerst, darin benannte und solche mit Stellplatzzahl — sie werden der Ort.
     kandidaten.sort(key=lambda k: (k.rang, not _benannt(k.daten), k.daten.stellplaetze_lkw is None, k.osm_ref))
     behalten: list[Kandidat] = []
+    raster = _Raster()
     for k in kandidaten:
-        ziel = next((b for b in behalten
-                     if haversine_m(b.daten.lon, b.daten.lat, k.daten.lon, k.daten.lat) < NAH_M), None)
+        ziel = raster.erster(k.daten.lat, k.daten.lon)
         if ziel is None:
             behalten.append(k)
+            raster.eintragen(k.daten.lat, k.daten.lon, k)
             continue
         ziel.zusammengefasst.append(k.osm_ref)
         d = ziel.daten
@@ -242,7 +281,10 @@ def planen(land: str, kandidaten: list[Kandidat], bestand: list[Bestand]) -> Pla
     nach_ref = {b.osm_ref: b for b in bestand if b.osm_ref}
     # Zusammengefasste Objekte zeigen auf ihren Ort: wechselt in OSM, welches Objekt
     # der Ort ist, bleibt der Eintrag derselbe.
-    redaktion = [b for b in bestand if b.quelle != "osm"]
+    redaktion = _Raster()
+    for b in bestand:
+        if b.quelle != "osm":
+            redaktion.eintragen(b.daten.lat, b.daten.lon, b)
     gesehen: set[str] = set()
     for k in kandidaten:
         b = next((nach_ref[r] for r in [k.osm_ref, *k.zusammengefasst]
@@ -256,7 +298,7 @@ def planen(land: str, kandidaten: list[Kandidat], bestand: list[Bestand]) -> Pla
             else:
                 plan.aktualisieren.append((b, k))
             continue
-        if any(haversine_m(r.daten.lon, r.daten.lat, k.daten.lon, k.daten.lat) < NAH_M for r in redaktion):
+        if redaktion.erster(k.daten.lat, k.daten.lon) is not None:
             plan.neben_redaktion.append(k)
             continue
         plan.neu.append(k)
