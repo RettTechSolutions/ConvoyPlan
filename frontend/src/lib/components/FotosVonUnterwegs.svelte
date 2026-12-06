@@ -293,8 +293,15 @@
 			{/each}
 		</ul>
 		{#if gueltig(presseCode)}
+			{#if presseCode.link}
+				<p class="code-zeile">
+					Diesen Link an die Pressestelle geben — öffnen, <strong>Starten</strong> drücken, eingetragen:
+					<a class="code" href={presseCode.link} target="_blank" rel="noopener noreferrer" data-testid="presse-link">{presseCode.link}</a>
+					<button class="btn-small" onclick={() => kopieren(presseCode!.link!)}>Link kopieren</button>
+				</p>
+			{/if}
 			<p class="code-zeile">
-				Dem Bot <strong>privat</strong> schicken:
+				{presseCode.link ? 'Oder dem Bot' : 'Dem Bot'} <strong>privat</strong> schicken:
 				<code class="code" data-testid="presse-code">/presse {presseCode.code}</code>
 				<button class="btn-small" onclick={() => kopieren(`/presse ${presseCode!.code}`)}>Kopieren</button>
 				<span class="hint">gilt noch {rest(presseCode)}, für mehrere Personen</span>
@@ -438,6 +445,7 @@
 	.fehler { color: var(--color-primary); font-size: var(--text-sm); }
 	.code-zeile { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
 	.code { font-size: var(--text-sm); padding: .1rem .4rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; user-select: all; }
+	a.code { color: var(--text-1); word-break: break-all; }
 	.btn-small { padding: .2rem .5rem; font-size: var(--text-xs); border-radius: 3px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); cursor: pointer; }
 	.btn-small:disabled { opacity: .5; cursor: not-allowed; }
 	.zaehler { color: var(--text-muted); font-size: var(--text-sm); }

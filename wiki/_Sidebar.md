@@ -24,6 +24,8 @@
 - [Rollen & Berechtigungen](Rollen)
 - [Teilen](Teilen)
 - [Aktionsseite](Aktionsseite)
+  - [Fotos posten (Telegram)](Telegram-Fotos-posten)
+  - [Presse: freigeben](Telegram-Presse-Freigabe)
 - [Tracker](Tracker)
 - [Fehler melden & Wünsche](Meldungen)
 

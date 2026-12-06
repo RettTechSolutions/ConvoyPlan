@@ -388,7 +388,11 @@ export const aktionsseitenTelegramApi = {
 	},
 	presseCode: async (id: string): Promise<TelegramCode> => {
 		tgAufruf('presseCode', id);
-		return { code: '4TR-8LK', expires_at: new Date(Date.now() + 86_400_000).toISOString() };
+		return {
+			code: '4TR-8LK',
+			expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+			link: 'https://t.me/AktionsBot?start=presse-4TR-8LK'
+		};
 	},
 	presseEntfernen: async (id: string, telegramUserId: number) => {
 		tgAufruf('presseEntfernen', id, telegramUserId);

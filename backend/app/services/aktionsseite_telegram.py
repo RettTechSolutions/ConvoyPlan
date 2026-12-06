@@ -98,13 +98,43 @@ AUDIT_BEITRAG = {
 AUDIT_TEXT = "org.aktionsseite.beitrag_text_geaendert"
 AUDIT_TERMIN = "org.aktionsseite.beitrag_terminiert"
 
+# Die Antwort auf /verbinden ist zugleich die angeheftete Anleitung der Gruppe —
+# geschrieben für die, die posten, nicht für die, die einrichten. Ausführlich:
+# wiki/Telegram-Fotos-posten.md; wer hier etwas ändert, zieht die Seite mit.
 TEXT_VERBUNDEN = (
     "Verbunden mit „{konvoi}“ auf der Aktionsseite „{seite}“.\n\n"
-    "Fotos und Videos (bis 60 Sekunden, mit Ton) hier können nach Freigabe durch die Presse "
-    "öffentlich erscheinen, mindestens {minuten} Minuten verzögert und nie genauer als die Karte. "
-    "Links zu Instagram, YouTube, Facebook oder TikTok auch, als Link — "
-    "als Antwort auf ein Foto gehören sie zu dessen Zeit und Ort. "
-    "Zurückziehen geht über den Knopf am Beitrag, nicht übers Löschen in Telegram."
+    "📌 So postet ihr\n"
+    "• Fotos einfach hier schicken, ein paar Worte in die Bildunterschrift. Mehrere als Album "
+    "= ein Beitrag.\n"
+    "• Videos bis 60 Sekunden, als Video, nicht als Datei. Der Ton geht mit.\n"
+    "• Links zu Instagram, YouTube, Facebook oder TikTok — als Antwort auf ein Foto gehören "
+    "sie zu dessen Zeit und Ort.\n"
+    "• Nicht weiterleiten, direkt schicken.\n\n"
+    "🔒 Was dann passiert\n"
+    "• Öffentlich wird nur, was die Presse freigibt, mindestens {minuten} Minuten verzögert "
+    "und nie genauer als die Karte. Fotos von einer Rast erst nach der Weiterfahrt.\n"
+    "• GPS-Daten im Foto werden entfernt, euer Name steht nicht auf der Seite.\n"
+    "• Schreibt, was passiert, nicht wo ihr gerade steht oder übernachtet.\n"
+    "• Achtet auf Menschen im Bild, Papiere und das, was man im Video hört.\n\n"
+    "↩️ Doch nicht? Der Presse Bescheid geben — Löschen in Telegram nimmt nichts von der Seite.\n"
+    "Wer nicht möchte, dass seine Bilder öffentlich werden, postet hier keine Fotos."
+)
+# Die Kurzanleitung für die Presse, gleich nach dem Eintragen. Ausführlich:
+# wiki/Telegram-Presse-Freigabe.md; wer hier etwas ändert, zieht die Seite mit.
+TEXT_PRESSE_EINGETRAGEN = (
+    "Du gibst jetzt Beiträge für „{seite}“ frei.\n\n"
+    "📍 Wo: Die Beiträge erscheinen in den Telegram-Gruppen der Konvois, nicht hier. "
+    "Du musst dort Mitglied sein. Zu jedem Beitrag schicke ich dort eine Karte mit Knöpfen.\n\n"
+    "✅ Freigeben — erscheint nach der Verzögerung der Seite, nie früher.\n"
+    "✏️ Text ändern — dann auf meine Frage antworten; „-“ heißt ohne Text.\n"
+    "❌ Ablehnen — geht nicht hinaus.\n"
+    "↩️ Zurückziehen — nimmt einen Beitrag sofort wieder von der Seite. Löschen in "
+    "Telegram reicht dafür nicht.\n"
+    "⏰ /ab 18:00 oder /ab 27.12. 18:00 als Antwort auf die Karte — erst ab dann. "
+    "/ab - nimmt den Termin weg. Freigeben musst du trotzdem.\n\n"
+    "Vor dem Freigeben kurz prüfen: Sind alle Erkennbaren einverstanden (Kinder, "
+    "Grenzbeamte, Empfänger)? Verrät der Text, wo der Konvoi gerade steht oder übernachtet? "
+    "Papiere oder Bildschirme im Bild? Videos mit Ton vorher anhören."
 )
 TEXT_CODE_UNBEKANNT = "Der Code ist unbekannt oder abgelaufen. Einen neuen gibt es im Org-Admin."
 TEXT_SCHON_ANDERS = "Diese Gruppe (oder dieses Thema) ist schon mit einem anderen Konvoi verbunden."
@@ -146,20 +176,57 @@ TEXT_HALLO_PRIVAT = (
 TEXT_WILLKOMMEN = (
     "Willkommen, {namen}! Fotos, Videos und Links, die ihr hier postet, können nach Freigabe durch "
     "die Presse auf der Aktionsseite „{seite}“ erscheinen — mindestens {minuten} Minuten "
-    "verzögert und nie genauer als die Karte. Wer das nicht möchte, postet hier keine Fotos."
+    "verzögert und nie genauer als die Karte. Wer das nicht möchte, postet hier keine Fotos.\n\n"
+    "Wie das Posten geht, schicke ich euch auf Knopfdruck privat."
 )
 # Höchstens eine Begrüßung je Gruppe und Minute; die vorige löscht der Bot.
 WILLKOMMEN_PAUSE = timedelta(minutes=1)
 TEXT_HILFE = (
     "Ich nehme Fotos, Videos und Links aus den verbundenen Gruppen für die Aktionsseite an.\n\n"
-    "Wer freigeben soll, schickt mir hier den Presse-Code: /presse CODE"
+    "📖 Wie das Posten geht: /anleitung\n"
+    "📰 Wer freigeben soll, schickt mir hier den Presse-Code: /presse CODE"
 )
+# Ausführlicher als die angeheftete Fassung, weil sie privat niemanden stört —
+# aber ohne Seite und Minuten: Wer über den Startlink kommt, nennt keine Gruppe.
+# Langfassung: wiki/Telegram-Fotos-posten.md; wer hier etwas ändert, zieht sie mit.
+TEXT_ANLEITUNG = (
+    "📖 Fotos aus dem Konvoi posten\n\n"
+    "Was ihr in die Gruppe eures Konvois postet, kann auf der öffentlichen Aktionsseite erscheinen — "
+    "einer Karte, auf der Familie, Spender und Presse mitverfolgen, wo ihr ungefähr seid.\n\n"
+    "📌 So geht's\n"
+    "• Fotos einfach in die Gruppe schicken, ein paar Worte in die Bildunterschrift. Mehrere als "
+    "Album (bis 10) = ein Beitrag.\n"
+    "• Videos bis 60 Sekunden, als Video, nicht als Datei. Der Ton geht mit.\n"
+    "• Links zu Instagram, YouTube, Facebook oder TikTok — als Antwort auf ein Foto gehören sie "
+    "zu dessen Zeit und Ort.\n"
+    "• Nicht weiterleiten, direkt schicken. Bilder als JPEG, PNG oder WebP — aus der Kamera passt immer.\n"
+    "• Auf jeden Beitrag antworte ich mit einer Karte. Die Knöpfe daran sind für die Presse.\n\n"
+    "🔒 Was dann passiert\n"
+    "• Öffentlich wird nur, was die Presse freigibt, verzögert und nie genauer als die Karte. "
+    "Fotos von einer Rast erst nach der Weiterfahrt.\n"
+    "• GPS-Daten, Gerät und Aufnahmezeit werden entfernt, euer Name steht nicht auf der Seite.\n"
+    "• Die Bildunterschrift ist ein Vorschlag; die Presse kann sie ändern. Bearbeiten geht, "
+    "bis sie freigegeben hat.\n\n"
+    "✋ Bevor ihr sendet\n"
+    "• Schreibt, was passiert, nicht wo ihr gerade steht oder übernachtet.\n"
+    "• Ist jemand erkennbar, der das nicht möchte? Kinder, Grenzbeamte, Empfänger.\n"
+    "• Keine Papiere, Ladelisten oder Bildschirme ins Bild. Im Video hört man Funk und Gespräche mit.\n\n"
+    "↩️ Doch nicht? Der Presse Bescheid geben — Löschen in Telegram nimmt nichts von der Seite.\n\n"
+    "🔔 Weil du mich gestartet hast, sage ich dir hier Bescheid, sobald ein Beitrag von dir "
+    "öffentlich ist."
+)
+TEXT_OEFFENTLICH = "🌍 {was} aus {konvois} {ist} jetzt auf der Aktionsseite „{seite}“ zu sehen."
+KNOPF_ANLEITUNG = "📖 Anleitung privat lesen"
+# Startparameter (Deep Link): nur A–Z a–z 0–9 _ -, höchstens 64 Zeichen.
+START_ANLEITUNG = "anleitung"
+START_PRESSE = "presse-"
 
 
 # Was Telegram beim Tippen von „/“ anbietet. Getrennt nach Ort, weil jeder
 # Befehl nur an einem gilt: ``/presse`` privat, die übrigen in der Gruppe.
 BEFEHLE: dict[str, list[tuple[str, str]]] = {
     "all_private_chats": [
+        ("anleitung", "So postest du Fotos, Videos und Links für die Aktionsseite"),
         ("presse", "Als Presse eintragen: /presse CODE (Code aus dem Org-Admin)"),
     ],
     "all_group_chats": [
@@ -183,6 +250,21 @@ async def befehle_eintragen(api: TelegramApi) -> bool:
 
 def api_fuer(token: str) -> TelegramApi:
     return TelegramApi(token, transport=transport)
+
+
+def startlink(bot_name: str, parameter: str) -> str:
+    """Öffnet den Privatchat mit dem Bot; *Starten* schickt ``/start <parameter>``.
+    Anders kommt ein Bot nicht an einen Privatchat: Anschreiben darf er nur,
+    wer ihn schon einmal gestartet hat."""
+    return f"https://t.me/{bot_name}?start={parameter}"
+
+
+def presse_startlink(bot_name: str, code: str) -> str:
+    return startlink(bot_name, START_PRESSE + code)
+
+
+def _anleitung_knopf(lauf) -> list[list[dict]]:
+    return [[{"text": KNOPF_ANLEITUNG, "url": startlink(lauf.ich.username, START_ANLEITUNG)}]]
 
 
 # ── Kleinteile ohne Datenbank ──────────────────────────────────────────────
@@ -407,10 +489,10 @@ class _Lauf:
                  jetzt: datetime):
         self.db, self.bot, self.ich, self.api, self.jetzt = db, bot, ich, api, jetzt
 
-    async def antworten(self, nachricht: dict, text_: str) -> dict:
+    async def antworten(self, nachricht: dict, text_: str, knoepfe: list[list[dict]] | None = None) -> dict:
         return await self.api.senden(
             nachricht["chat"]["id"], text_,
-            thread_id=_thema(nachricht), antwort_auf=nachricht.get("message_id"),
+            thread_id=_thema(nachricht), antwort_auf=nachricht.get("message_id"), knoepfe=knoepfe,
         )
 
 
@@ -449,10 +531,26 @@ async def _privat(lauf: _Lauf, nachricht: dict) -> None:
     if b is None:
         return
     name, arg = b
+    if name == "start":
+        # Über einen Startlink: ``/start anleitung`` oder ``/start presse-CODE``.
+        if arg.lower().startswith(START_PRESSE):
+            await _presse_eintragen(lauf, nachricht, arg[len(START_PRESSE):])
+        elif arg.lower() == START_ANLEITUNG:
+            await lauf.antworten(nachricht, TEXT_ANLEITUNG)
+        else:
+            await lauf.antworten(nachricht, TEXT_HILFE)
+        return
+    if name == "anleitung":
+        await lauf.antworten(nachricht, TEXT_ANLEITUNG)
+        return
     if name != "presse":
         await lauf.antworten(nachricht, TEXT_HILFE)
         return
-    code = await _code(lauf, arg, "presse")
+    await _presse_eintragen(lauf, nachricht, arg)
+
+
+async def _presse_eintragen(lauf: _Lauf, nachricht: dict, roh: str) -> None:
+    code = await _code(lauf, roh, "presse")
     if code is None:
         await lauf.antworten(nachricht, TEXT_CODE_UNBEKANNT)
         return
@@ -470,11 +568,7 @@ async def _privat(lauf: _Lauf, nachricht: dict) -> None:
         target_type="aktionsseite", target_id=str(code.tracker_id),
         detail={"telegram_user_id": von["id"], "name": eintrag.display_name},
     )
-    await lauf.antworten(
-        nachricht,
-        f"Du gibst jetzt Beiträge für „{seite.title}“ frei. "
-        "Die Knöpfe an den Beiträgen in den Gruppen gelten ab sofort für dich.",
-    )
+    await lauf.antworten(nachricht, TEXT_PRESSE_EINGETRAGEN.format(seite=seite.title))
 
 
 async def _code(lauf: _Lauf, roh: str, art: str) -> PublicTrackerCode | None:
@@ -571,7 +665,7 @@ async def _verbinden(lauf: _Lauf, nachricht: dict, arg: str) -> None:
         detail={"convoy_id": str(konvoi.convoy_id), "chat_id": chat_id, "thread_id": thema,
                 "telegram_user_id": (nachricht.get("from") or {}).get("id")},
     )
-    anleitung = await lauf.antworten(nachricht, _anleitung(seite, konvoi))
+    anleitung = await lauf.antworten(nachricht, _anleitung(seite, konvoi), _anleitung_knopf(lauf))
     if thema is None:
         await _einrichten(lauf, chat_id, seite, konvoi, anleitung.get("message_id"))
 
@@ -619,7 +713,7 @@ async def _ich_in_gruppe(lauf: _Lauf, mitglied: dict) -> None:
     konvoi = await lauf.db.get(PublicTrackerConvoy, (gebunden.tracker_id, gebunden.convoy_id))
     if konvoi is None or not await _seite_offen(lauf, seite):
         return
-    anleitung = await lauf.api.senden(chat["id"], _anleitung(seite, konvoi))
+    anleitung = await lauf.api.senden(chat["id"], _anleitung(seite, konvoi), knoepfe=_anleitung_knopf(lauf))
     await _einrichten(lauf, chat["id"], seite, konvoi, anleitung.get("message_id"))
 
 
@@ -636,7 +730,8 @@ async def _begruessen(lauf: _Lauf, nachricht: dict, neu: list[dict]) -> None:
     if len(neu) > 5:
         namen.append("und alle anderen")
     gesendet = await lauf.api.senden(
-        chat_id, TEXT_WILLKOMMEN.format(namen=", ".join(namen), seite=seite.title, minuten=_minuten(seite))
+        chat_id, TEXT_WILLKOMMEN.format(namen=", ".join(namen), seite=seite.title, minuten=_minuten(seite)),
+        knoepfe=_anleitung_knopf(lauf),
     )
     _willkommen[chat_id] = (jetzt, gesendet.get("message_id"))
     if zuletzt:
@@ -1306,7 +1401,50 @@ async def oeffentlich_markieren(jetzt: datetime | None = None) -> int:
                 api = api_fuer(decrypt_secret(bot.bot_token_enc))
                 for p in posts:
                     await karte_aktualisieren(db, api, p, jetzt)
+                await absender_benachrichtigen(api, seite, posts)
     return markiert
+
+
+def oeffentlich_text(seite: PublicTracker, posts: list[PublicTrackerPost]) -> str:
+    """Was ein Absender privat liest, wenn Beiträge von ihm öffentlich werden."""
+    namen = {k.convoy_id: k.display_name for k in seite.convoys}
+    konvois = sorted({f"„{namen.get(p.convoy_id, 'dem Konvoi')}“" for p in posts})
+    if len(posts) == 1:
+        text_ = TEXT_OEFFENTLICH.format(
+            was="Dein Beitrag", konvois=" und ".join(konvois), ist="ist", seite=seite.title
+        )
+        if posts[0].text_public:
+            text_ += f"\n\n„{_kurz(posts[0].text_public, 200)}“"
+        return text_
+    return TEXT_OEFFENTLICH.format(
+        was=f"{len(posts)} Beiträge von dir", konvois=" und ".join(konvois), ist="sind", seite=seite.title
+    )
+
+
+def _kurz(text_: str, n: int) -> str:
+    return text_ if len(text_) <= n else text_[: n - 1] + "…"
+
+
+async def absender_benachrichtigen(api: TelegramApi, seite: PublicTracker, posts) -> int:
+    """Sagt jedem Absender privat, dass Beiträge von ihm jetzt öffentlich sind —
+    eine Nachricht je Person und Durchgang, nicht je Beitrag.
+
+    Ankommen kann sie nur bei denen, die den Bot schon einmal gestartet haben;
+    alle anderen weist Telegram mit 403 ab, und das ist kein Fehler, sondern die
+    Regel: Ein Bot darf niemanden von sich aus anschreiben. Was scheitert, wird
+    nicht wiederholt — eine Benachrichtigung ist Beiwerk."""
+    je_absender: dict[int, list[PublicTrackerPost]] = {}
+    for p in posts:
+        if p.sender_telegram_id:
+            je_absender.setdefault(p.sender_telegram_id, []).append(p)
+    zugestellt = 0
+    for absender, seine in je_absender.items():
+        try:
+            await api.senden(absender, oeffentlich_text(seite, seine))
+            zugestellt += 1
+        except TelegramFehler as e:
+            logger.debug("Telegram: Absender %s nicht benachrichtigt (%s)", absender, e.beschreibung)
+    return zugestellt
 
 
 # ── Abholen ────────────────────────────────────────────────────────────────

@@ -1,7 +1,7 @@
 """Aktionsseite: der Bot bringt seine Befehle mit.
 
 Nach dem Einrichten bietet Telegram beim Tippen von „/“ genau die Befehle an,
-die der Bot dort versteht: ``/presse`` im Privatchat, ``/verbinden`` und
+die der Bot dort versteht: ``/anleitung`` und ``/presse`` im Privatchat, ``/verbinden`` und
 ``/ab`` in der Gruppe. Gesetzt wird beim Eintragen im Org-Admin und beim Start
 der Abholschleife (für Bots von vor dieser Fassung). Scheitert das, bleibt das
 Einrichten trotzdem gelungen — getippt gehen die Befehle auch so.
@@ -41,7 +41,7 @@ async def test_eintragen_legt_die_befehle_je_ort_ab(aktion, client, telegram):
     r = await client.put("/api/org/aktionsseiten/telegram", json={"token": TOKEN}, headers=h(aktion.admin))
     assert r.status_code == 200, r.text
     assert _befehle(telegram) == {
-        "all_private_chats": ["presse"],
+        "all_private_chats": ["anleitung", "presse"],
         "all_group_chats": ["verbinden", "ab"],
     }
 
@@ -50,6 +50,8 @@ async def test_angebotene_befehle_versteht_der_bot_auch(aktion, seite, telegram)
     """Ein Befehl in der Liste, den der Bot nicht kennt, wäre schlimmer als keine Liste."""
     from tests.test_aktionsseite_telegram import _nachricht, _update
 
+    await _update("message", _nachricht("/anleitung", chat=901, von=901, typ="private"))
+    assert telegram.gesendet("sendMessage")[-1]["text"] == tg.TEXT_ANLEITUNG
     await _update("message", _nachricht("/presse", chat=901, von=901, typ="private"))
     assert "unbekannt oder abgelaufen" in telegram.gesendet("sendMessage")[-1]["text"]
     await _update("message", _nachricht("/verbinden"))

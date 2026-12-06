@@ -870,6 +870,20 @@ von dann. Wer eine Karte sendet oder bearbeitet, geht über `_karte_senden`/
 **Befehle im Bot** (`BEFEHLE`, `setMyCommands` je Ort): beim Eintragen und beim Start jeder
 Abholschleife, Fehler nur im Log. Wer einen Befehl hinzufügt oder umbenennt, zieht die Liste
 mit; `tests/test_aktionsseite_bot_befehle.py` prüft, dass der Bot jeden angebotenen versteht.
+**Anleitungen**: Die Antwort auf `/verbinden` (`TEXT_VERBUNDEN`, zugleich die angeheftete Nachricht)
+und die auf `/presse CODE` (`TEXT_PRESSE_EINGETRAGEN`) sind die Kurzfassungen von
+`wiki/Telegram-Fotos-posten.md` bzw. `wiki/Telegram-Presse-Freigabe.md` (beide im Anwenderhandbuch).
+Wer eine Regel am Bot ändert (Grenzen, Knöpfe, `/ab`), zieht Bot-Text und Wiki-Seite mit;
+`tests/test_aktionsseite_gruppe_einrichten.py` hält fest, was die Kurzfassungen sagen müssen.
+**Privatchat**: Ein Bot darf niemanden zuerst anschreiben (403). Deshalb Startlinks
+(`startlink`, Parameter `[A-Za-z0-9_-]`, ≤ 64): der Knopf `KNOPF_ANLEITUNG` an Begrüßung und
+angehefteter Nachricht führt zu `/start anleitung` → `TEXT_ANLEITUNG` (auch `/anleitung`), und
+`presse_startlink` steht in der Antwort von `…/presse-code` (`link`, nur mit Bot-Benutzernamen) →
+`/start presse-CODE` trägt ein wie `/presse CODE`. Wer gestartet hat, bekommt von
+`absender_benachrichtigen` (aus `oeffentlich_markieren`, nach den Karten) **eine** Nachricht je
+Absender und Durchgang, sobald Beiträge öffentlich werden — zitiert wird `text_public`, nie der
+Rohtext, und nie bei Ablehnung. 403 ist dort der Normalfall und wird geschluckt; es hält nichts
+auf. Tests: `tests/test_aktionsseite_beitraege_oeffentlich.py`, `…_gruppe_einrichten.py`.
 **Gruppe einrichten** (`services/aktionsseite_gruppe.py`): nach `/verbinden` und bei `my_chat_member`
 → Admin in einer verbundenen Gruppe Beschreibung, Bild (gezeichnet aus Konvoifarbe und Kürzel —
 Org-Logos sind oft SVG, das Backend rastert keine) und Anleitung anheften; **nie den Titel**, nie für

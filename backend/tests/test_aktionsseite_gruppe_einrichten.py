@@ -8,8 +8,15 @@ Gegen die gestellte Bot-API aus ``test_aktionsseite_telegram.py``. Zusagen:
 - Kommt er in eine fremde Gruppe, erklärt er, wie man ihn verbindet.
 - Neue Mitglieder erfahren, was mit ihren Fotos geschieht — einmal, nicht bei
   jedem Beitritt, und die vorige Begrüßung verschwindet.
+- Die angeheftete Anleitung sagt denen, die posten, was sie tun können und was
+  daraus wird; wer sich als Presse einträgt, bekommt seine Kurzanleitung gleich
+  mit. Ausführlich: ``wiki/Telegram-Fotos-posten.md``, ``wiki/Telegram-Presse-Freigabe.md``.
+- Anschreiben darf ein Bot nur, wer ihn gestartet hat. Begrüßung und angeheftete
+  Anleitung tragen deshalb einen Knopf mit Startlink; ``/start anleitung`` schickt
+  die Anleitung privat, ``/start presse-CODE`` trägt als Presse ein.
 """
 import io
+import re
 
 from PIL import Image
 
@@ -18,12 +25,16 @@ from app.services import aktionsseite_telegram as tg
 from tests.aktionsseite_fixtures import (  # noqa: F401 — Fixtures, per Import aktiviert
     aktion,
     client,
+    h,
     reset_db_engine,
     seite_anlegen,
 )
 from tests.test_aktionsseite_telegram import (  # noqa: F401 — Fixtures und Helfer
+    BOT,
     GRUPPE,
+    _code,
     _nachricht,
+    _presse,
     _update,
     _verbunden,
     seite,
@@ -167,3 +178,104 @@ async def test_neue_mitglieder_werden_begruesst_einmal_je_minute(aktion, seite, 
 async def test_ohne_verbindung_keine_begruessung(aktion, seite, telegram):
     await _update("message", _nachricht(new_chat_members=[{"id": 11, "is_bot": False, "first_name": "Anna"}]))
     assert telegram.gesendet("sendMessage") == []
+
+
+# ── Anleitungen ────────────────────────────────────────────────────────────
+
+
+async def test_angeheftete_anleitung_erklaert_das_posten(aktion, seite, telegram):
+    await _verbunden(aktion, seite)
+    [anleitung] = [t for t in _texte(telegram) if t.startswith("Verbunden mit")]
+    for zusage in (
+        "Album",                 # mehrere Fotos = ein Beitrag
+        "60 Sekunden",           # Grenze für Videos
+        "Ton geht mit",          # wer filmt, soll das wissen
+        "Nicht weiterleiten",    # nimmt der Bot nicht an
+        "freigibt",              # nichts geht ohne Presse hinaus
+        "Minuten verzögert",
+        "GPS-Daten",
+        "nicht wo ihr",          # der Text darf den Ort nicht verraten
+        "Löschen in Telegram",   # nimmt nichts von der Seite
+        "postet hier keine Fotos",
+    ):
+        assert zusage in anleitung, zusage
+    assert len(anleitung) < 4096  # Grenze von Telegram
+
+
+async def test_presse_bekommt_beim_eintragen_ihre_kurzanleitung(aktion, seite, telegram):
+    await _presse(seite, von=301)
+    antwort = _texte(telegram)[-1]
+    assert antwort.startswith("Du gibst jetzt Beiträge für")
+    for zusage in (
+        "in den Telegram-Gruppen",  # nicht im Privatchat
+        "Mitglied",
+        "Freigeben", "Text ändern", "Ablehnen", "Zurückziehen",
+        "/ab 18:00", "/ab -",
+        "nie früher",
+        "Löschen in Telegram",
+        "Videos mit Ton",
+    ):
+        assert zusage in antwort, zusage
+
+
+# ── Privat: Startlinks ─────────────────────────────────────────────────────
+
+ANLEITUNG_LINK = f"https://t.me/{BOT}?start=anleitung"
+
+
+def _knoepfe(nachricht: dict) -> list[dict]:
+    return [k for zeile in (nachricht.get("reply_markup") or {}).get("inline_keyboard", []) for k in zeile]
+
+
+async def test_begruessung_und_angeheftete_anleitung_tragen_den_startlink(aktion, seite, telegram):
+    await _verbunden(aktion, seite)
+    [anleitung] = [m for m in telegram.gesendet("sendMessage") if m["text"].startswith("Verbunden mit")]
+    assert _knoepfe(anleitung) == [{"text": tg.KNOPF_ANLEITUNG, "url": ANLEITUNG_LINK}]
+
+    await _update("message", _nachricht(new_chat_members=[{"id": 11, "is_bot": False, "first_name": "Anna"}]))
+    begruessung = telegram.gesendet("sendMessage")[-1]
+    assert begruessung["text"].startswith("Willkommen, Anna!")
+    assert _knoepfe(begruessung) == [{"text": tg.KNOPF_ANLEITUNG, "url": ANLEITUNG_LINK}]
+
+
+async def test_start_anleitung_schickt_die_anleitung_privat(aktion, seite, telegram):
+    await _update("message", _nachricht("/start anleitung", chat=301, von=301, typ="private"))
+    [antwort] = telegram.gesendet("sendMessage")
+    assert antwort["chat_id"] == 301
+    assert antwort["text"] == tg.TEXT_ANLEITUNG
+    for zusage in ("Album", "60 Sekunden", "Nicht weiterleiten", "nicht wo ihr", "Löschen in Telegram",
+                   "sage ich dir hier Bescheid"):
+        assert zusage in tg.TEXT_ANLEITUNG, zusage
+    assert len(tg.TEXT_ANLEITUNG) < 4096
+
+
+async def test_start_ohne_anliegen_erklaert_den_bot(aktion, seite, telegram):
+    await _update("message", _nachricht("/start", chat=301, von=301, typ="private"))
+    assert telegram.gesendet("sendMessage")[-1]["text"] == tg.TEXT_HILFE
+
+
+async def test_start_presse_code_traegt_ein(aktion, seite, client, telegram):
+    code = await _code(seite, "presse")
+    # So wie Telegram es nach dem Startlink schickt: Code samt Bindestrich.
+    await _update("message", _nachricht(f"/start presse-{code}", chat=302, von=302, typ="private"))
+    assert telegram.gesendet("sendMessage")[-1]["text"].startswith("Du gibst jetzt Beiträge für")
+    stand = (await client.get(f"/api/org/aktionsseiten/{seite}/telegram", headers=h(aktion.admin))).json()
+    assert [p["telegram_user_id"] for p in stand["presse"]] == [302]
+
+    await _update("message", _nachricht("/start presse-ZZZ-ZZZ", chat=303, von=303, typ="private"))
+    assert telegram.gesendet("sendMessage")[-1]["text"] == tg.TEXT_CODE_UNBEKANNT
+
+
+async def test_presse_code_kommt_mit_startlink(aktion, seite, client, telegram):
+    r = await client.post(f"/api/org/aktionsseiten/{seite}/presse-code", headers=h(aktion.admin))
+    assert r.status_code == 200, r.text
+    code = r.json()["code"]
+    assert r.json()["link"] == f"https://t.me/{BOT}?start=presse-{code}"
+    # Telegram nimmt im Startparameter nur A–Z a–z 0–9 _ - und höchstens 64 Zeichen.
+    parameter = r.json()["link"].split("?start=", 1)[1]
+    assert re.fullmatch(r"[A-Za-z0-9_-]{1,64}", parameter)
+    # Der Verbinden-Code bleibt ohne: Er gehört in die Gruppe, nicht in einen Privatchat.
+    r = await client.post(
+        f"/api/org/aktionsseiten/{seite}/konvois/{aktion.convoy_id}/telegram-code", headers=h(aktion.admin)
+    )
+    assert r.json()["link"] is None
