@@ -72,6 +72,9 @@ class BotToken(BaseModel):
 class Code(BaseModel):
     code: str
     expires_at: datetime
+    # Nur beim Presse-Code und nur mit eingetragenem Bot: öffnet den Privatchat,
+    # *Starten* trägt ein — ohne ``/presse CODE`` abzutippen.
+    link: str | None = None
 
 
 class GruppeZeile(BaseModel):
@@ -278,7 +281,11 @@ async def presse_code(
     _, org, role = ctx
     _require_admin(role)
     await _laden(db, org.id, tracker_id)
-    return await _code_anlegen(db, request, ctx, tracker_id, "presse", None)
+    antwort = await _code_anlegen(db, request, ctx, tracker_id, "presse", None)
+    bot = await db.get(PublicTrackerTelegram, org.id)
+    if bot is not None and bot.bot_username:
+        antwort["link"] = tg.presse_startlink(bot.bot_username, antwort["code"])
+    return antwort
 
 
 @router.delete("/{tracker_id}/presse/{telegram_user_id}", status_code=204)

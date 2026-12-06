@@ -20,14 +20,19 @@ für euch.
 
 ## Einmalig: als Presse eintragen
 
-Ihr braucht drei Dinge von der Organisation: den **Namen des Bots**
-(z. B. `@MeinKonvoiBot`), einen **Presse-Code** und Zugang zu den
-**Telegram-Gruppen** der Konvois.
+Ihr bekommt von der Organisation einen **Presse-Link** (oder Bot-Name und
+Code) und braucht Zugang zu den **Telegram-Gruppen** der Konvois.
 
-1. Den Bot in Telegram suchen, öffnen und **Starten** drücken.
+**Mit Link** (`https://t.me/…?start=presse-…`): öffnen, Telegram zeigt den Bot,
+**Starten** drücken. Fertig.
+
+**Mit Code**:
+
+1. Den Bot (z. B. `@MeinKonvoiBot`) in Telegram suchen, öffnen und **Starten** drücken.
 2. Dem Bot **privat** schreiben: `/presse CODE` (Groß- und Kleinschreibung egal).
-3. Der Bot bestätigt: „Du gibst jetzt Beiträge für … frei“ und schickt eine
-   Kurzanleitung mit.
+
+In beiden Fällen bestätigt der Bot: „Du gibst jetzt Beiträge für … frei“ und
+schickt eine Kurzanleitung mit.
 
 Der Code gilt 24 Stunden und für mehrere Personen — ihr könnt ihn im Team
 weitergeben. Er gilt für **eine** Aktionsseite; für eine zweite braucht ihr
@@ -134,7 +139,7 @@ kommen dort, nicht im Privatchat mit dem Bot.
 
 **Der Bot sagt „Freigeben darf nur die Presse“.** Ihr seid für diese
 Aktionsseite noch nicht eingetragen, oder der Eintrag wurde entfernt. Neuen
-Code bei der Organisation holen und `/presse CODE` privat an den Bot schicken.
+Link oder Code bei der Organisation holen und wie oben eintragen.
 
 **„Der Code ist unbekannt oder abgelaufen.“** Er galt 24 Stunden. Einen neuen
 gibt es im Org-Admin.

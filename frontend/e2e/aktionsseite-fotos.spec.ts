@@ -84,6 +84,10 @@ test('Gruppen und Presse: die Knöpfe schicken die Aufrufe der Seite und des Kon
 	await fotos.getByRole('button', { name: 'Presse-Code erzeugen' }).click();
 	await expect(fotos.getByTestId('presse-code')).toHaveText('/presse 4TR-8LK');
 	await expect(fotos).toContainText('privat');
+	// Ein Tipp statt Abtippen: Der Startlink öffnet den Bot, *Starten* trägt ein.
+	const link = fotos.getByTestId('presse-link');
+	await expect(link).toHaveAttribute('href', 'https://t.me/AktionsBot?start=presse-4TR-8LK');
+	await expect(link).toHaveAttribute('rel', /noopener/);
 
 	await fotos.getByRole('button', { name: 'entfernen' }).click();
 	await expect(fotos).toContainText('Noch niemand.');

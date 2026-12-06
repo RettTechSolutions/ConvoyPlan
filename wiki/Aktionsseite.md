@@ -119,9 +119,10 @@ Die Presse gibt sie dort frei; erst dann erscheinen sie auf der Aktionsseite —
    Den Gruppennamen lässt er, wie er ist. Ein Thema richtet er nicht ein —
    Bild und Beschreibung gälten sonst für alle Konvois der Gruppe. Fehlen ihm
    die Rechte, sagt er welche, und holt alles nach, sobald er Admin wird.
-5. **Presse eintragen:** *Presse-Code erzeugen* und an die Pressestelle geben.
-   Jede Person schickt dem Bot **privat** `/presse CODE` (24 Stunden gültig,
-   für mehrere Personen).
+5. **Presse eintragen:** *Presse-Code erzeugen*. Daneben steht ein **Link**
+   (`t.me/<bot>?start=presse-…`): an die Pressestelle geben, öffnen,
+   **Starten** drücken — eingetragen. Ohne Link geht es wie bisher: dem Bot
+   **privat** `/presse CODE` schicken. 24 Stunden gültig, für mehrere Personen.
 
 ### Im Betrieb
 

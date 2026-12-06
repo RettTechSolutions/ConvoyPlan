@@ -2173,6 +2173,8 @@ export interface TelegramBotStand {
 export interface TelegramCode {
     code: string;
     expires_at: string;
+    /** Nur beim Presse-Code: Startlink zum Bot, *Starten* trägt ein. */
+    link?: string | null;
 }
 
 export interface AktionsseiteTelegram {

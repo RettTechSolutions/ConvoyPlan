@@ -33,6 +33,18 @@ Der Bot antwortet auf jeden Beitrag mit einer Karte („⏳ Wartet auf Presse“
 Daran seht ihr, dass er angekommen ist. Die Knöpfe darunter sind für die
 Presse; drückt ihr sie, sagt Telegram euch „Freigeben darf nur die Presse“.
 
+### Die Anleitung privat und Bescheid, wenn es öffentlich ist
+
+Unter der Begrüßung und der angehefteten Nachricht steht der Knopf
+**📖 Anleitung privat lesen**. Er öffnet den Privatchat mit dem Bot; nach
+**Starten** schickt er euch diese Anleitung in Kurzform (später jederzeit mit
+`/anleitung`).
+
+Wer den Bot so einmal gestartet hat, bekommt von ihm **privat Bescheid, sobald
+ein eigener Beitrag öffentlich** ist — ein Hinweis je Durchgang, auch wenn mehrere
+Beiträge gleichzeitig erscheinen. Über Ablehnungen sagt der Bot nichts. Ohne
+Starten geht das nicht: Telegram lässt Bots niemanden von sich aus anschreiben.
+
 Normale Nachrichten ohne Bild, Video oder einen dieser Links bleiben einfach
 Gespräch in der Gruppe. Damit macht der Bot nichts.
 
@@ -99,3 +111,5 @@ späteren Termin fest, etwa bis nach einer Pressekonferenz.
 geben. In Telegram löschen reicht nicht.
 
 **Muss ich irgendetwas einrichten?** Nein. In der Gruppe sein und posten.
+Wer erfahren möchte, wann ein eigener Beitrag öffentlich wird, drückt einmal
+**📖 Anleitung privat lesen** und dann **Starten**.

@@ -41,11 +41,22 @@ GRUPPE = -100777
 class Telegram:
     def __init__(self):
         self.aufrufe: list[tuple[str, dict]] = []
+        # Wer den Bot nie gestartet hat: Telegram lehnt die Privatnachricht ab.
+        self.nie_gestartet: set[int] = set()
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         methode = request.url.path.rsplit("/", 1)[-1]
-        self.aufrufe.append((methode, json.loads(request.content or b"{}")))
+        daten = json.loads(request.content or b"{}")
+        self.aufrufe.append((methode, daten))
+        if methode == "sendMessage" and daten.get("chat_id") in self.nie_gestartet:
+            return httpx.Response(403, json={
+                "ok": False, "error_code": 403,
+                "description": "Forbidden: bot can't initiate conversation with a user",
+            })
         return httpx.Response(200, json={"ok": True, "result": True})
+
+    def privat(self) -> list[dict]:
+        return [d for m, d in self.aufrufe if m == "sendMessage" and d["chat_id"] > 0]
 
     def karten(self) -> list[str]:
         return [d["text"] for m, d in self.aufrufe if m == "editMessageText"]
@@ -175,6 +186,46 @@ async def test_oeffentlich_seit_wird_gesetzt_und_die_karte_sagt_es(aktion, clien
     assert seit[lage["zu_jung"][0].public_id] is None
     assert seit[lage["wartend"][0].public_id] is None
     assert any("Öffentlich seit" in k for k in telegram.karten())
+
+
+async def _bot(aktion):
+    async with AsyncSessionLocal() as db:
+        db.add(PublicTrackerTelegram(
+            organization_id=aktion.org_id, bot_token_enc=encrypt_secret("1:x" * 8), status="bereit",
+        ))
+        await db.commit()
+
+
+async def test_absender_erfaehrt_privat_dass_sein_beitrag_oeffentlich_ist(aktion, client, lage, telegram):
+    await _bot(aktion)
+    await tg.oeffentlich_markieren()
+    [nachricht] = telegram.privat()
+    assert nachricht["chat_id"] == 4711
+    assert "Dein Beitrag aus „" in nachricht["text"] and "jetzt auf der Aktionsseite" in nachricht["text"]
+    # Was öffentlich steht, nicht was im Chat stand (darin der Standort).
+    assert "„Grenze geschafft“" in nachricht["text"]
+    assert "Würzburg" not in nachricht["text"]
+    # Nur einmal: Der nächste Durchgang findet den Beitrag schon öffentlich.
+    await tg.oeffentlich_markieren()
+    assert len(telegram.privat()) == 1
+
+
+async def test_mehrere_beitraege_eine_nachricht(aktion, client, lage, telegram):
+    await _beitrag(lage["id"], aktion.convoy_id, lage["vor3"] + timedelta(minutes=5))
+    await _bot(aktion)
+    await tg.oeffentlich_markieren()
+    [nachricht] = telegram.privat()
+    assert nachricht["text"].startswith("🌍 2 Beiträge von dir aus „")
+
+
+async def test_wer_den_bot_nie_gestartet_hat_haelt_nichts_auf(aktion, client, lage, telegram):
+    telegram.nie_gestartet.add(4711)
+    await _bot(aktion)
+    assert await tg.oeffentlich_markieren() == 1
+    assert any("Öffentlich seit" in k for k in telegram.karten())
+    async with AsyncSessionLocal() as db:
+        post = await db.get(PublicTrackerPost, lage["sichtbar"][0].id)
+        assert post.public_since is not None
 
 
 # ── Org-Admin ──────────────────────────────────────────────────────────────
