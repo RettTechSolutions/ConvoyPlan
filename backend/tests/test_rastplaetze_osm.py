@@ -13,16 +13,26 @@ Die Zusagen:
   `overpass` (dieselbe Antwort); ein Abbruch von Overpass übernimmt nichts.
 - **Die Quelle geht mit**: in den Stand und in die Empfehlung (ODbL).
 """
+import asyncio
+import json
+import math
+import random
+import time
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import delete, select
 
 from app.database import AsyncSessionLocal
+from app.models.audit_log import AuditLog
 from app.models.rastplatz import Rastplatz
+from app.models.settings import SystemSetting
 from app.schemas.rastplatz import RastplatzDaten
 from app.services import datensaetze, overpass
 from app.services import rastplatz_osm as osm
+from app.services import rastplatz_osm_auftrag as auftrag
+from app.services.fuel import haversine_m
 from tests.aktionsseite_fixtures import client, h, reset_db_engine  # noqa: F401
 from tests.test_datenbezug import chef, hosting  # noqa: F401
 
@@ -143,6 +153,63 @@ def test_ort_wechselt_sein_osm_objekt():
     assert len(plan.aktualisieren) == 1 and plan.entfernen == [] and plan.neu == []
 
 
+# ── Ein ganzes Land ──────────────────────────────────────────────────────
+# Gemeldet: die Vorschau für Deutschland endete mit einer 502 ohne Text. Das
+# Zusammenfassen verglich jeden Ort mit jedem (10 000 Orte: über 30 s), und zwar
+# in der Event-Loop — die Instanz stand so lange still.
+
+
+def _alt_zusammenfassen(punkte):
+    """Die alte Regel als Vergleich: jeder Ort geht an den ersten behaltenen innerhalb NAH_M."""
+    behalten, ziel = [], {}
+    for ref, lat, lon in punkte:
+        z = next((b for b in behalten if haversine_m(b[2], b[1], lon, lat) < osm.NAH_M), None)
+        if z is None:
+            behalten.append((ref, lat, lon))
+        else:
+            ziel[ref] = z[0]
+    return [b[0] for b in behalten], ziel
+
+
+def _streuen(anzahl, seed, lat_bereich):
+    """Haufen naher Orte (in, an und knapp jenseits von NAH_M) über ein Gebiet verteilt."""
+    rnd = random.Random(seed)
+    elemente = []
+    while len(elemente) < anzahl:
+        lat, lon = rnd.uniform(*lat_bereich), rnd.uniform(-20, 30)
+        for _ in range(rnd.randint(1, 4)):
+            d = rnd.choice([rnd.uniform(0, 140), rnd.uniform(140, 160), rnd.uniform(160, 400)])
+            winkel = rnd.uniform(0, 2 * math.pi)
+            dlat = d * math.cos(winkel) / 111_195
+            dlon = d * math.sin(winkel) / (111_195 * math.cos(math.radians(lat)))
+            elemente.append(node(len(elemente), lat + dlat, lon + dlon, highway="rest_area"))
+    return elemente
+
+
+@pytest.mark.parametrize("lat_bereich", [(47.0, 55.0), (69.0, 71.0), (-1.0, 1.0)])
+def test_zusammenfassen_wie_jeder_gegen_jeden(lat_bereich):
+    elemente = _streuen(1500, seed=7, lat_bereich=lat_bereich)
+    kandidaten = osm.aus_overpass({"elements": elemente})
+    # Gleiche Reihenfolge wie aus_overpass: alle gleichen Rangs, unbenannt, ohne Stellplätze → nach osm_ref.
+    punkte = sorted(((f"node/{e['id']}", e["lat"], e["lon"]) for e in elemente), key=lambda p: p[0])
+    behalten, ziel = _alt_zusammenfassen(punkte)
+    assert [k.osm_ref for k in kandidaten] == behalten
+    assert {r: k.osm_ref for k in kandidaten for r in k.zusammengefasst} == ziel
+    assert ziel, "die Probe muss Orte enthalten, die zusammengefasst werden"
+
+
+def test_ein_ganzes_land_in_sekunden():
+    elemente = _streuen(20_000, seed=1, lat_bereich=(47.0, 55.0))
+    t0 = time.perf_counter()
+    kandidaten = osm.aus_overpass({"elements": elemente})
+    assert time.perf_counter() - t0 < 5  # jeder gegen jeden: über zwei Minuten
+    redaktion = [osm.Bestand(id=f"r{i}", quelle="redaktion", daten=k.daten) for i, k in enumerate(kandidaten[::3])]
+    t0 = time.perf_counter()
+    plan = osm.planen("DE", kandidaten, redaktion)
+    assert time.perf_counter() - t0 < 5
+    assert len(plan.neben_redaktion) >= len(redaktion) and len(plan.neu) + len(plan.neben_redaktion) == len(kandidaten)
+
+
 # ── Durch die App ────────────────────────────────────────────────────────
 
 
@@ -151,6 +218,7 @@ async def leer(reset_db_engine):  # noqa: F811
     async def weg():
         async with AsyncSessionLocal() as db:
             await db.execute(delete(Rastplatz))
+            await db.execute(delete(SystemSetting).where(SystemSetting.key == auftrag.SCHLUESSEL))
             await db.commit()
     await weg()
     yield
@@ -172,6 +240,22 @@ def overpass_antwort(monkeypatch):
     return zustand
 
 
+async def _import(client, chef, art, land="DE", status=202):  # noqa: F811
+    """Auftrag starten und abwarten, bis er fertig oder gescheitert ist."""
+    r = await client.post(f"/api/admin/rastplaetze/osm/{art}", json={"land": land}, headers=h(chef))
+    assert r.status_code == status, r.text
+    if status != 202:
+        return r.json()
+    assert r.json()["zustand"] == "laeuft" and r.json()["art"] == art
+    for _ in range(500):
+        a = (await client.get("/api/admin/rastplaetze/osm/auftrag", headers=h(chef))).json()
+        if a["zustand"] != "laeuft":
+            assert a["id"] == r.json()["id"]
+            return a
+        await asyncio.sleep(0.02)
+    raise AssertionError("Auftrag wurde nicht fertig")
+
+
 async def _bestand() -> dict[str, Rastplatz]:
     async with AsyncSessionLocal() as db:
         return {r.name: r for r in (await db.execute(select(Rastplatz))).scalars().all()}
@@ -182,11 +266,11 @@ async def test_vorschau_schreibt_nichts_uebernahme_schon(client, chef, hosting, 
         way(1, 48.0, 11.0, highway="services", name="Rastanlage Nord", toilets="yes"),
         way(2, 48.1, 11.0, amenity="parking", hgv="designated", name="Lkw-Parkplatz Süd", **{"capacity:hgv": "12"}),
     ]
-    r = await client.post("/api/admin/rastplaetze/osm/vorschau", json={"land": "DE"}, headers=h(chef))
-    assert r.status_code == 200 and r.json()["neu"]["anzahl"] == 2
+    a = await _import(client, chef, "vorschau")
+    assert a["zustand"] == "fertig" and a["ergebnis"]["neu"]["anzahl"] == 2
     assert await _bestand() == {}
 
-    r = (await client.post("/api/admin/rastplaetze/osm/uebernehmen", json={"land": "DE"}, headers=h(chef))).json()
+    r = (await _import(client, chef, "uebernehmen"))["ergebnis"]
     assert r["neu"]["anzahl"] == 2
     b = await _bestand()
     assert b["Rastanlage Nord"].quelle == "osm" and b["Rastanlage Nord"].osm_ref == "way/1"
@@ -201,17 +285,113 @@ async def test_vorschau_schreibt_nichts_uebernahme_schon(client, chef, hosting, 
     await client.put(f"/api/admin/rastplaetze/{nord['id']}", json={**felder, "fahrtrichtung_grad": 90}, headers=h(chef))
     overpass_antwort["elemente"][0]["tags"]["shower"] = "yes"
     overpass_antwort["elemente"][1]["tags"]["capacity:hgv"] = "15"
-    r = (await client.post("/api/admin/rastplaetze/osm/uebernehmen", json={"land": "DE"}, headers=h(chef))).json()
+    r = (await _import(client, chef, "uebernehmen"))["ergebnis"]
     assert r["von_hand"]["namen"] == ["Rastanlage Nord"] and r["aktualisiert"]["namen"] == ["Lkw-Parkplatz Süd"]
     b = await _bestand()
     assert b["Rastanlage Nord"].fahrtrichtung_grad == 90 and b["Rastanlage Nord"].versorgung == ["wc"]
     assert b["Lkw-Parkplatz Süd"].stellplaetze_lkw == 15
 
 
+@pytest.mark.parametrize("pfad", ["vorschau", "uebernehmen"])
+async def test_rechnen_haelt_die_instanz_nicht_an(client, chef, hosting, overpass_antwort, monkeypatch, pfad):
+    """Abbilden und Planen laufen neben der Event-Loop: andere Anfragen kommen weiter dran."""
+    echt = osm.aus_overpass
+
+    def langsam(antwort):
+        time.sleep(0.5)
+        return echt(antwort)
+
+    monkeypatch.setattr(osm, "aus_overpass", langsam)
+    ticks = 0
+
+    async def ticken():
+        nonlocal ticks
+        while True:
+            await asyncio.sleep(0.02)
+            ticks += 1
+
+    ticker = asyncio.create_task(ticken())
+    try:
+        a = await _import(client, chef, pfad)
+    finally:
+        ticker.cancel()
+    assert a["zustand"] == "fertig"
+    assert ticks >= 10, f"Event-Loop stand während der Rechnung still ({ticks} Takte)"
+
+
+async def test_antwortet_sofort_und_der_stand_bleibt_abrufbar(client, chef, hosting, overpass_antwort, monkeypatch):
+    """Overpass braucht für ein Land Minuten — die Anfrage wartet nicht darauf (sonst 502 vom Proxy)."""
+    frei = asyncio.Event()
+    echt = overpass._post_overpass
+
+    async def haengt(query, timeout=40.0, cache_s=0):
+        await frei.wait()
+        return await echt(query, timeout, cache_s)
+
+    monkeypatch.setattr(overpass, "_post_overpass", haengt)
+    overpass_antwort["elemente"] = [way(1, 48.0, 11.0, highway="services", name="Rastanlage Nord")]
+    r = await client.post("/api/admin/rastplaetze/osm/vorschau", json={"land": "DE"}, headers=h(chef))
+    assert r.status_code == 202 and r.json()["zustand"] == "laeuft"
+    erster = r.json()
+
+    # Derselbe Auftrag noch einmal: der laufende. Ein anderer: abgewiesen, mit Grund.
+    nochmal = await client.post("/api/admin/rastplaetze/osm/vorschau", json={"land": "DE"}, headers=h(chef))
+    assert nochmal.status_code == 202 and nochmal.json()["id"] == erster["id"]
+    anderer = await client.post("/api/admin/rastplaetze/osm/uebernehmen", json={"land": "DE"}, headers=h(chef))
+    assert anderer.status_code == 409 and "Vorschau für Deutschland" in anderer.json()["detail"]
+    anderes_land = await client.post("/api/admin/rastplaetze/osm/vorschau", json={"land": "AT"}, headers=h(chef))
+    assert anderes_land.status_code == 409
+    stand = (await client.get("/api/admin/rastplaetze/osm/auftrag", headers=h(chef))).json()
+    assert stand["id"] == erster["id"] and stand["zustand"] == "laeuft"
+
+    frei.set()
+    for _ in range(200):
+        stand = (await client.get("/api/admin/rastplaetze/osm/auftrag", headers=h(chef))).json()
+        if stand["zustand"] != "laeuft":
+            break
+        await asyncio.sleep(0.02)
+    assert stand["zustand"] == "fertig" and stand["ergebnis"]["neu"]["namen"] == ["Rastanlage Nord"]
+    assert stand["beendet"] is not None
+    # Danach darf ein neuer Auftrag starten.
+    assert (await _import(client, chef, "uebernehmen"))["zustand"] == "fertig"
+
+
+async def test_uebernahme_steht_im_protokoll(client, chef, hosting, overpass_antwort):
+    overpass_antwort["elemente"] = [way(1, 48.0, 11.0, highway="services", name="Rastanlage Nord")]
+    await _import(client, chef, "uebernehmen")
+    async with AsyncSessionLocal() as db:
+        zeilen = (await db.execute(select(AuditLog).where(AuditLog.action == "admin.rastplatz.geaendert"))).scalars().all()
+    details = [z.detail for z in zeilen if (z.detail or {}).get("aktion", "").startswith("osm_import")]
+    assert {"aktion": "osm_import_gestartet", "land": "DE"} in details
+    assert {"aktion": "osm_import", "land": "DE", "neu": 1, "aktualisiert": 0, "entfernt": 0} in details
+
+
+async def test_fehler_ohne_importfehler_wird_gemeldet(client, chef, hosting, overpass_antwort, monkeypatch):
+    def kaputt(antwort):
+        raise RuntimeError("geheimes Innenleben")
+
+    monkeypatch.setattr(osm, "aus_overpass", kaputt)
+    a = await _import(client, chef, "vorschau")
+    assert a["zustand"] == "fehler" and "Interner Fehler" in a["fehler"] and "geheim" not in a["fehler"]
+
+
+def test_liegengebliebener_auftrag_gilt_als_abgebrochen():
+    jetzt = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
+    laeuft = {"id": "a", "art": "uebernehmen", "land": "DE", "zustand": "laeuft",
+              "gestartet": (jetzt - auftrag.FRIST + timedelta(seconds=1)).isoformat()}
+    assert auftrag.lesen(json.dumps(laeuft), jetzt)["zustand"] == "laeuft"
+    assert auftrag.besetzt(auftrag.lesen(json.dumps(laeuft), jetzt)) is not None
+    alt = {**laeuft, "gestartet": (jetzt - auftrag.FRIST - timedelta(seconds=1)).isoformat()}
+    a = auftrag.lesen(json.dumps(alt), jetzt)
+    assert a["zustand"] == "fehler" and "abgebrochen" in a["fehler"]
+    assert auftrag.besetzt(a) is None
+    assert auftrag.lesen("", jetzt) is None and auftrag.lesen("{kaputt", jetzt) is None
+
+
 async def test_overpass_abbruch_uebernimmt_nichts(client, chef, hosting, overpass_antwort):
     overpass_antwort["fehler"] = overpass.OverpassUnvollstaendig("runtime error: timeout")
-    r = await client.post("/api/admin/rastplaetze/osm/uebernehmen", json={"land": "DE"}, headers=h(chef))
-    assert r.status_code == 502 and "nichts übernommen" in r.json()["detail"]
+    a = await _import(client, chef, "uebernehmen")
+    assert a["zustand"] == "fehler" and "nichts übernommen" in a["fehler"] and a["ergebnis"] is None
     assert await _bestand() == {}
 
 

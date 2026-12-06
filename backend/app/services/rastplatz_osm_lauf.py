@@ -4,8 +4,14 @@ Regeln in `services/rastplatz_osm.py`. Vorschau und Übernahme stellen dieselbe
 Abfrage; die Antwort liegt `CACHE_S` im Zwischenspeicher von `overpass`, also
 übernimmt „Übernehmen" genau, was die Vorschau gezeigt hat — und fragt Overpass
 dafür nicht ein zweites Mal.
+
+Abbilden und Planen rechnen für ein ganzes Land einige tausend Orte durch und laufen
+deshalb in einem Thread (`asyncio.to_thread`): in der Event-Loop stünde die Instanz
+so lange still — Tracking, Healthcheck, jede andere Anfrage.
 """
 from __future__ import annotations
+
+import asyncio
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,7 +36,7 @@ async def holen(land: str) -> list[osm.Kandidat]:
                            "Später erneut versuchen.") from exc
     except Exception as exc:
         raise ImportFehler(f"Overpass nicht erreichbar ({exc.__class__.__name__}) — nichts übernommen.") from exc
-    return osm.aus_overpass(antwort)
+    return await asyncio.to_thread(osm.aus_overpass, antwort)
 
 
 def _daten(r: Rastplatz) -> RastplatzDaten:
@@ -50,7 +56,7 @@ async def _bestand(db: AsyncSession) -> tuple[list[osm.Bestand], dict[str, Rastp
 async def vorschau(db: AsyncSession, land: str) -> dict:
     kandidaten = await holen(land)
     bestand, _ = await _bestand(db)
-    return osm.zusammenfassung(osm.planen(land, kandidaten, bestand))
+    return osm.zusammenfassung(await asyncio.to_thread(osm.planen, land, kandidaten, bestand))
 
 
 def _schreiben(r: Rastplatz, k: osm.Kandidat, land: str) -> None:
@@ -62,7 +68,7 @@ def _schreiben(r: Rastplatz, k: osm.Kandidat, land: str) -> None:
 async def uebernehmen(db: AsyncSession, land: str) -> dict:
     kandidaten = await holen(land)
     bestand, nach_id = await _bestand(db)
-    plan = osm.planen(land, kandidaten, bestand)
+    plan = await asyncio.to_thread(osm.planen, land, kandidaten, bestand)
     for b in plan.entfernen:
         await db.delete(nach_id[b.id])
     # Zuerst entfernen und Kennungen freigeben: wechselt ein Ort in OSM sein Objekt,

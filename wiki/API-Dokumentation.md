@@ -344,8 +344,9 @@ Datenstände und Datenbezug gibt es nur auf dem Hosting-Server (sonst 404). Rast
 | `PUT/DELETE` | `/api/admin/rastplaetze/{id}` | Rastplatz ändern bzw. löschen |
 | `POST` | `/api/admin/rastplaetze/import` | GeoJSON-Punkte importieren; näher als 150 m an einem vorhandenen wird ausgelassen |
 | `GET` | `/api/admin/rastplaetze/osm/laender` | Länder für den Import aus OpenStreetMap |
-| `POST` | `/api/admin/rastplaetze/osm/vorschau` | Was ein OSM-Import für ein Land ändern würde, ohne zu schreiben |
-| `POST` | `/api/admin/rastplaetze/osm/uebernehmen` | OSM-Import für ein Land ausführen (der Server rechnet den Plan selbst neu) |
+| `POST` | `/api/admin/rastplaetze/osm/vorschau` | Vorschau starten: was ein OSM-Import für ein Land ändern würde, ohne zu schreiben (202, Hintergrundauftrag) |
+| `POST` | `/api/admin/rastplaetze/osm/uebernehmen` | OSM-Import für ein Land starten (202, Hintergrundauftrag; der Server rechnet den Plan selbst neu) |
+| `GET` | `/api/admin/rastplaetze/osm/auftrag` | Stand des letzten Import-Auftrags (`laeuft`, `fertig` mit `ergebnis`, `fehler` mit Grund); einer je Instanz, ein zweiter anderer gibt 409 |
 | `POST` | `/api/admin/rastplaetze/abgleich` | Selbst gehostet: signierten Stand jetzt holen und übernehmen |
 
 ### E-Mail-Vorlagen
