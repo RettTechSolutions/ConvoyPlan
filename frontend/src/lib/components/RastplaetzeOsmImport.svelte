@@ -1,17 +1,23 @@
 <script lang="ts">
-    import { onMount } from 'svelte';
-    import { rastplaetzeApi, type RastplatzOsmGruppe, type RastplatzOsmPlan } from '$lib/api';
+    import { onDestroy, onMount } from 'svelte';
+    import { rastplaetzeApi, type RastplatzOsmAuftrag, type RastplatzOsmGruppe, type RastplatzOsmPlan } from '$lib/api';
     import { klappbar } from '$lib/klappbar/klappbar';
 
     /**
      * Rastplätze aus OpenStreetMap übernehmen (nur Hosting-Server). Erst die Vorschau,
      * dann „Übernehmen" — der Server rechnet den Plan dabei selbst neu, der Knopf schickt
      * nur das Land. Regeln: backend/app/services/rastplatz_osm.py.
+     *
+     * Beides läuft auf dem Server als Hintergrundauftrag (`rastplatz_osm_auftrag.py`): der
+     * Start antwortet sofort, danach fragt die Karte alle `ABFRAGE_MS` den Stand ab. Als eine
+     * lange Anfrage gab bei einem ganzen Land ein Proxy davor auf (502 ohne Text). Ein
+     * laufender Auftrag wird nach dem Neuladen der Seite wieder aufgenommen.
      */
     interface Props {
         onuebernommen: () => void;
     }
     let { onuebernommen }: Props = $props();
+    const ABFRAGE_MS = 2000;
 
     let laender = $state<{ code: string; name: string }[]>([]);
     let land = $state('DE');
@@ -19,21 +25,53 @@
     let ergebnis = $state<RastplatzOsmPlan | null>(null);
     let laeuft = $state<'' | 'vorschau' | 'uebernehmen'>('');
     let fehler = $state('');
+    let zeitgeber: ReturnType<typeof setTimeout> | null = null;
+    let aus = false;
 
     onMount(async () => {
         try { laender = await rastplaetzeApi.osmLaender(); } catch { laender = [{ code: 'DE', name: 'Deutschland' }]; }
+        try {
+            const a = await rastplaetzeApi.osmAuftrag();
+            if (a?.zustand === 'laeuft') { land = a.land; verfolgen(a); }
+        } catch { /* ohne Stand bleibt die Karte leer */ }
     });
+    onDestroy(() => { aus = true; if (zeitgeber) clearTimeout(zeitgeber); });
 
     const aenderungen = (p: RastplatzOsmPlan) => p.neu.anzahl + p.aktualisiert.anzahl + p.entfernt.anzahl;
+
+    /** Einen Auftrag bis zum Ende verfolgen; Netzfehler beim Abfragen werden dreimal hingenommen. */
+    function verfolgen(a: RastplatzOsmAuftrag, fehlversuche = 0) {
+        laeuft = a.art;
+        if (a.zustand === 'laeuft') {
+            zeitgeber = setTimeout(async () => {
+                if (aus) return;
+                try {
+                    const neu = await rastplaetzeApi.osmAuftrag();
+                    // Weg oder durch einen anderen ersetzt: nicht mehr unserer.
+                    if (!neu || neu.id !== a.id) { laeuft = ''; fehler = 'Der Import-Auftrag ist verschwunden — bitte erneut starten.'; return; }
+                    verfolgen(neu);
+                } catch (e: unknown) {
+                    if (fehlversuche >= 2) { laeuft = ''; fehler = e instanceof Error ? e.message : 'Stand nicht abrufbar'; return; }
+                    verfolgen(a, fehlversuche + 1);
+                }
+            }, ABFRAGE_MS);
+            return;
+        }
+        laeuft = '';
+        if (a.zustand === 'fehler') { fehler = a.fehler ?? 'Import fehlgeschlagen'; return; }
+        if (a.art === 'vorschau') { vorschau = a.ergebnis; return; }
+        ergebnis = a.ergebnis;
+        vorschau = null;
+        onuebernommen();
+    }
 
     async function vorschauHolen() {
         laeuft = 'vorschau';
         fehler = '';
         vorschau = null;
         ergebnis = null;
-        try { vorschau = await rastplaetzeApi.osmVorschau(land); }
-        catch (e: unknown) { fehler = e instanceof Error ? e.message : 'Vorschau fehlgeschlagen'; }
-        finally { laeuft = ''; }
+        try { verfolgen(await rastplaetzeApi.osmVorschau(land)); }
+        catch (e: unknown) { fehler = e instanceof Error ? e.message : 'Vorschau fehlgeschlagen'; laeuft = ''; }
     }
 
     async function uebernehmen() {
@@ -43,15 +81,8 @@
             + 'Instanzen bekommen sie erst mit dem nächsten veröffentlichten Stand.')) return;
         laeuft = 'uebernehmen';
         fehler = '';
-        try {
-            ergebnis = await rastplaetzeApi.osmUebernehmen(vorschau.land);
-            vorschau = null;
-            onuebernommen();
-        } catch (e: unknown) {
-            fehler = e instanceof Error ? e.message : 'Übernehmen fehlgeschlagen';
-        } finally {
-            laeuft = '';
-        }
+        try { verfolgen(await rastplaetzeApi.osmUebernehmen(vorschau.land)); }
+        catch (e: unknown) { fehler = e instanceof Error ? e.message : 'Übernehmen fehlgeschlagen'; laeuft = ''; }
     }
 </script>
 
@@ -99,11 +130,14 @@
             </select>
         </label>
         <button class="btn-small" onclick={vorschauHolen} disabled={laeuft !== ''}>
-            {laeuft === 'vorschau' ? '⏳ Fragt OSM … (bis zu zwei Minuten)' : '🔍 Vorschau'}
+            {laeuft === 'vorschau' ? '⏳ Fragt OSM … (bis zu einigen Minuten, die Seite darf zu)' : '🔍 Vorschau'}
         </button>
     </div>
 
     {#if fehler}<div class="meldung fehler" role="alert">{fehler}</div>{/if}
+    {#if laeuft === 'uebernehmen' && !vorschau}
+        <div class="meldung info" role="status" data-testid="osm-laeuft">⏳ Übernimmt …</div>
+    {/if}
 
     {#if vorschau}
         <div data-testid="osm-vorschau">

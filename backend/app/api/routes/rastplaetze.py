@@ -23,7 +23,7 @@ from app.schemas.rastplatz import RastplatzDaten, RastplatzResponse
 from app.services import audit, betriebsart
 from app.services import rastplatz_abgleich as abgleich
 from app.services import rastplatz_osm as osm
-from app.services import rastplatz_osm_lauf as osm_lauf
+from app.services import rastplatz_osm_auftrag as osm_auftrag
 from app.services.fuel import haversine_m
 
 router = APIRouter(prefix="/admin/rastplaetze", tags=["admin"])
@@ -238,30 +238,53 @@ def _land(data: OsmAnfrage) -> str:
     return data.land
 
 
-@router.post("/osm/vorschau")
+def _besetzt(exc: osm_auftrag.AuftragBesetzt) -> HTTPException:
+    a = exc.auftrag
+    name = osm.LAENDER.get(a.get("land"), a.get("land"))
+    was = "die Vorschau" if a.get("art") == "vorschau" else "die Übernahme"
+    return HTTPException(status_code=409, detail=f"Es läuft schon {was} für {name}. Bitte warten, bis sie fertig ist.")
+
+
+@router.get("/osm/auftrag")
+async def osm_auftrag_stand(db: AsyncSession = Depends(get_db), _: User = Depends(require_superadmin)) -> dict | None:
+    """Der letzte Import-Auftrag (läuft, fertig oder Fehler) — das Portal fragt ihn ab."""
+    return await osm_auftrag.aktuell(db)
+
+
+@router.post("/osm/vorschau", status_code=202)
 async def osm_vorschau(data: OsmAnfrage, db: AsyncSession = Depends(get_db),
                        _: User = Depends(require_superadmin)) -> dict:
-    """Was ein Import jetzt ändern würde — ohne etwas zu schreiben."""
+    """Vorschau starten: was ein Import jetzt ändern würde — ohne etwas zu schreiben.
+
+    Antwortet sofort mit dem Auftrag; das Ergebnis steht danach unter `GET …/osm/auftrag`.
+    """
     _nur_pflege()
     try:
-        return await osm_lauf.vorschau(db, _land(data))
-    except osm_lauf.ImportFehler as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return await osm_auftrag.starten(db, "vorschau", _land(data))
+    except osm_auftrag.AuftragBesetzt as exc:
+        raise _besetzt(exc) from exc
 
 
-@router.post("/osm/uebernehmen")
+@router.post("/osm/uebernehmen", status_code=202)
 async def osm_uebernehmen(data: OsmAnfrage, request: Request,
                           db: AsyncSession = Depends(get_db), current: User = Depends(require_superadmin)) -> dict:
-    """Den Import ausführen. Der Server rechnet den Plan selbst neu; der Client entscheidet nichts."""
+    """Den Import starten. Der Server rechnet den Plan selbst neu; der Client entscheidet nichts."""
     _nur_pflege()
     land = _land(data)
-    try:
-        ergebnis = await osm_lauf.uebernehmen(db, land)
-    except osm_lauf.ImportFehler as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    await _protokoll(db, request, current, "osm_import", None, {
-        "land": land, "neu": ergebnis["neu"]["anzahl"], "aktualisiert": ergebnis["aktualisiert"]["anzahl"],
-        "entfernt": ergebnis["entfernt"]["anzahl"],
-    })
+    # Adresse und Browser kennt nur diese Anfrage; das Ergebnis erst der Auftrag.
+    await _protokoll(db, request, current, "osm_import_gestartet", None, {"land": land})
     await db.commit()
-    return ergebnis
+    actor_id, actor_email = current.id, current.email
+
+    async def protokollieren(adb: AsyncSession, ergebnis: dict) -> None:
+        await audit.record(adb, audit.RASTPLATZ_GEAENDERT, actor_id=actor_id, actor_email=actor_email,
+                           target_type="rastplatz", detail={
+                               "aktion": "osm_import", "land": land, "neu": ergebnis["neu"]["anzahl"],
+                               "aktualisiert": ergebnis["aktualisiert"]["anzahl"],
+                               "entfernt": ergebnis["entfernt"]["anzahl"]})
+        await adb.commit()
+
+    try:
+        return await osm_auftrag.starten(db, "uebernehmen", land, protokollieren)
+    except osm_auftrag.AuftragBesetzt as exc:
+        raise _besetzt(exc) from exc

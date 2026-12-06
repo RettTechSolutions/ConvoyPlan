@@ -14,19 +14,24 @@ Die Zusagen:
 - **Die Quelle geht mit**: in den Stand und in die Empfehlung (ODbL).
 """
 import asyncio
+import json
 import math
 import random
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import delete, select
 
 from app.database import AsyncSessionLocal
+from app.models.audit_log import AuditLog
 from app.models.rastplatz import Rastplatz
+from app.models.settings import SystemSetting
 from app.schemas.rastplatz import RastplatzDaten
 from app.services import datensaetze, overpass
 from app.services import rastplatz_osm as osm
+from app.services import rastplatz_osm_auftrag as auftrag
 from app.services.fuel import haversine_m
 from tests.aktionsseite_fixtures import client, h, reset_db_engine  # noqa: F401
 from tests.test_datenbezug import chef, hosting  # noqa: F401
@@ -213,6 +218,7 @@ async def leer(reset_db_engine):  # noqa: F811
     async def weg():
         async with AsyncSessionLocal() as db:
             await db.execute(delete(Rastplatz))
+            await db.execute(delete(SystemSetting).where(SystemSetting.key == auftrag.SCHLUESSEL))
             await db.commit()
     await weg()
     yield
@@ -234,6 +240,22 @@ def overpass_antwort(monkeypatch):
     return zustand
 
 
+async def _import(client, chef, art, land="DE", status=202):  # noqa: F811
+    """Auftrag starten und abwarten, bis er fertig oder gescheitert ist."""
+    r = await client.post(f"/api/admin/rastplaetze/osm/{art}", json={"land": land}, headers=h(chef))
+    assert r.status_code == status, r.text
+    if status != 202:
+        return r.json()
+    assert r.json()["zustand"] == "laeuft" and r.json()["art"] == art
+    for _ in range(500):
+        a = (await client.get("/api/admin/rastplaetze/osm/auftrag", headers=h(chef))).json()
+        if a["zustand"] != "laeuft":
+            assert a["id"] == r.json()["id"]
+            return a
+        await asyncio.sleep(0.02)
+    raise AssertionError("Auftrag wurde nicht fertig")
+
+
 async def _bestand() -> dict[str, Rastplatz]:
     async with AsyncSessionLocal() as db:
         return {r.name: r for r in (await db.execute(select(Rastplatz))).scalars().all()}
@@ -244,11 +266,11 @@ async def test_vorschau_schreibt_nichts_uebernahme_schon(client, chef, hosting, 
         way(1, 48.0, 11.0, highway="services", name="Rastanlage Nord", toilets="yes"),
         way(2, 48.1, 11.0, amenity="parking", hgv="designated", name="Lkw-Parkplatz Süd", **{"capacity:hgv": "12"}),
     ]
-    r = await client.post("/api/admin/rastplaetze/osm/vorschau", json={"land": "DE"}, headers=h(chef))
-    assert r.status_code == 200 and r.json()["neu"]["anzahl"] == 2
+    a = await _import(client, chef, "vorschau")
+    assert a["zustand"] == "fertig" and a["ergebnis"]["neu"]["anzahl"] == 2
     assert await _bestand() == {}
 
-    r = (await client.post("/api/admin/rastplaetze/osm/uebernehmen", json={"land": "DE"}, headers=h(chef))).json()
+    r = (await _import(client, chef, "uebernehmen"))["ergebnis"]
     assert r["neu"]["anzahl"] == 2
     b = await _bestand()
     assert b["Rastanlage Nord"].quelle == "osm" and b["Rastanlage Nord"].osm_ref == "way/1"
@@ -263,7 +285,7 @@ async def test_vorschau_schreibt_nichts_uebernahme_schon(client, chef, hosting, 
     await client.put(f"/api/admin/rastplaetze/{nord['id']}", json={**felder, "fahrtrichtung_grad": 90}, headers=h(chef))
     overpass_antwort["elemente"][0]["tags"]["shower"] = "yes"
     overpass_antwort["elemente"][1]["tags"]["capacity:hgv"] = "15"
-    r = (await client.post("/api/admin/rastplaetze/osm/uebernehmen", json={"land": "DE"}, headers=h(chef))).json()
+    r = (await _import(client, chef, "uebernehmen"))["ergebnis"]
     assert r["von_hand"]["namen"] == ["Rastanlage Nord"] and r["aktualisiert"]["namen"] == ["Lkw-Parkplatz Süd"]
     b = await _bestand()
     assert b["Rastanlage Nord"].fahrtrichtung_grad == 90 and b["Rastanlage Nord"].versorgung == ["wc"]
@@ -290,17 +312,86 @@ async def test_rechnen_haelt_die_instanz_nicht_an(client, chef, hosting, overpas
 
     ticker = asyncio.create_task(ticken())
     try:
-        r = await client.post(f"/api/admin/rastplaetze/osm/{pfad}", json={"land": "DE"}, headers=h(chef))
+        a = await _import(client, chef, pfad)
     finally:
         ticker.cancel()
-    assert r.status_code == 200
+    assert a["zustand"] == "fertig"
     assert ticks >= 10, f"Event-Loop stand während der Rechnung still ({ticks} Takte)"
+
+
+async def test_antwortet_sofort_und_der_stand_bleibt_abrufbar(client, chef, hosting, overpass_antwort, monkeypatch):
+    """Overpass braucht für ein Land Minuten — die Anfrage wartet nicht darauf (sonst 502 vom Proxy)."""
+    frei = asyncio.Event()
+    echt = overpass._post_overpass
+
+    async def haengt(query, timeout=40.0, cache_s=0):
+        await frei.wait()
+        return await echt(query, timeout, cache_s)
+
+    monkeypatch.setattr(overpass, "_post_overpass", haengt)
+    overpass_antwort["elemente"] = [way(1, 48.0, 11.0, highway="services", name="Rastanlage Nord")]
+    r = await client.post("/api/admin/rastplaetze/osm/vorschau", json={"land": "DE"}, headers=h(chef))
+    assert r.status_code == 202 and r.json()["zustand"] == "laeuft"
+    erster = r.json()
+
+    # Derselbe Auftrag noch einmal: der laufende. Ein anderer: abgewiesen, mit Grund.
+    nochmal = await client.post("/api/admin/rastplaetze/osm/vorschau", json={"land": "DE"}, headers=h(chef))
+    assert nochmal.status_code == 202 and nochmal.json()["id"] == erster["id"]
+    anderer = await client.post("/api/admin/rastplaetze/osm/uebernehmen", json={"land": "DE"}, headers=h(chef))
+    assert anderer.status_code == 409 and "Vorschau für Deutschland" in anderer.json()["detail"]
+    anderes_land = await client.post("/api/admin/rastplaetze/osm/vorschau", json={"land": "AT"}, headers=h(chef))
+    assert anderes_land.status_code == 409
+    stand = (await client.get("/api/admin/rastplaetze/osm/auftrag", headers=h(chef))).json()
+    assert stand["id"] == erster["id"] and stand["zustand"] == "laeuft"
+
+    frei.set()
+    for _ in range(200):
+        stand = (await client.get("/api/admin/rastplaetze/osm/auftrag", headers=h(chef))).json()
+        if stand["zustand"] != "laeuft":
+            break
+        await asyncio.sleep(0.02)
+    assert stand["zustand"] == "fertig" and stand["ergebnis"]["neu"]["namen"] == ["Rastanlage Nord"]
+    assert stand["beendet"] is not None
+    # Danach darf ein neuer Auftrag starten.
+    assert (await _import(client, chef, "uebernehmen"))["zustand"] == "fertig"
+
+
+async def test_uebernahme_steht_im_protokoll(client, chef, hosting, overpass_antwort):
+    overpass_antwort["elemente"] = [way(1, 48.0, 11.0, highway="services", name="Rastanlage Nord")]
+    await _import(client, chef, "uebernehmen")
+    async with AsyncSessionLocal() as db:
+        zeilen = (await db.execute(select(AuditLog).where(AuditLog.action == "admin.rastplatz.geaendert"))).scalars().all()
+    details = [z.detail for z in zeilen if (z.detail or {}).get("aktion", "").startswith("osm_import")]
+    assert {"aktion": "osm_import_gestartet", "land": "DE"} in details
+    assert {"aktion": "osm_import", "land": "DE", "neu": 1, "aktualisiert": 0, "entfernt": 0} in details
+
+
+async def test_fehler_ohne_importfehler_wird_gemeldet(client, chef, hosting, overpass_antwort, monkeypatch):
+    def kaputt(antwort):
+        raise RuntimeError("geheimes Innenleben")
+
+    monkeypatch.setattr(osm, "aus_overpass", kaputt)
+    a = await _import(client, chef, "vorschau")
+    assert a["zustand"] == "fehler" and "Interner Fehler" in a["fehler"] and "geheim" not in a["fehler"]
+
+
+def test_liegengebliebener_auftrag_gilt_als_abgebrochen():
+    jetzt = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
+    laeuft = {"id": "a", "art": "uebernehmen", "land": "DE", "zustand": "laeuft",
+              "gestartet": (jetzt - auftrag.FRIST + timedelta(seconds=1)).isoformat()}
+    assert auftrag.lesen(json.dumps(laeuft), jetzt)["zustand"] == "laeuft"
+    assert auftrag.besetzt(auftrag.lesen(json.dumps(laeuft), jetzt)) is not None
+    alt = {**laeuft, "gestartet": (jetzt - auftrag.FRIST - timedelta(seconds=1)).isoformat()}
+    a = auftrag.lesen(json.dumps(alt), jetzt)
+    assert a["zustand"] == "fehler" and "abgebrochen" in a["fehler"]
+    assert auftrag.besetzt(a) is None
+    assert auftrag.lesen("", jetzt) is None and auftrag.lesen("{kaputt", jetzt) is None
 
 
 async def test_overpass_abbruch_uebernimmt_nichts(client, chef, hosting, overpass_antwort):
     overpass_antwort["fehler"] = overpass.OverpassUnvollstaendig("runtime error: timeout")
-    r = await client.post("/api/admin/rastplaetze/osm/uebernehmen", json={"land": "DE"}, headers=h(chef))
-    assert r.status_code == 502 and "nichts übernommen" in r.json()["detail"]
+    a = await _import(client, chef, "uebernehmen")
+    assert a["zustand"] == "fehler" and "nichts übernommen" in a["fehler"] and a["ergebnis"] is None
     assert await _bestand() == {}
 
 

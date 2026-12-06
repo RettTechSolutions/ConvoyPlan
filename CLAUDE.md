@@ -638,6 +638,11 @@ Overpass ist die Abfrage nur im Betrieb geprüft, nicht in der CI. Ein Land sind
 `NAH_M`" fragt ein Raster (`_Raster`), nicht jeder gegen jeden (bei 20 000 Orten 158 s, die Vorschau
 endete in einer 502 ohne Text), und Abbilden und Planen laufen per `asyncio.to_thread`, nie in der
 Event-Loop. `test_zusammenfassen_wie_jeder_gegen_jeden` hält das Ergebnis gleich.
+Vorschau und Übernahme sind **Hintergrundaufträge** (`services/rastplatz_osm_auftrag.py`): `POST` antwortet
+202 mit dem Auftrag, das Portal fragt `GET …/osm/auftrag` ab — als eine Anfrage gab ein Proxy davor nach
+Minuten auf. Der Stand liegt in `system_settings` (jeder Knoten liest ihn, kein prozesslokaler Zustand),
+einer zur Zeit (gleicher Auftrag = der laufende, anderer = 409), über `FRIST` gilt ein laufender als
+abgebrochen. Das Protokoll schreibt den Start mit Adresse aus der Anfrage, das Ergebnis der Auftrag.
 
 Tests: `tests/test_rastplaetze.py` (Regel, Pflege, Import, ganz durch mit echter Signatur,
 manipulierter Stand), `tests/test_rastplaetze_osm.py` (Abbildung, Zusammenfassen, Abgleich,

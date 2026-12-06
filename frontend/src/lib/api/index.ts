@@ -1767,6 +1767,17 @@ export interface RastplatzOsmPlan {
     neben_redaktion: RastplatzOsmGruppe;
     entfernen_ausgesetzt: boolean;
 }
+/** Hintergrundauftrag des OSM-Imports (`GET …/osm/auftrag`); höchstens einer je Instanz. */
+export interface RastplatzOsmAuftrag {
+    id: string;
+    art: 'vorschau' | 'uebernehmen';
+    land: string;
+    zustand: 'laeuft' | 'fertig' | 'fehler';
+    gestartet: string;
+    beendet: string | null;
+    ergebnis: RastplatzOsmPlan | null;
+    fehler: string | null;
+}
 export interface RastplatzAbgleich {
     zeit: string;
     fehler: string | null;
@@ -1791,8 +1802,9 @@ export const rastplaetzeApi = {
     importieren: (geojson: { features: unknown[] }) => api.post<RastplatzImport>('/api/admin/rastplaetze/import', { features: geojson.features }),
     abgleichen: () => api.post<RastplaetzeUebersicht>('/api/admin/rastplaetze/abgleich', {}),
     osmLaender: () => api.get<{ code: string; name: string }[]>('/api/admin/rastplaetze/osm/laender'),
-    osmVorschau: (land: string) => api.post<RastplatzOsmPlan>('/api/admin/rastplaetze/osm/vorschau', { land }),
-    osmUebernehmen: (land: string) => api.post<RastplatzOsmPlan>('/api/admin/rastplaetze/osm/uebernehmen', { land }),
+    osmVorschau: (land: string) => api.post<RastplatzOsmAuftrag>('/api/admin/rastplaetze/osm/vorschau', { land }),
+    osmUebernehmen: (land: string) => api.post<RastplatzOsmAuftrag>('/api/admin/rastplaetze/osm/uebernehmen', { land }),
+    osmAuftrag: () => api.get<RastplatzOsmAuftrag | null>('/api/admin/rastplaetze/osm/auftrag'),
 };
 
 export interface LeitstelleAenderung {
