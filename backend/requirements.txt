@@ -28,8 +28,9 @@ pydantic-settings==2.16.4
 # several CVEs bundled in the statically-linked OpenSSL (CVE-2026-63072,
 # CVE-2026-63076, CVE-2026-14456, CVE-2026-14457, CVE-2026-54874,
 # CVE-2026-54876, CVE-2026-18798, CVE-2026-63074, CVE-2026-63075,
-# CVE-2026-75803).
-cryptography==50.0.2
+# CVE-2026-75803). 51.0.x ships wheels against OpenSSL 4.1.1; 51.0.1 fixes two Fernet
+# regressions of 51.0.0 (key/token decoding) — Fernet backs services/crypto.py.
+cryptography==51.0.1
 shapely==2.2.0
 python-multipart==0.0.34
 bcrypt==5.1.0
