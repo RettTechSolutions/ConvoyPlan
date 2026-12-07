@@ -104,17 +104,40 @@ check "Fall 1: Eintrag ordner" "$(feld "$B/sicherungen.json" 'd["sicherungen"][0
 check "Fall 1: Pruefsummen frisch geschrieben" "$(feld "$B/sicherungen.json" 'd["sicherungen"][0]["pruefsummen_ok"]')" True
 
 sleep 1   # Ordnernamen haben Sekunden
-# Ältere Ordner: unvollständig (ohne status.json) und neueste zuerst
-mkdir -p "$B/20200101-000000" "$B/20990101-000000"
-touch "$B/20990101-000000/status.json"
+# Ältere Ordner: einer ohne status.json, einer mit status.json ohne Zeiten — beide
+# sortiert nach ihrer Änderungszeit (vor 20 bzw. 25 Tagen, innerhalb der Aufbewahrung).
+mkdir -p "$B/20200101-000000" "$B/20190101-000000"
+touch -d "@$(( $(date +%s) - 20 * 86400 ))" "$B/20200101-000000"
+echo '{}' > "$B/20190101-000000/status.json"
+touch -d "@$(( $(date +%s) - 25 * 86400 ))" "$B/20190101-000000"
+# Zeitzonen-Falle: Host (Europe/Berlin) sicherte 03:00 MEZ = 02:00Z, der Updater
+# (UTC) 03:30 MEZ = 02:30Z. Nach Namen stünde der ältere vorn.
+mkdir -p "$B/20261201-030000" "$B/20261201-023000"
+echo '{"beginn": "2026-12-01T02:00:00Z", "ende": "2026-12-01T02:05:00Z", "groesse_bytes": 1, "version": "x"}' \
+    > "$B/20261201-030000/status.json"
+echo '{"beginn": "2026-12-01T02:30:00Z", "ende": "2026-12-01T02:31:00Z", "groesse_bytes": 1, "version": "x"}' \
+    > "$B/20261201-023000/status.json"
 check "Fall 1b: zweiter Lauf Exit 0" "$(lauf "$B")" 0
 check "Fall 1b: ausloeser Standard zeitplan" "$(feld "$B/letzter-lauf.json" 'd["ausloeser"]')" zeitplan
-check "Fall 1b: neueste zuerst" \
-    "$(feld "$B/sicherungen.json" '[s["ordner"] for s in d["sicherungen"]] == sorted([s["ordner"] for s in d["sicherungen"]], reverse=True)')" True
+NEU="$(feld "$B/letzter-lauf.json" 'd["ordner"]')"
+check "Fall 1b: neueste zuerst nach beginn, nicht nach Name" \
+    "$(feld "$B/sicherungen.json" '" ".join(s["ordner"] for s in d["sicherungen"])')" \
+    "$NEU $ORDNER 20261201-023000 20261201-030000 20200101-000000 20190101-000000"
+check "Fall 1b: beginn je Eintrag" \
+    "$(feld "$B/sicherungen.json" '[s["beginn"] for s in d["sicherungen"] if s["ordner"]=="20261201-030000"][0]')" \
+    2026-12-01T02:00:00Z
+check "Fall 1b: ende je Eintrag" \
+    "$(feld "$B/sicherungen.json" '[s["ende"] for s in d["sicherungen"] if s["ordner"]=="20261201-023000"][0]')" \
+    2026-12-01T02:31:00Z
+check "Fall 1b: beginn des neuen Laufs = letzter-lauf" \
+    "$(feld "$B/sicherungen.json" 'd["sicherungen"][0]["beginn"]')" "$(feld "$B/letzter-lauf.json" 'd["beginn"]')"
+check "Fall 1b: ohne status.json beginn/ende null" \
+    "$(feld "$B/sicherungen.json" '[(s["beginn"], s["ende"]) for s in d["sicherungen"] if s["ordner"]=="20200101-000000"][0]')" \
+    "(None, None)"
 check "Fall 1b: alter Ordner unvollstaendig" \
     "$(feld "$B/sicherungen.json" '[s["vollstaendig"] for s in d["sicherungen"] if s["ordner"]=="20200101-000000"][0]')" False
 check "Fall 1b: alter Ordner ohne Pruefung" \
-    "$(feld "$B/sicherungen.json" '[s["pruefsummen_ok"] for s in d["sicherungen"] if s["ordner"]=="20990101-000000"][0]')" None
+    "$(feld "$B/sicherungen.json" '[s["pruefsummen_ok"] for s in d["sicherungen"] if s["ordner"]=="20261201-030000"][0]')" None
 
 # ── Fall 2: pg_dump scheitert ───────────────────────────────────────────────
 B="$TMP/b2"

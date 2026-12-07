@@ -15,8 +15,9 @@
 #   .lock              Sperre — läuft schon eine Sicherung, Exit 75 ohne Änderung
 #   .laeuft            {"beginn","ausloeser","pid"}, solange eine läuft
 #   letzter-lauf.json  {"ergebnis":"ok"|"fehler","beginn","ende","ordner","meldung","ausloeser"}
-#   sicherungen.json   {"ziel","aufbewahrung_tage","sicherungen":[{"ordner","groesse_bytes",
-#                       "vollstaendig","pruefsummen_ok"}]}, neueste zuerst
+#   sicherungen.json   {"ziel","aufbewahrung_tage","sicherungen":[{"ordner","beginn","ende",
+#                       "groesse_bytes","vollstaendig","pruefsummen_ok"}]}, neueste zuerst
+#                       (nach beginn in UTC — der Ordnername trägt die Ortszeit)
 # und je Ordner zuletzt status.json {"beginn","ende","groesse_bytes","version"}.
 #
 # Läuft auf dem Host (GNU coreutils) und im Updater-Container (busybox): nur
@@ -61,28 +62,51 @@ _status_schreiben() {
     mv -f "$tmp" "$ziel"
 }
 
-# sicherungen.json: alle Ordner 20*, neueste zuerst. vollstaendig = status.json
-# liegt (sie entsteht als letzte Datei). pruefsummen_ok ist nur für den Ordner
-# dieses Laufs true (SHA256SUMS gerade geschrieben); alle anderen bleiben null —
-# sha256sum -c über jede Sicherung bei jedem Lauf wäre bei großen Backups zu teuer.
+# Zeitfeld aus einer status.json (einzeilig, von diesem Skript geschrieben);
+# leer, wenn es fehlt oder kein UTC-ISO-Zeitpunkt ist.
+_status_zeit() {
+    local wert
+    [ -f "$1" ] || return 0
+    wert="$(sed -n "s/.*\"$2\": *\"\([^\"]*\)\".*/\1/p" "$1" 2>/dev/null | head -n 1)"
+    case "$wert" in
+        [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) echo "$wert" ;;
+    esac
+}
+
+# sicherungen.json: alle Ordner 20*, neueste zuerst — sortiert nach `beginn` aus
+# status.json (UTC), nicht nach dem Namen: der Name trägt die Ortszeit dessen, der
+# sicherte, und Host (Europe/Berlin) und Updater-Container (UTC) sichern beide.
+# Ohne status.json zählt die Änderungszeit des Ordners (UTC), ersatzweise der Name.
+# vollstaendig = status.json liegt (sie entsteht als letzte Datei). pruefsummen_ok
+# ist nur für den Ordner dieses Laufs true (SHA256SUMS gerade geschrieben); alle
+# anderen bleiben null — sha256sum -c über jede Sicherung bei jedem Lauf wäre bei
+# großen Backups zu teuer.
 _index_schreiben() {
-    local ordner=() d name i erster=1 pruef aufbewahrung
-    for d in "$BACKUP_DIR"/20*/; do
-        [ -d "$d" ] || continue
-        ordner+=("$(basename "$d")")
-    done
+    local d name schluessel mtime beginn ende erster=1 pruef aufbewahrung
     case "$RETENTION_DAYS" in ''|*[!0-9]*) aufbewahrung=null ;; *) aufbewahrung="$RETENTION_DAYS" ;; esac
     {
         printf '{"ziel": %s, "aufbewahrung_tage": %s, "sicherungen": [' \
             "$(_json_str "$BACKUP_DIR")" "$aufbewahrung"
-        for ((i = ${#ordner[@]} - 1; i >= 0; i--)); do
-            name="${ordner[$i]}"
+        for d in "$BACKUP_DIR"/20*/; do
+            [ -d "$d" ] || continue
+            name="$(basename "$d")"
+            schluessel="$(_status_zeit "$d/status.json" beginn)"
+            if [ -z "$schluessel" ]; then
+                mtime="$(stat -c %Y "$d" 2>/dev/null || true)"
+                case "$mtime" in ''|*[!0-9]*) mtime="" ;; esac
+                [ -z "$mtime" ] || schluessel="$(date -u -d "@$mtime" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)"
+            fi
+            printf '%s\t%s\n' "${schluessel:-$name}" "$name"
+        done | sort -r | while IFS="$(printf '\t')" read -r _ name; do
             pruef=null
             if [ "$name" = "$TS" ] && [ "$PRUEFSUMMEN_OK" = 1 ]; then pruef=true; fi
+            beginn="$(_status_zeit "$BACKUP_DIR/$name/status.json" beginn)"
+            ende="$(_status_zeit "$BACKUP_DIR/$name/status.json" ende)"
             [ "$erster" = 1 ] || printf ', '
             erster=0
-            printf '{"ordner": %s, "groesse_bytes": %s, "vollstaendig": %s, "pruefsummen_ok": %s}' \
-                "$(_json_str "$name")" "$(_groesse_bytes "$BACKUP_DIR/$name")" \
+            printf '{"ordner": %s, "beginn": %s, "ende": %s, "groesse_bytes": %s, "vollstaendig": %s, "pruefsummen_ok": %s}' \
+                "$(_json_str "$name")" "$(_json_str_oder_null "$beginn")" "$(_json_str_oder_null "$ende")" \
+                "$(_groesse_bytes "$BACKUP_DIR/$name")" \
                 "$([ -f "$BACKUP_DIR/$name/status.json" ] && echo true || echo false)" "$pruef"
         done
         printf ']}\n'
