@@ -47,6 +47,19 @@ Installer muss bis dahin mit der alten Fassung zurechtkommen. Fünf Regeln:
   `GET /api/setup/status` → `vorgabe`). Tests: `scripts/tests/test_caddy_tls_modus.sh`,
   `backend/tests/test_setup_vorgabe_aus_installer.py`, `frontend/e2e/setup-vorgabe-aus-installer.spec.ts`.
 
+**Weitere Namen** (`ADDITIONAL_HOSTS`, `--additional-hosts`, `CONVOYPLAN_ADDITIONAL_HOSTS`): Caddy kannte nur
+`DOMAIN`, jeder andere Name (IP, `.local`, zweiter DNS-Eintrag) scheiterte im TLS-Handshake. Jetzt je Name ein
+Site-Block mit demselben Inhalt; lokale Namen (`ist_lokal`: IP, ohne Punkt, `LOKALE_ENDUNGEN`) mit `tls internal`,
+öffentliche mit der TLS-Wahl der Domain. Der Block der Domain bleibt **bytegleich** wie ohne sie. Per IP schickt der
+Browser kein SNI, und hinter Dockers Port-Mapping sucht Caddy dann über die Container-Adresse — deshalb `default_sni`
+(erste IP); ohne scheiterte der Handshake, an einem echten Caddy nachgestellt. Die Regel steht viermal:
+`caddy_config.py` (`zusatz_hosts`, `zusatz_bloecke`), `caddy/entrypoint.sh`, `install.sh`
+(`_zusatz_hosts_normalisieren`) und `install.ps1` (`Get-ZusatzHosts`); wer eine ändert, zieht die anderen mit —
+`tests/test_zusatz_hosts.py` vergleicht Backend und Entrypoint. Die hinterlegte `/certs/Caddyfile` trägt die Liste als
+Marke (`# ADDITIONAL_HOSTS:`), `ensure_caddyfile_current` baut bei Abweichung neu. CORS nimmt die Namen auf; Passkeys
+und Links bleiben bei `APP_BASE_URL`. Caddy und Backend lassen ungültige Einträge mit Warnung aus, die Installer lehnen
+sie ab. Tests: `scripts/tests/test_caddy_zusatz_hosts.sh` (mit `CADDY_ECHT=<caddy>` zusätzlich `caddy validate`).
+
 **Deinstallation** (`scripts/uninstall.sh`, `uninstall.ps1`, Test `scripts/tests/test_uninstall.sh`)
 räumt ab, was der Installer anlegt — wer dort etwas Neues auf den Host legt (Unit, Datei, Eintrag,
 Container per `docker run`), zieht den Abbau mit. Standard ist zurückhaltend: Daten und `.env` bleiben,

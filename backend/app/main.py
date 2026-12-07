@@ -304,8 +304,14 @@ def _resolve_cors_origins() -> list[str]:
         return [o.strip() for o in raw.split(",") if o.strip()]
     if settings.app_env.lower() in _DEV_ENVS:
         return ["*"]
-    # Production default: the app's own origin.
-    return [settings.app_base_url.rstrip("/")]
+    # Production default: the app's own origin — und die weiteren Namen aus
+    # ADDITIONAL_HOSTS, unter denen Caddy dieselbe Instanz ausliefert.
+    from app.services.caddy_config import zusatz_hosts
+
+    eigene = settings.app_base_url.rstrip("/")
+    return [eigene] + [
+        f"https://{h}" for h in zusatz_hosts() if f"https://{h}" != eigene
+    ]
 
 
 _allow_origins = _resolve_cors_origins()
