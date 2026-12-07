@@ -123,14 +123,16 @@ _anbieter() {
     esac
 }
 
-# rclone aufrufen: im Container mit Konfiguration und Sicherungen nur lesend.
+# rclone aufrufen: im Container. Die Sicherungen nur lesend; die Konfiguration
+# beschreibbar, weil rclone erneuerte OAuth-Token (OneDrive u. a.) in die
+# rclone.conf zurückschreibt — nur lesend verfiele der Zugang nach etwa 90 Tagen.
 _rclone() {
     if [ -n "${RCLONE:-}" ]; then
         # shellcheck disable=SC2086  # Testhaken: Befehl samt Argumenten
         $RCLONE "$@"
     else
         docker run --rm \
-            -v "$KONFIG_DIR":/config/rclone:ro \
+            -v "$KONFIG_DIR":/config/rclone:rw \
             -v "$BACKUP_DIR":/data:ro \
             -e RCLONE_CONFIG=/config/rclone/rclone.conf \
             "$RCLONE_IMAGE" "$@"
@@ -182,6 +184,8 @@ _abschluss() {
         echo "[offsite] FEHLER: $MELDUNG" >&2
     fi
     _status "$ergebnis"
+    # rclone schreibt die Datei beim Erneuern eines Tokens neu; sie bleibt 600.
+    [ ! -f "$KONFIG_DIR/rclone.conf" ] || chmod 600 "$KONFIG_DIR/rclone.conf"
     rm -f "$BACKUP_DIR/.offsite-laeuft"
     [ -z "$SPERRE_DIR" ] || rm -rf "$SPERRE_DIR"
     [ "$ergebnis" = ok ] || [ "$rc" -ne 0 ] || rc=1

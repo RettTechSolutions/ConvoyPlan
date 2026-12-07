@@ -330,6 +330,40 @@ check "Laufmarke: Felder" "$(feld "$TMP/$F/marke.json" '" ".join(sorted(d))')" "
 check "Laufmarke: ausloeser unverfaelscht" "$(feld "$TMP/$F/marke.json" 'd["ausloeser"]')" 'por"tal'
 check "Laufmarke: Rechte 644" "$(cat "$TMP/$F/marke.rechte")" 644
 
+# ── Container-Aufruf: Konfiguration beschreibbar, Sicherungen nur lesend ──
+# docker-Attrappe statt RCLONE: protokolliert den Aufruf und schreibt die
+# rclone.conf neu wie rclone beim Erneuern eines Tokens (hier mit 644).
+F=docker; vorbereiten $F; konfig "$TMP/$F/k" server
+ordner "$TMP/$F/b" 20261205-030000 2
+DBIN="$TMP/docker-bin"
+mkdir -p "$DBIN"
+cat > "$DBIN/docker" <<'DOCKER'
+#!/usr/bin/env bash
+echo "$*" >> "$FAKE_LOG"
+if [ "$1" = run ]; then
+    for a in "$@"; do
+        case "$a" in *:/config/rclone:*)
+            k="${a%%:/config/rclone:*}"
+            cp "$k/rclone.conf" "$k/.neu" && mv "$k/.neu" "$k/rclone.conf" && chmod 644 "$k/rclone.conf" ;;
+        esac
+    done
+fi
+exit 0
+DOCKER
+chmod +x "$DBIN/docker"
+RC="$(env PATH="$DBIN:$PATH" BACKUP_DIR="$TMP/$F/b" OFFSITE_KONFIG_DIR="$TMP/$F/k" FAKE_LOG="$TMP/$F/rclone.log" \
+    bash "$INST/scripts/offsite.sh" >"$TMP/$F/out.log" 2>&1; echo $?)"
+check "Container: Exit 0" "$RC" 0
+check "Container: fuenf rclone-Aufrufe (lsf, 2x copy, delete, rmdirs)" "$(anzahl "$TMP/$F/rclone.log" '^run')" 5
+check "Container: Konfiguration rw gemountet" \
+    "$(anzahl "$TMP/$F/rclone.log" "^run .*-v $TMP/$F/k:/config/rclone:rw ")" "$(anzahl "$TMP/$F/rclone.log" '^run')"
+check "Container: Konfiguration nie ro" "$(anzahl "$TMP/$F/rclone.log" '/config/rclone:ro')" 0
+check "Container: Sicherungen ro gemountet" \
+    "$(anzahl "$TMP/$F/rclone.log" "^run .*-v $TMP/$F/b:/data:ro ")" "$(anzahl "$TMP/$F/rclone.log" '^run')"
+check "Container: festgelegtes Image" "$(anzahl "$TMP/$F/rclone.log" 'rclone/rclone:[0-9.]*@sha256:')" \
+    "$(anzahl "$TMP/$F/rclone.log" '^run')"
+check "Container: rclone.conf bleibt 600" "$(rechte "$TMP/$F/k/rclone.conf")" 600
+
 if [ "$FAILED" -ne 0 ]; then
     echo "test_offsite: FEHLGESCHLAGEN"
     exit 1
