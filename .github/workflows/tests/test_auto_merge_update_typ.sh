@@ -3,10 +3,13 @@
 # Welche Dependabot-PRs gelten als Patch/Minor und werden automatisch gemergt?
 #
 # Warum es diesen Test gibt: Bis 2026-12 bestimmte dependabot/fetch-metadata
-# den Typ. Ab dem 2026-12-02 startete der Workflow damit nicht mehr
-# (startup_failure bei jedem PR). Der Ersatz liest den YAML-Block aus der
-# Commit-Nachricht selbst — und entscheidet damit, ob ein Major-Update ohne
-# Review in main landet. Das soll nicht still falsch werden.
+# den Typ. Der Ersatz liest den YAML-Block aus der Commit-Nachricht selbst —
+# und entscheidet damit, ob ein Major-Update ohne Review in main landet. Das
+# soll nicht still falsch werden.
+#
+# Ausserdem: Der Workflow darf nicht wieder auf pull_request_target laufen.
+# GitHub sperrt das in oeffentlichen Repos seit dem 2026-12-02 per
+# Standard-Policy; jeder Lauf endete mit startup_failure und null Jobs.
 #
 # Der Schritt wird NICHT nachgebaut, sondern aus auto-merge.yml
 # herausgeschnitten und mit einer gh-Attrappe ausgefuehrt, ohne Netz.
@@ -39,6 +42,18 @@ if grep -q 'uses: dependabot/fetch-metadata' "$YML"; then
     bad "auto-merge.yml benutzt wieder dependabot/fetch-metadata"
 else
     ok "keine Fremd-Action fuer die Metadaten"
+fi
+
+ausloeser="$(awk '/^on:/ {f=1; next} f && /^[^ ]/ {exit} f && /^  [a-z_]+:/ {sub(/:.*/, ""); sub(/^  /, ""); print}' "$YML" | paste -sd, -)"
+if [ "$ausloeser" = "pull_request" ]; then
+    ok "Ausloeser ist pull_request (nicht pull_request_target)"
+else
+    bad "Ausloeser von auto-merge.yml: '$ausloeser', erwartet nur 'pull_request'"
+fi
+if grep -q 'head.repo.full_name == github.repository' "$YML"; then
+    ok "Fork-PRs ausgenommen (ohne Secrets und Schreibrecht)"
+else
+    bad "Bedingung fuer Fork-PRs fehlt im Job"
 fi
 
 # gh-Attrappe: gibt die Nachricht aus $NACHRICHT_DATEI zurueck, wie

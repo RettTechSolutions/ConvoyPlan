@@ -122,6 +122,15 @@ Eine GitHub App mit `contents:write` + `pull_requests:write` installieren, im
 Workflow per `actions/create-github-app-token` ein Token erzeugen und dieses
 statt `MERGE_QUEUE_TOKEN` als `GH_TOKEN` an den Merge-Schritt geben.
 
+**Zusätzlich als Dependabot-Secret:** `auto-merge.yml` läuft seit 2026-12 auf
+`pull_request` (GitHub sperrt `pull_request_target` in öffentlichen Repos per
+Standard-Policy). Workflows, die Dependabot auslöst, sehen dabei **nur
+Dependabot-Secrets**. Deshalb dasselbe Token ein zweites Mal anlegen:
+**Repo → Settings → Secrets and variables → Dependabot → New repository secret**,
+Name exakt **`MERGE_QUEUE_TOKEN`**, gleicher Wert. Fehlt es dort, wird bei
+Dependabot-PRs Auto-Merge zwar aktiviert, der PR geht aber nicht in die Queue.
+Eine Actions-Policy, die `pull_request_target` erlaubt, ist **nicht** nötig.
+
 > Hinweis: Ist `MERGE_QUEUE_TOKEN` nicht gesetzt, fällt der Workflow auf
 > `GITHUB_TOKEN` zurück und schreibt eine Warnung ins Job-Log — Auto-Merge wird
 > aktiviert, der PR landet aber nicht in der Queue.
