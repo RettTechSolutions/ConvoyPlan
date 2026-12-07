@@ -138,7 +138,7 @@ FIGURES = {
     "Marschbefehl-Export": [
         ("admin-05-Marschbefehl.jpg", "Org-Admin, Reiter „Marschbefehl“: Word-Vorlage hochladen oder Beispielvorlage herunterladen", "Vorlage einrichten (Org-Admin)"),
         ("plan-export.jpg", "Reiter „Export“: GPX, JSON, Marschbefehl, Roadbook, Live-Tracking und Teilen", None),
-        ("export-marschbefehl.jpg", "Marschbefehl ausfüllen, gegliedert nach dem 5-Punkte-Befehl", "Pflichtfelder befüllen"),
+        ("export-marschbefehl.jpg", "Marschbefehl ausfüllen, gegliedert nach dem 5-Punkte-Befehl", "Gliederung und woher die Angaben kommen"),
         ("export-pdf-s-1.jpg", "Erzeugter Marschbefehl (PDF), erste Seite", "PDF generieren"),
         ("export-roadbook-s-1.jpg", "Erzeugtes Roadbook (PDF), erste Seite mit Karte und Abbiegehinweisen", "Roadbook (PDF)"),
     ],
