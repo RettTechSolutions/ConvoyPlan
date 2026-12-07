@@ -501,8 +501,10 @@ async def abgleich_loop() -> None:
                     logger.info("Leitstellen-Abgleich: %s", ergebnis["fehler"])
             except Exception:
                 logger.warning("Leitstellen-Abgleich gescheitert", exc_info=True)
-            # Weitere Datensätze in derselben Schleife: dieselbe Adresse, dieselbe Lizenz.
-            from app.services import rastplatz_abgleich
+        # Weitere Datensätze in derselben Schleife: dieselbe Adresse, dieselbe Lizenz.
+        # Außerhalb von `ist_aktiv`: ohne Lizenz räumt sie auch ohne zentralen Server
+        # die SID-Daten aus dem Spiegel (rastplatz_abgleich.sid_bereinigen).
+        from app.services import rastplatz_abgleich
 
-            await rastplatz_abgleich.einmal(AsyncSessionLocal)
+        await rastplatz_abgleich.einmal(AsyncSessionLocal)
         await asyncio.sleep(INTERVALL_S)

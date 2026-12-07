@@ -666,6 +666,12 @@ kann jederzeit kündigen — daher vier Regeln:
   SID-Einträge fallen aus dem Stand. `quelle_sid` steht im Stand nur, wenn gesetzt — sonst änderte das Feld
   jeden Eintrag. Die Planung nennt Toll Collect samt Qualitätshinweis (`RastplatzVorschlaege.svelte`).
 - **Zurücknehmbar**: „Alles aus dem SID entfernen" löscht eigene, löst angehängte, schaltet die Freigabe ab.
+  Auf einer Instanz ohne gültige Lizenz kommt kein neuer Stand an — deshalb liest sie Einträge mit
+  `quelle_sid` dann nicht mehr (`rastplatz_abgleich.sid_erlaubt`, Planung und Portal) und löscht sie in
+  `abgleich_loop` (`sid_bereinigen`, auch ohne `CENTRAL_URL`), ganz, weil der Stand nicht sagt, welches Feld
+  vom SID kam; der gemerkte Stand wird vergessen, eine neue Lizenz holt alles wieder. Toll Collect verlangt
+  mit dem Ende der Rechte die Löschung (Ziffern 4.4, 5.4). Wer einen weiteren Leser des Spiegels baut, fragt
+  `sid_erlaubt`.
 Getestet gegen einen echten Auszug (`tests/proben/sid_statisch_auszug.xml`): private Autohöfe heißen `DE-PR-…`,
 und `parkingOccupanyDetectionType` steht mit Tippfehler im Schema. Die dynamischen Daten (Belegung) sind nicht
 angebunden. Tests: `tests/test_rastplaetze_sid.py`, `frontend/e2e/rastplaetze-sid-import.spec.ts`.

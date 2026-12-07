@@ -13,6 +13,13 @@ ersetzt**, in einer Transaktion. Daraus folgen die Regeln:
   ungültiger Eintrag verwirft den ganzen Stand — ein halber sähe aus wie ein
   vollständiger.
 - **Gleiche Version, keine Arbeit.**
+- **SID-Daten nur mit Lizenz** (`sid_erlaubt`, `sid_bereinigen`): Einträge mit
+  `quelle_sid` stammen teils aus dem Stellplatz-Informationsdienst von Toll Collect,
+  dessen Bedingungen mit dem Ende der Nutzungsrechte auch die Löschung verlangen
+  (Ziffern 4.4, 5.4). Eine Instanz ohne gültige Lizenz bekommt keinen neuen Stand —
+  ohne diese Regel behielte sie den alten Spiegel samt SID für immer. Gelesen wird
+  ohne sie schon nicht mehr; gelöscht wird in der Abgleichsschleife, und der gemerkte
+  Stand wird dabei vergessen, damit eine neue Lizenz den vollständigen Stand wieder holt.
 
 Das Ergebnis steht in `system_settings` unter `ERGEBNIS_SCHLUESSEL` und im Portal.
 Läuft in derselben Schleife wie der Leitstellen-Abgleich (`abgleich_loop`).
@@ -31,7 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.rastplatz import Rastplatz
 from app.models.settings import SystemSetting
 from app.schemas.rastplatz import RastplatzEintrag
-from app.services import datenstand, datenstand_abruf
+from app.services import betriebsart, datenstand, datenstand_abruf
 from app.services import leitstellen_abgleich_lauf as lauf
 
 logger = logging.getLogger(__name__)
@@ -86,6 +93,38 @@ async def ersetzen(db: AsyncSession, eintraege: list[RastplatzEintrag]) -> None:
     await db.flush()
 
 
+async def sid_erlaubt(db: AsyncSession) -> bool:
+    """Dürfen SID-Daten des Spiegels gelesen werden? Auf dem Hosting-Server immer —
+    dort entscheidet die Freigabe (`rastplatz_sid_lauf`), der Spiegel ist hier leer."""
+    if betriebsart.ist_hosting():
+        return True
+    from app.services.instance import aktuelle_lizenz
+
+    return (await aktuelle_lizenz(db)).valid
+
+
+async def sid_bereinigen(db: AsyncSession) -> int:
+    """Ohne gültige Lizenz die Einträge mit SID-Anteil aus dem Spiegel löschen.
+
+    Ganze Einträge: Welche Felder aus dem SID kamen, sagt der Stand nicht. Die übrigen
+    Angaben dieser Einträge kommen mit dem nächsten Stand nach einer neuen Lizenz zurück."""
+    if await sid_erlaubt(db):
+        return 0
+    anzahl = (await db.execute(delete(Rastplatz).where(Rastplatz.quelle_sid.is_(True)))).rowcount or 0
+    if not anzahl:
+        await db.rollback()
+        return 0
+    ergebnis = await letztes_ergebnis(db) or {}
+    ergebnis.update({"stand": None, "sid_entfernt": anzahl,
+                     "sid_entfernt_zeit": datetime.now(UTC).isoformat()})
+    if ergebnis.get("anzahl") is not None:
+        ergebnis["anzahl"] = max(0, ergebnis["anzahl"] - anzahl)
+    await _merken(db, ergebnis)  # schreibt fest, mitsamt dem Löschen
+    logger.info("Rastplätze: %d Einträge mit Daten des Stellplatz-Informationsdienstes "
+                "ohne gültige Lizenz entfernt", anzahl)
+    return anzahl
+
+
 async def abgleichen(db: AsyncSession, client: httpx.AsyncClient | None = None) -> dict:
     """Einmal abgleichen; das Ergebnis wird gemerkt und zurückgegeben (Fehler als `fehler`)."""
     vorher = await letztes_ergebnis(db) or {}
@@ -131,7 +170,18 @@ async def _abgleichen(db: AsyncSession, client: httpx.AsyncClient | None, bisher
 
 
 async def einmal(sitzung_fabrik) -> None:
-    """Für die Hintergrundschleife: eigene Sitzung, Fehler nur ins Log."""
+    """Für die Hintergrundschleife: eigene Sitzung, Fehler nur ins Log.
+
+    Bereinigt wird auch ohne zentralen Server — der Spiegel kann von früher stammen."""
+    if betriebsart.ist_hosting():
+        return
+    try:
+        async with sitzung_fabrik() as db:
+            await sid_bereinigen(db)
+    except Exception:
+        logger.warning("Rastplätze: SID-Bereinigung gescheitert", exc_info=True)
+    if not ist_aktiv():
+        return
     try:
         async with sitzung_fabrik() as db:
             ergebnis = await abgleichen(db)

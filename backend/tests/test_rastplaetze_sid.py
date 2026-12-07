@@ -232,7 +232,8 @@ async def leer(reset_db_engine):  # noqa: F811
         async with AsyncSessionLocal() as db:
             await db.execute(delete(Rastplatz))
             await db.execute(delete(SystemSetting).where(
-                SystemSetting.key.in_([auftrag.SCHLUESSEL, sid_lauf.FREIGABE_SCHLUESSEL])))
+                SystemSetting.key.in_([auftrag.SCHLUESSEL, sid_lauf.FREIGABE_SCHLUESSEL,
+                                        "rastplaetze.abgleich"])))
             await db.commit()
     await weg()
     yield
@@ -431,3 +432,119 @@ async def test_instanz_nennt_die_quelle_aus_dem_stand():
         await db.commit()
         (r,) = (await db.execute(select(Rastplatz))).scalars().all()
     assert r.quelle_sid is True and r.sid_ref is None
+
+
+# ── Instanz ohne Lizenz: SID-Anteile verschwinden aus dem Spiegel ─────────
+
+
+GRAD_JE_KM = 1 / 74.4  # bei 48° Breite, wie in test_rastplaetze.py
+OST = [[11.0 + i * GRAD_JE_KM, 48.0] for i in range(101)]
+
+
+@pytest.fixture
+def lizenz(monkeypatch):
+    """Gültigkeit der Lizenz dieser Instanz, gestellt; `zustand["gueltig"]` umschalten."""
+    from types import SimpleNamespace
+
+    from app.services import instance
+
+    zustand = {"gueltig": False}
+
+    async def aktuelle_lizenz(db):
+        return SimpleNamespace(valid=zustand["gueltig"])
+
+    monkeypatch.setattr(instance, "aktuelle_lizenz", aktuelle_lizenz)
+    return zustand
+
+
+async def _spiegel(ergebnis: dict | None = None):
+    """Ein Spiegel wie nach einem Abgleich: ein Eintrag mit SID-Anteil, einer ohne."""
+    import json
+
+    from app.schemas.rastplatz import RastplatzEintrag
+    from app.services import rastplatz_abgleich
+
+    eintraege = [
+        RastplatzEintrag.model_validate({"id": "00000000-0000-0000-0000-00000000000a", "name": "Mit SID",
+                                         "lat": 48.0027, "lon": 11.0 + 50 * GRAD_JE_KM, "quelle_sid": True}),
+        RastplatzEintrag.model_validate({"id": "00000000-0000-0000-0000-00000000000b", "name": "Ohne SID",
+                                         "lat": 48.0027, "lon": 11.0 + 52 * GRAD_JE_KM}),
+    ]
+    async with AsyncSessionLocal() as db:
+        await rastplatz_abgleich.ersetzen(db, eintraege)
+        db.add(SystemSetting(key=rastplatz_abgleich.ERGEBNIS_SCHLUESSEL,
+                             value=json.dumps(ergebnis or {"stand": 7, "anzahl": 2, "fehler": None})))
+        await db.commit()
+
+
+async def _namen() -> set[str]:
+    async with AsyncSessionLocal() as db:
+        return set((await db.execute(select(Rastplatz.name))).scalars().all())
+
+
+async def test_ohne_lizenz_werden_sid_eintraege_geloescht_und_der_stand_vergessen(lizenz):
+    from app.services import rastplatz_abgleich
+
+    await _spiegel()
+    async with AsyncSessionLocal() as db:
+        assert await rastplatz_abgleich.sid_bereinigen(db) == 1
+    assert await _namen() == {"Ohne SID"}
+    async with AsyncSessionLocal() as db:
+        ergebnis = await rastplatz_abgleich.letztes_ergebnis(db)
+    # Vergessen, damit eine neue Lizenz den vollständigen Stand wieder holt.
+    assert ergebnis["stand"] is None and ergebnis["anzahl"] == 1 and ergebnis["sid_entfernt"] == 1
+
+
+async def test_mit_lizenz_bleibt_der_spiegel(lizenz):
+    from app.services import rastplatz_abgleich
+
+    lizenz["gueltig"] = True
+    await _spiegel()
+    async with AsyncSessionLocal() as db:
+        assert await rastplatz_abgleich.sid_bereinigen(db) == 0
+        assert (await rastplatz_abgleich.letztes_ergebnis(db))["stand"] == 7
+    assert await _namen() == {"Mit SID", "Ohne SID"}
+
+
+async def test_die_schleife_raeumt_auch_ohne_zentralen_server(lizenz, monkeypatch):
+    from app.services import rastplatz_abgleich
+
+    monkeypatch.setattr(settings, "central_url", "")
+    await _spiegel()
+    await rastplatz_abgleich.einmal(AsyncSessionLocal)
+    assert await _namen() == {"Ohne SID"}
+
+
+async def test_auf_dem_hosting_server_raeumt_die_schleife_nichts(lizenz, hosting):  # noqa: F811
+    from app.services import rastplatz_abgleich
+
+    await _spiegel()
+    await rastplatz_abgleich.einmal(AsyncSessionLocal)
+    assert await _namen() == {"Mit SID", "Ohne SID"}
+
+
+async def test_ohne_lizenz_schon_vor_dem_loeschen_nicht_mehr_gelesen(client, chef, lizenz):  # noqa: F811
+    """Die Schleife läuft täglich; bis dahin blenden Planung und Portal die Einträge aus."""
+    from types import SimpleNamespace
+
+    from app.api.routes import routing as routing_routes
+
+    await _spiegel()
+
+    async def empfohlen() -> set[str]:
+        analyse = {"duration_halts": [{"stop_km": 60, "kind": "tech"}]}
+        async with AsyncSessionLocal() as db:
+            await routing_routes._rastplaetze_anhaengen(db, SimpleNamespace(id="k", convoy_vehicles=[]),
+                                                        analyse, OST)
+        return {v["name"] for v in analyse["duration_halts"][0]["rastplaetze"]}
+
+    async def im_portal() -> set[str]:
+        r = await client.get("/api/admin/rastplaetze", headers=h(chef))
+        return {e["name"] for e in r.json()["eintraege"]}
+
+    assert await empfohlen() == {"Ohne SID"}
+    assert await im_portal() == {"Ohne SID"}
+    lizenz["gueltig"] = True
+    assert await empfohlen() == {"Mit SID", "Ohne SID"}
+    assert await im_portal() == {"Mit SID", "Ohne SID"}
+    assert await _namen() == {"Mit SID", "Ohne SID"}  # gelöscht hat nur die Schleife

@@ -44,6 +44,8 @@ class Uebersicht(BaseModel):
 
 async def _uebersicht(db: AsyncSession) -> Uebersicht:
     zeilen = (await db.execute(select(Rastplatz).order_by(Rastplatz.name))).scalars().all()
+    if any(r.quelle_sid for r in zeilen) and not await abgleich.sid_erlaubt(db):
+        zeilen = [r for r in zeilen if not r.quelle_sid]
     hosting = betriebsart.ist_hosting()
     return Uebersicht(
         pflege=hosting,

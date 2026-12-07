@@ -34,6 +34,7 @@ from app.services import bruecken as bruecken_svc
 from app.services import durchfahrtshoehe as hoehe_svc
 from app.services import geometry as geo_svc
 from app.services import rastplatz_empfehlung as rastplatz_svc
+from app.services import rastplatz_abgleich
 from app.services import rastplatz_sid
 from app.services import rastplatz_sid_lauf as sid_lauf
 from app.services import gewichtsgrenzen as gewicht_svc
@@ -169,6 +170,10 @@ async def _rastplaetze_anhaengen(db: AsyncSession, convoy: Convoy, analyse: dict
         zeilen = (await db.execute(select(Rastplatz).where(
             Rastplatz.lat.between(min_lat, max_lat), Rastplatz.lon.between(min_lon, max_lon),
         ))).scalars().all()
+        # Auf einer Instanz ohne gültige Lizenz keine SID-Anteile aus dem Spiegel
+        # (rastplatz_abgleich.sid_erlaubt) — gelöscht werden sie in der Abgleichsschleife.
+        if any(r.quelle_sid for r in zeilen) and not await rastplatz_abgleich.sid_erlaubt(db):
+            zeilen = [r for r in zeilen if not r.quelle_sid]
         # SID-Daten nur mit Freigabe (services/rastplatz_sid.py); auf einer Instanz sind
         # sie schon im Spiegel enthalten (`quelle_sid`), die SID-Spalten dort leer.
         frei = await sid_lauf.freigegeben(db) if any(r.sid_ref for r in zeilen) else False
