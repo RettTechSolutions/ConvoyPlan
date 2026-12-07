@@ -927,12 +927,14 @@ _backup_pfade_bei_update() {
   _backup_pfade_in_env "$dir" "${ziel:-$dir/backups}"
 }
 
-# _backup_unit_text DIR ZIEL — Inhalt von convoyplan-backup.service. Nach der
-# Sicherung lädt backup.sh die Kopie außer Haus hoch, und das kann Stunden dauern;
-# TimeoutStartSec=infinity macht die unbegrenzte Laufzeit ausdrücklich (bei
+# _backup_unit DIR BACKUP_DIR — Inhalt von convoyplan-backup.service (rein).
+# Exit 75 heißt bei backup.sh „läuft schon" (etwa aus dem Portal gestartet): keine
+# Sicherung verloren, nur keine zweite. Ohne SuccessExitStatus stünde die Unit
+# danach als „failed" in systemctl --failed und im Monitoring.
+# Nach der Sicherung lädt backup.sh die Kopie außer Haus hoch, und das kann Stunden
+# dauern; TimeoutStartSec=infinity macht die unbegrenzte Laufzeit ausdrücklich (bei
 # Type=oneshot gilt ohnehin keine Startfrist).
-_backup_unit_text() {
-  local dir="$1" ziel="$2"
+_backup_unit() {
   cat <<UNIT
 [Unit]
 Description=ConvoyPlan backup (database, uploads, certificates)
@@ -941,10 +943,11 @@ Requires=docker.service
 
 [Service]
 Type=oneshot
+SuccessExitStatus=75
 TimeoutStartSec=infinity
-Environment="BACKUP_DIR=${ziel}"
+Environment="BACKUP_DIR=${2}"
 Environment="BACKUP_RETENTION_DAYS=${BACKUP_AUFBEWAHRUNG_TAGE}"
-ExecStart="${dir}/scripts/backup.sh"
+ExecStart="${1}/scripts/backup.sh"
 UNIT
 }
 
@@ -962,7 +965,7 @@ _backup_einrichten() {
     return 0
   fi
   echo "→ Tägliches Backup (systemd-Timer) einrichten..."
-  _backup_unit_text "$dir" "$ziel" | _sudo tee /etc/systemd/system/convoyplan-backup.service >/dev/null
+  _backup_unit "$dir" "$ziel" | _sudo tee /etc/systemd/system/convoyplan-backup.service >/dev/null
   _sudo tee /etc/systemd/system/convoyplan-backup.timer >/dev/null <<UNIT
 [Unit]
 Description=Daily ConvoyPlan backup

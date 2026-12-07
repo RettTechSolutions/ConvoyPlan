@@ -236,7 +236,8 @@ ganze Datenbank herausholen. Wiederherstellen bleibt `restore.sh` auf dem Host. 
 systemd-Timer des Installers.
 
 - **`scripts/backup.sh` schreibt seinen Stand selbst**, egal wer es startet (`BACKUP_AUSLOESER`): Sperre
-  (`flock` auf `.lock`, Exit 75 bei laufender), `.laeuft`, `letzter-lauf.json` (auch per `trap` bei Abbruch)
+  (`flock` auf `.lock`, Exit 75 bei laufender — die Unit nimmt ihn per `SuccessExitStatus=75` als Erfolg,
+  `_backup_unit` im Installer), `.laeuft`, `letzter-lauf.json` (auch per `trap` bei Abbruch)
   und `sicherungen.json` an der Wurzel von `BACKUP_DIR` — die Ordner sind 700, root —, je Ordner zuletzt
   `status.json` („vollständig“). Der Index ist nach `beginn` (UTC) sortiert, nicht nach dem Ordnernamen, der
   die Ortszeit dessen trägt, der die Sicherung gemacht hat.
@@ -246,9 +247,10 @@ systemd-Timer des Installers.
   `/update_status/backup.log`). Dafür sind Installationsverzeichnis (nur lesend) und Ziel unter demselben
   **absoluten** Pfad gemountet wie auf dem Host: `backup.sh` ruft per Docker-Socket `docker run -v` auf, und
   der Daemon löst Host-Pfade auf.
-- **Ein Deploy wartet auf ein laufendes Backup** — nur der **automatische** (`sicherung_haelt_deploy`, wie
-  `anwesenheit.sh`; der manuelle Trigger entscheidet der Betreiber bewusst und kostet im Fehlerfall eine
-  abgebrochene Sicherung). Sonst tauschte ein Auto-Update den DB-Container mitten im `pg_dump`. Gedeckelt
+- **Ein Deploy wartet auf ein laufendes Backup** — automatisch wie manuell (`sicherung_haelt_deploy`, wie
+  `anwesenheit.sh`; anders als dort: ein manueller Trigger bleibt liegen und greift nach dem Backup, statt
+  `pg_dump` abzuschießen). Sonst tauschte ein Update den DB-Container mitten im Dump. Gemeldet wird einmal
+  je Lauf, nicht je Runde (`_SICHERUNG_GEMELDET`). Gedeckelt
   durch das Alter von `.laeuft`: `BACKUP_HOLD_MAX` (7200 s). **Dieselbe Zahl steht in
   `services/sicherung.HOLD_MAX_S`**, die ein älteres `.laeuft` als „abgebrochen“ zeigt — wer eine ändert,
   zieht die andere mit.
@@ -2203,6 +2205,13 @@ Was in `.github/workflows/ci.yml` blockierend läuft, ist die verbindliche Liste
   (GPS, Gerät, Aufnahmezeit weg; hochkant aufrecht; 720p/30 fps; zu lang abgelehnt).
   Nur, wenn sich `docker/medien/` oder `ci.yml` ändern. Wer am `configure` in der
   Dockerfile dreht, sieht hier, ob ein Filter fehlt.
+- **Kein `pull_request_target`** — GitHub sperrt es in öffentlichen Repos seit dem 2026-12-02
+  per Standard-Policy; `auto-merge.yml` endete daran mit `startup_failure` und null Jobs (die
+  Meldung steht nur in der Annotation, nicht in der API). Er läuft deshalb auf `pull_request`,
+  lässt Forks aus, und `MERGE_QUEUE_TOKEN` liegt zusätzlich als **Dependabot-Secret**
+  (`.github/repo-setup-checklist.md`). Eine Actions-Policy, die nur `pull_request_target`
+  erlaubt, ist eine Erlaubnisliste und sperrt dem Workflow jeden anderen Auslöser.
+  Test: `.github/workflows/tests/test_auto_merge_update_typ.sh`.
 - **Docker Hub über einen Spiegel** — jeder Job, der Images zieht, beginnt nach dem
   Checkout mit `./.github/actions/docker-spiegel` (Daemon auf `mirror.gcr.io`). Ohne
   Anmeldung teilen sich die Runner das Pull-Limit von Docker Hub, und am 2026-10-09

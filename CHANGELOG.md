@@ -21,6 +21,21 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Behoben
+
+- **Ein von Hand ausgelöstes Update wartet auf ein laufendes Backup.** Bisher hielt nur das automatische
+  Update an; ein Klick auf „Jetzt aktualisieren" während der Sicherung startete die Datenbank mitten im
+  `pg_dump` neu. Der Auftrag bleibt jetzt liegen und läuft nach dem Backup (höchstens zwei Stunden).
+- **Backup-Timer meldet keinen Fehlschlag mehr, wenn schon ein Backup läuft.** `backup.sh` endet dann mit
+  Exit 75; die systemd-Unit wertet das als Erfolg. Bestehende Installationen bekommen die Unit mit dem
+  nächsten Installer-Lauf.
+
+### Hinweis
+
+- **Bestehende Installationen: Installer einmal erneut ausführen**, damit die Karte „Sicherung" im Portal
+  das Backup sieht (`SICHERUNG_INSTALLATION`, `SICHERUNG_ZIEL` in der `.env`, aktuelles `backup.sh`). Bis
+  dahin zeigt sie „nicht eingebunden"; das tägliche Backup läuft unverändert weiter.
+
 ## [2026.12.8] – 2026-12-07
 
 ### Neu

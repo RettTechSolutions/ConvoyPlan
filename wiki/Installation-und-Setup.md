@@ -345,8 +345,19 @@ Compose-Änderung kommt bei frischen Installationen erst mit dem nächsten Relea
 existiert. Dasselbe gilt für ein `scripts/backup.sh` von vor dem Backup-Portal: das Portal meldet es als veraltet;
 der Installer bringt ein neues mit. Den genauen Grund nennt die Karte.
 
-**Automatische Updates warten auf ein laufendes Backup**, damit die Datenbank nicht mitten im Dump neu gestartet
-wird, höchstens zwei Stunden. Ein von Hand ausgelöstes Update wartet nicht.
+**Updates warten auf ein laufendes Backup**, damit die Datenbank nicht mitten im Dump neu gestartet wird — die
+automatischen ebenso wie ein von Hand ausgelöstes, höchstens zwei Stunden. Das von Hand ausgelöste bleibt
+angefordert und startet, sobald das Backup fertig ist.
+
+Startet der Timer, während schon ein Backup läuft (etwa eines aus dem Portal), beendet sich `backup.sh` mit
+Exit-Code 75 und legt keine zweite Sicherung an. Die Unit wertet das als Erfolg (`SuccessExitStatus=75`), sie
+steht also nicht in `systemctl --failed`. Installationen von vor dieser Änderung bekommen die Zeile mit dem
+nächsten Lauf des Installers.
+
+> **Bestehende Installation, Karte zeigt „nicht eingebunden“?** Den Installer einmal erneut ausführen
+> (Aktualisieren genügt). Er trägt `SICHERUNG_INSTALLATION`, `SICHERUNG_ZIEL` und `BACKUP_RETENTION_DAYS` in die
+> `.env` ein, bringt das aktuelle `backup.sh` mit und schreibt die Backup-Unit neu. Ohne diesen Lauf bleibt
+> das tägliche Backup unverändert in Betrieb — nur das Portal sieht es nicht, und Updates warten nicht darauf.
 
 ### Deinstallation
 

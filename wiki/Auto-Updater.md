@@ -100,7 +100,8 @@ Ergänzende Env-Variablen:
 
 Im Modus **Automatisch** wartet der Updater, solange **Nutzer oder Demo-Nutzer** im Portal aktiv sind (eine Anfrage in den letzten fünf Minuten) oder ein **Fahrer-Link** eines Konvois mit Status *aktiv* oder *läuft* verbunden ist (auch die Begleit-App; ein Fahrer-Link an einem Konvoi in Planung oder einem abgeschlossenen hält nichts auf, ebenso wenig einer aus einer Organisation, deren Plan abgelaufen ist; nach einem Verbindungsabriss noch fünf Minuten — ein Funkloch ist kein Feierabend). Superadmins zählen nicht — sonst hielte der Betreiber sein eigenes Update auf. Der Admin-Bereich zeigt neben „Update verfügbar“, seit wann und wegen wie vieler Nutzer zurückgehalten wird; installiert wird beim ersten Zyklus, in dem niemand mehr aktiv ist.
 
-- **„Jetzt updaten“ wartet nicht.** Wer den Knopf drückt, hat entschieden.
+- **„Jetzt updaten“ wartet nicht auf Nutzer.** Wer den Knopf drückt, hat entschieden. Nur ein
+  laufendes Backup lässt auch ihn warten (höchstens zwei Stunden), sonst bräche die Datenbank mitten im Dump weg.
 - **Höchstens `UPDATE_HOLD_MAX` Sekunden am Stück** (Standard `86400` = 24 h, `0` = unbegrenzt). Danach wird trotzdem installiert — eine Instanz, auf der rund um die Uhr gearbeitet wird, bekäme sonst nie ein Update, auch keinen Sicherheitsfix.
 - **Meldet das Backend nichts** (kein Lebenszeichen seit drei Minuten), wird installiert: Ein Backend, das hängt, darf das Update, das es reparieren könnte, nicht blockieren.
 - **Tracker zählen**, wenn sie sich in den letzten fünf Minuten gemeldet haben und ihr Fahrzeug in einem Konvoi mit Status *aktiv* oder *läuft* steht — ein Deploy mitten in der Fahrt ließe ihre Bündel ins Leere laufen, auch wenn niemand mit Telefon dabei ist. Gesperrte Tracker zählen nicht, ebenso wenig Tracker einer gesperrten Organisation (Plan abgelaufen, Modul *Tracker* nicht freigegeben, Instanz ohne Lizenz) — sie bekommen ohnehin die Anweisung zu schweigen.

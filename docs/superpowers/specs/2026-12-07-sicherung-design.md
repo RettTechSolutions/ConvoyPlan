@@ -231,7 +231,9 @@ Der Code folgt dem Spec bis auf diese Punkte; wo sie dem Text oben widersprechen
    Liste in der Compose-Datei, die erst mit dem nächsten Release kommt.
 4. **Kein automatisches Update während eines Backups.** Der Updater stellt es zurück, solange `.laeuft` jünger als
    `BACKUP_HOLD_MAX` (7200 s) ist; im Backend dieselbe Zahl als `HOLD_MAX_S`.
-5. **Nur automatische Updates warten** (Entscheidung 9), nicht der manuelle Trigger — wie `anwesenheit.sh`.
+5. ~~**Nur automatische Updates warten** (Entscheidung 9), nicht der manuelle Trigger — wie `anwesenheit.sh`.~~
+   Nachträglich geändert: auch der manuelle Trigger wartet; er bleibt liegen und greift nach dem Backup.
+   Ein Klick auf „Aktualisieren“ soll keinen laufenden `pg_dump` abbrechen.
 6. **Mount-Variablen heißen `SICHERUNG_INSTALLATION` und `SICHERUNG_ZIEL`** (Entscheidung 10), nicht `CONVOYPLAN_DIR`
    und `BACKUP_DIR`: nur der Installer schreibt sie, immer absolut; ein relativer Wert (wie `BACKUP_DIR` in `.env.example`)
    hätte jedes `compose up` gebrochen. Ziel des Installers: vorhandene `.env`, dann systemd-Unit, dann Standard.

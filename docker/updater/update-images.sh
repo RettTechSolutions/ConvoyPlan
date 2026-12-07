@@ -868,6 +868,12 @@ while true; do
             sleep "${TRIGGER_POLL}"
             continue
         fi
+        # Ebenso ein laufendes Backup: der Deploy tauschte den DB-Container unter
+        # pg_dump weg. Der Trigger bleibt liegen und greift nach dem Backup.
+        if sicherung_haelt_deploy; then
+            sleep "${TRIGGER_POLL}"
+            continue
+        fi
         log "Trigger erkannt — starte Update"
         rm -f "${TRIGGER_FILE}"
         if do_update; then

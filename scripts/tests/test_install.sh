@@ -88,9 +88,19 @@ trap 'rm -rf "$TMP"' EXIT
     check "Aufbewahrung: vorhandener Wert bleibt" "$(grep '^BACKUP_RETENTION_DAYS=' "$UT/i/.env")" BACKUP_RETENTION_DAYS=30
     rm -rf "$UT"; unset CONVOYPLAN_UNIT_DATEI
 
+    # Backup-Unit: Exit 75 (läuft schon, z. B. aus dem Portal) ist kein Fehlschlag
+    UT="$(mktemp -d)"; mkdir -p "$UT/i"; : > "$UT/i/.env"
+    _backup_unit /opt/convoyplan /srv/sich > "$UT/unit"
+    check "Backup-Unit: Exit 75 gilt als Erfolg" "$(grep -c '^SuccessExitStatus=75$' "$UT/unit")" 1
+    check "Backup-Unit: ExecStart" "$(grep '^ExecStart=' "$UT/unit")" 'ExecStart="/opt/convoyplan/scripts/backup.sh"'
+    CONVOYPLAN_UNIT_DATEI="$UT/unit"
+    _backup_pfade_bei_update "$UT/i" 1 0
+    check "Backup-Unit: Ziel liest das Update wieder" "$(grep '^SICHERUNG_ZIEL=' "$UT/i/.env")" SICHERUNG_ZIEL=/srv/sich
+    rm -rf "$UT"; unset CONVOYPLAN_UNIT_DATEI
+
     # Backup-Unit: ein Lauf samt Kopie außer Haus darf nicht von systemd abgebrochen werden
     BACKUP_AUFBEWAHRUNG_TAGE=14
-    unit_text="$(_backup_unit_text /opt/cp /srv/b)"
+    unit_text="$(_backup_unit /opt/cp /srv/b)"
     check "Unit: TimeoutStartSec=infinity" "$(printf '%s\n' "$unit_text" | grep -c '^TimeoutStartSec=infinity$')" 1
     check "Unit: ExecStart unveraendert" "$(printf '%s\n' "$unit_text" | grep -c '^ExecStart="/opt/cp/scripts/backup.sh"$')" 1
     check "Unit: Ziel" "$(printf '%s\n' "$unit_text" | grep -c '^Environment="BACKUP_DIR=/srv/b"$')" 1
