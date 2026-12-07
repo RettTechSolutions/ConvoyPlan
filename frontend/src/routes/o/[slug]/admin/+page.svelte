@@ -10,6 +10,7 @@
     import AktionsseitenVerwaltung from '$lib/components/AktionsseitenVerwaltung.svelte';
     import TrackerVerwaltung from '$lib/components/TrackerVerwaltung.svelte';
     import MarschbefehlVorlage from '$lib/components/MarschbefehlVorlage.svelte';
+    import Wiederherstellung from '$lib/components/Wiederherstellung.svelte';
     import TabLeiste from '$lib/components/TabLeiste.svelte';
     import { klappbar } from '$lib/klappbar/klappbar';
     import { orgStore } from '$lib/stores/org';
@@ -27,8 +28,8 @@
     const slug = $derived((page.params as Record<string, string>).slug);
 
     // ── Tab ──────────────────────────────────────────────────────────────────
-    let activeTab = $state<'mitglieder' | 'leitstellen' | 'gps' | 'tracker' | 'aktion' | 'marschbefehl' | 'branding' | 'ki' | 'kartengebiet' | 'daten'>('mitglieder');
-    reiterMerken(['mitglieder', 'leitstellen', 'gps', 'tracker', 'aktion', 'marschbefehl', 'branding', 'ki', 'kartengebiet', 'daten'], () => activeTab, (r) => (activeTab = r));
+    let activeTab = $state<'mitglieder' | 'leitstellen' | 'gps' | 'tracker' | 'aktion' | 'marschbefehl' | 'branding' | 'ki' | 'kartengebiet' | 'daten' | 'wiederherstellung'>('mitglieder');
+    reiterMerken(['mitglieder', 'leitstellen', 'gps', 'tracker', 'aktion', 'marschbefehl', 'branding', 'ki', 'kartengebiet', 'daten', 'wiederherstellung'], () => activeTab, (r) => (activeTab = r));
 
     // ── Module ───────────────────────────────────────────────────────────────
     // Was der Betreiber freigeschaltet hat (backend/app/services/org_module.py).
@@ -704,7 +705,16 @@
             <button class="tab" class:active={activeTab === 'kartengebiet'} onclick={() => { activeTab = 'kartengebiet'; loadKartengebiet(); }}>Kartengebiet</button>
         {/if}
         <button class="tab" class:active={activeTab === 'daten'} onclick={() => (activeTab = 'daten')}>Datenexport</button>
+        <!-- Demo-Organisationen haben keine Wiederherstellungspunkte (das Backend antwortet 404). -->
+        {#if !$orgStore?.is_demo}
+            <button class="tab" class:active={activeTab === 'wiederherstellung'} onclick={() => (activeTab = 'wiederherstellung')}>Wiederherstellung</button>
+        {/if}
     </TabLeiste>
+
+    <!-- ── Wiederherstellung ── -->
+    {#if activeTab === 'wiederherstellung' && !$orgStore?.is_demo}
+        <Wiederherstellung />
+    {/if}
 
     <!-- ── Marschbefehl-Vorlage ── -->
     {#if activeTab === 'marschbefehl'}

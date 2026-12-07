@@ -2619,6 +2619,56 @@ export const orgModuleApi = {
     get: () => api.get<OrgModule>('/api/org/modules'),
 };
 
+/** Wiederherstellungspunkte der Organisation (backend/app/api/routes/org_wiederherstellung.py). */
+export interface Wiederherstellungspunkt {
+    id: string;
+    erstellt_at: string;
+    /** Zuletzt bestätigt, dass sich nichts geändert hat — sonst gleich `erstellt_at`. */
+    geprueft_at: string;
+    anlass: 'zeitplan' | 'manuell';
+    erstellt_von_name: string | null;
+    anzahl_konvois: number;
+    anzahl_fahrzeuge: number;
+    groesse_bytes: number;
+}
+
+/** Antwort auf „Jetzt Punkt anlegen": `unveraendert`, wenn kein neuer entstand. */
+export type WiederherstellungspunktAngelegt = Wiederherstellungspunkt & { unveraendert?: boolean };
+
+export interface FehlenderKonvoi {
+    id: string;
+    name: string;
+    wegpunkte: number;
+    fahrzeuge: number;
+    /** Unterkonvois, die es heute noch gibt — sie bleiben eigenständig. */
+    unterkonvois_heute: string[];
+}
+
+export interface FehlendesFahrzeug {
+    id: string;
+    name: string;
+    war_in: { id: string; name: string; wird_eingeplant: boolean; grund: string | null }[];
+}
+
+export interface Fehlend {
+    konvois: FehlenderKonvoi[];
+    fahrzeuge: FehlendesFahrzeug[];
+}
+
+export interface WiederherstellungErgebnis {
+    konvois: number;
+    fahrzeuge: number;
+    hinweise: string[];
+}
+
+export const wiederherstellungApi = {
+    punkte: () => api.get<Wiederherstellungspunkt[]>('/api/org/wiederherstellung/punkte'),
+    anlegen: () => api.post<WiederherstellungspunktAngelegt>('/api/org/wiederherstellung/punkte', null),
+    fehlend: (id: string) => api.get<Fehlend>(`/api/org/wiederherstellung/punkte/${id}/fehlend`),
+    wiederherstellen: (id: string, auswahl: { konvois: string[]; fahrzeuge: string[] }) =>
+        api.post<WiederherstellungErgebnis>(`/api/org/wiederherstellung/punkte/${id}/wiederherstellen`, auswahl),
+};
+
 /** Kartengebiet je Organisation (backend/app/services/kartengebiet.py). */
 export interface KartengebietLand {
     /** Geofabrik-Pfad, z. B. `europe/germany`. */
