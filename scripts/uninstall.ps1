@@ -25,6 +25,16 @@ function Stop-Deinstallation {
     exit $Code
 }
 
+# Read-Host wirft ohne Konsole (powershell -NonInteractive, Aufruf aus einem Werkzeug).
+# Alle Rueckfragen stehen vor dem ersten Eingriff, deshalb reicht hier ein Abbruch.
+function Read-Frage {
+    param([string]$Text)
+    try { return Read-Host $Text }
+    catch [System.Management.Automation.PSInvalidOperationException] {
+        Stop-Deinstallation 'Keine Konsole fuer Rueckfragen. Ohne Rueckfragen: $env:CONVOYPLAN_YES=''1'' (dazu CONVOYPLAN_DIR, CONVOYPLAN_DELETE_DATA nach Bedarf).' 2
+    }
+}
+
 function Get-JaNein {
     param([string]$Wert)
     if ($Wert -match '^(1|true|yes|ja)$') { return 1 }
@@ -92,7 +102,7 @@ $Dir = $env:CONVOYPLAN_DIR
 if (-not $Dir) {
     if ($Unattended) { $Dir = $Standard }
     else {
-        $Dir = Read-Host "Installationsverzeichnis [$Standard]"
+        $Dir = Read-Frage "Installationsverzeichnis [$Standard]"
         if (-not $Dir) { $Dir = $Standard }
     }
 }
@@ -163,11 +173,11 @@ Write-Host ''
 if ($null -eq $DatenLoeschen) {
     $DatenLoeschen = 0
     if (-not $Unattended) {
-        $a = Read-Host 'Auch alle Daten loeschen (Datenbank, Uploads, Zertifikate, Routing-Graph, .env)? [j/N]'
+        $a = Read-Frage 'Auch alle Daten loeschen (Datenbank, Uploads, Zertifikate, Routing-Graph, .env)? [j/N]'
         if ($a -match '^[jJyY]$') {
             $soll = if ($Domain) { $Domain } else { 'loeschen' }
             Write-Host '  Das laesst sich nicht rueckgaengig machen.' -ForegroundColor Yellow
-            $b = Read-Host "  Zur Bestaetigung '$soll' eintippen"
+            $b = Read-Frage "  Zur Bestaetigung '$soll' eintippen"
             if ($b -ceq $soll) { $DatenLoeschen = 1 } else { Write-Host '  Keine Uebereinstimmung - Daten bleiben.' }
         }
     }
@@ -175,7 +185,7 @@ if ($null -eq $DatenLoeschen) {
 if ($DatenLoeschen -eq 1 -and $null -eq $BackupsWeg) {
     $BackupsWeg = 0
     if (-not $Unattended -and $BackupsDa) {
-        if ((Read-Host "Auch die Backups in $BackupDir loeschen? [j/N]") -match '^[jJyY]$') { $BackupsWeg = 1 }
+        if ((Read-Frage "Auch die Backups in $BackupDir loeschen? [j/N]") -match '^[jJyY]$') { $BackupsWeg = 1 }
     }
 }
 if ($DatenLoeschen -ne 1) { $BackupsWeg = 0 }
@@ -187,7 +197,7 @@ if (-not $Unattended) {
     } else {
         Write-Host 'Entfernt werden: Container, Netz, hosts-Eintrag, Images. Daten und .env bleiben.'
     }
-    if ((Read-Host 'Fortfahren? [j/N]') -notmatch '^[jJyY]$') { Stop-Deinstallation 'Abgebrochen.' }
+    if ((Read-Frage 'Fortfahren? [j/N]') -notmatch '^[jJyY]$') { Stop-Deinstallation 'Abgebrochen.' }
 }
 Write-Host ''
 
