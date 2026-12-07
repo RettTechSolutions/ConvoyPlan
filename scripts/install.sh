@@ -826,7 +826,7 @@ _stack_dateien_holen() {
   # Klon des Repos — vorher stand im Wiki `scripts/backup.sh`, und auf einer
   # installierten Instanz gab es das Verzeichnis gar nicht.
   local s
-  for s in backup.sh restore.sh; do
+  for s in backup.sh restore.sh offsite.sh offsite-einrichten.sh; do
     if _herunterladen "$ref" "scripts/$s" "$dir/scripts/$s"; then
       chmod +x "$dir/scripts/$s"
     else
@@ -927,6 +927,26 @@ _backup_pfade_bei_update() {
   _backup_pfade_in_env "$dir" "${ziel:-$dir/backups}"
 }
 
+# _backup_unit_text DIR ZIEL — Inhalt von convoyplan-backup.service. Kein
+# Zeitlimit: nach der Sicherung lädt backup.sh die Kopie außer Haus hoch, und das
+# kann Stunden dauern (bei Type=oneshot gilt sonst TimeoutStartSec des Systems).
+_backup_unit_text() {
+  local dir="$1" ziel="$2"
+  cat <<UNIT
+[Unit]
+Description=ConvoyPlan backup (database, uploads, certificates)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=infinity
+Environment="BACKUP_DIR=${ziel}"
+Environment="BACKUP_RETENTION_DAYS=${BACKUP_AUFBEWAHRUNG_TAGE}"
+ExecStart="${dir}/scripts/backup.sh"
+UNIT
+}
+
 # _backup_einrichten DIR BACKUP_DIR
 _backup_einrichten() {
   local dir="$1" ziel
@@ -941,18 +961,7 @@ _backup_einrichten() {
     return 0
   fi
   echo "→ Tägliches Backup (systemd-Timer) einrichten..."
-  _sudo tee /etc/systemd/system/convoyplan-backup.service >/dev/null <<UNIT
-[Unit]
-Description=ConvoyPlan backup (database, uploads, certificates)
-After=docker.service
-Requires=docker.service
-
-[Service]
-Type=oneshot
-Environment="BACKUP_DIR=${ziel}"
-Environment="BACKUP_RETENTION_DAYS=${BACKUP_AUFBEWAHRUNG_TAGE}"
-ExecStart="${dir}/scripts/backup.sh"
-UNIT
+  _backup_unit_text "$dir" "$ziel" | _sudo tee /etc/systemd/system/convoyplan-backup.service >/dev/null
   _sudo tee /etc/systemd/system/convoyplan-backup.timer >/dev/null <<UNIT
 [Unit]
 Description=Daily ConvoyPlan backup
@@ -1053,6 +1062,13 @@ _hinweis_backup() {
   echo "  Die .env (JWT_SECRET!) ist nicht im Backup — getrennt und sicher aufbewahren."
 }
 
+# Nur ein Hinweis, nie eine Frage: das Ziel (Konto, Schlüssel) gibt es nicht per
+# Option, und mit --yes wird ohnehin nichts gelesen.
+_hinweis_offsite() {
+  [[ -x "$1/scripts/offsite-einrichten.sh" ]] || return 0
+  echo "  Kopie außer Haus einrichten: $1/scripts/offsite-einrichten.sh"
+}
+
 _hinweis_deinstallation() {
   # Gegenstück nennen; Daten bleiben dort ohne --delete-data.
   echo "  Deinstallieren (Daten bleiben, außer mit --delete-data):"
@@ -1120,6 +1136,7 @@ _aktualisieren() {
   echo "╚══════════════════════════════════════════════════════════╝"
   [[ "$(_ev CADDY_TLS_MODE)" == internal ]] && _hinweis_interne_ca "$INSTALL_DIR"
   _hinweis_backup "$INSTALL_DIR"
+  _hinweis_offsite "$INSTALL_DIR"
   echo ""
   exit 0
 }
@@ -1462,6 +1479,7 @@ main() {
   echo "    docker compose --project-directory \"$INSTALL_DIR\" logs -f graphhopper"
   [[ "$TLS_MODE" == internal ]] && _hinweis_interne_ca "$INSTALL_DIR"
   _hinweis_backup "$INSTALL_DIR"
+  _hinweis_offsite "$INSTALL_DIR"
   _hinweis_deinstallation "$INSTALL_DIR"
   echo ""
 }

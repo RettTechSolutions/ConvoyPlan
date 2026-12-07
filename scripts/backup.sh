@@ -163,7 +163,24 @@ _abschluss() {
     [ -z "$FEHLER_LOG" ] || rm -f "$FEHLER_LOG"
     [ -z "$SPERRE_DIR" ] || rm -rf "$SPERRE_DIR"
     [ "$ergebnis" = ok ] || [ "$rc" -ne 0 ] || rc=1
+    # Kopie außer Haus erst jetzt: Status endgültig, .laeuft weg, Sperre frei.
+    # Der Exit-Code der Sicherung bleibt, was auch immer offsite.sh meldet.
+    if [ "$ergebnis" = ok ] && [ "$rc" -eq 0 ]; then
+        exec 9>&- 2>/dev/null
+        _offsite_nachlauf
+    fi
     exit "$rc"
+}
+
+# offsite.sh startet nur, wenn es neben diesem Skript liegt und ausführbar ist
+# (Installationen von vor der Funktion haben es nicht). Eigene Sperre, eigener
+# Status; ein Fehler dort ändert nichts an der Sicherung.
+_offsite_nachlauf() {
+    [ -x "$SCRIPT_DIR/offsite.sh" ] || return 0
+    echo "[backup] Kopie außer Haus…"
+    OFFSITE_AUSLOESER="$AUSLOESER" BACKUP_DIR="$BACKUP_DIR" "$SCRIPT_DIR/offsite.sh" || \
+        echo "[backup] Kopie außer Haus endete mit Exit $? — die Sicherung selbst ist ok." >&2
+    return 0
 }
 
 # ── Konfiguration ───────────────────────────────────────────────────────────
