@@ -278,11 +278,11 @@ sudo systemctl start convoyplan-backup.service    # jetzt eins anlegen
 das Gegenstück zum Installer. Ohne Optionen fragen sie nach:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/RettTechSolutions/ConvoyPlan/main/scripts/uninstall.sh | bash
+curl -fsSL https://convoyplan.de/uninstall.sh | bash
 ```
 
 ```powershell
-irm https://raw.githubusercontent.com/RettTechSolutions/ConvoyPlan/main/scripts/uninstall.ps1 | iex
+irm https://convoyplan.de/uninstall.ps1 | iex
 ```
 
 Standard ist die zurückhaltende Seite:
@@ -301,7 +301,7 @@ Verzeichnis sie wieder auf. Wer im Dialog die Daten löschen will, tippt zur
 Bestätigung die Domain der Instanz ein. Ohne Rückfragen:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/RettTechSolutions/ConvoyPlan/main/scripts/uninstall.sh \
+curl -fsSL https://convoyplan.de/uninstall.sh \
   | bash -s -- --yes --dir /opt/convoyplan --delete-data
 ```
 
