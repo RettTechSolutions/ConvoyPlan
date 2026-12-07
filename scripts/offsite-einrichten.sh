@@ -77,6 +77,8 @@ Jede Frage gibt es als Option und als Umgebungsvariable (die Option gewinnt).
 
   -h, --help                Diese Hilfe
 
+Empfehlung für anbieter: Object Lock im Modus COMPLIANCE (GOVERNANCE lässt sich
+mit entsprechendem Recht umgehen — dann schützt die Sperrfrist nicht vor dem Server).
 Ohne Passwort und Salt ist die Kopie wertlos — getrennt vom Server aufbewahren.
 Die Probedateien liegen unter .probe/ neben den Sicherungen; bei anbieter bleiben
 sie bis zum Ende der Sperrfrist liegen.
@@ -99,6 +101,7 @@ OPT_SECRET="${OFFSITE_S3_SECRET_KEY:-}"
 OPT_REMOTE_KONFIG="${OFFSITE_REMOTE_KONFIG:-}"
 OPT_REMOTE_KONFIG_GESETZT="${OFFSITE_REMOTE_KONFIG+1}"
 CRYPT_PASSWORT="${OFFSITE_CRYPT_PASSWORT:-}"
+CRYPT_PASSWORT_GEGEBEN="${OFFSITE_CRYPT_PASSWORT:+1}"
 CRYPT_SALT="${OFFSITE_CRYPT_SALT:-}"
 
 _fehler() { echo "FEHLER: $*" >&2; }
@@ -378,6 +381,7 @@ _art_und_loeschen_pruefen() {
 _fragen() {
     [ -n "$OPT_ART" ] || _frage OPT_ART "Art des Ziels: s3 (S3, auch mit Object Lock) oder rclone (OneDrive u. a.)" \
         s3 "--art s3|rclone" _art_gueltig || return
+    _art_und_loeschen_pruefen || return
     if [ "$OPT_ART" = s3 ]; then
         if [ -z "$OPT_ENDPOINT_GESETZT" ]; then
             _frage OPT_ENDPOINT "S3-Endpoint (leer = AWS)" "" "--s3-endpoint" _endpoint_gueltig frei || return
@@ -413,6 +417,7 @@ _fragen() {
             _remote_interaktiv || return
         fi
         _remote_uebernehmen "$OPT_REMOTE_KONFIG" || return
+        _art_und_loeschen_pruefen || return
         OPT_LOESCHEN=server
     fi
     if [ -z "$OPT_TAGE" ]; then
@@ -493,8 +498,28 @@ _uebernehmen() {
 PROBE=""
 PROBE_INHALT=""
 
-# Liest das crypt-Remote (Passwort und Salt passen zur Konfiguration). Exit 3 =
-# Verzeichnis fehlt, beim ersten Mal der Normalfall.
+# Ist der Ordner der Sicherungen am Ziel schon belegt (frühere Einrichtung),
+# passt ein neu erzeugtes Passwort nicht zu dem, was dort liegt: crypt
+# überspränge die fremden Namen still, und neue und alte Kopie lägen unlesbar
+# nebeneinander. Dann nur mit dem alten Passwort (OFFSITE_CRYPT_PASSWORT).
+_ziel_belegt_pruefen() {
+    local rc=0 inhalt
+    inhalt="$(_rclone lsf --max-depth 1 "$ZIEL_REMOTE:$ZIEL_BASIS/sicherungen")" || rc=$?
+    case "$rc" in
+        0|3) ;;
+        *) _fehler "Das Ziel ist nicht lesbar (Zugang, Bucket, Netz?)."; return 1 ;;
+    esac
+    if [ -n "$inhalt" ] && [ -z "$CRYPT_PASSWORT_GEGEBEN" ]; then
+        _fehler "Am Ziel liegt unter $ZIEL_BASIS/sicherungen schon etwas (frühere Einrichtung?)."
+        _fehler "Entweder einen anderen Bucket/Präfix wählen, oder Passwort und Salt der alten"
+        _fehler "Einrichtung über OFFSITE_CRYPT_PASSWORT und OFFSITE_CRYPT_SALT mitgeben."
+        return 1
+    fi
+}
+
+# Erreichbarkeit über das crypt-Remote. Ob Passwort und Salt zu Vorhandenem
+# passen, sagt das nicht (crypt überspringt unlesbare Namen) — dafür
+# _ziel_belegt_pruefen. Exit 3 = Verzeichnis fehlt, beim ersten Mal normal.
 _crypt_pruefen() {
     local rc=0
     _rclone lsf --max-depth 1 "$CRYPT_REMOTE:" >/dev/null || rc=$?
@@ -524,27 +549,62 @@ _probe() {
     echo "  ✓ Probe hoch- und heruntergeladen, Inhalt gleich."
 }
 
-# _loeschprobe — nur bei anbieter (S3): Ein einfaches Löschen legte auf einem
-# versionierten Bucket nur einen Löschmarker an und bewiese nichts. Gelöscht wird
-# deshalb mit --s3-versions: rclone kennt dann die Version-ID der Probe und
-# löscht genau diese Version endgültig. Das muss der Anbieter ablehnen.
+# _loeschprobe — nur bei anbieter (S3). Ein Löschen ohne Version-ID legt auf
+# einem versionierten Bucket nur einen Löschmarker an und bewiese nichts; rclone
+# schickt die Version-ID nur bei einem Namen mit Versionsendung
+# (-vJJJJ-MM-TT-HHMMSS-mmm, lib/version) und --s3-versions. Die aktuelle Version
+# trägt in der Liste keine Endung. Deshalb:
+#   1. Löschmarker setzen (einfaches Löschen) — die Probe wird eine ältere Version,
+#   2. `lsf --s3-versions` nennt sie jetzt mit Endung, genau eine,
+#   3. genau diese Version endgültig löschen — muss scheitern,
+#   4. danach muss sie noch in der Liste stehen.
+# Bestanden nur bei 3 gescheitert und 4 vorhanden; gelöscht und weg = keine
+# Sperrfrist; alles andere = nicht schlüssig. Nie im Zweifel annehmen.
+_versionen_der_probe() {   # gibt die Namen der Probe mit Versionsendung aus
+    local verz="$1" name="$2" basis endung liste
+    basis="${name%.*}"; endung="${name##*.}"
+    liste="$(_rclone lsf --s3-versions "$verz")" || return 1
+    printf '%s\n' "$liste" | grep -E "^${basis}-v[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}-[0-9]{3}\.${endung}\$" || true
+}
+_nicht_schluessig() {
+    _fehler "Löschprobe nicht schlüssig: $1"
+    _fehler "Object Lock (mit Versionierung) und eine Standard-Sperrfrist am Bucket prüfen,"
+    _fehler "oder mit --loeschen server einrichten. Es wurde nichts gespeichert."
+    return 1
+}
 _loeschprobe() {
-    local zurueck
-    echo "Löschprobe: versuche, genau diese Version endgültig zu löschen…"
-    if _rclone deletefile --s3-versions "$PROBE"; then
-        _fehler "Die Probe ließ sich endgültig löschen: Am Bucket fehlt eine Standard-Sperrfrist"
-        _fehler "(Object Lock, Default Retention). Ein übernommener Server könnte die Kopie löschen."
-        _fehler "Sperrfrist am Bucket einstellen (Wiki: Installation und Setup, Kopie außer Haus)"
-        _fehler "oder mit --loeschen server einrichten. Es wurde nichts gespeichert."
+    local verz name version nachher
+    verz="${PROBE%/*}"; name="${PROBE##*/}"
+    echo "Löschprobe: versuche, genau die Version der Probe endgültig zu löschen…"
+    _rclone deletefile "$PROBE" || { _nicht_schluessig "Der Löschmarker ließ sich nicht setzen."; return 1; }
+    version="$(_versionen_der_probe "$verz" "$name")" \
+        || { _nicht_schluessig "Die Versionen am Ziel ließen sich nicht auflisten."; return 1; }
+    if [ -z "$version" ] || [ "$(printf '%s\n' "$version" | wc -l | tr -d ' ')" != 1 ]; then
+        _nicht_schluessig "Keine eindeutige Version der Probe gefunden (Bucket ohne Versionierung?)."
         return 1
     fi
-    if ! zurueck="$(_rclone cat "$PROBE")" || [ "$zurueck" != "$PROBE_INHALT" ]; then
-        _fehler "Löschprobe nicht eindeutig: Das Löschen scheiterte, aber die Probe ist nicht mehr lesbar."
+    if _rclone deletefile --s3-versions "$verz/$version"; then
+        nachher="$(_versionen_der_probe "$verz" "$name")" \
+            || { _nicht_schluessig "Die Versionen am Ziel ließen sich nicht auflisten."; return 1; }
+        if ! printf '%s\n' "$nachher" | grep -Fxq -- "$version"; then
+            _fehler "Die Probe ließ sich endgültig löschen: Am Bucket fehlt eine Standard-Sperrfrist"
+            _fehler "(Object Lock, Default Retention). Ein übernommener Server könnte die Kopie löschen."
+            _fehler "Sperrfrist am Bucket einstellen (Wiki: Installation und Setup, Kopie außer Haus)"
+            _fehler "oder mit --loeschen server einrichten. Es wurde nichts gespeichert."
+            return 1
+        fi
+        _nicht_schluessig "Das Löschen meldete Erfolg, die Version steht aber noch da."
+        return 1
+    fi
+    nachher="$(_versionen_der_probe "$verz" "$name")" \
+        || { _nicht_schluessig "Die Versionen am Ziel ließen sich nach dem Versuch nicht auflisten."; return 1; }
+    if ! printf '%s\n' "$nachher" | grep -Fxq -- "$version"; then
+        _nicht_schluessig "Das Löschen scheiterte, die Version ist aber weg."
         return 1
     fi
     echo "  ✓ Der Anbieter lehnt das endgültige Löschen mit diesem Zugang ab (Object Lock"
     echo "    oder fehlendes Löschrecht) — auch ein übernommener Server kann nicht löschen."
-    echo "  Die Probe bleibt bis zum Ende der Sperrfrist liegen: ${PROBE#*:}"
+    echo "  Die Probe bleibt bis zum Ende der Sperrfrist liegen: ${verz#*:}/$version"
     echo "  (unter .probe/, außerhalb der Sicherungen — offsite.sh fasst sie nicht an)."
 }
 
@@ -605,8 +665,10 @@ main() {
     [ -n "${RCLONE:-}" ] || _rclone_image >/dev/null || exit 1
     if [ -e "$KONFIG_DIR/offsite.env" ] || [ -e "$KONFIG_DIR/rclone.conf" ]; then
         _fehler "Die Kopie außer Haus ist in $KONFIG_DIR bereits eingerichtet."
-        _fehler "Zum Neueinrichten das Verzeichnis beiseitelegen — Passwort und Salt der alten"
-        _fehler "Kopie aufheben, sonst ist sie nicht mehr lesbar."
+        _fehler "Zum Neueinrichten $KONFIG_DIR beiseitelegen (umbenennen, nicht löschen)."
+        _fehler "Dasselbe Ziel weiter nutzen: Passwort und Salt der alten Einrichtung über"
+        _fehler "OFFSITE_CRYPT_PASSWORT und OFFSITE_CRYPT_SALT mitgeben — mit neuen wäre die"
+        _fehler "vorhandene Kopie nicht mehr lesbar."
         exit 1
     fi
     trap _aufraeumen EXIT
@@ -620,6 +682,7 @@ main() {
 
     echo "Richte ein: Ziel vom Typ $ZIEL_TYP, Löschen: $OPT_LOESCHEN, Aufbewahrung $OPT_TAGE Tage."
     _konfig_schreiben "$KONFIG_DIR" || exit 1
+    _ziel_belegt_pruefen || exit 1
     _crypt_pruefen || exit 1
     _probe || exit 1
     if [ "$OPT_LOESCHEN" = anbieter ]; then

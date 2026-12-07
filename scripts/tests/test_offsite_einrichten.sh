@@ -36,8 +36,18 @@ INST="$TMP/inst"
 mkdir -p "$INST/scripts"
 cp "$EINRICHTEN" "$SKRIPTE/offsite.sh" "$INST/scripts/"
 
-# rclone-Attrappe. Pfade <remote>:<pfad> liegen unter $FAKE_ZIEL/<remote>/<pfad>.
-# FAKE_SPERRE=1: endgültiges Löschen einer Version wird abgelehnt (Object Lock).
+# rclone-Attrappe, versioniert wie ein S3-Bucket mit Versionierung. Pfade
+# <remote>:<pfad> liegen unter $FAKE_ZIEL/<remote>/<pfad>; ältere Versionen
+# liegen daneben in .v/ unter ihrem Namen mit Versionsendung (wie rclone sie mit
+# --s3-versions nennt: <stamm>-vJJJJ-MM-TT-HHMMSS-mmm.<endung>).
+#   deletefile <name>                 Löschmarker: aktuelle Version wird ältere,
+#                                     gelingt immer (auch mit Object Lock)
+#   deletefile --s3-versions <name-v…> endgültig; FAKE_SPERRE=1 lehnt ab
+#   deletefile --s3-versions <name>   wie rclone 1.76 ohne Endung: nur Löschmarker
+#   lsf --s3-versions <verz>          aktuelle und ältere Versionen
+# FAKE_UNVERSIONIERT=1: Löschen entfernt wirklich (keine Versionen).
+# FAKE_LSF_FEHLER=1: lsf --s3-versions scheitert.
+# FAKE_WEG_TROTZ_FEHLER=1: endgültiges Löschen entfernt und meldet trotzdem Fehler.
 # FAKE_CAT_ANDERS=1: der Download liefert anderen Inhalt.
 # Jeder Aufruf steht in FAKE_LOG, dazu, ob die Konfiguration schon da war.
 BIN="$TMP/bin"
@@ -47,14 +57,26 @@ cat > "$BIN/rclone-attrappe" <<'ATTRAPPE'
 konf="nein"; [ -f "${RCLONE_CONFIG:-/nirgends}" ] && grep -q '^\[convoyplan-offsite\]' "$RCLONE_CONFIG" && konf="ja"
 echo "$* (konf=$konf)" >> "$FAKE_LOG"
 pos=() versionen=""
-for a in "$@"; do
-    case "$a" in
+while [ $# -gt 0 ]; do
+    case "$1" in
         --s3-versions) versionen=1 ;;
+        --max-depth) shift ;;
         --*) ;;
-        *) pos+=("$a") ;;
+        *) pos+=("$1") ;;
     esac
+    shift
 done
 pfad() { echo "$FAKE_ZIEL/${1%%:*}/${1#*:}"; }
+VERS='-v[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}-[0-9]{3}'
+marker() {   # aktuelle Version wird ältere
+    local p="$1" d b
+    d="$(dirname "$p")"; b="$(basename "$p")"
+    [ -f "$p" ] || exit 3
+    if [ -n "${FAKE_UNVERSIONIERT:-}" ]; then rm -f "$p"; exit 0; fi
+    mkdir -p "$d/.v"
+    mv "$p" "$d/.v/${b%.*}-v2026-12-07-101112-123.${b##*.}"
+    exit 0
+}
 case "${pos[0]:-}" in
     obscure)
         [ "${pos[1]:-}" = "-" ] || { echo "obscure nur über stdin" >&2; exit 2; }
@@ -69,11 +91,27 @@ case "${pos[0]:-}" in
         exit 0 ;;
     deletefile)
         p="$(pfad "${pos[1]}")"
-        if [ -n "$versionen" ] && [ "${FAKE_SPERRE:-}" = 1 ]; then
-            echo "AccessDenied: object is WORM protected" >&2; exit 1
+        if [ -n "$versionen" ] && basename "$p" | grep -qE -- "$VERS\.[a-z]+\$"; then
+            v="$(dirname "$p")/.v/$(basename "$p")"
+            [ -f "$v" ] || exit 3
+            if [ -n "${FAKE_WEG_TROTZ_FEHLER:-}" ]; then rm -f "$v"; echo "Fehler" >&2; exit 1; fi
+            if [ "${FAKE_SPERRE:-}" = 1 ]; then
+                echo "AccessDenied: object is WORM protected" >&2; exit 1
+            fi
+            rm -f "$v"; exit 0
         fi
-        rm -f "$p"; exit 0 ;;
-    lsf) exit 3 ;;
+        marker "$p" ;;
+    lsf)
+        p="$(pfad "${pos[1]}")"
+        if [ -n "$versionen" ]; then
+            [ -z "${FAKE_LSF_FEHLER:-}" ] || exit 1
+            [ -d "$p" ] || exit 3
+            ( cd "$p" && for f in * .v/*; do [ -f "$f" ] && basename "$f"; done; true )
+            exit 0
+        fi
+        [ -d "$p" ] || exit 3
+        ( cd "$p" && ls -A )
+        exit 0 ;;
     rmdir) exit 0 ;;
     config) exit 0 ;;
 esac
@@ -126,11 +164,16 @@ region = eu-central-1"
 check "S3: keine Arbeitsdatei bleibt" "$(ls -A "$K" | tr '\n' ' ')" "offsite.env rclone.conf "
 check "Probe: hoch unter .probe/, ausserhalb der Sicherungen" \
     "$(anzahl "$TMP/$F/rclone.log" '^rcat convoyplan-ziel:convoy-sicherung/.probe/')" 1
-check "Probe: herunter und verglichen" "$(anzahl "$TMP/$F/rclone.log" '^cat convoyplan-ziel:convoy-sicherung/.probe/')" 2
+check "Probe: herunter und verglichen" "$(anzahl "$TMP/$F/rclone.log" '^cat convoyplan-ziel:convoy-sicherung/.probe/')" 1
 check "Probe: rclone erst mit fertiger Konfiguration" "$(anzahl "$TMP/$F/rclone.log" '^rcat .*konf=ja')" 1
-check "Loeschprobe: endgültig, genau die Version (--s3-versions)" \
-    "$(anzahl "$TMP/$F/rclone.log" '^deletefile .*--s3-versions.*convoy-sicherung/.probe/\|^deletefile convoyplan-ziel:convoy-sicherung/.probe/.* --s3-versions')" 1
-check "Loeschprobe: Probe liegt weiter" "$(find "$TMP/$F/z/convoyplan-ziel/convoy-sicherung/.probe" -type f | wc -l | tr -d ' ')" 1
+check "Loeschprobe: erst Löschmarker (ohne Version)" \
+    "$(grep -cE '^deletefile convoyplan-ziel:convoy-sicherung/\.probe/convoyplan-[^ ]*\.txt \(' "$TMP/$F/rclone.log")" 1
+check "Loeschprobe: endgültig nur mit Versionsname und --s3-versions" \
+    "$(grep -cE '^deletefile --s3-versions convoyplan-ziel:convoy-sicherung/\.probe/convoyplan-[^ ]*-v[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}-[0-9]{3}\.txt ' "$TMP/$F/rclone.log")" 1
+check "Loeschprobe: nie --s3-versions mit einfachem Namen" \
+    "$(grep -E '^deletefile --s3-versions' "$TMP/$F/rclone.log" | grep -cvE -- '-v[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}-[0-9]{3}\.txt ')" 0
+check "Loeschprobe: Versionen vorher und nachher gelistet" "$(anzahl "$TMP/$F/rclone.log" '^lsf --s3-versions convoyplan-ziel:convoy-sicherung/.probe ')" 2
+check "Loeschprobe: Version der Probe liegt weiter" "$(find "$TMP/$F/z/convoyplan-ziel/convoy-sicherung/.probe" -type f | wc -l | tr -d ' ')" 1
 check "Loeschprobe: Ausgabe nennt die liegende Probe" "$(ja grep -q '\.probe/' "$TMP/$F/out.log")" ja
 check "crypt geprueft" "$(anzahl "$TMP/$F/rclone.log" '^lsf .*convoyplan-offsite:')" 1
 check "Geheimnisse nie in rclone-Argumenten (S3)" "$(ja grep -q 'S3GEHEIMNIS' "$TMP/$F/rclone.log")" nein
@@ -165,6 +208,8 @@ check "schon eingerichtet: Abbruch" "$(lauf $F "${S3_ENV[@]}" FAKE_SPERRE=1 -- -
 check "schon eingerichtet: rclone.conf unverändert" \
     "$(ja cmp -s "$K/rclone.conf" "$TMP/$F/rclone.conf.vorher")" ja
 check "schon eingerichtet: Meldung" "$(ja grep -q 'bereits eingerichtet' "$TMP/$F/out.log")" ja
+check "schon eingerichtet: nennt das Verzeichnis" "$(ja grep -qF "$K beiseitelegen" "$TMP/$F/out.log")" ja
+check "schon eingerichtet: nennt Wiederverwendung" "$(ja grep -q 'OFFSITE_CRYPT_PASSWORT und OFFSITE_CRYPT_SALT' "$TMP/$F/out.log")" ja
 
 # ── test_s3_anbieter_ohne_sperre_bricht_ab ──────────────────────────────────
 F=ohne; vorbereiten $F
@@ -175,6 +220,35 @@ check "ohne Sperre: keine rclone.conf" "$(ja test -e "$TMP/$F/k/rclone.conf")" n
 check "ohne Sperre: keine Arbeitsdatei" "$(ls -A "$TMP/$F/k" 2>/dev/null | wc -l | tr -d ' ')" 0
 check "ohne Sperre: Meldung nennt Sperrfrist" "$(ja grep -q 'Sperrfrist' "$TMP/$F/out.log")" ja
 check "ohne Sperre: Meldung nennt Object Lock" "$(ja grep -q 'Object Lock' "$TMP/$F/out.log")" ja
+
+# Löschprobe nicht schlüssig: nie annehmen, nichts speichern
+loeschprobe_abbruch() {   # loeschprobe_abbruch <fall> <text> <erwartete Meldung> [env…]
+    local fall="$1" text="$2" meldung="$3"; shift 3
+    vorbereiten "$fall"
+    local r; r="$(lauf "$fall" "${S3_ENV[@]}" "$@" -- --yes --art s3 --loeschen anbieter)"
+    check "$text: Exit ≠ 0" "$([ "$r" -ne 0 ] && echo ja || echo nein)" ja
+    check "$text: kein offsite.env" "$(ja test -e "$TMP/$fall/k/offsite.env")" nein
+    check "$text: keine rclone.conf" "$(ja test -e "$TMP/$fall/k/rclone.conf")" nein
+    check "$text: Meldung" "$(ja grep -q "$meldung" "$TMP/$fall/out.log")" ja
+}
+loeschprobe_abbruch lsf-fehler "Versionsliste scheitert" "nicht schlüssig" FAKE_SPERRE=1 FAKE_LSF_FEHLER=1
+loeschprobe_abbruch weg-trotz "Löschen scheitert, Version trotzdem weg" "nicht schlüssig" FAKE_SPERRE=1 FAKE_WEG_TROTZ_FEHLER=1
+loeschprobe_abbruch unversioniert "Bucket ohne Versionierung" "nicht schlüssig" FAKE_UNVERSIONIERT=1
+check "Bucket ohne Versionierung: kein endgültiges Löschen versucht" \
+    "$(anzahl "$TMP/unversioniert/rclone.log" '^deletefile --s3-versions')" 0
+
+# Am Ziel liegt schon etwas unter <basis>/sicherungen
+F=belegt; vorbereiten $F
+mkdir -p "$TMP/$F/z/convoyplan-ziel/convoy-sicherung/sicherungen/ALTVERSCHLUESSELT"
+R="$(lauf $F "${S3_ENV[@]}" FAKE_SPERRE=1 -- --yes)"
+check "Ziel belegt, neues Passwort: Abbruch" "$R" 1
+check "Ziel belegt: Meldung nennt OFFSITE_CRYPT_PASSWORT" "$(ja grep -q 'OFFSITE_CRYPT_PASSWORT' "$TMP/$F/out.log")" ja
+check "Ziel belegt: kein offsite.env" "$(ja test -e "$TMP/$F/k/offsite.env")" nein
+check "Ziel belegt: keine Probe hochgeladen" "$(anzahl "$TMP/$F/rclone.log" '^rcat')" 0
+F=belegt-alt; vorbereiten $F
+mkdir -p "$TMP/$F/z/convoyplan-ziel/convoy-sicherung/sicherungen/ALTVERSCHLUESSELT"
+check "Ziel belegt, altes Passwort mitgegeben: Exit 0" \
+    "$(lauf $F "${S3_ENV[@]}" FAKE_SPERRE=1 OFFSITE_CRYPT_PASSWORT=MeinLangesPasswort4711 OFFSITE_CRYPT_SALT=MeinLangesSalz47110815 -- --yes)" 0
 
 # Standard bei S3 ist anbieter
 F=standard; vorbereiten $F
@@ -188,7 +262,7 @@ F=s3server; vorbereiten $F
 check "S3 server: Exit 0" "$(lauf $F "${S3_ENV[@]}" OFFSITE_LOESCHEN=server -- --yes)" 0
 check "S3 server: offsite.env server" "$(grep '^OFFSITE_LOESCHEN=' "$TMP/$F/k/offsite.env")" "OFFSITE_LOESCHEN=server"
 check "S3 server: keine Loeschprobe" "$(anzahl "$TMP/$F/rclone.log" 's3-versions')" 0
-check "S3 server: Probe weggeraeumt" "$(find "$TMP/$F/z" -type f | wc -l | tr -d ' ')" 0
+check "S3 server: Probe weggeraeumt" "$(find "$TMP/$F/z" -path '*/.v' -prune -o -type f -print | wc -l | tr -d ' ')" 0
 
 # ── test_probe_download_abweichend ──────────────────────────────────────────
 F=probe; vorbereiten $F
@@ -226,6 +300,13 @@ R="$(lauf $F OFFSITE_REMOTE_KONFIG="$TMP/$F/remote.conf" -- --yes --art rclone -
 check "rclone-Ziel mit anbieter: Abbruch" "$R" 2
 check "rclone-Ziel mit anbieter: Meldung" "$(ja grep -q 'nur mit S3' "$TMP/$F/out.log")" ja
 check "rclone-Ziel mit anbieter: nichts geschrieben" "$(ja test -e "$TMP/$F/k")" nein
+
+F=interaktiv-anbieter; vorbereiten $F
+printf 'rclone\n' > "$TMP/$F/tty"
+R="$(lauf $F OFFSITE_TTY="$TMP/$F/tty" OFFSITE_LOESCHEN=anbieter --)"
+check "interaktiv rclone gewählt, anbieter vorgegeben: Abbruch" "$R" 2
+check "interaktiv rclone gewählt, anbieter vorgegeben: Meldung" "$(ja grep -q 'nur mit S3' "$TMP/$F/out.log")" ja
+check "interaktiv rclone gewählt, anbieter vorgegeben: nicht überschrieben" "$(ja test -e "$TMP/$F/k/offsite.env")" nein
 
 F=zwei-remotes; vorbereiten $F
 printf '[a]\ntype = onedrive\n\n[b]\ntype = drive\n' > "$TMP/$F/remote.conf"
@@ -350,6 +431,7 @@ check "SICHERUNG_ZIEL umfasst offsite/: Abbruch" "$R" 2
     check "Hilfe nennt die Variablen" \
         "$(_hilfe | grep -oE 'OFFSITE_(ART|LOESCHEN|AUFBEWAHRUNG_TAGE|S3_ENDPOINT|S3_BUCKET|S3_ACCESS_KEY|S3_SECRET_KEY|S3_REGION|REMOTE_KONFIG|CRYPT_PASSWORT|CRYPT_SALT|YES)' | sort -u | wc -l | tr -d ' ')" 12
     check "Hilfe sagt: --yes bestätigt nicht" "$(_hilfe | grep -c 'nicht bestätigt')" 1
+    check "Hilfe empfiehlt COMPLIANCE" "$(_hilfe | grep -c 'COMPLIANCE')" 1
 ) || FAILED=1
 
 # ── Verdrahtung: docker run mit dem Image aus offsite.sh ───────────────────
