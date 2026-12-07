@@ -21,7 +21,14 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.8] – 2026-12-07
+
 ### Neu
+
+- **Installer: Domain ohne DNS-Eintrag in die hosts-Datei.** Bei interner CA trägt der Installer
+  eine Domain, die auf dem Server nicht auflöst, nach Rückfrage als `127.0.0.1 <domain>` in
+  `/etc/hosts` ein (Windows: hosts-Datei, PowerShell als Administrator). Einen vorhandenen
+  DNS-Eintrag übersteuert er nie. Ohne Rückfrage: `--hosts` / `--no-hosts` bzw. `CONVOYPLAN_HOSTS`.
 
 - **Rastplätze aus dem Stellplatz-Informationsdienst (SID) von Toll Collect** (Hosting-Server,
   Admin → Rastplätze): offizielle Zahl der Lkw-Stellplätze und Straße mit Fernziel je Zufahrt für
@@ -30,6 +37,21 @@ ursprünglichen SemVer-Nummern.
   die Nutzungsbedingungen verlangen, die Empfänger vertraglich zu binden. Neue Einstellung
   `SID_STATISCH_URL`. Eine selbst gehostete Instanz ohne gültige Lizenz zeigt die SID-Anteile
   nicht mehr und löscht sie aus ihrem Spiegel.
+
+### Behoben
+
+- **Gewählte Kartenregion im Admin-Portal.** Wer im Installer zum Beispiel Bayern gewählt hatte,
+  sah im Admin-Portal, im Kartenumriss und in der Länderliste des Kartengebiets trotzdem DACH,
+  bis zum ersten Regionswechsel. GraphHopper hatte immer die richtige Region gebaut; nur das
+  Backend kannte sie nicht. Wirkt nach dem Update ohne weiteres Zutun.
+- **Installer: Logs-Befehl am Ende** nennt jetzt das Installationsverzeichnis und funktioniert
+  deshalb aus jedem Verzeichnis.
+
+## [2026.12.7] – 2026-12-06
+
+Automatisches Fix-Release: Abhängigkeiten (u. a. cryptography 51.0.1), Rastplätze aus
+OpenStreetMap als Hintergrundauftrag für ganze Länder, Anleitungen für Telegram-Gruppe und
+Presse auf der Aktionsseite.
 
 ## [2026.12.6] – 2026-12-04
 
@@ -1216,7 +1238,9 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.6...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.8...HEAD
+[2026.12.8]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.7...v2026.12.8
+[2026.12.7]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.6...v2026.12.7
 [2026.12.6]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.5...v2026.12.6
 [2026.12.5]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.4...v2026.12.5
 [2026.12.4]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.3...v2026.12.4
