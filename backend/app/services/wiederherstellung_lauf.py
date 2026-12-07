@@ -176,12 +176,15 @@ async def wiederherstellen(
     org_id, admin_id, admin_email = org.id, admin.id, admin.email
     konvois, fahrzeuge = _ids(konvois), _ids(fahrzeuge)
 
-    # Gleichzeitige Läufe derselben Organisation nacheinander.
-    await db.execute(select(Organization.id).where(Organization.id == org_id).with_for_update())
-
-    punkt, stand = await _stand(db, org_id, punkt_id)
-    heute = await heute_lesen(db, org_id, stand=stand)
-    plan = planen(stand, heute, konvois=konvois, fahrzeuge=fahrzeuge, admin_id=admin_id)
+    try:
+        # Gleichzeitige Läufe derselben Organisation nacheinander.
+        await db.execute(select(Organization.id).where(Organization.id == org_id).with_for_update())
+        punkt, stand = await _stand(db, org_id, punkt_id)
+        heute = await heute_lesen(db, org_id, stand=stand)
+        plan = planen(stand, heute, konvois=konvois, fahrzeuge=fahrzeuge, admin_id=admin_id)
+    except Exception:
+        await db.rollback()  # die Sperre nicht bis zum Ende der Anfrage halten
+        raise
 
     try:
         for tabelle in REIHENFOLGE:
