@@ -21,7 +21,37 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.8] – 2026-12-07
+
 ### Neu
+
+- **HTTPS-Zertifikat im Admin-Portal wählen** (System → HTTPS-Zertifikat): Let's Encrypt,
+  interne CA oder eigenes Zertifikat, auch nach der Ersteinrichtung. Erst übernimmt Caddy die
+  neue Konfiguration, dann wird gespeichert; lehnt er ab, bleibt alles beim Alten. Die Karte
+  zeigt, welches Zertifikat Caddy gerade ausliefert. Ist Let's Encrypt eingestellt, kommt aber
+  nur ein Zertifikat der internen CA, warnen Karte und Reiter „System" — bevor der nächste
+  Neustart des Proxy das Portal unerreichbar macht. Gemeldet nach einem Update, bei dem eine nur
+  intern auflösende Domain kein Zertifikat mehr bekam.
+
+- **Instanz unter weiteren Namen erreichbar (`ADDITIONAL_HOSTS`).** Bisher antwortete Caddy
+  nur auf die Domain; per IP-Adresse, `.local`-Name oder zweitem DNS-Eintrag brach der
+  Browser im TLS-Handshake ab. Weitere Namen bekommen jetzt eigene Site-Blöcke mit
+  denselben Routen und Sicherheitsköpfen: IPs und lokale Namen mit Caddys interner CA,
+  öffentliche wie die Domain. Per IP schickt der Browser kein SNI, deshalb setzt Caddy
+  `default_sni`. CORS und CSP nehmen die Namen auf, eine hinterlegte Proxy-Konfiguration
+  schreibt das Backend beim Start nach. Installer: `--additional-hosts`
+  (`CONVOYPLAN_ADDITIONAL_HOSTS`), auch mit `--update`. Passkeys und Links bleiben bei der
+  Domain.
+
+- **Deinstallation** mit `uninstall.sh` bzw. `uninstall.ps1` (auch über
+  `convoyplan.de/uninstall.sh`): entfernt Container, Netz, systemd-Units, den hosts-Eintrag des
+  Installers und die Images. Daten und `.env` bleiben, gelöscht wird nur mit `--delete-data`,
+  Backups nur zusätzlich mit `--delete-backups`.
+
+- **Installer: Domain ohne DNS-Eintrag in die hosts-Datei.** Bei interner CA trägt der Installer
+  eine Domain, die auf dem Server nicht auflöst, nach Rückfrage als `127.0.0.1 <domain>` in
+  `/etc/hosts` ein (Windows: hosts-Datei, PowerShell als Administrator). Einen vorhandenen
+  DNS-Eintrag übersteuert er nie. Ohne Rückfrage: `--hosts` / `--no-hosts` bzw. `CONVOYPLAN_HOSTS`.
 
 - **Rastplätze aus dem Stellplatz-Informationsdienst (SID) von Toll Collect** (Hosting-Server,
   Admin → Rastplätze): offizielle Zahl der Lkw-Stellplätze und Straße mit Fernziel je Zufahrt für
@@ -30,6 +60,29 @@ ursprünglichen SemVer-Nummern.
   die Nutzungsbedingungen verlangen, die Empfänger vertraglich zu binden. Neue Einstellung
   `SID_STATISCH_URL`. Eine selbst gehostete Instanz ohne gültige Lizenz zeigt die SID-Anteile
   nicht mehr und löscht sie aus ihrem Spiegel.
+
+### Geändert
+
+- **Leitstellen- und Rastplatz-Datenstände nur mit passendem Lizenzmodul** (Hosting-Server):
+  Eine Lizenz v3 bezieht einen gepflegten Datensatz nur, wenn sie dessen Modul trägt
+  (`daten-leitstellen`, `daten-rastplaetze`; `leitstellen-funk` gilt als `daten-leitstellen`).
+  Ältere Schlüssel ohne Module beziehen weiter, außer mit Vertrag `free`. Einreichen braucht
+  kein Modul.
+
+### Behoben
+
+- **Gewählte Kartenregion im Admin-Portal.** Wer im Installer zum Beispiel Bayern gewählt hatte,
+  sah im Admin-Portal, im Kartenumriss und in der Länderliste des Kartengebiets trotzdem DACH,
+  bis zum ersten Regionswechsel. GraphHopper hatte immer die richtige Region gebaut; nur das
+  Backend kannte sie nicht. Wirkt nach dem Update ohne weiteres Zutun.
+- **Installer: Logs-Befehl am Ende** nennt jetzt das Installationsverzeichnis und funktioniert
+  deshalb aus jedem Verzeichnis.
+
+## [2026.12.7] – 2026-12-06
+
+Automatisches Fix-Release: Abhängigkeiten (u. a. cryptography 51.0.1), Rastplätze aus
+OpenStreetMap als Hintergrundauftrag für ganze Länder, Anleitungen für Telegram-Gruppe und
+Presse auf der Aktionsseite.
 
 ## [2026.12.6] – 2026-12-04
 
@@ -1216,7 +1269,9 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.6...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.8...HEAD
+[2026.12.8]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.7...v2026.12.8
+[2026.12.7]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.6...v2026.12.7
 [2026.12.6]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.5...v2026.12.6
 [2026.12.5]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.4...v2026.12.5
 [2026.12.4]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.3...v2026.12.4

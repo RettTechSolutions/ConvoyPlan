@@ -46,6 +46,9 @@ services:
       MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
       CSP_ENFORCE: ${CSP_ENFORCE:-false}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
+      # Weitere Namen der Instanz (IP, .local, zweiter DNS-Eintrag) — siehe Caddy unten.
+      # Das Backend nimmt sie in CORS und in die hinterlegte Caddyfile auf.
+      ADDITIONAL_HOSTS: ${ADDITIONAL_HOSTS:-}
       PASSWORD_BREACH_CHECK_ENABLED: ${PASSWORD_BREACH_CHECK_ENABLED:-true}
       # Hourly per-caller budgets for the endpoints that spend a metered
       # upstream quota (HERE/TomTom, GraphHopper). Demo sessions get the
@@ -332,6 +335,10 @@ services:
     environment:
       DOMAIN: ${DOMAIN:-localhost}
       ACME_EMAIL: ${ACME_EMAIL:-admin@example.com}
+      # Weitere Namen, unter denen die Instanz erreichbar sein soll, Komma oder
+      # Leerzeichen getrennt (z. B. "192.168.1.10, convoyplan.local"). IPs und
+      # lokale Namen bekommen Caddys eigene CA, öffentliche folgen der Domain.
+      ADDITIONAL_HOSTS: ${ADDITIONAL_HOSTS:-}
       CADDY_TLS_CERT: ${CADDY_TLS_CERT:-}
       CADDY_TLS_KEY: ${CADDY_TLS_KEY:-}
       # Vor der Ersteinrichtung: "internal" = Caddys eigene CA statt Let's Encrypt

@@ -46,6 +46,38 @@ Installer muss bis dahin mit der alten Fassung zurechtkommen. Fünf Regeln:
   der Setup-Assistent bekommt ihn als Vorschlag (`SETUP_*` im Backend,
   `GET /api/setup/status` → `vorgabe`). Tests: `scripts/tests/test_caddy_tls_modus.sh`,
   `backend/tests/test_setup_vorgabe_aus_installer.py`, `frontend/e2e/setup-vorgabe-aus-installer.spec.ts`.
+  Danach gilt `system_settings.tls_mode`, änderbar im Portal (System → HTTPS-Zertifikat,
+  `services/proxy_tls.py`, `PUT /api/admin/proxy/tls`): erst übernimmt Caddy, dann wird
+  gespeichert — lehnt er ab, bleibt alles, auch `cert.pem`/`key.pem`. Die Karte zeigt, was
+  Caddy **ausliefert** (TLS-Handschlag mit SNI); eingestellt Let's Encrypt, ausgeliefert die
+  interne CA ist der Fall vom 2026-12-07: Caddy lebte vom Zertifikat im Speicher, der neu
+  erstellte Container beim Update hatte keins mehr (`NXDOMAIN`). Eine Handänderung an
+  `/certs/Caddyfile` überschreibt jedes Neuschreiben; widerspricht sie `CADDY_TLS_MODE=internal`,
+  warnt der Entrypoint nur — die Wahl im Portal gilt. Tests: `backend/tests/test_proxy_tls_modus.py`,
+  `frontend/e2e/proxy-tls-im-admin.spec.ts`, `scripts/tests/test_caddy_tls_modus.sh`.
+
+**Weitere Namen** (`ADDITIONAL_HOSTS`, `--additional-hosts`, `CONVOYPLAN_ADDITIONAL_HOSTS`): Caddy kannte nur
+`DOMAIN`, jeder andere Name (IP, `.local`, zweiter DNS-Eintrag) scheiterte im TLS-Handshake. Jetzt je Name ein
+Site-Block mit demselben Inhalt; lokale Namen (`ist_lokal`: IP, ohne Punkt, `LOKALE_ENDUNGEN`) mit `tls internal`,
+öffentliche mit der TLS-Wahl der Domain. Der Block der Domain bleibt **bytegleich** wie ohne sie. Per IP schickt der
+Browser kein SNI, und hinter Dockers Port-Mapping sucht Caddy dann über die Container-Adresse — deshalb `default_sni`
+(erste IP); ohne scheiterte der Handshake, an einem echten Caddy nachgestellt. Die Regel steht viermal:
+`caddy_config.py` (`zusatz_hosts`, `zusatz_bloecke`), `caddy/entrypoint.sh`, `install.sh`
+(`_zusatz_hosts_normalisieren`) und `install.ps1` (`Get-ZusatzHosts`); wer eine ändert, zieht die anderen mit —
+`tests/test_zusatz_hosts.py` vergleicht Backend und Entrypoint. Die hinterlegte `/certs/Caddyfile` trägt die Liste als
+Marke (`# ADDITIONAL_HOSTS:`), `ensure_caddyfile_current` baut bei Abweichung neu. Wer aus der Datei den TLS-Modus liest
+(`proxy_tls.modus_aus_caddyfile`, Warnung im Entrypoint), liest nur den Block der Domain (`caddy_config.domain_block`) —
+lokale Zusatznamen tragen immer `tls internal`. CORS nimmt die Namen auf; Passkeys
+und Links bleiben bei `APP_BASE_URL`. Caddy und Backend lassen ungültige Einträge mit Warnung aus, die Installer lehnen
+sie ab. Tests: `scripts/tests/test_caddy_zusatz_hosts.sh` (mit `CADDY_ECHT=<caddy>` zusätzlich `caddy validate`).
+
+**Deinstallation** (`scripts/uninstall.sh`, `uninstall.ps1`, Test `scripts/tests/test_uninstall.sh`;
+`convoyplan.de/uninstall.sh` bzw. `.ps1` leiten wie beim Installer auf die Raw-Dateien von `main`)
+räumt ab, was der Installer anlegt — wer dort etwas Neues auf den Host legt (Unit, Datei, Eintrag,
+Container per `docker run`), zieht den Abbau mit. Standard ist zurückhaltend: Daten und `.env` bleiben,
+gelöscht wird nur mit `--delete-data`, Backups nur zusätzlich mit `--delete-backups`. Welche Installation
+ein Docker-Projekt ist, sagt `STACK_FILE_PATH` des Updaters, nicht das Compose-Label `working_dir`
+(nach einem Update steht dort `/stack`). Liegt sie woanders, bricht das Skript ab.
 
 Bei interner CA trägt der Installer eine Domain, die auf dem Server **nicht** auflöst, als
 `127.0.0.1 <domain>` in die hosts-Datei ein (`_hosts_einrichten`, `--hosts`/`--no-hosts`,
@@ -555,7 +587,13 @@ Ausführung in `services/leitstellen_abgleich_lauf.py`, Migration `0080`. Plan:
   Gebiet frei). Der gepflegte Bestand ist die Arbeit des Herstellers; unter AGPL schützt nur, was
   den Server nicht ohne Lizenz verlässt. Geprüft in `services/datenbezug.py` (`pruefen`, rein):
   Signatur und `expires`, **gebunden** (ein Schlüssel ohne `instance_id` gälte überall, die Kennung im
-  Kopf gibt der Client selbst an), `contract_until` + 14 Tage, nicht gesperrt. Ablehnung ist 403 bzw.
+  Kopf gibt der Client selbst an), `contract_until` + 14 Tage, nicht gesperrt, und **das Modul des
+  Datensatzes** (`daten-leitstellen`, `daten-rastplaetze`; `benoetigtes_modul`, alter Name
+  `leitstellen-funk` gilt als `daten-leitstellen`). Eine Basislizenz (`free`) bekommt keine gepflegten
+  Daten; v1/v2 ohne Module beziehen weiter, außer mit `contract = free`. Nachlizenziert wird ohne Zutun
+  des Kunden: Der Lizenzserver schickt die aufgewertete Lizenz als `lizenz_neu` mit der nächsten
+  Meldung. Der Eingang (`*.eingang`) braucht kein Modul. Ein neuer Datensatz braucht sein Modul auch
+  im Lizenzserver (`ausstellen.DATENMODULE`). Ablehnung ist 403 bzw.
   429 mit `detail.grund`/`detail.meldung`; die Instanz zeigt die Meldung und löscht nichts, ohne eigene
   gültige Lizenz fragt sie gar nicht erst. Jede Anfrage steht in `datenbezug_abrufe` (Migration `0083`,
   nur SHA-256 des Schlüssels, 180 Tage), je Schlüssel und Datensatz `GRENZE_JE_STUNDE`, gezählt in der

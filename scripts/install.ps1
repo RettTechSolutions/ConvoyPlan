@@ -2,6 +2,36 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# `irm … | iex` laeuft in der Sitzung des Aufrufers: ein `exit` schloesse dort
+# das PowerShell-Fenster, bevor jemand die Meldung gelesen hat - auch nach einem
+# erfolgreichen Update. Deshalb endet das Skript ueber Exit-Skript (throw mit
+# Marke) und der Rumpf steht in einem try (das in PowerShell keinen eigenen
+# Gueltigkeitsbereich hat, Funktionen und Variablen bleiben, wo sie waren).
+# Als Datei oder in einem Einmalprozess (-Command, -File, -NonInteractive)
+# folgt das echte `exit $Code` fuer den Exitcode; an einer offenen
+# Eingabeaufforderung nur $LASTEXITCODE, das Fenster bleibt offen.
+$EndeMarke = 'ConvoyPlan-Skriptende'
+function Exit-Skript {
+    param([int]$Code)
+    $global:LASTEXITCODE = $Code
+    throw $EndeMarke
+}
+function Test-OffeneEingabe {
+    if ($PSCommandPath) { return $false }
+    $argumente = @([Environment]::GetCommandLineArgs() | Select-Object -Skip 1 |
+        Where-Object { $_ -match '^[-/]' } | ForEach-Object { $_.Substring(1).ToLowerInvariant() })
+    if ($argumente | Where-Object { $_ -like 'noe*' }) { return $true }    # -NoExit
+    $einmal = $argumente | Where-Object {
+        $_ -like 'noni*' -or ($_ -and ('command'.StartsWith($_) -or 'file'.StartsWith($_) -or
+                                       'encodedcommand'.StartsWith($_) -or $_ -eq 'ec'))
+    }
+    return -not $einmal
+}
+
+try {
+# Rumpf bewusst nicht eingerueckt; das try endet am Dateiende.
+
+
 Write-Host ''
 Write-Host @'
    ____                            ____  _
@@ -164,7 +194,7 @@ function Invoke-ImagesZiehen {
     Write-Host '        Registry gestoert (Docker Hub, ghcr.io): Netzwerk, Proxy oder DNS pruefen.' -ForegroundColor Red
     Write-Host '        Danach den Installer erneut starten und [J] Nur aktualisieren waehlen.' -ForegroundColor Red
     Write-Host '        Die Einstellungen sind bereits gespeichert.' -ForegroundColor Red
-    exit 1
+    Exit-Skript 1
 }
 
 # ── Optionen ─────────────────────────────────────────────────────────────────
@@ -174,14 +204,28 @@ function Invoke-ImagesZiehen {
 #   $env:CONVOYPLAN_EMAIL='it@example.org'; irm https://convoyplan.de/install.ps1 | iex
 # CONVOYPLAN_DIR, _REGION (dach|germany|bayern|berlin|https://…osm.pbf),
 # _TLS (letsencrypt|internal), _LICENSE, _DB_PASSWORD, _REF, _SKIP_PREFLIGHT,
-# _HOSTS (1|0: Domain ohne DNS in die hosts-Datei, nur bei interner CA).
+# _HOSTS (1|0: Domain ohne DNS in die hosts-Datei, nur bei interner CA),
+# _ADDITIONAL_HOSTS (weitere Namen: IP, .local, zweiter DNS-Eintrag; Komma oder
+# Leerzeichen getrennt; '-' entfernt sie — ein leerer Wert loescht unter Windows
+# die Variable selbst).
 $Repo       = 'RettTechSolutions/ConvoyPlan'
 $Unattended = [bool]($env:CONVOYPLAN_YES -match '^(1|true|yes|ja)$')
 
 function Stop-Installer {
     param([string]$Meldung, [int]$Code = 1)
     Write-Host "FEHLER: $Meldung" -ForegroundColor Red
-    exit $Code
+    Exit-Skript $Code
+}
+
+# Read-Host wirft ohne Konsole (powershell -NonInteractive, Aufruf aus einem
+# Werkzeug) eine Ausnahme samt Stacktrace. Wie in uninstall.ps1 und install.sh
+# ohne Terminal: klar abbrechen und den Weg ohne Rueckfragen nennen.
+function Read-Frage {
+    param([string]$Text)
+    try { return Read-Host $Text }
+    catch [System.Management.Automation.PSInvalidOperationException] {
+        Stop-Installer 'Keine Konsole fuer Rueckfragen. Ohne Rueckfragen: $env:CONVOYPLAN_YES=''1'' und die CONVOYPLAN_*-Variablen (siehe Kopf dieses Skripts bzw. Wiki).' 2
+    }
 }
 
 # Dieselben Regeln wie in install.sh (_domain_gueltig, _email_gueltig,
@@ -191,6 +235,26 @@ function Test-Email    { param([string]$E) return ($E -match '^[^@\s"''$]+@[A-Za
 # Steht in DATABASE_URL und ungequotet in der .env: '@', '/', ':', '#', '$' braechen eine der beiden.
 function Test-DbPasswort { param([string]$P) return ($P -cmatch '^[A-Za-z0-9._~-]{12,128}$') }
 function Test-IpAdresse  { param([string]$D) return ($D -match '^[0-9]{1,3}(\.[0-9]{1,3}){3}$') }
+
+# Weitere Namen der Instanz (ADDITIONAL_HOSTS) als "a, b": klein, ohne Doppelte.
+# $null, sobald einer weder IPv4 noch Hostname ist. Dieselbe Regel wie
+# _zusatz_hosts_normalisieren in install.sh, caddy/entrypoint.sh und
+# backend/app/services/caddy_config.py.
+function Get-ZusatzHosts {
+    param([string]$Liste)
+    $ergebnis = New-Object System.Collections.Generic.List[string]
+    foreach ($h in ($Liste.ToLowerInvariant() -split '[\s,]+')) {
+        $h = $h.TrimEnd('.')
+        if (-not $h) { continue }
+        if (Test-IpAdresse $h) {
+            foreach ($o in $h.Split('.')) { if ([int]$o -gt 255) { return $null } }
+        } elseif ($h -match '^[0-9.]+$' -or -not (Test-Domain $h)) {
+            return $null
+        }
+        if (-not $ergebnis.Contains($h)) { $ergebnis.Add($h) }
+    }
+    return ($ergebnis -join ', ')
+}
 
 function New-ZufallsHex {
     param([int]$Bytes)
@@ -238,7 +302,7 @@ function Test-DockerAvailable {
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
         Write-Host 'FEHLER: docker nicht gefunden. Docker Desktop installieren:' -ForegroundColor Red
         Write-Host '        https://docs.docker.com/desktop/install/windows-install/'
-        exit 1
+        Exit-Skript 1
     }
     # try/catch UND Exit-Code: Windows PowerShell 5.1 wirft bei Ausgabe auf
     # stderr (ErrorActionPreference Stop), PowerShell 7 setzt nur den Exit-Code.
@@ -246,12 +310,12 @@ function Test-DockerAvailable {
     try { docker compose version 2>&1 | Out-Null; $ok = ($LASTEXITCODE -eq 0) } catch { $ok = $false }
     if (-not $ok) {
         Write-Host 'FEHLER: Docker Compose Plugin nicht gefunden.' -ForegroundColor Red
-        exit 1
+        Exit-Skript 1
     }
     try { docker info 2>&1 | Out-Null; $ok = ($LASTEXITCODE -eq 0) } catch { $ok = $false }
     if (-not $ok) {
         Write-Host 'FEHLER: Docker laeuft nicht. Docker Desktop starten.' -ForegroundColor Red
-        exit 1
+        Exit-Skript 1
     }
     Write-Host '✓ Docker und Docker Compose gefunden' -ForegroundColor Green
 }
@@ -268,12 +332,12 @@ function Read-Input {
         Stop-Installer "$Prompt fehlt - ohne Rueckfragen bitte `$env:$EnvName setzen." 2
     }
     if ($Default) {
-        $val = Read-Host "$Prompt [$Default]"
+        $val = Read-Frage "$Prompt [$Default]"
         if (-not $val) { return $Default }
         return $val
     }
     do {
-        $val = Read-Host $Prompt
+        $val = Read-Frage $Prompt
         if (-not $val) { Write-Host '  Dieses Feld ist Pflicht.' -ForegroundColor Yellow }
     } while (-not $val)
     return $val
@@ -300,6 +364,15 @@ function Get-EnvValue {
     $line = Get-Content $File -ErrorAction SilentlyContinue | Where-Object { $_ -match "^${Key}=" } | Select-Object -First 1
     if ($line) { return $line.Substring($Key.Length + 1) }
     return ''
+}
+
+# Ersetzt die Zeile oder haengt sie an; leerer Wert entfernt sie.
+function Set-EnvZeile {
+    param([string]$Key, [string]$Value, [string]$File)
+    $zeilen = @(Get-Content $File -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch "^${Key}=" })
+    if ($Value) { $zeilen += "${Key}=`"${Value}`"" }
+    $Utf8NoBom = New-Object System.Text.UTF8Encoding $false
+    [System.IO.File]::WriteAllText($File, (($zeilen -join "`n") + "`n"), $Utf8NoBom)
 }
 
 function Add-EnvKeyIfMissing {
@@ -332,7 +405,7 @@ function Start-Stack {
         Write-Host 'FEHLER: Der Stack liess sich nicht starten (Port 80/443 belegt? .env beschaedigt?).' -ForegroundColor Red
         Write-Host "        docker compose --project-directory `"$Verzeichnis`" ps"
         Write-Host "        docker compose --project-directory `"$Verzeichnis`" logs --tail 50"
-        exit 1
+        Exit-Skript 1
     }
     Write-Host '-> Warten, bis das Backend bereit ist' -NoNewline
     $frist = 420; $t = 0; $zustand = ''
@@ -343,7 +416,7 @@ function Start-Stack {
             Write-Host ''
             Write-Host "FEHLER: Das Backend startet nicht (Zustand: $zustand). Letzte Zeilen:" -ForegroundColor Red
             docker compose --project-directory $Verzeichnis logs --tail 30 backend 2>&1 | ForEach-Object { Write-Host "    $_" }
-            exit 1
+            Exit-Skript 1
         }
         Write-Host '.' -NoNewline
         Start-Sleep -Seconds 5; $t += 5
@@ -391,7 +464,7 @@ function Test-Vorab {
     $fehler    | ForEach-Object { Write-Host "  FEHLER: $_" -ForegroundColor Red }
     if ($fehler) { Stop-Installer 'Vorabpruefung nicht bestanden. Trotzdem versuchen: $env:CONVOYPLAN_SKIP_PREFLIGHT=''1''' }
     if (-not $Unattended) {
-        $weiter = Read-Host 'Trotzdem fortfahren? [j/N]'
+        $weiter = Read-Frage 'Trotzdem fortfahren? [j/N]'
         if ($weiter -notmatch '^[jJyY]$') { Stop-Installer 'Abgebrochen.' }
     }
 }
@@ -424,7 +497,7 @@ function Set-HostsEintrag {
     else {
         Write-Host ''
         Write-Host "'$Domain' loest auf diesem Rechner nicht auf."
-        $eintragen = (Read-Host "In $datei auf 127.0.0.1 eintragen? [J/n]") -notmatch '^[nN]$'
+        $eintragen = (Read-Frage "In $datei auf 127.0.0.1 eintragen? [J/n]") -notmatch '^[nN]$'
     }
     if (-not $eintragen) {
         Write-Host "  Hinweis: '$Domain' per DNS oder '127.0.0.1 $Domain' in $datei erreichbar machen." -ForegroundColor Yellow
@@ -453,12 +526,14 @@ $EnvFile = Join-Path $InstallDir '.env'
 $Vorher = @{}
 if (Test-Path $EnvFile) {
     foreach ($k in 'DOMAIN', 'ACME_EMAIL', 'POSTGRES_PASSWORD', 'JWT_SECRET', 'INSTANCE_MODE',
-                   'OSM_DOWNLOAD_URL', 'OSM_FILENAME', 'JAVA_OPTS', 'LICENSE_KEY', 'GITHUB_TOKEN', 'CADDY_TLS_MODE') {
+                   'OSM_DOWNLOAD_URL', 'OSM_FILENAME', 'JAVA_OPTS', 'LICENSE_KEY', 'GITHUB_TOKEN', 'CADDY_TLS_MODE',
+                   'ADDITIONAL_HOSTS') {
         $Vorher[$k] = Get-EnvValue $k $EnvFile
     }
     # JAVA_OPTS steht in Anfuehrungszeichen in der .env — abziehen, sonst kommt bei
     # jeder Neukonfiguration eine Schicht dazu (""-Xmx8g ..."" liest Compose als leer).
     $Vorher['JAVA_OPTS'] = $Vorher['JAVA_OPTS'].Trim('"')
+    $Vorher['ADDITIONAL_HOSTS'] = $Vorher['ADDITIONAL_HOSTS'].Trim('"')
 
     if ($Vorher['POSTGRES_PASSWORD'] -and $Vorher['DOMAIN']) {
         if ($Unattended) {
@@ -468,7 +543,7 @@ if (Test-Path $EnvFile) {
             Write-Host "Bestehende ConvoyPlan-Installation in '$InstallDir' gefunden." -ForegroundColor Cyan
             Write-Host '  [J] Nur aktualisieren - Einstellungen beibehalten  (empfohlen)' -ForegroundColor Green
             Write-Host '  [n] Neu konfigurieren - Werte als Vorauswahl laden'
-            $updateChoice = Read-Host 'Auswahl [J/n]'
+            $updateChoice = Read-Frage 'Auswahl [J/n]'
         }
 
         if ($updateChoice -ine 'n') {
@@ -485,6 +560,12 @@ if (Test-Path $EnvFile) {
             Add-EnvKeyIfMissing 'REGION_MERGE_IMAGE'    'ghcr.io/retttechsolutions/convoyplan/osmium:latest'      $EnvFile
             Add-EnvKeyIfMissing 'MEDIEN_IMAGE'          'ghcr.io/retttechsolutions/convoyplan/medien:latest'      $EnvFile
             Add-EnvKeyIfMissing 'GITHUB_REPO'           'RettTechSolutions/ConvoyPlan'                          $EnvFile
+            if ($env:CONVOYPLAN_ADDITIONAL_HOSTS) {
+                $zusatz = if ($env:CONVOYPLAN_ADDITIONAL_HOSTS -eq '-') { '' } else { Get-ZusatzHosts $env:CONVOYPLAN_ADDITIONAL_HOSTS }
+                if ($null -eq $zusatz) { Stop-Installer "CONVOYPLAN_ADDITIONAL_HOSTS enthaelt einen ungueltigen Namen." 2 }
+                Set-EnvZeile 'ADDITIONAL_HOSTS' $zusatz $EnvFile
+                Write-Host "  ~ ADDITIONAL_HOSTS=$(if ($zusatz) { $zusatz } else { '(entfernt)' })" -ForegroundColor DarkGray
+            }
 
             Get-StackDateien $InstallDir $Ref
             Invoke-ImagesZiehen $InstallDir
@@ -497,7 +578,7 @@ if (Test-Path $EnvFile) {
             Write-Host '╚══════════════════════════════════════════════════════════╝' -ForegroundColor Green
             if ($Vorher['CADDY_TLS_MODE'] -eq 'internal') { Write-HinweisInterneCa $InstallDir }
             Write-Host ''
-            exit 0
+            Exit-Skript 0
         }
         Write-Host ''
         Write-Host '✓ Bestehende Werte als Vorauswahl geladen.'
@@ -522,7 +603,7 @@ if (-not $TlsMode) {
         Write-Host '  2) Interne CA    - nur im internen Netz; Browser muessen der Wurzel vertrauen'
         Write-Host '     (Ein eigenes Zertifikat der Organisation laedt man im Setup-Assistenten hoch.)'
         $std = if ($TlsMode -eq 'internal') { '2' } else { '1' }
-        $wahl = Read-Host "Auswahl [$std]"
+        $wahl = Read-Frage "Auswahl [$std]"
         if (-not $wahl) { $wahl = $std }
         switch ($wahl) {
             '1' { $TlsMode = 'letsencrypt' }
@@ -534,6 +615,15 @@ if (-not $TlsMode) {
 if (Test-IpAdresse $Domain) {
     Write-Host '  WARNUNG: Mit einer IP-Adresse laeuft ConvoyPlan nur ueber HTTP - ohne GPS im' -ForegroundColor Yellow
     Write-Host '           Fahrer-Link, Passkeys und Offline-Karten. Besser: DNS-Name + interne CA.' -ForegroundColor Yellow
+}
+
+# Weitere Namen: ohne Angabe bleibt, was in der .env stand.
+if ($env:CONVOYPLAN_ADDITIONAL_HOSTS) {
+    $ZusatzHosts = if ($env:CONVOYPLAN_ADDITIONAL_HOSTS -eq '-') { '' } else { Get-ZusatzHosts $env:CONVOYPLAN_ADDITIONAL_HOSTS }
+    if ($null -eq $ZusatzHosts) { Stop-Installer "CONVOYPLAN_ADDITIONAL_HOSTS enthaelt einen ungueltigen Namen." 2 }
+} else {
+    $ZusatzHosts = Get-ZusatzHosts (Get-Vorher 'ADDITIONAL_HOSTS')
+    if ($null -eq $ZusatzHosts) { $ZusatzHosts = '' }
 }
 
 $AcmeEmail = Read-Gueltig 'E-Mail fuer Lets Encrypt und Benachrichtigungen' (Get-Vorher 'ACME_EMAIL') 'CONVOYPLAN_EMAIL' `
@@ -574,9 +664,9 @@ if (-not $OsmChoice) {
         Write-Host '  5) Eigene URL eingeben (https://download.geofabrik.de/...osm.pbf)'
         # Bei einer Neukonfiguration bleibt die bisherige Region mit Enter erhalten.
         if ($PrevOsmFile) {
-            $OsmChoice = Read-Host "Auswahl [Enter = beibehalten: $PrevOsmFile]"
+            $OsmChoice = Read-Frage "Auswahl [Enter = beibehalten: $PrevOsmFile]"
         } else {
-            $OsmChoice = Read-Host 'Auswahl [1]'
+            $OsmChoice = Read-Frage 'Auswahl [1]'
             if (-not $OsmChoice) { $OsmChoice = '1' }
         }
         if ($OsmChoice -eq '5') { $OsmChoice = Read-Input 'OSM-Download-URL' '' 'CONVOYPLAN_REGION' }
@@ -616,9 +706,9 @@ $PrevLicense = Get-Vorher 'LICENSE_KEY'
 $LicenseKey = $env:CONVOYPLAN_LICENSE
 if (-not $LicenseKey -and -not $Unattended) {
     if ($PrevLicense) {
-        $LicenseKey = Read-Host 'Lizenzschluessel [Enter = bestehenden beibehalten]'
+        $LicenseKey = Read-Frage 'Lizenzschluessel [Enter = bestehenden beibehalten]'
     } else {
-        $LicenseKey = Read-Host 'Lizenzschluessel [Enter = Demo-Modus]'
+        $LicenseKey = Read-Frage 'Lizenzschluessel [Enter = Demo-Modus]'
     }
 }
 if (-not $LicenseKey) { $LicenseKey = $PrevLicense }
@@ -672,6 +762,7 @@ COMPOSE_PROJECT_NAME=convoyplan
 if ($TlsMode -eq 'internal') { $EnvContent += "`nCADDY_TLS_MODE=internal" }
 if ($LicenseKey)  { $EnvContent += "`nLICENSE_KEY=$LicenseKey" }
 if ($GithubToken) { $EnvContent += "`nGITHUB_TOKEN=$GithubToken" }
+if ($ZusatzHosts) { $EnvContent += "`n# Weitere Namen der Instanz (IP, .local, zweiter DNS-Eintrag)`nADDITIONAL_HOSTS=`"$ZusatzHosts`"" }
 
 # Write UTF-8 WITHOUT BOM — Windows PowerShell 5.1's `Set-Content -Encoding UTF8`
 # prepends a BOM, which makes Docker Compose read the first line as
@@ -695,3 +786,8 @@ if ($TlsMode -eq 'internal') { Write-HinweisInterneCa $InstallDir }
 Write-Host '  Backup: die Skripte scripts/backup.sh und restore.sh brauchen eine Linux-Shell.' -ForegroundColor DarkGray
 Write-Host '  Unter Windows Docker Desktop ist ConvoyPlan fuer Test und Erprobung gedacht.' -ForegroundColor DarkGray
 Write-Host ''
+
+} catch {
+    if ("$($_.Exception.Message)" -ne $EndeMarke) { throw }
+    if (-not (Test-OffeneEingabe)) { exit $global:LASTEXITCODE }
+}

@@ -19,6 +19,7 @@ from app.api.routes import leitstellen_zentrale as leitstellen_zentrale_router
 from app.api.routes import datenbezug as datenbezug_router
 from app.api.routes import datenstaende as datenstaende_router
 from app.api.routes import funktionen as funktionen_router
+from app.api.routes import proxy_tls as proxy_tls_router
 from app.api.routes import rastplaetze as rastplaetze_router
 from app.api.routes import admin as admin_router
 from app.api.routes import branding as branding_router
@@ -310,8 +311,14 @@ def _resolve_cors_origins() -> list[str]:
         return [o.strip() for o in raw.split(",") if o.strip()]
     if settings.app_env.lower() in _DEV_ENVS:
         return ["*"]
-    # Production default: the app's own origin.
-    return [settings.app_base_url.rstrip("/")]
+    # Production default: the app's own origin — und die weiteren Namen aus
+    # ADDITIONAL_HOSTS, unter denen Caddy dieselbe Instanz ausliefert.
+    from app.services.caddy_config import zusatz_hosts
+
+    eigene = settings.app_base_url.rstrip("/")
+    return [eigene] + [
+        f"https://{h}" for h in zusatz_hosts() if f"https://{h}" != eigene
+    ]
 
 
 _allow_origins = _resolve_cors_origins()
@@ -387,6 +394,7 @@ app.include_router(org_mcp_router.router, prefix="/api")
 app.include_router(org_wiederherstellung_router.router, prefix="/api")
 app.include_router(funktionen_router.admin_router, prefix="/api")
 app.include_router(funktionen_router.org_router, prefix="/api")
+app.include_router(proxy_tls_router.router, prefix="/api")
 app.include_router(org_plans_router.admin_router, prefix="/api")
 app.include_router(org_plans_router.org_router, prefix="/api")
 app.include_router(org_module_router.admin_router, prefix="/api")

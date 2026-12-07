@@ -79,6 +79,25 @@ trap 'rm -rf "$TMP"' EXIT
     check "Optionen: CONVOYPLAN_HOSTS=nein zaehlt als 0" "$OPT_HOSTS" 0
     OPT_HOSTS=""
 
+    # Weitere Namen (ADDITIONAL_HOSTS)
+    _optionen_lesen --additional-hosts "192.168.1.10, convoyplan.local"
+    check "Optionen: --additional-hosts" "$OPT_ZUSATZ" "192.168.1.10, convoyplan.local"
+    check "Optionen: --additional-hosts gilt als angegeben" "$OPT_ZUSATZ_GESETZT" 1
+    OPT_ZUSATZ=x; _optionen_lesen --additional-hosts ""
+    check "Optionen: --additional-hosts \"\" leert" "$OPT_ZUSATZ" ""
+    check "Optionen: leer gilt trotzdem als angegeben" "$OPT_ZUSATZ_GESETZT" 1
+    OPT_ZUSATZ=""; OPT_ZUSATZ_GESETZT=""
+    check "Zusatznamen: normalisiert, klein, ohne Doppelte" \
+        "$(_zusatz_hosts_normalisieren '192.168.1.10 ConvoyPlan.LOCAL,convoyplan.local, alias.example.org.')" \
+        "192.168.1.10, convoyplan.local, alias.example.org"
+    check "Zusatznamen: leer bleibt leer" "$(_zusatz_hosts_normalisieren '')" ""
+    check "Zusatznamen: '-' heisst keine (wie install.ps1)" "$(_zusatz_hosts_normalisieren '-')" ""
+    check "Zusatznamen: Unterstrich abgelehnt" "$(ja _zusatz_hosts_normalisieren 'bad_host')" nein
+    check "Zusatznamen: Oktett ueber 255 abgelehnt" "$(ja _zusatz_hosts_normalisieren '192.168.1.300')" nein
+    check "Zusatznamen: drei Oktette abgelehnt" "$(ja _zusatz_hosts_normalisieren '10.0.5')" nein
+    check "Zusatznamen: Schema abgelehnt" "$(ja _zusatz_hosts_normalisieren 'https://x.de')" nein
+    check "Zusatznamen: Anfuehrungszeichen abgelehnt" "$(ja _zusatz_hosts_normalisieren 'a.de"')" nein
+
     # hosts-Datei
     H="$TMP/hosts"
     printf '127.0.0.1\tlocalhost\n# 127.0.0.1 alt.intern\n10.0.0.5 nas.intern Convoy.Intern\n' > "$H"
@@ -194,6 +213,19 @@ trap 'rm -rf "$TMP"' EXIT
     check ".env: interne CA" "$(grep -c '^CADDY_TLS_MODE=internal$' "$TMP/env1")" 1
     check ".env: JAVA_OPTS gequotet" "$(grep '^JAVA_OPTS=' "$TMP/env1")" 'JAVA_OPTS="-Xmx3g -Xms512m"'
     check ".env: kein LICENSE_KEY ohne Schluessel" "$(grep -c '^LICENSE_KEY=' "$TMP/env1")" 0
+    check ".env: ohne Zusatznamen keine ADDITIONAL_HOSTS" "$(grep -c '^ADDITIONAL_HOSTS=' "$TMP/env1")" 0
+    ZUSATZ_HOSTS="192.168.1.10, convoyplan.local"
+    _env_schreiben "$TMP/env3"
+    check ".env: ADDITIONAL_HOSTS gequotet" "$(grep '^ADDITIONAL_HOSTS=' "$TMP/env3")" \
+        'ADDITIONAL_HOSTS="192.168.1.10, convoyplan.local"'
+    ZUSATZ_HOSTS=""
+    _env_zeile_setzen "$TMP/env3" ADDITIONAL_HOSTS "10.0.0.5"
+    check ".env setzen: ersetzt statt doppelt" "$(grep -c '^ADDITIONAL_HOSTS=' "$TMP/env3")" 1
+    check ".env setzen: neuer Wert" "$(grep '^ADDITIONAL_HOSTS=' "$TMP/env3")" 'ADDITIONAL_HOSTS="10.0.0.5"'
+    check ".env setzen: Rechte bleiben 600" "$(stat -c %a "$TMP/env3" 2>/dev/null || stat -f %Lp "$TMP/env3")" 600
+    check ".env setzen: Rest bleibt" "$(grep -c '^POSTGRES_PASSWORD=' "$TMP/env3")" 1
+    _env_zeile_setzen "$TMP/env3" ADDITIONAL_HOSTS ""
+    check ".env setzen: leer entfernt" "$(grep -c '^ADDITIONAL_HOSTS=' "$TMP/env3")" 0
     TLS_MODE=letsencrypt LICENSE_KEY=abc.def
     _env_schreiben "$TMP/env2"
     check ".env: Let's Encrypt ohne CADDY_TLS_MODE" "$(grep -c CADDY_TLS_MODE "$TMP/env2")" 0
@@ -295,6 +327,7 @@ check "Installation: kein Logs-Befehl ohne Verzeichnis" \
     "$(grep -c 'docker compose logs' "$TMP/ausgabe")" 0
 check "Installation: interne CA ohne DNS -> hosts-Eintrag" \
     "$(awk '$2 == "convoy.example.org" {print $1}' "$TMP/etc-hosts")" 127.0.0.1
+check "Installation: ohne Option keine ADDITIONAL_HOSTS" "$(grep -c '^ADDITIONAL_HOSTS=' "$ZIEL/.env")" 0
 
 # Zweiter Lauf mit --yes: bestehende Installation wird aktualisiert, die .env
 # (Passwort, Secret) bleibt.
@@ -306,6 +339,18 @@ check "Update: Passwort und JWT_SECRET bleiben" \
     "$(grep -E '^(POSTGRES_PASSWORD|JWT_SECRET)=' "$ZIEL/.env")" \
     "$(grep -E '^(POSTGRES_PASSWORD|JWT_SECRET)=' "$TMP/env-vorher")"
 check "Update: meldet Aktualisierung" "$(grep -c 'wurde aktualisiert' "$TMP/ausgabe")" 1
+
+# Update mit --additional-hosts: die Zeile kommt in die .env, ohne Neukonfiguration.
+installieren --yes --dir "$ZIEL" --no-backup --additional-hosts "192.168.1.10 convoyplan.local"
+check "Update mit --additional-hosts: Exit 0" "$?" 0
+check "Update: ADDITIONAL_HOSTS in der .env" "$(grep '^ADDITIONAL_HOSTS=' "$ZIEL/.env")" \
+    'ADDITIONAL_HOSTS="192.168.1.10, convoyplan.local"'
+installieren --yes --dir "$ZIEL" --no-backup
+check "Update ohne Option: ADDITIONAL_HOSTS bleibt" "$(grep -c '^ADDITIONAL_HOSTS=' "$ZIEL/.env")" 1
+installieren --yes --dir "$ZIEL" --no-backup --additional-hosts "x_y"
+check "Update mit ungueltigem Namen: Exit 2" "$?" 2
+installieren --yes --dir "$ZIEL" --no-backup --additional-hosts ""
+check "Update mit leerer Liste: ADDITIONAL_HOSTS entfernt" "$(grep -c '^ADDITIONAL_HOSTS=' "$ZIEL/.env")" 0
 
 # Ohne Pflichtwerte: Abbruch mit Hinweis statt Lesefehler an /dev/tty
 installieren --yes --dir "$TMP/leer" --no-backup --skip-preflight
@@ -329,8 +374,11 @@ check "Start scheitert: Hinweis auf die Logs" "$(grep -c 'logs --tail' "$TMP/aus
 
 # Backup ohne systemd: Skripte liegen da, die crontab-Zeile wird genannt
 installieren --yes --dir "$TMP/mitbackup" --domain convoy.example.org --email it@example.org \
-    --region berlin --backup --backup-dir "$TMP/sicherung" --skip-preflight
+    --region berlin --backup --backup-dir "$TMP/sicherung" --skip-preflight \
+    --additional-hosts "10.0.0.5,Convoy.LAN"
 check "Backup ohne systemd: Exit 0" "$?" 0
+check "Neuinstallation: ADDITIONAL_HOSTS normalisiert in der .env" \
+    "$(grep '^ADDITIONAL_HOSTS=' "$TMP/mitbackup/.env")" 'ADDITIONAL_HOSTS="10.0.0.5, convoy.lan"'
 check "Backup ohne systemd: crontab-Zeile mit Ziel" \
     "$(grep -c "BACKUP_DIR=\"$TMP/sicherung\"" "$TMP/ausgabe")" 1
 check "Let's Encrypt: kein hosts-Eintrag" "$(wc -l < "$TMP/etc-hosts" | tr -d ' ')" 1

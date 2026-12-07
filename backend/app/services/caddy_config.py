@@ -22,6 +22,7 @@ from __future__ import annotations
 import errno
 import logging
 import os
+import re
 import tempfile
 from contextlib import suppress
 from pathlib import Path
@@ -53,9 +54,124 @@ REQUIRED_SECURITY_HEADERS = (
 )
 
 
-def csp_value(domain: str) -> str:
+# ── Weitere Namen (ADDITIONAL_HOSTS) ─────────────────────────────────────
+#
+# Caddy ordnet jede Anfrage über Host bzw. SNI einer Site zu. Mit nur der
+# Domain im Caddyfile lief jeder andere Name — eine IP, ein .local-Name, ein
+# zweiter DNS-Eintrag — ins Leere: kein Zertifikat, also Abbruch im
+# TLS-Handshake. Dieselben Regeln stehen in caddy/entrypoint.sh (vor der
+# Ersteinrichtung) und in den Installern; wer eine ändert, zieht die anderen mit.
+
+ZUSATZ_MARKE = "ADDITIONAL_HOSTS:"
+
+_IPV4 = re.compile(r"^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$")
+_LABEL = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
+_HOSTNAME = re.compile(rf"^{_LABEL}(\.{_LABEL})*$")
+
+# Namen, für die keine öffentliche CA ein Zertifikat ausstellt. Sie bekommen
+# immer Caddys eigene CA, auch wenn die Domain Let's Encrypt nutzt — sonst
+# versuchte Caddy es dort endlos und der Name hätte nie ein Zertifikat.
+LOKALE_ENDUNGEN = (
+    ".local", ".lan", ".internal", ".intranet", ".home", ".home.arpa",
+    ".localhost", ".corp", ".private",
+)
+
+
+def ist_ip(host: str) -> bool:
+    return bool(_IPV4.match(host))
+
+
+def host_gueltig(host: str) -> bool:
+    """IPv4-Adresse oder Hostname aus Buchstaben, Ziffern, Punkten und
+    Bindestrichen. Mehr nicht: der Name landet unverändert im Caddyfile."""
+    if ist_ip(host):
+        return True
+    if re.fullmatch(r"[0-9.]+", host):
+        return False  # 192.168.1.300 ist weder IP noch Name
+    return len(host) <= 253 and bool(_HOSTNAME.match(host))
+
+
+def ist_lokal(host: str) -> bool:
+    """Ein Name, den keine öffentliche CA bedient: IP, ohne Punkt, oder mit
+    einer der LOKALE_ENDUNGEN."""
+    return ist_ip(host) or "." not in host or host == "localhost" or host.endswith(LOKALE_ENDUNGEN)
+
+
+def zusatz_hosts(roh: str | None = None) -> list[str]:
+    """Die weiteren Namen aus ``ADDITIONAL_HOSTS`` (Komma oder Leerzeichen),
+    klein geschrieben, ohne Doppelte, in der angegebenen Reihenfolge.
+
+    Ungültige Einträge fallen mit einer Warnung heraus statt den Start zu
+    verhindern — die Domain selbst soll erreichbar bleiben."""
+    if roh is None:
+        roh = settings.additional_hosts
+    ergebnis: list[str] = []
+    for eintrag in re.split(r"[\s,]+", roh or ""):
+        host = eintrag.strip().lower().rstrip(".")
+        if not host:
+            continue
+        if not host_gueltig(host):
+            logger.warning("ADDITIONAL_HOSTS: '%s' ist weder IPv4-Adresse noch Hostname — ignoriert", eintrag)
+            continue
+        if host not in ergebnis:
+            ergebnis.append(host)
+    return ergebnis
+
+
+def zusatz_bloecke(zusatz: list[str], tls_domain: str) -> list[tuple[list[str], str]]:
+    """Site-Blöcke für die weiteren Namen: ``(Adressen, tls-Anweisung)``.
+
+    Lokale Namen (``ist_lokal``) bekommen ``tls internal``. Die übrigen folgen
+    der Domain — Let's Encrypt, interne CA oder das hochgeladene Zertifikat,
+    das sie dann mit abdecken muss."""
+    lokal = [h for h in zusatz if ist_lokal(h)]
+    oeffentlich = [h for h in zusatz if not ist_lokal(h)]
+    bloecke: list[tuple[list[str], str]] = []
+    if oeffentlich:
+        bloecke.append((oeffentlich, tls_domain))
+    if lokal:
+        bloecke.append((lokal, "tls internal"))
+    return bloecke
+
+
+def default_sni(zusatz: list[str]) -> str:
+    """Die erste IP-Adresse unter den weiteren Namen, sonst leer."""
+    return next((h for h in zusatz if ist_ip(h)), "")
+
+
+_SITE_KOPF = re.compile(r"^[^\s#{}][^{]* \{$")
+
+
+def domain_block(caddyfile: str) -> str:
+    """Der erste Site-Block — der der Domain. Wer aus einer Caddyfile den
+    TLS-Modus liest, liest ihn hier: die Blöcke der weiteren Namen tragen für
+    lokale Namen immer ``tls internal``, auch wenn die Domain Let's Encrypt
+    nutzt. Ohne erkennbaren Block der ganze Text."""
+    zeilen = caddyfile.splitlines()
+    for i, zeile in enumerate(zeilen):
+        if _SITE_KOPF.match(zeile):
+            block = [zeile]
+            for weitere in zeilen[i + 1:]:
+                block.append(weitere)
+                if weitere == "}":
+                    break
+            return "\n".join(block) + "\n"
+    return caddyfile
+
+
+def zusatz_aus_caddyfile(caddyfile: str) -> list[str]:
+    """Für welche weiteren Namen eine hinterlegte Caddyfile gebaut wurde."""
+    for zeile in caddyfile.splitlines():
+        zeile = zeile.strip()
+        if zeile.startswith(f"# {ZUSATZ_MARKE}"):
+            return zeile[len(f"# {ZUSATZ_MARKE}"):].split()
+    return []
+
+
+def csp_value(domain: str, zusatz: list[str] | tuple[str, ...] = ()) -> str:
     """The Content-Security-Policy for the app, including the third-party map,
     geocoding and WebSocket origins the UI legitimately talks to."""
+    websockets = " ".join(f"ws://{h} wss://{h}" for h in (domain, *zusatz))
     return (
         "default-src 'self'; base-uri 'self'; object-src 'none'; "
         "frame-ancestors 'self'; "
@@ -64,11 +180,11 @@ def csp_value(domain: str) -> str:
         "worker-src 'self' blob:; font-src 'self' data:; "
         "connect-src 'self' "
         "https://nominatim.openstreetmap.org https://photon.komoot.io "
-        f"ws://{domain} wss://{domain}"
+        f"{websockets}"
     )
 
 
-def security_header_block(domain: str) -> str:
+def security_header_block(domain: str, zusatz: list[str] | tuple[str, ...] = ()) -> str:
     """Caddy ``header`` block: hardening headers + a Content-Security-Policy.
 
     The CSP ships in *Report-Only* mode by default (it cannot break the UI —
@@ -86,12 +202,24 @@ def security_header_block(domain: str) -> str:
         X-Frame-Options "SAMEORIGIN"
         Referrer-Policy "strict-origin-when-cross-origin"
         Permissions-Policy "geolocation=(self), microphone=(), camera=()"
-        {csp_header} "{csp_value(domain)}"
+        {csp_header} "{csp_value(domain, zusatz)}"
         -Server
     }}"""
 
 
-def generate_caddyfile(domain: str, tls_mode: str, acme_email: str) -> str:
+def generate_caddyfile(
+    domain: str,
+    tls_mode: str,
+    acme_email: str,
+    zusatz: list[str] | None = None,
+) -> str:
+    """Die Caddyfile der Instanz.
+
+    ``zusatz`` sind die weiteren Namen aus ``ADDITIONAL_HOSTS``; ``None`` heißt
+    „aus der Umgebung lesen". Sie bekommen eigene Site-Blöcke mit denselben
+    Routen und Kopfzeilen (siehe ``zusatz_bloecke``), der Block der Domain
+    bleibt Zeichen für Zeichen, wie er ohne sie wäre.
+    """
     if tls_mode == "custom":
         tls_directive = "tls /certs/cert.pem /certs/key.pem"
     elif tls_mode == "internal":
@@ -99,17 +227,16 @@ def generate_caddyfile(domain: str, tls_mode: str, acme_email: str) -> str:
     else:
         tls_directive = ""  # auto Let's Encrypt
 
-    header_block = security_header_block(domain)
+    if zusatz is None:
+        zusatz = zusatz_hosts()
+    # Die Marke trägt die Liste, wie sie angegeben ist — ensure_caddyfile_current
+    # vergleicht sie mit ADDITIONAL_HOSTS. Ein Block für die Domain selbst wäre
+    # dagegen doppelt, und Caddy lehnte die Datei ab.
+    marke = list(zusatz)
+    zusatz = [h for h in zusatz if h != domain.lower()]
 
-    return f"""{{
-    admin 0.0.0.0:2019
-    email {acme_email}
-}}
-
-{domain} {{
-    {tls_directive}
-
-    {header_block}
+    header_block = security_header_block(domain, zusatz)
+    inhalt = f"""    {header_block}
 
     # SSE live-log endpoint — flush every chunk immediately
     handle /api/admin/update-log {{
@@ -154,8 +281,37 @@ def generate_caddyfile(domain: str, tls_mode: str, acme_email: str) -> str:
     handle {{
         reverse_proxy frontend:3000
     }}
-}}
 """
+
+    global_optionen = f"    admin 0.0.0.0:2019\n    email {acme_email}\n"
+    sni = default_sni(zusatz)
+    if sni:
+        # Ein Browser schickt bei einer IP-Adresse kein SNI. Caddy sucht das
+        # Zertifikat dann über die Zieladresse der Verbindung — hinter dem
+        # Port-Mapping von Docker ist das die Adresse des Containers, nicht die
+        # des Servers, und der Handshake scheiterte.
+        global_optionen += f"    default_sni {sni}\n"
+
+    caddyfile = f"""{{
+{global_optionen}}}
+
+{domain} {{
+    {tls_directive}
+
+{inhalt}}}
+"""
+    if marke:
+        # Die Marke sagt ensure_caddyfile_current(), für welche Namen die
+        # hinterlegte Datei gebaut wurde.
+        caddyfile += f"\n# {ZUSATZ_MARKE} {' '.join(marke)}\n"
+    for adressen, tls in zusatz_bloecke(zusatz, tls_directive):
+        caddyfile += f"""
+{", ".join(adressen)} {{
+    {tls}
+
+{inhalt}}}
+"""
+    return caddyfile
 
 
 # Die Pfade, die der MCP-Server an der Wurzel braucht. Ein Caddyfile aus der
@@ -464,8 +620,8 @@ async def _persisted_setup_values(db: AsyncSession) -> tuple[str, str, str] | No
 async def ensure_caddyfile_current(db: AsyncSession) -> bool:
     """Upgrade a persisted Caddyfile that predates a routing or hardening change.
 
-    Covers two retrofits: the security headers, and the MCP/OAuth routes at the
-    site root. Both share the same mechanism — a persisted /certs/Caddyfile is
+    Covers three retrofits: the security headers, the MCP/OAuth routes at the
+    site root, and the additional host names from ``ADDITIONAL_HOSTS``. Both share the same mechanism — a persisted /certs/Caddyfile is
     written once at setup time and would otherwise never learn about anything
     added later.
 
@@ -485,6 +641,11 @@ async def ensure_caddyfile_current(db: AsyncSession) -> bool:
             missing.append("security headers")
         if not has_mcp_routes(current):
             missing.append("MCP/OAuth routes")
+        # ADDITIONAL_HOSTS steht in der .env, die Datei entstand beim Setup:
+        # ohne diesen Abgleich käme ein später eingetragener Name nie an —
+        # und ein entfernter bliebe erreichbar.
+        if zusatz_aus_caddyfile(current) != zusatz_hosts():
+            missing.append("current ADDITIONAL_HOSTS")
         if not missing:
             return False
 

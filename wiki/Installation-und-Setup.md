@@ -150,6 +150,7 @@ aktualisiert `--yes` sie (wie [J]).
 | `--http-port`, `--https-port` | `CONVOYPLAN_HTTP_PORT`, `…_HTTPS_PORT` | Ports von Caddy |
 | `--backup`, `--no-backup` | `CONVOYPLAN_BACKUP=1\|0` | täglicher Backup-Timer |
 | `--backup-dir PFAD` | `CONVOYPLAN_BACKUP_DIR` | Ziel der Backups |
+| `--additional-hosts LISTE` | `CONVOYPLAN_ADDITIONAL_HOSTS` | weitere Namen der Instanz (IP, `.local`, zweiter DNS-Eintrag), siehe [Unter weiteren Namen erreichbar](#unter-weiteren-namen-erreichbar); `""` oder `-` entfernt sie, wirkt auch mit `--update` |
 | `--hosts`, `--no-hosts` | `CONVOYPLAN_HOSTS=1\|0` | nur bei interner CA: Domain, die nicht auflöst, auf dem Server in die hosts-Datei (`127.0.0.1`); Standard: eintragen |
 | `--update`, `--reconfigure` | – | bestehende Installation aktualisieren bzw. neu konfigurieren |
 | `--skip-preflight` | – | Vorabprüfung überspringen |
@@ -199,6 +200,72 @@ hosts-Eintrag mit der **LAN-IP** des Servers, nicht `127.0.0.1`).
 Der Setup-Wizard übernimmt Domain, E-Mail und TLS-Modus aus dem Installer als
 Vorschlag. Wer dort etwas anderes wählt, überschreibt die Wahl des Installers.
 
+**Nachträglich ändern:** Admin-Bereich → **System → HTTPS-Zertifikat**. Dort
+stehen der eingestellte Modus und das Zertifikat, das Caddy gerade ausliefert.
+Ein Wechsel wird sofort geladen; übernimmt Caddy die neue Konfiguration nicht,
+bleibt alles beim Alten. Eine Änderung von Hand an `/certs/Caddyfile` hält
+dagegen nicht: Die Proxy-Reparatur und die Nachrüstung beim Start erzeugen die
+Datei aus dem eingestellten Modus neu.
+
+Steht dort „Eingestellt: Let's Encrypt“, ausgeliefert wird aber ein Zertifikat
+der *Caddy Local Authority*, dann bekommt Caddy keins von Let's Encrypt und lebt
+von einem alten Zertifikat im Speicher. Nach dem nächsten Neustart des Proxy
+(etwa bei einem Update) gäbe es keins mehr, und das Portal wäre nicht
+erreichbar. Der Reiter „System“ trägt dann ein **!**. Ist die Domain nur intern
+erreichbar: auf **Interne Zertifizierungsstelle** umstellen.
+
+Ist das Portal schon nicht mehr erreichbar (kein Zertifikat), geht es ohne
+Portal. Voraussetzung: In der `.env` steht `CADDY_TLS_MODE=internal`.
+
+```bash
+cd ~/convoyplan
+docker compose exec db psql -U convoyplan -d convoyplan \
+  -c "UPDATE system_settings SET value='internal' WHERE key='tls_mode';"
+docker compose exec caddy rm /certs/Caddyfile
+docker compose restart caddy
+```
+
+Ohne die hinterlegte Datei erzeugt Caddy seine Konfiguration beim Start aus der
+`.env`, mit `tls internal`. Durch die geänderte Einstellung erzeugt auch das
+Backend bei jedem späteren Neuschreiben wieder `tls internal`.
+
+### Unter weiteren Namen erreichbar
+
+Caddy antwortet nur auf die Namen, die er kennt. Ohne weitere Angabe ist das allein
+die Domain: Wer die Instanz per IP-Adresse, über einen `.local`-Namen oder einen
+zweiten DNS-Eintrag aufruft, bekommt einen TLS-Fehler (`ERR_SSL_PROTOCOL_ERROR` o. ä.)
+und keine Seite. Weitere Namen trägt man in `ADDITIONAL_HOSTS` ein, Komma oder
+Leerzeichen getrennt:
+
+```bash
+# beim Installieren oder nachträglich mit --update
+./install.sh --update --additional-hosts "192.168.1.10, convoyplan.local"
+# oder von Hand in der .env, danach: docker compose up -d
+ADDITIONAL_HOSTS="192.168.1.10, convoyplan.local"
+```
+
+| Name | Zertifikat |
+|---|---|
+| IP-Adresse, Name ohne Punkt, Endung `.local`, `.lan`, `.internal`, `.intranet`, `.home`, `.home.arpa`, `.localhost`, `.corp`, `.private` | immer Caddys **interne CA** — dafür stellt keine öffentliche CA aus. Die Geräte müssen der Wurzel vertrauen (siehe oben). |
+| jeder andere Name (z. B. `planung.example.org`) | wie die Domain: Let's Encrypt, interne CA oder das hochgeladene Zertifikat — das muss den Namen dann mit abdecken |
+
+Unter jedem Namen gibt es dieselben Seiten, Schnittstellen und Sicherheitsköpfe wie
+unter der Domain. Drei Dinge bleiben bei der Domain (`APP_BASE_URL`):
+
+- **Passkeys** gehören zur Domain, das legt WebAuthn fest. Unter einem weiteren
+  Namen meldet man sich mit Passwort an.
+- **Links** in QR-Codes, Fahrer- und Share-Links und E-Mails zeigen auf die Domain.
+  Wer sie im internen Netz öffnen will, braucht dort einen DNS-Eintrag für die
+  Domain — oft ist das ohnehin der einfachere Weg als ein weiterer Name.
+- **Anmeldungen** gelten je Name: Das Sitzungscookie gehört zu dem Namen, unter dem
+  man sich angemeldet hat.
+
+Ungültige Einträge (kein Hostname, keine IPv4-Adresse) lehnt der Installer ab;
+von Hand eingetragen lässt Caddy sie mit einer Warnung im Log aus, die Domain
+bleibt erreichbar. IPv6-Adressen werden nicht unterstützt. Nach dem Setup schreibt
+das Backend die Proxy-Konfiguration beim nächsten Start selbst nach, sobald sich
+`ADDITIONAL_HOSTS` geändert hat.
+
 ### Erneut ausführen: Aktualisieren oder neu konfigurieren
 
 Updates spielt normalerweise der [Auto-Updater](Auto-Updater) ein. Der Installer
@@ -242,6 +309,47 @@ sudo systemctl start convoyplan-backup.service    # jetzt eins anlegen
 > ⚠️ **Ein Backup auf derselben Platte schützt nicht vor deren Ausfall.** Das
 > Ziel auf ein anderes Laufwerk oder ein NAS legen (`--backup-dir`) oder den
 > Ordner regelmäßig abholen.
+
+### Deinstallation
+
+`scripts/uninstall.sh` (Linux, macOS) und `scripts/uninstall.ps1` (Windows) sind
+das Gegenstück zum Installer. Ohne Optionen fragen sie nach:
+
+```bash
+curl -fsSL https://convoyplan.de/uninstall.sh | bash
+```
+
+```powershell
+irm https://convoyplan.de/uninstall.ps1 | iex
+```
+
+Standard ist die zurückhaltende Seite:
+
+| Was | Standard | Option (Umgebung) |
+|---|---|---|
+| Container, Netz, Hilfscontainer des Updaters | entfernt | – |
+| systemd-Units (Watchdog, Backup-Timer) | entfernt, wenn sie zu diesem Verzeichnis gehören | – |
+| hosts-Eintrag des Installers | entfernt (nur die Zeile mit `# ConvoyPlan (Installer)`) | – |
+| ConvoyPlan-Images (`ghcr.io/retttechsolutions/convoyplan/*`) | entfernt | `--keep-images` (`CONVOYPLAN_KEEP_IMAGES=1`) |
+| Datenbank, Uploads, Zertifikate, Routing-Graph, Installationsverzeichnis samt `.env` | **bleiben** | `--delete-data` (`CONVOYPLAN_DELETE_DATA=1`) |
+| Backups | **bleiben**, auch mit `--delete-data` | `--delete-backups` (`CONVOYPLAN_DELETE_BACKUPS=1`) |
+
+Bleiben die Daten, nimmt ein erneuter Lauf des Installers mit demselben
+Verzeichnis sie wieder auf. Wer im Dialog die Daten löschen will, tippt zur
+Bestätigung die Domain der Instanz ein. Ohne Rückfragen:
+
+```bash
+curl -fsSL https://convoyplan.de/uninstall.sh \
+  | bash -s -- --yes --dir /opt/convoyplan --delete-data
+```
+
+Fremde Images (PostGIS, Caddy, Alpine) bleiben liegen, weil andere Anwendungen
+sie nutzen können; `docker image prune -a` räumt sie ab, wenn nichts sie mehr
+braucht. Gehört das Docker-Projekt zu einer Installation in einem anderen
+Verzeichnis als dem angegebenen, bricht das Skript ab und nennt das richtige.
+
+> ⚠️ **Mit `--delete-data` ist auch die `.env` weg.** Wer die Backups später
+> einspielen will, kopiert sie vorher weg — sonst fehlt das `JWT_SECRET`.
 
 ---
 
@@ -379,6 +487,7 @@ openssl rand -hex 32
 | `CADDY_TLS_CERT` | Pfad zum PEM-Zertifikat (optional, für eigene Zertifikate) |
 | `CADDY_TLS_KEY` | Pfad zum PEM-Schlüssel (optional, für eigene Zertifikate) |
 | `CADDY_TLS_MODE` | `internal` = Caddys eigene CA vor der Ersteinrichtung (siehe [HTTPS im internen Netz](#https-im-internen-netz)); leer = Let's Encrypt |
+| `ADDITIONAL_HOSTS` | Weitere Namen der Instanz (IP, `.local`, zweiter DNS-Eintrag), Komma oder Leerzeichen getrennt; siehe [Unter weiteren Namen erreichbar](#unter-weiteren-namen-erreichbar) |
 | `HTTP_PORT` | Externer HTTP-Port, Standard: `80` |
 | `HTTPS_PORT` | Externer HTTPS-Port, Standard: `443` |
 

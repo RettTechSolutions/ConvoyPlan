@@ -65,6 +65,12 @@ bestehenden Installation; fehlt ein Pflichtwert, bricht er ab.
                             Tägliches Backup per systemd-Timer (CONVOYPLAN_BACKUP=1|0)
       --backup-dir PFAD     Ziel der Backups                 (CONVOYPLAN_BACKUP_DIR)
                             Standard: <Installationsverzeichnis>/backups
+      --additional-hosts LISTE
+                            Weitere Namen der Instanz: IP, .local-Name, zweiter
+                            DNS-Eintrag; Komma oder Leerzeichen getrennt. IPs und
+                            lokale Namen bekommen Caddys eigene CA. "" oder "-"
+                            entfernt sie, auch mit --update.
+                                                       (CONVOYPLAN_ADDITIONAL_HOSTS)
       --hosts / --no-hosts  Domain in /etc/hosts auf 127.0.0.1 eintragen, wenn
                             sie auf dem Server nicht auflöst (nur --tls internal).
                             Standard: eintragen              (CONVOYPLAN_HOSTS=1|0)
@@ -99,6 +105,9 @@ OPT_HTTPS_PORT="${CONVOYPLAN_HTTPS_PORT:-}"
 OPT_BACKUP="${CONVOYPLAN_BACKUP:-}"
 OPT_BACKUP_DIR="${CONVOYPLAN_BACKUP_DIR:-}"
 OPT_HOSTS="${CONVOYPLAN_HOSTS:-}"
+# Gesetzt (auch leer) heißt: ausdrücklich angegeben — leer entfernt die Namen.
+OPT_ZUSATZ="${CONVOYPLAN_ADDITIONAL_HOSTS:-}"
+OPT_ZUSATZ_GESETZT="${CONVOYPLAN_ADDITIONAL_HOSTS+1}"
 # Nur für scripts/tests/test_install.sh überschreibbar — die echte Datei
 # fasst ein Test nicht an.
 HOSTS_DATEI="${CONVOYPLAN_HOSTS_DATEI:-/etc/hosts}"
@@ -114,7 +123,7 @@ _optionen_lesen() {
   while (( $# > 0 )); do
     case "$1" in
       -y|--yes|--unattended) OPT_YES=1 ;;
-      --dir|--domain|--email|--region|--tls|--license|--http-port|--https-port|--backup-dir|--ref)
+      --dir|--domain|--email|--region|--tls|--license|--http-port|--https-port|--backup-dir|--ref|--additional-hosts)
         if (( $# < 2 )); then _fehler "$1 braucht einen Wert."; return 2; fi
         case "$1" in
           --dir) OPT_DIR="$2" ;;
@@ -127,6 +136,7 @@ _optionen_lesen() {
           --https-port) OPT_HTTPS_PORT="$2" ;;
           --backup-dir) OPT_BACKUP_DIR="$2" ;;
           --ref) OPT_REF="$2" ;;
+          --additional-hosts) OPT_ZUSATZ="$2"; OPT_ZUSATZ_GESETZT=1 ;;
         esac
         shift ;;
       --backup) OPT_BACKUP=1 ;;
@@ -162,6 +172,35 @@ _domain_gueltig() {
   local d="$1"
   [[ -n "$d" && ${#d} -le 253 ]] || return 1
   [[ "$d" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$ ]]
+}
+
+# _zusatz_hosts_normalisieren LISTE — gibt die Namen als "a, b" aus (klein,
+# ohne Doppelte); Rückgabe 1, sobald einer weder IPv4 noch Hostname ist. Caddy
+# und Backend ließen ihn nur mit einer Warnung fallen — hier fällt es auf.
+# Dieselbe Regel in install.ps1 (Get-ZusatzHosts), caddy/entrypoint.sh und
+# backend/app/services/caddy_config.py.
+_zusatz_hosts_normalisieren() {
+  local liste="" h
+  [[ "$1" == "-" ]] && return 0   # "-" = keine (wie in install.ps1)
+  for h in $(printf '%s' "$1" | tr ',' ' ' | tr 'A-Z' 'a-z'); do
+    h="${h%.}"
+    [[ -n "$h" ]] || continue
+    if _ist_ip "$h"; then
+      _ipv4_gueltig "$h" || return 1
+    elif [[ "$h" =~ ^[0-9.]+$ ]]; then
+      return 1
+    else
+      _domain_gueltig "$h" || return 1
+    fi
+    case ", $liste, " in *", $h, "*) continue ;; esac
+    liste="${liste:+$liste, }$h"
+  done
+  printf '%s' "$liste"
+}
+
+_ipv4_gueltig() {
+  local IFS=. o
+  for o in $1; do (( 10#$o <= 255 )) || return 1; done
 }
 
 _email_gueltig() { [[ "$1" =~ ^[^@[:space:]\"\'\$]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; }
@@ -702,7 +741,7 @@ _ev() { grep -m1 "^${1}=" "$INSTALL_DIR/.env" 2>/dev/null | cut -d= -f2- || true
 
 # _env_schreiben DATEI — aus den Variablen DB_PASSWORD, JWT_SECRET, DOMAIN,
 # ACME_EMAIL, HTTP_PORT, HTTPS_PORT, OSM_URL, OSM_FILE, JAVA_OPTS,
-# INSTANCE_MODE, TLS_MODE, LICENSE_KEY, GITHUB_TOKEN, INSTALL_DIR.
+# INSTANCE_MODE, TLS_MODE, LICENSE_KEY, GITHUB_TOKEN, INSTALL_DIR, ZUSATZ_HOSTS.
 # Rechte 600 von Anfang an: DB-Passwort und JWT_SECRET stehen darin.
 _env_schreiben() {
   local datei="$1" sicherung
@@ -757,8 +796,21 @@ ENVEOF
   if [[ -n "$GITHUB_TOKEN" ]]; then
     echo "GITHUB_TOKEN=${GITHUB_TOKEN}" >> "$datei"
   fi
+  if [[ -n "${ZUSATZ_HOSTS:-}" ]]; then
+    echo "# Weitere Namen der Instanz (IP, .local, zweiter DNS-Eintrag)" >> "$datei"
+    echo "ADDITIONAL_HOSTS=\"${ZUSATZ_HOSTS}\"" >> "$datei"
+  fi
   [[ -n "$sicherung" ]] && printf '%s\n' "$sicherung" >> "$datei"
   chmod 600 "$datei"
+}
+
+# _env_zeile_setzen DATEI SCHLÜSSEL WERT — ersetzt die Zeile oder hängt sie an;
+# leerer WERT entfernt sie. Schreibt mit `cat >`, damit die Rechte (600) bleiben.
+_env_zeile_setzen() {
+  local datei="$1" key="$2" val="$3" neu
+  neu=$(grep -v "^${key}=" "$datei" 2>/dev/null || true)
+  [[ -n "$val" ]] && neu="${neu}"$'\n'"${key}=\"${val}\""
+  printf '%s\n' "$neu" | sed '/./,$!d' > "$datei.tmp" && cat "$datei.tmp" > "$datei" && rm -f "$datei.tmp"
 }
 
 # ── Stack-Dateien ────────────────────────────────────────────────────────────
@@ -1007,6 +1059,13 @@ _aktualisieren() {
   _patch_env "MEDIEN_IMAGE"            "ghcr.io/retttechsolutions/convoyplan/medien:latest"
   _patch_env "GITHUB_REPO"             "RettTechSolutions/ConvoyPlan"
   _patch_env "INSTANCE_MODE"           "selfhost"
+  if [[ -n "$OPT_ZUSATZ_GESETZT" ]]; then
+    local zusatz
+    zusatz=$(_zusatz_hosts_normalisieren "$OPT_ZUSATZ") \
+      || { _fehler "--additional-hosts: '$OPT_ZUSATZ' enthält einen ungültigen Namen."; exit 2; }
+    _env_zeile_setzen "$INSTALL_DIR/.env" ADDITIONAL_HOSTS "$zusatz"
+    echo "  ~ ADDITIONAL_HOSTS=${zusatz:-(entfernt)}"
+  fi
 
   _sudo chown -R "$(id -u):$(id -g)" "$INSTALL_DIR"
   chmod 600 "$INSTALL_DIR/.env"
@@ -1120,7 +1179,7 @@ main() {
   local PREV_DOMAIN="" PREV_EMAIL="" PREV_DB_PASS="" PREV_JWT=""
   local PREV_OSM_URL="" PREV_OSM_FILE="" PREV_JAVA_OPTS=""
   local PREV_LICENSE="" PREV_GH_TOKEN="" PREV_INSTANCE_MODE="" PREV_TLS=""
-  local PREV_HTTP_PORT="" PREV_HTTPS_PORT=""
+  local PREV_HTTP_PORT="" PREV_HTTPS_PORT="" PREV_ZUSATZ=""
 
   if [[ -f "$INSTALL_DIR/.env" ]]; then
     if [[ -n "$(_ev POSTGRES_PASSWORD)" && -n "$(_ev DOMAIN)" ]]; then
@@ -1159,6 +1218,7 @@ main() {
     PREV_TLS=$(_ev CADDY_TLS_MODE)
     PREV_HTTP_PORT=$(_ev HTTP_PORT)
     PREV_HTTPS_PORT=$(_ev HTTPS_PORT)
+    PREV_ZUSATZ=$(_ev ADDITIONAL_HOSTS | sed -E 's/^"+//; s/"+$//')
     echo "✓ Bestehende Werte geladen."
     echo ""
   elif [[ "$OPT_MODUS" == update ]]; then
@@ -1207,6 +1267,14 @@ main() {
   else
     _frage_bis_gueltig "E-Mail für Let's Encrypt und Benachrichtigungen" "$PREV_EMAIL" ACME_EMAIL --email \
       _email_gueltig "Keine gültige E-Mail-Adresse." || exit 2
+  fi
+
+  # Weitere Namen: ohne Angabe bleibt, was in der .env stand.
+  if [[ -n "$OPT_ZUSATZ_GESETZT" ]]; then
+    ZUSATZ_HOSTS=$(_zusatz_hosts_normalisieren "$OPT_ZUSATZ") \
+      || { _fehler "--additional-hosts: '$OPT_ZUSATZ' enthält einen ungültigen Namen."; exit 2; }
+  else
+    ZUSATZ_HOSTS=$(_zusatz_hosts_normalisieren "$PREV_ZUSATZ") || ZUSATZ_HOSTS=""
   fi
 
   # Ports
