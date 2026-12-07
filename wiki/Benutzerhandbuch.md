@@ -383,6 +383,11 @@ Was dabei passiert:
 - Teilverbände werden nicht wieder an ihren Konvoi gehängt. Fehlt der übergeordnete Konvoi, kommt der Konvoi
   eigenständig zurück.
 - Gibt es den früheren Besitzer nicht mehr, wird Besitzer, wer wiederhergestellt hat.
+- Ein zurückgeholter Konvoi bekommt einen **neuen Lese-Link** („🔗 Link kopieren“); der frühere bleibt
+  ungültig, wie mit dem Löschen. Teilen-Links mit Passwort und Fahrer-Links kommen nicht zurück, sie werden
+  neu angelegt.
+- Liegen Start, Ziel oder Wegpunkte außerhalb des heutigen Kartengebiets der Organisation, kommt der Konvoi
+  trotzdem zurück, mit Hinweis; die Route lässt sich erst berechnen, wenn die Punkte im Gebiet liegen.
 - Was nicht klappt oder anders ausfällt, steht als Hinweis im Ergebnis. Hat inzwischen jemand anderes dasselbe
   zurückgeholt oder etwas geändert, meldet ConvoyPlan das und holt nichts zurück; dann Liste neu laden.
 

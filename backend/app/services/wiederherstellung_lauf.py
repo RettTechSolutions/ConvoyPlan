@@ -21,6 +21,14 @@ Drei Dinge, die man kennen muss:
   ``audit.eintrag`` statt ``audit.record`` — das schluckt Fehler per Rollback.
 - **Jeder Fehler rollt zurück**, bevor er weitergeht: sonst hielte die Sitzung die Sperre
   auf der Organisationszeile bis zum Ende der Anfrage.
+- **Ein neuer Lese-Link.** ``convoys.share_token`` ist der Lese-Link ``/share/<token>``, und
+  neu erzeugen lässt er sich sonst nirgends. Wer einen Konvoi gelöscht hat, hat damit auch den
+  Link widerrufen — ein zurückgeholter Konvoi bekommt deshalb einen neuen, mit Hinweis. Die
+  Teilen-Links mit Passwort (``convoy_share_links``) stehen nicht im Punkt und kommen nicht zurück.
+- **Kartengebiet** (``services/kartengebiet.py``): Start, Ziel und Wegpunkte zurückgeholter
+  Konvois werden geprüft wie beim Setzen, aber nicht abgewiesen — wer wiederherstellt, soll
+  seine Daten bekommen; verbindlich ist die Routenberechnung, sie lehnt ab. Außerhalb Liegendes
+  steht als Hinweis im Ergebnis; ist das Gebiet nicht bestimmbar, wird nicht geprüft.
 - **Eingefügt per Core** (``insert(Model.__table__)``), nicht über ORM-Objekte: die Zeilen
   bringen ihre alten IDs und Zeitstempel mit, und ``onupdate``/Ereignisse der Modelle sollen
   daran nichts ändern.
@@ -50,6 +58,7 @@ from app.models.vehicle import Vehicle
 from app.models.waypoint import Waypoint
 from app.models.wiederherstellungspunkt import Wiederherstellungspunkt
 from app.services import audit, knoten
+from app.services import kartengebiet as kg
 from app.services.wiederherstellung import (
     REIHENFOLGE,
     Fehlend,
@@ -178,6 +187,50 @@ def _sqlstate(fehler: DataError | IntegrityError) -> str | None:
     return None
 
 
+def _lage(punkt) -> tuple[float, float] | None:
+    """(lat, lon) aus dem GeoJSON-Punkt einer Zeile des Punkts, sonst ``None``."""
+    try:
+        lon, lat = punkt["coordinates"][:2]
+        return float(lat), float(lon)
+    except (TypeError, KeyError, ValueError, IndexError):
+        return None
+
+
+def gebiet_hinweise(gebiet: kg.Gebiet, zeilen: dict[str, list[dict]]) -> list[str]:
+    """Je zurückkommendem Konvoi die Punkte außerhalb des Kartengebiets — ohne Datenbank."""
+    hinweise = []
+    for k in zeilen["convoys"]:
+        punkte = []
+        for spalte, bezeichnung in (("start_point", "Startpunkt"), ("end_point", "Ziel")):
+            lage = _lage(k.get(spalte))
+            if lage is not None:
+                punkte.append((bezeichnung, *lage))
+        for w in zeilen["waypoints"]:
+            if str(w.get("convoy_id")) == str(k["id"]):
+                lage = _lage(w.get("location"))
+                if lage is not None:
+                    punkte.append((f"Wegpunkt „{w.get('name') or '?'}“", *lage))
+        raus = kg.ausserhalb(gebiet, punkte)
+        if raus:
+            hinweise.append(
+                f"Konvoi „{k.get('name') or '?'}“: {kg.ausserhalb_text(raus, gebiet)} "
+                "Die Route lässt sich erst wieder berechnen, wenn diese Punkte im Gebiet liegen."
+            )
+    return hinweise
+
+
+async def _gebiet_pruefen(db: AsyncSession, org_id, zeilen: dict[str, list[dict]]) -> list[str]:
+    """Wie ``convoys._gebiet_pruefen``, nicht streng: nicht bestimmbar = nicht geprüft."""
+    if not zeilen["convoys"]:
+        return []
+    try:
+        gebiet = await kg.gebiet_fuer_org(db, org_id)
+    except kg.KartengebietUnbekannt as exc:
+        logger.info("Kartengebiet für %s nicht bestimmbar, Wiederherstellung ungeprüft: %s", org_id, exc)
+        return []
+    return [] if gebiet is None else gebiet_hinweise(gebiet, zeilen)
+
+
 def _spalten(modell: type, werte: dict) -> dict:
     """Attributnamen des Modells → Spaltennamen der Tabelle (für ``insert(__table__)``)."""
     namen = {a.key: a.columns[0].name for a in inspect(modell).column_attrs}
@@ -211,6 +264,11 @@ async def wiederherstellen(
         punkt, stand = await _stand(db, org_id, punkt_id)
         heute = await heute_lesen(db, org_id, stand=stand)
         plan = planen(stand, heute, konvois=konvois, fahrzeuge=fahrzeuge, admin_id=admin_id)
+        plan.hinweise.extend(await _gebiet_pruefen(db, org_id, plan.zeilen))
+        for k in plan.zeilen["convoys"]:
+            plan.hinweise.append(
+                f"Konvoi „{k.get('name') or '?'}“ hat einen neuen Lese-Link; der frühere gilt nicht mehr."
+            )
     except Exception:
         await db.rollback()  # die Sperre nicht bis zum Ende der Anfrage halten
         raise
@@ -223,6 +281,8 @@ async def wiederherstellen(
                 # Der Punkt gehört der Organisation; was er zurückschreibt, auch.
                 if modell is Convoy:
                     werte["organization_id"] = org_id
+                    # Der alte Lese-Link wurde mit dem Konvoi widerrufen (Kopf der Datei).
+                    werte["share_token"] = uuid.uuid4()
                 elif modell is Vehicle:
                     werte["org_id"] = org_id
                 await db.execute(insert(modell.__table__).values(**_spalten(modell, werte)))

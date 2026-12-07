@@ -469,7 +469,9 @@ async def _wiederherstellen(ids, punkt_id, *, konvois=(), fahrzeuge=()):
 
 
 async def _bild(konvoi_id) -> dict:
-    """Alles, was zu einem Konvoi gehört, in der Form von ``org_export.zeile``."""
+    """Alles, was zu einem Konvoi gehört, in der Form von ``org_export.zeile``.
+
+    Ohne ``share_token``: den Lese-Link vergibt die Wiederherstellung neu (``_identisch_bis_auf_link``)."""
     async with AsyncSessionLocal() as db:
         konvoi = await db.get(Convoy, konvoi_id)
         if konvoi is None:
@@ -480,12 +482,21 @@ async def _bild(konvoi_id) -> dict:
                 select(modell).where(modell.convoy_id == konvoi_id).order_by(*sortierung)
             )).scalars().all()]
 
+        konvoi_zeile = org_export.zeile(konvoi)
         return {
-            "konvoi": org_export.zeile(konvoi),
+            "konvoi": {k: v for k, v in konvoi_zeile.items() if k != "share_token"},
+            "share_token": konvoi_zeile["share_token"],
             "wegpunkte": await alle(Waypoint, Waypoint.id),
             "route": await alle(Route, Route.id),
             "zuordnungen": await alle(ConvoyVehicle, ConvoyVehicle.vehicle_id),
         }
+
+
+def _identisch_bis_auf_link(nachher: dict, vorher: dict) -> None:
+    """Alles wie vorher, nur der Lese-Link ist neu — der alte wurde mit dem Konvoi widerrufen."""
+    assert nachher["share_token"] != vorher["share_token"]
+    assert {k: v for k, v in nachher.items() if k != "share_token"} == \
+        {k: v for k, v in vorher.items() if k != "share_token"}
 
 
 class TestDurchDieDatenbank:
@@ -504,7 +515,7 @@ class TestDurchDieDatenbank:
 
         ergebnis = await _wiederherstellen(orgs, punkt_id, konvois=[orgs["k1"]])
         assert (ergebnis.konvois, ergebnis.fahrzeuge) == (1, 0)
-        assert await _bild(orgs["k1"]) == vorher
+        _identisch_bis_auf_link(await _bild(orgs["k1"]), vorher)
 
     async def test_bestehendes_unberuehrt(self, orgs):
         punkt_id, _ = await _anlegen(orgs["org_a"])
@@ -561,7 +572,7 @@ class TestDurchDieDatenbank:
         await _konvoi_loeschen(orgs, orgs["k1"])
 
         await _wiederherstellen(orgs, punkt_id, konvois=[orgs["k1"]], fahrzeuge=[orgs["elw"]])
-        assert await _bild(orgs["k1"]) == vorher
+        _identisch_bis_auf_link(await _bild(orgs["k1"]), vorher)
 
     async def test_doppelt_wiederherstellen(self, orgs):
         punkt_id, _ = await _anlegen(orgs["org_a"])
@@ -642,3 +653,57 @@ class TestDurchDieDatenbank:
         assert e.detail["konvois"] == [str(orgs["k2"])]
         assert e.detail["fahrzeuge"] == [str(orgs["elw"])]
         assert wiederherstellung_lauf.audit.ORG_PUNKT_ANGELEGT == "org.wiederherstellungspunkt_angelegt"
+
+
+# ── Kartengebiet: geprüft, nicht abgewiesen ──────────────────────────────
+
+
+def _gebiet_quadrat():
+    """Ein Gebiet 10–11° O, 50–51° N, ohne Datenbank und Netz."""
+    from shapely.geometry import box
+
+    from app.services.kartengebiet import Gebiet
+
+    return Gebiet(pfade=("europe/testland",), namen=("Testland",), _pruefen=box(10, 50, 11, 51),
+                  umriss={}, routing=[])
+
+
+def _zeilen(start, ziel, *wegpunkte):
+    kid = str(uuid.uuid4())
+    def punkt(lon_lat):
+        return None if lon_lat is None else {"type": "Point", "coordinates": list(lon_lat)}
+    return {
+        "convoys": [{"id": kid, "name": "K", "start_point": punkt(start), "end_point": punkt(ziel)}],
+        "waypoints": [
+            {"id": str(uuid.uuid4()), "convoy_id": kid, "name": n, "location": punkt(ll)}
+            for n, ll in wegpunkte
+        ] + [{"id": str(uuid.uuid4()), "convoy_id": str(uuid.uuid4()), "name": "fremd",
+              "location": punkt((30, 30))}],
+        "routes": [], "vehicles": [], "convoy_vehicles": [],
+    }
+
+
+def test_gebiet_innen_kein_hinweis():
+    from app.services.wiederherstellung_lauf import gebiet_hinweise
+
+    zeilen = _zeilen((10.5, 50.5), (10.2, 50.2), ("Halt", (10.7, 50.7)))
+    assert gebiet_hinweise(_gebiet_quadrat(), zeilen) == []
+
+
+def test_gebiet_aussen_nennt_punkte_des_konvois():
+    from app.services.wiederherstellung_lauf import gebiet_hinweise
+
+    zeilen = _zeilen((10.5, 50.5), (20.0, 50.0), ("Brenner", (11.5, 47.0)), ("Halt", (10.7, 50.7)))
+    hinweise = gebiet_hinweise(_gebiet_quadrat(), zeilen)
+    assert len(hinweise) == 1
+    assert "Konvoi „K“" in hinweise[0]
+    assert "Ziel" in hinweise[0] and "Wegpunkt „Brenner“" in hinweise[0]
+    # Was innen liegt und was zu einem anderen Konvoi gehört, wird nicht genannt.
+    assert "Startpunkt" not in hinweise[0] and "„Halt“" not in hinweise[0] and "fremd" not in hinweise[0]
+    assert "Testland" in hinweise[0]
+
+
+def test_gebiet_ohne_punkte_kein_hinweis():
+    from app.services.wiederherstellung_lauf import gebiet_hinweise
+
+    assert gebiet_hinweise(_gebiet_quadrat(), _zeilen(None, None)) == []

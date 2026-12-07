@@ -205,7 +205,7 @@ Nachts ab 02:30 `Europe/Berlin`, einmal je Kalendertag (`nacht_loop`, im Cluster
 `pg_try_advisory_lock`); von Hand höchstens `MANUELL_JE_TAG` = 5 je Organisation und Tag (429). Aufbewahrung
 `RETENTION_WIEDERHERSTELLUNG_DAYS` (14), der jüngste Punkt einer Organisation **nie**. Demo-Organisationen
 haben keine Punkte (404), ein abgelaufener Plan antwortet 402 (die Sperre aus `get_org_context`), nur Rolle
-`admin`, nicht über MCP. Kein Teil von `org_export` (`NICHT_EXPORTIERT`). Vier Regeln:
+`admin`, nicht über MCP. Kein Teil von `org_export` (`NICHT_EXPORTIERT`). Sechs Regeln:
 
 - **Zurück kommt nur, was heute per ID fehlt**, mit seiner alten ID; nichts Bestehendes wird angefasst.
   Alles oder nichts, in einer Transaktion unter Sperre der Organisationszeile. Eine Auswahl, die es heute
@@ -219,6 +219,12 @@ haben keine Punkte (404), ein abgelaufener Plan antwortet 402 (die Sperre aus `g
   kommt, wie sie war.
 - **Punkt und Schema dürfen auseinanderlaufen** (`zeile_zurueck`): fehlende Spalten bekommen den
   Standardwert, unbekannte entfallen. Ein neues Modell in diesem Stand gehört in `REIHENFOLGE`/`_MODELL`.
+- **Ein neuer Lese-Link.** `convoys.share_token` ist `/share/<token>` und lässt sich sonst nicht neu
+  erzeugen; wer den Konvoi gelöscht hat, hat den Link widerrufen. Ein zurückgeholter Konvoi bekommt einen
+  neuen (Hinweis). `convoy_share_links` (Teilen mit Passwort) steht nicht im Punkt.
+- **Kartengebiet geprüft, nicht abgewiesen** (`gebiet_hinweise`, wie `convoys._gebiet_pruefen`, nicht
+  streng): Start, Ziel und Wegpunkte außerhalb stehen als Hinweis im Ergebnis — wer wiederherstellt, soll
+  seine Daten bekommen; die Routenberechnung lehnt verbindlich ab.
 
 Audit: `org.wiederhergestellt`, `org.wiederherstellungspunkt_angelegt`. Oberfläche: Reiter
 „Wiederherstellung“ im Org-Admin (`Wiederherstellung.svelte`). Anwenderdoku: `wiki/Benutzerhandbuch.md`.

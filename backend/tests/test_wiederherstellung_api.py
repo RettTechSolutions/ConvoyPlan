@@ -306,6 +306,8 @@ async def test_abgelaufener_plan_nur_lesend(orgs, client, monkeypatch):
 async def test_vorschau_und_wiederherstellen_ende_zu_ende(orgs, client):
     punkt = await _punkt(orgs.org_a)
     h = _h(orgs.admin)
+    async with AsyncSessionLocal() as db:
+        alter_link = (await db.get(Convoy, orgs.k1)).share_token
     r = await client.delete(f"/api/convoys/{orgs.k1}", headers=h)
     assert r.status_code in (200, 204), r.text
     r = await client.delete(f"/api/vehicles/{orgs.elw}", headers=h)
@@ -322,10 +324,16 @@ async def test_vorschau_und_wiederherstellen_ende_zu_ende(orgs, client):
         json={"konvois": [str(orgs.k1)], "fahrzeuge": [str(orgs.elw)]}, headers=h,
     )
     assert r.status_code == 200, r.text
-    assert r.json() == {"konvois": 1, "fahrzeuge": 1, "hinweise": []}
+    ergebnis = r.json()
+    assert (ergebnis["konvois"], ergebnis["fahrzeuge"]) == (1, 1)
+    # Einziger Hinweis: der neue Lese-Link (kein Kartengebiet in Tests, nichts anderes fällt an).
+    assert len(ergebnis["hinweise"]) == 1 and "neuen Lese-Link" in ergebnis["hinweise"][0]
     async with AsyncSessionLocal() as db:
         cv = await db.get(ConvoyVehicle, (orgs.k1, orgs.elw))
         assert cv is not None and cv.position == 0
+        # Mit dem Konvoi wurde auch sein Lese-Link (/share/<token>) widerrufen; er bleibt es.
+        konvoi = await db.get(Convoy, orgs.k1)
+        assert konvoi.share_token != alter_link
 
     # Ein zweites Mal: nichts fehlt mehr → 409 mit den IDs.
     r = await client.post(f"{URL}/{punkt}/wiederherstellen", json={"konvois": [str(orgs.k1)]}, headers=h)
