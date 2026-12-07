@@ -153,6 +153,11 @@ services:
       # (app/api/routes/region.py) liest daraus den aktiven -Xmx-Wert, um den
       # waehrend eines Imports zurueckgewinnbaren Heap zu bestimmen.
       JAVA_OPTS: ${JAVA_OPTS:--Xmx8g -Xms1g -XX:+UseG1GC}
+      # Region des Installers, solange es keine .region gibt (vor dem ersten
+      # Wechsel). Ohne sie nannte das Backend DACH, auch wenn GraphHopper
+      # Bayern gebaut hatte — Admin-Portal, Umriss, Kartengebiet, Meldung.
+      OSM_DOWNLOAD_URL: ${OSM_DOWNLOAD_URL:-https://download.geofabrik.de/europe/dach/dach-latest.osm.pbf}
+      OSM_FILENAME: ${OSM_FILENAME:-dach-latest.osm.pbf}
     volumes:
       - cert_uploads:/certs
       - logo_uploads:/uploads

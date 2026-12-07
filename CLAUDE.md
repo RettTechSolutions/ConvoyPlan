@@ -47,6 +47,14 @@ Installer muss bis dahin mit der alten Fassung zurechtkommen. Fünf Regeln:
   `GET /api/setup/status` → `vorgabe`). Tests: `scripts/tests/test_caddy_tls_modus.sh`,
   `backend/tests/test_setup_vorgabe_aus_installer.py`, `frontend/e2e/setup-vorgabe-aus-installer.spec.ts`.
 
+Bei interner CA trägt der Installer eine Domain, die auf dem Server **nicht** auflöst, als
+`127.0.0.1 <domain>` in die hosts-Datei ein (`_hosts_einrichten`, `--hosts`/`--no-hosts`,
+`CONVOYPLAN_HOSTS`; in `install.ps1` `Set-HostsEintrag`) — nie über einen vorhandenen DNS-Eintrag.
+Die gewählte Region geht über `OSM_DOWNLOAD_URL`/`OSM_FILENAME` auch ans **Backend**: ohne
+`.region` (vor dem ersten Wechsel) nannte es sonst fest DACH, auch wenn GraphHopper Bayern baute
+(`tests/test_region_ohne_wechsel.py`). Beides liegt in der Compose-Datei bzw. im Installer von
+`main`; die Compose-Änderung erreicht frische Installationen erst mit dem nächsten Release.
+
 ## Deployment
 
 Die Produktivinstanz läuft über Docker Compose (`docker-compose.yml`); der

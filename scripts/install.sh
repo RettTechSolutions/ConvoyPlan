@@ -65,6 +65,9 @@ bestehenden Installation; fehlt ein Pflichtwert, bricht er ab.
                             Tägliches Backup per systemd-Timer (CONVOYPLAN_BACKUP=1|0)
       --backup-dir PFAD     Ziel der Backups                 (CONVOYPLAN_BACKUP_DIR)
                             Standard: <Installationsverzeichnis>/backups
+      --hosts / --no-hosts  Domain in /etc/hosts auf 127.0.0.1 eintragen, wenn
+                            sie auf dem Server nicht auflöst (nur --tls internal).
+                            Standard: eintragen              (CONVOYPLAN_HOSTS=1|0)
       --update              Bestehende Installation nur aktualisieren
       --reconfigure         Bestehende Installation neu konfigurieren
       --skip-preflight      Vorabprüfung (RAM, Platte, Ports, DNS) überspringen
@@ -95,6 +98,10 @@ OPT_HTTP_PORT="${CONVOYPLAN_HTTP_PORT:-}"
 OPT_HTTPS_PORT="${CONVOYPLAN_HTTPS_PORT:-}"
 OPT_BACKUP="${CONVOYPLAN_BACKUP:-}"
 OPT_BACKUP_DIR="${CONVOYPLAN_BACKUP_DIR:-}"
+OPT_HOSTS="${CONVOYPLAN_HOSTS:-}"
+# Nur für scripts/tests/test_install.sh überschreibbar — die echte Datei
+# fasst ein Test nicht an.
+HOSTS_DATEI="${CONVOYPLAN_HOSTS_DATEI:-/etc/hosts}"
 OPT_MODUS=""            # update | reconfigure | leer = fragen
 OPT_SKIP_PREFLIGHT=""
 OPT_REF="${CONVOYPLAN_REF:-}"
@@ -124,6 +131,8 @@ _optionen_lesen() {
         shift ;;
       --backup) OPT_BACKUP=1 ;;
       --no-backup) OPT_BACKUP=0 ;;
+      --hosts) OPT_HOSTS=1 ;;
+      --no-hosts) OPT_HOSTS=0 ;;
       --update) OPT_MODUS=update ;;
       --reconfigure) OPT_MODUS=reconfigure ;;
       --skip-preflight) OPT_SKIP_PREFLIGHT=1 ;;
@@ -134,6 +143,7 @@ _optionen_lesen() {
   done
   case "$OPT_YES" in 1|true|yes|ja) OPT_YES=1 ;; *) OPT_YES="" ;; esac
   case "$OPT_BACKUP" in 1|true|yes|ja) OPT_BACKUP=1 ;; 0|false|no|nein) OPT_BACKUP=0 ;; *) OPT_BACKUP="" ;; esac
+  case "$OPT_HOSTS" in 1|true|yes|ja) OPT_HOSTS=1 ;; 0|false|no|nein) OPT_HOSTS=0 ;; *) OPT_HOSTS="" ;; esac
   if [[ -n "$OPT_TLS" ]] && ! _tls_gueltig "$OPT_TLS"; then
     _fehler "--tls kennt nur 'letsencrypt' oder 'internal' (nicht '$OPT_TLS')."; return 2
   fi
@@ -297,6 +307,67 @@ _domain_loest_auf() {
   else
     return 0
   fi
+}
+
+# ── hosts-Datei ──────────────────────────────────────────────────────────────
+# Mit interner CA hat die Domain oft keinen DNS-Eintrag (convoy.intern,
+# convoyplan.local). Auf dem Server selbst kam der Browser dann nicht an die
+# eigene Instanz. Eingetragen wird nur auf 127.0.0.1 und nur, wenn der Name
+# nicht schon auflöst — ein vorhandener DNS-Eintrag wird nie übersteuert.
+# Die Arbeitsplätze brauchen weiter DNS oder ihren eigenen Eintrag.
+
+# _hosts_hat DATEI DOMAIN — steht der Name (nicht auskommentiert) schon darin?
+_hosts_hat() {
+  [[ -r "$1" ]] || return 1
+  awk -v d="$2" 'BEGIN { d = tolower(d) }
+    { sub(/#.*/, ""); for (i = 2; i <= NF; i++) if (tolower($i) == d) f = 1 }
+    END { exit !f }' "$1"
+}
+
+# _hosts_noetig DOMAIN TLS — braucht diese Domain einen Eintrag?
+_hosts_noetig() {
+  local domain="$1" tls="$2"
+  [[ "$tls" == internal ]] || return 1          # Let's Encrypt braucht echtes DNS
+  _ist_ip "$domain" && return 1
+  [[ "$domain" == localhost ]] && return 1
+  _hosts_hat "$HOSTS_DATEI" "$domain" && return 1
+  ! _domain_loest_auf "$domain"
+}
+
+# _hosts_eintragen DATEI DOMAIN — hängt "127.0.0.1 DOMAIN" an, höchstens einmal.
+_hosts_eintragen() {
+  local datei="$1" domain="$2"
+  local vorweg=""
+  _hosts_hat "$datei" "$domain" && return 0
+  # Ohne Zeilenende am Schluss klebte der Eintrag an der letzten Zeile.
+  [[ -s "$datei" && -n "$(tail -c1 "$datei")" ]] && vorweg=$'\n'
+  printf '%s127.0.0.1\t%s\t# ConvoyPlan (Installer)\n' "$vorweg" "$domain" \
+    | _sudo tee -a "$datei" >/dev/null
+}
+
+# _hosts_einrichten DOMAIN TLS — Rückfrage bzw. --hosts/--no-hosts; ein
+# Fehlschlag bricht die Installation nicht ab.
+_hosts_einrichten() {
+  local domain="$1" tls="$2" antwort=""
+  _hosts_noetig "$domain" "$tls" || return 0
+  if [[ -z "$OPT_HOSTS" && -z "$OPT_YES" ]]; then
+    echo ""
+    echo "'$domain' löst auf diesem Server nicht auf."
+    read -rp "In $HOSTS_DATEI auf 127.0.0.1 eintragen? [J/n]: " antwort </dev/tty || true
+    [[ "$antwort" == [nN] ]] && OPT_HOSTS=0
+  fi
+  if [[ "$OPT_HOSTS" == 0 ]]; then
+    echo "  Hinweis: '$domain' löst nicht auf — auf diesem Server per DNS oder"
+    echo "           '127.0.0.1 $domain' in $HOSTS_DATEI erreichbar machen."
+    return 0
+  fi
+  if _hosts_eintragen "$HOSTS_DATEI" "$domain"; then
+    echo "✓ $HOSTS_DATEI: 127.0.0.1 $domain"
+  else
+    echo "  WARNUNG: $HOSTS_DATEI ließ sich nicht ändern. Von Hand eintragen:"
+    echo "           127.0.0.1 $domain"
+  fi
+  return 0
 }
 
 # _preflight DIR XMX_GB PLATTE_GB DOMAIN TLS HTTP_PORT HTTPS_PORT PROJEKT
@@ -1160,6 +1231,7 @@ main() {
   echo ""
   _preflight "$INSTALL_DIR" "$XMX_GB" "$PLATTE_GB" "$DOMAIN" "$TLS_MODE" \
     "$HTTP_PORT" "$HTTPS_PORT" convoyplan || exit 1
+  _hosts_einrichten "$DOMAIN" "$TLS_MODE"
 
   local backup=0
   _backup_gewuenscht && backup=1

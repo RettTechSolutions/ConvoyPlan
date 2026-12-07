@@ -173,7 +173,8 @@ function Invoke-ImagesZiehen {
 #   $env:CONVOYPLAN_YES='1'; $env:CONVOYPLAN_DOMAIN='convoy.example.org'
 #   $env:CONVOYPLAN_EMAIL='it@example.org'; irm https://convoyplan.de/install.ps1 | iex
 # CONVOYPLAN_DIR, _REGION (dach|germany|bayern|berlin|https://…osm.pbf),
-# _TLS (letsencrypt|internal), _LICENSE, _DB_PASSWORD, _REF, _SKIP_PREFLIGHT.
+# _TLS (letsencrypt|internal), _LICENSE, _DB_PASSWORD, _REF, _SKIP_PREFLIGHT,
+# _HOSTS (1|0: Domain ohne DNS in die hosts-Datei, nur bei interner CA).
 $Repo       = 'RettTechSolutions/ConvoyPlan'
 $Unattended = [bool]($env:CONVOYPLAN_YES -match '^(1|true|yes|ja)$')
 
@@ -395,6 +396,54 @@ function Test-Vorab {
     }
 }
 
+# hosts-Datei: dieselbe Regel wie _hosts_einrichten in install.sh — wer eine
+# aendert, zieht die andere mit. Nur bei interner CA, nur wenn der Name nicht
+# aufloest (ein DNS-Eintrag wird nie uebersteuert), nur 127.0.0.1. Schreiben
+# braucht eine PowerShell als Administrator; ohne bleibt es bei einem Hinweis.
+function Test-HostsHat {
+    param([string]$Datei, [string]$Name)
+    if (-not (Test-Path -LiteralPath $Datei)) { return $false }
+    foreach ($zeile in [IO.File]::ReadAllLines($Datei)) {
+        $z = ($zeile -split '#', 2)[0].Trim()
+        if (-not $z) { continue }
+        $teile = @($z -split '\s+')
+        for ($i = 1; $i -lt $teile.Count; $i++) { if ($teile[$i] -ieq $Name) { return $true } }
+    }
+    return $false
+}
+
+function Set-HostsEintrag {
+    param([string]$Domain, [string]$TlsMode)
+    if ($TlsMode -ne 'internal' -or (Test-IpAdresse $Domain) -or $Domain -eq 'localhost') { return }
+    $datei = if ($env:CONVOYPLAN_HOSTS_DATEI) { $env:CONVOYPLAN_HOSTS_DATEI } else { Join-Path $env:SystemRoot 'System32\drivers\etc\hosts' }
+    if (Test-HostsHat $datei $Domain) { return }
+    try { [void][Net.Dns]::GetHostAddresses($Domain); return } catch { }
+    $wahl = "$env:CONVOYPLAN_HOSTS"
+    if ($wahl -match '^(0|false|no|nein)$') { $eintragen = $false }
+    elseif ($wahl -match '^(1|true|yes|ja)$' -or $Unattended) { $eintragen = $true }
+    else {
+        Write-Host ''
+        Write-Host "'$Domain' loest auf diesem Rechner nicht auf."
+        $eintragen = (Read-Host "In $datei auf 127.0.0.1 eintragen? [J/n]") -notmatch '^[nN]$'
+    }
+    if (-not $eintragen) {
+        Write-Host "  Hinweis: '$Domain' per DNS oder '127.0.0.1 $Domain' in $datei erreichbar machen." -ForegroundColor Yellow
+        return
+    }
+    try {
+        $vorweg = ''
+        if ((Test-Path -LiteralPath $datei) -and (Get-Item -LiteralPath $datei).Length -gt 0) {
+            $bytes = [IO.File]::ReadAllBytes($datei)
+            if ($bytes[$bytes.Length - 1] -ne 10) { $vorweg = "`r`n" }
+        }
+        [IO.File]::AppendAllText($datei, "${vorweg}127.0.0.1`t$Domain`t# ConvoyPlan (Installer)`r`n", [Text.Encoding]::ASCII)
+        Write-Host "✓ ${datei}: 127.0.0.1 $Domain" -ForegroundColor Green
+    } catch {
+        Write-Host "  WARNUNG: $datei liess sich nicht aendern (PowerShell als Administrator?). Von Hand eintragen:" -ForegroundColor Yellow
+        Write-Host "           127.0.0.1 $Domain"
+    }
+}
+
 # Eingaben
 $InstallDir = if ($env:CONVOYPLAN_DIR) { $env:CONVOYPLAN_DIR } else { Read-Input 'Installationsverzeichnis' (Join-Path $env:USERPROFILE 'convoyplan') 'CONVOYPLAN_DIR' }
 $Ref = Get-ReleaseRef
@@ -588,6 +637,7 @@ if (-not $JwtSecret) { $JwtSecret = New-ZufallsHex 32 }
 
 Write-Host ''
 Test-Vorab $XmxGb 80 443
+Set-HostsEintrag $Domain $TlsMode
 
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 Get-StackDateien $InstallDir $Ref

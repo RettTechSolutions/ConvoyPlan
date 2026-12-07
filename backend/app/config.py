@@ -417,6 +417,12 @@ class Settings(BaseSettings):
     # weil der Updater den laufenden GraphHopper darauf verkleinert.
     java_opts: str = "-Xmx8g -Xms1g -XX:+UseG1GC"
 
+    # Region des Installers (dieselben Werte wie beim GraphHopper-Container).
+    # Gilt, solange es keine `.region` gibt — also bis zum ersten Wechsel im
+    # Admin-Portal. Leer = Werkseinstellung DACH (alte Compose-Datei).
+    osm_download_url: str = ""
+    osm_filename: str = ""
+
     class Config:
         env_file = ".env"
 

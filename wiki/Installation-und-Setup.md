@@ -150,6 +150,7 @@ aktualisiert `--yes` sie (wie [J]).
 | `--http-port`, `--https-port` | `CONVOYPLAN_HTTP_PORT`, `…_HTTPS_PORT` | Ports von Caddy |
 | `--backup`, `--no-backup` | `CONVOYPLAN_BACKUP=1\|0` | täglicher Backup-Timer |
 | `--backup-dir PFAD` | `CONVOYPLAN_BACKUP_DIR` | Ziel der Backups |
+| `--hosts`, `--no-hosts` | `CONVOYPLAN_HOSTS=1\|0` | nur bei interner CA: Domain, die nicht auflöst, auf dem Server in die hosts-Datei (`127.0.0.1`); Standard: eintragen |
 | `--update`, `--reconfigure` | – | bestehende Installation aktualisieren bzw. neu konfigurieren |
 | `--skip-preflight` | – | Vorabprüfung überspringen |
 | `--ref REF` | `CONVOYPLAN_REF` | Stand der Stack-Dateien (Standard: letztes Release) |
@@ -185,6 +186,15 @@ der Fahrer) als vertrauenswürdige Stammzertifizierungsstelle installieren, am
 besten per MDM bzw. Gruppenrichtlinie. Die Wurzel liegt im Volume `caddy_data`
 und ist im [Backup](#backup-und-wiederherstellung) enthalten. Ohne sie erzeugt
 Caddy nach einer Wiederherstellung eine neue, und alle Geräte warnen wieder.
+
+**Domain ohne DNS-Eintrag:** Löst die Domain auf dem Server nicht auf (z. B.
+`convoyplan.intern` ohne Eintrag im internen DNS), trägt der Installer sie nach
+Rückfrage als `127.0.0.1 <domain>` in `/etc/hosts` ein (Windows:
+`C:\Windows\System32\drivers\etc\hosts`, dafür PowerShell als Administrator).
+Ein vorhandener DNS-Eintrag wird nie übersteuert, mit `--no-hosts` unterbleibt der
+Eintrag. Das hilft nur dem Server selbst: Arbeitsplätze, Tablets und Telefone
+brauchen weiter einen DNS-Eintrag im internen Netz (oder einen eigenen
+hosts-Eintrag mit der **LAN-IP** des Servers, nicht `127.0.0.1`).
 
 Der Setup-Wizard übernimmt Domain, E-Mail und TLS-Modus aus dem Installer als
 Vorschlag. Wer dort etwas anderes wählt, überschreibt die Wahl des Installers.
