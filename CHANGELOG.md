@@ -21,7 +21,17 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.8] – 2026-12-07
+
 ### Neu
+
+- **HTTPS-Zertifikat im Admin-Portal wählen** (System → HTTPS-Zertifikat): Let's Encrypt,
+  interne CA oder eigenes Zertifikat, auch nach der Ersteinrichtung. Erst übernimmt Caddy die
+  neue Konfiguration, dann wird gespeichert; lehnt er ab, bleibt alles beim Alten. Die Karte
+  zeigt, welches Zertifikat Caddy gerade ausliefert. Ist Let's Encrypt eingestellt, kommt aber
+  nur ein Zertifikat der internen CA, warnen Karte und Reiter „System" — bevor der nächste
+  Neustart des Proxy das Portal unerreichbar macht. Gemeldet nach einem Update, bei dem eine nur
+  intern auflösende Domain kein Zertifikat mehr bekam.
 
 - **Instanz unter weiteren Namen erreichbar (`ADDITIONAL_HOSTS`).** Bisher antwortete Caddy
   nur auf die Domain; per IP-Adresse, `.local`-Name oder zweitem DNS-Eintrag brach der
@@ -31,12 +41,12 @@ ursprünglichen SemVer-Nummern.
   `default_sni`. CORS und CSP nehmen die Namen auf, eine hinterlegte Proxy-Konfiguration
   schreibt das Backend beim Start nach. Installer: `--additional-hosts`
   (`CONVOYPLAN_ADDITIONAL_HOSTS`), auch mit `--update`. Passkeys und Links bleiben bei der
-  Domain. Die Compose-Datei mit der neuen Variable erreicht frische Installationen erst
-  mit dem nächsten Release.
+  Domain.
 
-## [2026.12.8] – 2026-12-07
-
-### Neu
+- **Deinstallation** mit `uninstall.sh` bzw. `uninstall.ps1` (auch über
+  `convoyplan.de/uninstall.sh`): entfernt Container, Netz, systemd-Units, den hosts-Eintrag des
+  Installers und die Images. Daten und `.env` bleiben, gelöscht wird nur mit `--delete-data`,
+  Backups nur zusätzlich mit `--delete-backups`.
 
 - **Installer: Domain ohne DNS-Eintrag in die hosts-Datei.** Bei interner CA trägt der Installer
   eine Domain, die auf dem Server nicht auflöst, nach Rückfrage als `127.0.0.1 <domain>` in
@@ -50,6 +60,14 @@ ursprünglichen SemVer-Nummern.
   die Nutzungsbedingungen verlangen, die Empfänger vertraglich zu binden. Neue Einstellung
   `SID_STATISCH_URL`. Eine selbst gehostete Instanz ohne gültige Lizenz zeigt die SID-Anteile
   nicht mehr und löscht sie aus ihrem Spiegel.
+
+### Geändert
+
+- **Leitstellen- und Rastplatz-Datenstände nur mit passendem Lizenzmodul** (Hosting-Server):
+  Eine Lizenz v3 bezieht einen gepflegten Datensatz nur, wenn sie dessen Modul trägt
+  (`daten-leitstellen`, `daten-rastplaetze`; `leitstellen-funk` gilt als `daten-leitstellen`).
+  Ältere Schlüssel ohne Module beziehen weiter, außer mit Vertrag `free`. Einreichen braucht
+  kein Modul.
 
 ### Behoben
 
