@@ -11,8 +11,8 @@ Ein Punkt entsteht nur, wenn sich der Inhalt gegenüber dem jüngsten geändert 
 rückt dessen ``geprueft_at`` vor. Der Hash läuft über das **ungepackte** JSON, weil gzip
 je Fassung der Bibliothek andere Bytes liefern darf.
 
-Dieser Teil baut und räumt Punkte auf; die Regeln, was daraus wiederhergestellt wird,
-folgen weiter unten in derselben Datei.
+Der erste Teil baut und räumt Punkte auf; die Regeln, was daraus wiederhergestellt wird
+(``fehlend``, ``planen``, ``zeile_zurueck``), folgen weiter unten, ohne Datenbank.
 """
 
 from __future__ import annotations
@@ -20,10 +20,15 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
-from datetime import datetime, timedelta, timezone
+import uuid
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi.encoders import jsonable_encoder
-from sqlalchemy import delete, func, select, text
+from geoalchemy2 import Geometry
+from geoalchemy2.shape import from_shape
+from shapely.geometry import shape
+from sqlalchemy import Date, DateTime, Uuid, delete, func, inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.convoy import Convoy, ConvoyVehicle
@@ -154,3 +159,266 @@ async def alte_loeschen(db: AsyncSession, *, tage: int) -> int:
         .where(Wiederherstellungspunkt.id.not_in(behalten))
     )
     return ergebnis.rowcount or 0
+
+
+# ---------------------------------------------------------------------------
+# Regeln: was fehlt, was zurückkommt — ohne Datenbank
+# ---------------------------------------------------------------------------
+#
+# Wiederhergestellt wird nur, was heute (per ID) fehlt; nichts Bestehendes wird
+# geändert. Die einzige Ausnahme: Ein zurückkommendes Fahrzeug wird in heute
+# bestehenden Konvois, die noch in Planung sind, wieder eingeplant — ans Ende der
+# Marschfolge, weil seine alte Position inzwischen einem anderen gehören kann. In
+# einem laufenden Konvoi stünde es sonst plötzlich in der Marschfolge der Führung.
+#
+# Die Zeilen eines Plans bleiben in der Form des Punkts (IDs als Text, Geometrie als
+# GeoJSON); ``zeile_zurueck`` wandelt sie beim Einfügen um.
+
+STATUS_PLANUNG = "planning"
+_LAUFEND = frozenset({"active", "running"})
+
+# Einfügereihenfolge: Konvois vor ihrem Zubehör, Fahrzeuge vor der Zuordnung.
+REIHENFOLGE = ("convoys", "routes", "waypoints", "vehicles", "convoy_vehicles")
+
+
+@dataclass
+class Heute:
+    """Was die Organisation heute hat — so viel, wie die Regeln brauchen."""
+
+    konvoi_ids: set[uuid.UUID]
+    fahrzeug_ids: set[uuid.UUID]
+    konvoi_status: dict[uuid.UUID, str]
+    naechste_position: dict[uuid.UUID, int]  # max(position)+1 je heutigem Konvoi
+    nutzer_ids: set[uuid.UUID]
+
+
+@dataclass
+class Fehlend:
+    konvois: list[dict] = field(default_factory=list)
+    fahrzeuge: list[dict] = field(default_factory=list)
+
+
+@dataclass
+class Plan:
+    zeilen: dict[str, list[dict]]
+    hinweise: list[str]
+
+
+class NichtMehrFehlend(Exception):
+    """Eine gewählte ID existiert heute wieder oder steht nicht im Punkt."""
+
+    def __init__(self, ids: set[uuid.UUID]):
+        self.ids = set(ids)
+        super().__init__(f"nicht mehr fehlend: {sorted(str(i) for i in self.ids)}")
+
+
+def format_pruefen(stand: dict) -> None:
+    if stand.get("format") != FORMAT:
+        raise ValueError(f"Unbekanntes Format: {stand.get('format')!r}")
+    if stand.get("version") != FORMAT_VERSION:
+        raise ValueError(f"Unbekannte Fassung: {stand.get('version')!r}")
+
+
+def _id(wert) -> uuid.UUID | None:
+    if wert is None:
+        return None
+    return wert if isinstance(wert, uuid.UUID) else uuid.UUID(str(wert))
+
+
+def _name(zeile: dict | None, ersatz: str) -> str:
+    if zeile and zeile.get("name"):
+        return str(zeile["name"])
+    return ersatz
+
+
+def _nach_id(zeilen: list[dict]) -> dict[uuid.UUID, dict]:
+    return {_id(z["id"]): z for z in zeilen}
+
+
+def _grund_nicht_eingeplant(konvoi_id: uuid.UUID, heute: Heute) -> str | None:
+    """``None`` heißt: wird eingeplant."""
+    if konvoi_id not in heute.konvoi_ids:
+        return "Konvoi gelöscht"
+    status = heute.konvoi_status.get(konvoi_id)
+    if status == STATUS_PLANUNG:
+        return None
+    if status in _LAUFEND:
+        return "Konvoi läuft"
+    if status == "completed":
+        return "Konvoi abgeschlossen"
+    return "Konvoi nicht in Planung"
+
+
+def fehlend(stand: dict, heute: Heute) -> Fehlend:
+    """Was der Punkt hat und heute fehlt — für die Auswahl im Portal."""
+    konvois = stand.get("convoys", [])
+    konvoi_nach_id = _nach_id(konvois)
+    cvs = stand.get("convoy_vehicles", [])
+    ergebnis = Fehlend()
+
+    for k in konvois:
+        kid = _id(k["id"])
+        if kid in heute.konvoi_ids:
+            continue
+        ergebnis.konvois.append({
+            "id": str(kid),
+            "name": _name(k, "Konvoi ohne Namen"),
+            "wegpunkte": sum(1 for w in stand.get("waypoints", []) if _id(w.get("convoy_id")) == kid),
+            "fahrzeuge": sum(1 for cv in cvs if _id(cv.get("convoy_id")) == kid),
+            # Unterkonvois, die es heute gibt: deren Verweis hat das Löschen geleert, und
+            # wiederhergestellt wird nichts Bestehendes — sie bleiben eigenständig.
+            "unterkonvois_heute": [
+                _name(u, "Konvoi ohne Namen") for u in konvois
+                if _id(u.get("parent_convoy_id")) == kid and _id(u["id"]) in heute.konvoi_ids
+            ],
+        })
+
+    for f in stand.get("vehicles", []):
+        fid = _id(f["id"])
+        if fid in heute.fahrzeug_ids:
+            continue
+        war_in = []
+        for cv in cvs:
+            if _id(cv.get("vehicle_id")) != fid:
+                continue
+            kid = _id(cv["convoy_id"])
+            grund = _grund_nicht_eingeplant(kid, heute)
+            war_in.append({
+                "id": str(kid),
+                "name": _name(konvoi_nach_id.get(kid), "unbekannter Konvoi"),
+                "wird_eingeplant": grund is None,
+                "grund": grund,
+            })
+        ergebnis.fahrzeuge.append({"id": str(fid), "name": _name(f, "Fahrzeug ohne Namen"), "war_in": war_in})
+    return ergebnis
+
+
+def _eltern_zuerst(konvois: list[dict]) -> list[dict]:
+    """Ein Unterkonvoi braucht seinen Elternkonvoi schon in der Tabelle."""
+    offen = list(konvois)
+    ids = {_id(k["id"]) for k in offen}
+    fertig: list[dict] = []
+    gesetzt: set[uuid.UUID] = set()
+    while offen:
+        weiter = []
+        for k in offen:
+            eltern = _id(k.get("parent_convoy_id"))
+            if eltern is None or eltern not in ids or eltern in gesetzt:
+                fertig.append(k)
+                gesetzt.add(_id(k["id"]))
+            else:
+                weiter.append(k)
+        if len(weiter) == len(offen):  # Kreis — kann es nicht geben, aber nicht endlos laufen
+            fertig.extend(weiter)
+            break
+        offen = weiter
+    return fertig
+
+
+def planen(
+    stand: dict,
+    heute: Heute,
+    *,
+    konvois: set[uuid.UUID],
+    fahrzeuge: set[uuid.UUID],
+    admin_id: uuid.UUID,
+) -> Plan:
+    """Die Zeilen, die eine Wiederherstellung einfügt, und die Hinweise dazu.
+
+    Wirft ``NichtMehrFehlend``, wenn eine gewählte ID heute existiert oder nicht im
+    Punkt steht — dann hat jemand anderes schneller gehandelt, oder die Auswahl ist alt.
+    """
+    konvoi_nach_id = _nach_id(stand.get("convoys", []))
+    fahrzeug_nach_id = _nach_id(stand.get("vehicles", []))
+    konvois = {_id(k) for k in konvois}
+    fahrzeuge = {_id(f) for f in fahrzeuge}
+
+    falsch = {k for k in konvois if k in heute.konvoi_ids or k not in konvoi_nach_id}
+    falsch |= {f for f in fahrzeuge if f in heute.fahrzeug_ids or f not in fahrzeug_nach_id}
+    if falsch:
+        raise NichtMehrFehlend(falsch)
+
+    hinweise: list[str] = []
+    zeilen: dict[str, list[dict]] = {t: [] for t in REIHENFOLGE}
+
+    def besitzer(z: dict, art: str) -> dict:
+        if _id(z.get("owner_id")) not in heute.nutzer_ids:
+            hinweise.append(
+                f"{art} „{_name(z, '?')}“: Der frühere Besitzer existiert nicht mehr; "
+                "Besitzer ist jetzt, wer wiederhergestellt hat."
+            )
+            z = {**z, "owner_id": str(admin_id)}
+        return z
+
+    # Konvois samt Wegpunkten und Route
+    for k in _eltern_zuerst([konvoi_nach_id[k] for k in konvois]):
+        eltern = _id(k.get("parent_convoy_id"))
+        if eltern is not None and eltern not in heute.konvoi_ids and eltern not in konvois:
+            hinweise.append(
+                f"Konvoi „{_name(k, '?')}“: Der übergeordnete Konvoi "
+                f"„{_name(konvoi_nach_id.get(eltern), 'unbekannt')}“ fehlt; "
+                "der Konvoi kommt als eigenständiger Konvoi zurück."
+            )
+            k = {**k, "parent_convoy_id": None}
+        zeilen["convoys"].append(besitzer(k, "Konvoi"))
+
+    for tabelle in ("routes", "waypoints"):
+        zeilen[tabelle] = [dict(z) for z in stand.get(tabelle, []) if _id(z.get("convoy_id")) in konvois]
+
+    for f in fahrzeuge:
+        zeilen["vehicles"].append(besitzer(fahrzeug_nach_id[f], "Fahrzeug"))
+
+    # Zuordnungen: mit dem Konvoi in alter Position, sonst ans Ende eines Konvois in Planung.
+    vorhanden = heute.fahrzeug_ids | fahrzeuge
+    naechste = dict(heute.naechste_position)
+    for cv in stand.get("convoy_vehicles", []):
+        kid, fid = _id(cv["convoy_id"]), _id(cv["vehicle_id"])
+        konvoi_name = _name(konvoi_nach_id.get(kid), "unbekannter Konvoi")
+        fahrzeug_name = _name(fahrzeug_nach_id.get(fid), "ein Fahrzeug einer anderen Organisation")
+        if kid in konvois:
+            if fid in vorhanden:
+                zeilen["convoy_vehicles"].append(dict(cv))
+            else:
+                hinweise.append(
+                    f"Konvoi „{konvoi_name}“: Fahrzeug „{fahrzeug_name}“ gibt es nicht mehr "
+                    "und wird nicht mit zurückgeholt; es fehlt in der Marschfolge."
+                )
+        elif fid in fahrzeuge:
+            grund = _grund_nicht_eingeplant(kid, heute)
+            if grund is None:
+                position = naechste.get(kid, 0)
+                naechste[kid] = position + 1
+                zeilen["convoy_vehicles"].append({**cv, "position": position})
+            else:
+                hinweise.append(
+                    f"Fahrzeug „{fahrzeug_name}“ wird in „{konvoi_name}“ nicht wieder eingeplant: {grund}."
+                )
+
+    return Plan(zeilen=zeilen, hinweise=hinweise)
+
+
+def _zurueck(typ, wert):
+    if wert is None:
+        return None
+    if isinstance(typ, Geometry):
+        return from_shape(shape(wert), srid=4326)
+    if isinstance(typ, Uuid):
+        return _id(wert)
+    if isinstance(typ, DateTime):
+        return wert if isinstance(wert, datetime) else datetime.fromisoformat(wert)
+    if isinstance(typ, Date):
+        return wert if isinstance(wert, date) else date.fromisoformat(wert)
+    return wert  # JSON/JSONB, Text, Zahlen, Wahrheitswerte: so, wie sie im Punkt stehen
+
+
+def zeile_zurueck(modell: type, daten: dict) -> dict:
+    """Eine Zeile aus dem Punkt zurück in Python-Werte für ``modell``.
+
+    Schlüssel, die das Modell nicht mehr kennt, fallen weg; Spalten, die im Punkt
+    fehlen (Punkt von vor einer Migration), bleiben weg — dann greift der Standard.
+    """
+    ergebnis = {}
+    for attr in inspect(modell).column_attrs:
+        if attr.key in daten:
+            ergebnis[attr.key] = _zurueck(attr.columns[0].type, daten[attr.key])
+    return ergebnis
