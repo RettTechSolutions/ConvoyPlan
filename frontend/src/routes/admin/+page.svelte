@@ -22,6 +22,7 @@
     import { adminApi, mfaApi, leistellenApi, datenbezugApi, funktionenApi, type Funktionen, datenstandApi, type DatenstandUebersicht, type DatenbezugUebersicht as DatenbezugDaten, licenseApi, mcpAdminApi, orgPlanAdminApi, type AdminOrgPlanRow, orgModuleAdminApi, kartengebietAdminApi, type AdminKartengebietZeile, type KartengebietAuswahl, type OrgModul, type OrgModule, type OrgModulKatalog, type OrgPlanCatalogEntry, regionApi, type AdminUser, type AdminUserCreate, type AdminOrg, type Leitstelle, type LeistelleDetail, type LeitstellenAbgleichStatus, type LicenseStatus, type SmtpConfig, type SmtpConfigResponse, type ImapConfig, type ImapConfigResponse, type EmailSperre, type AltbestandEintrag, type ApiKey, type ApiKeyCreated, type DemoSettings, type DemoStats, type DemoSessionInfo, type DemoLeadInfo, type DemoIpLock, type DemoIpAllowlistEntry, type RegionStatus, type RegionPhase, type McpStatus, type McpClient, type McpConnection, type McpOrgPolicy, feedbackAdminApi, type FeedbackReport, type FeedbackStats, type FeedbackStatus, type FeedbackSeverity, type FeedbackKind } from '$lib/api';
     import { brandingStore, applyBranding, normalizeBranding, BRANDING_DEFAULTS } from '$lib/stores/branding';
     import { brandingApi, type BrandingUpdate } from '$lib/api';
+    import { proxyTlsApi, type ProxyTlsStand } from '$lib/api';
     import SuperadminLogin from '$lib/components/SuperadminLogin.svelte';
     import SystemOverview from '$lib/components/SystemOverview.svelte';
     import RegionCard from '$lib/components/RegionCard.svelte';
@@ -32,6 +33,7 @@
     import EmailHinweis from '$lib/email-pruefung/EmailHinweis.svelte';
     import { emailBefund, istFeldpruefung, UNVOLLSTAENDIG, type EmailBefund } from '$lib/email-pruefung/befund';
     import LizenzMeldung from '$lib/lizenz/LizenzMeldung.svelte';
+    import ProxyTls from '$lib/proxy/ProxyTls.svelte';
     import LizenzAktivierung from '$lib/lizenz/LizenzAktivierung.svelte';
 
     // ── Auth gate ──────────────────────────────────────────────────────────────
@@ -52,7 +54,7 @@
             case 'mcp': loadMcp(); break;
             case 'meldungen': loadFeedback(); break;
             case 'demo': loadDemoSettings(); break;
-            case 'system': loadUpdateStatus(); loadUpdateChannel(); loadUpdateMode(); loadLicenseStatus(); loadGithubTokenStatus(); loadMcp(); break;
+            case 'system': loadProxyTls(); loadUpdateStatus(); loadUpdateChannel(); loadUpdateMode(); loadLicenseStatus(); loadGithubTokenStatus(); loadMcp(); break;
         }
     }
 
@@ -317,7 +319,7 @@
         await loadUsers();
         await loadLeitstellen();
         await loadBranding();
-        await Promise.all([loadGithubTokenStatus(), loadTrafficKeys(), loadUpdateStatus(), loadUpdateChannel(), loadUpdateMode(), loadMfaStatus(), loadSmtpSettings(), loadImap(), loadDemoSettings(), loadFeedbackStats()]);
+        await Promise.all([loadGithubTokenStatus(), loadTrafficKeys(), loadUpdateStatus(), loadUpdateChannel(), loadUpdateMode(), loadMfaStatus(), loadSmtpSettings(), loadImap(), loadDemoSettings(), loadFeedbackStats(), loadProxyTls()]);
         await loadRegionStatus();
         startRegionStatusPolling();
     }
@@ -1005,6 +1007,7 @@
     // gemeldet) und ein unerreichbares GitHub (Normalzustand ohne Internet).
     const systemHinweis = $derived.by((): { zeichen: string; text: string; klasse: string } | null => {
         const bau = regionStatus.graph_build?.phase;
+        if (tlsDroht) return { zeichen: '!', text: 'HTTPS-Zertifikat prüfen', klasse: 'warn' };
         if (bau === 'haengt') return { zeichen: '!', text: 'Graph-Aufbau hängt', klasse: 'warn' };
         if (updateTriggering) return { zeichen: '…', text: 'Update läuft', klasse: 'laeuft' };
         if (regionSwitchBusy) return { zeichen: '…', text: 'Regionswechsel läuft', klasse: 'laeuft' };
@@ -1024,6 +1027,20 @@
         }
         return { text: 'Aktuell', klasse: 'badge-ok' };
     });
+
+    // TLS-Modus des Proxy (services/proxy_tls.py). Geladen mit der Seite, nicht
+    // erst im Reiter: Eingestellt Let's Encrypt, ausgeliefert die interne CA ist
+    // der Zustand, der beim nächsten Update das Portal unerreichbar macht — der
+    // Reiter „System" trägt dann einen Hinweis.
+    let tlsStand = $state<ProxyTlsStand | null>(null);
+    const tlsDroht = $derived(tlsStand?.modus === 'letsencrypt' && tlsStand.ausgeliefert?.intern === true);
+    async function loadProxyTls() {
+        try {
+            tlsStand = await proxyTlsApi.stand();
+        } catch {
+            // ohne Antwort keine Karte mit Inhalt; der nächste Reiterwechsel fragt neu
+        }
+    }
 
     async function loadRegionStatus() {
         try {
@@ -4429,6 +4446,19 @@
             {:else}
                 <p class="hint">Lade…</p>
             {/if}
+        </div>
+
+        <!-- ── HTTPS-Zertifikat (TLS-Modus des Proxy) ── -->
+        <div class="section" use:klappbar={'system-https'}>
+            <div class="section-header">
+                <strong>HTTPS-Zertifikat</strong>
+                {#if tlsStand?.hinweise.length}
+                    <span class="badge badge-warn kopf-status" data-testid="tls-kopf-status">
+                        {tlsDroht ? 'Zertifikat prüfen' : 'Hinweis'}
+                    </span>
+                {/if}
+            </div>
+            <ProxyTls bind:stand={tlsStand} onNeuLaden={loadProxyTls} />
         </div>
 
         <!-- ── Lizenz-Sektion ── -->

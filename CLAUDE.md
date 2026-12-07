@@ -46,6 +46,15 @@ Installer muss bis dahin mit der alten Fassung zurechtkommen. Fünf Regeln:
   der Setup-Assistent bekommt ihn als Vorschlag (`SETUP_*` im Backend,
   `GET /api/setup/status` → `vorgabe`). Tests: `scripts/tests/test_caddy_tls_modus.sh`,
   `backend/tests/test_setup_vorgabe_aus_installer.py`, `frontend/e2e/setup-vorgabe-aus-installer.spec.ts`.
+  Danach gilt `system_settings.tls_mode`, änderbar im Portal (System → HTTPS-Zertifikat,
+  `services/proxy_tls.py`, `PUT /api/admin/proxy/tls`): erst übernimmt Caddy, dann wird
+  gespeichert — lehnt er ab, bleibt alles, auch `cert.pem`/`key.pem`. Die Karte zeigt, was
+  Caddy **ausliefert** (TLS-Handschlag mit SNI); eingestellt Let's Encrypt, ausgeliefert die
+  interne CA ist der Fall vom 2026-12-07: Caddy lebte vom Zertifikat im Speicher, der neu
+  erstellte Container beim Update hatte keins mehr (`NXDOMAIN`). Eine Handänderung an
+  `/certs/Caddyfile` überschreibt jedes Neuschreiben; widerspricht sie `CADDY_TLS_MODE=internal`,
+  warnt der Entrypoint nur — die Wahl im Portal gilt. Tests: `backend/tests/test_proxy_tls_modus.py`,
+  `frontend/e2e/proxy-tls-im-admin.spec.ts`, `scripts/tests/test_caddy_tls_modus.sh`.
 
 ## Deployment
 
