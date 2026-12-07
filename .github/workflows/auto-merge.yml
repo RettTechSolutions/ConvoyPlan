@@ -10,7 +10,8 @@ name: Auto-merge
 #
 # Dependabot-PRs erhalten das Label "auto-merge" automatisch und werden somit
 # nach grünen Checks ebenfalls automatisch gemergt (nur patch/minor — major
-# bleibt zur manuellen Review offen). Nach dem Abarbeiten einer Dependabot-
+# bleibt zur manuellen Review offen; den Typ liest der Schritt
+# "Dependabot-Update-Typ bestimmen" aus der Commit-Nachricht, ohne Fremd-Action). Nach dem Abarbeiten einer Dependabot-
 # Welle schneidet auto-release.yml automatisch ein Patch-Release.
 #
 # Voraussetzungen (einmalig in den Repo-Settings, siehe
@@ -59,15 +60,42 @@ jobs:
       (contains(github.event.pull_request.labels.*.name, 'auto-merge') ||
        github.actor == 'dependabot[bot]')
     steps:
-      # For Dependabot PRs, determine the semver update type so we can auto-merge
-      # only low-risk patch/minor bumps. Major bumps (potential breaking changes)
-      # are left open for a human to review.
-      - name: Fetch Dependabot metadata
+      # Für Dependabot-PRs den SemVer-Typ bestimmen, damit nur Patch- und
+      # Minor-Updates automatisch gemergt werden; Major bleibt zur Review offen.
+      #
+      # Früher per dependabot/fetch-metadata. Seit dem 2026-12-02 startete der
+      # Workflow damit nicht mehr (startup_failure, null Jobs — auch bei PRs
+      # ohne Label, weil GitHub die Actions vor jedem `if:` prüft). Gelesen wird
+      # jetzt dasselbe, was fetch-metadata liest: der YAML-Block, den Dependabot
+      # in die Nachricht des ersten Commits schreibt (`updated-dependencies:`,
+      # je Abhängigkeit ein `update-type: version-update:semver-…`).
+      #
+      # Regel: Der riskanteste Eintrag zählt (major > minor > patch). Hat ein
+      # Eintrag keinen update-type oder fehlt der Block, bleibt die Ausgabe
+      # leer — dann wird nicht automatisch gemergt. Die Nachricht wird nur
+      # gelesen, nie ausgeführt. Test: .github/workflows/tests/test_auto_merge_update_typ.sh
+      - name: Dependabot-Update-Typ bestimmen
         id: meta
         if: github.actor == 'dependabot[bot]'
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          nachricht="$(gh api "repos/$REPO/pulls/$PR_NUMBER/commits" --jq '.[0].commit.message')"
+          block="$(printf '%s\n' "$nachricht" | sed -n '/^updated-dependencies:/,/^\.\.\./p')"
+          namen="$(printf '%s\n' "$block" | grep -cE '^- dependency-name:' || true)"
+          typen="$(printf '%s\n' "$block" | grep -oE '^[[:space:]]+update-type:[[:space:]]*version-update:semver-(major|minor|patch)[[:space:]]*$' \
+            | grep -oE 'semver-(major|minor|patch)' || true)"
+          anzahl="$(printf '%s' "$typen" | grep -c . || true)"
+          typ=""
+          if [ "$namen" -gt 0 ] && [ "$anzahl" -eq "$namen" ]; then
+            if printf '%s\n' "$typen" | grep -qx 'semver-major'; then typ="version-update:semver-major"
+            elif printf '%s\n' "$typen" | grep -qx 'semver-minor'; then typ="version-update:semver-minor"
+            else typ="version-update:semver-patch"; fi
+          fi
+          echo "Abhängigkeiten: $namen, mit Update-Typ: $anzahl → ${typ:-unbekannt}"
+          echo "update-type=$typ" >> "$GITHUB_OUTPUT"
 
       - name: Label Dependabot PR with auto-merge
         if: >-
