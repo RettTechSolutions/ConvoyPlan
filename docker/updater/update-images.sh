@@ -627,6 +627,9 @@ source /env-kanal.sh
 # Kein automatisches Update, solange Nutzer angemeldet sind (Kopf der Datei).
 # shellcheck source=./anwesenheit.sh
 source /anwesenheit.sh
+# Backup aus dem Portal: Trigger, Spiegel, kein Deploy waehrend eines Laufs.
+# shellcheck source=./sicherung.sh
+source /sicherung.sh
 
 # Die .env des Hosts auf den Kanal ziehen (Begruendung in env-kanal.sh): beim
 # Start des Updaters und nach jedem Kanalwechsel im Panel, nicht bei jedem
@@ -836,6 +839,10 @@ check_target_and_update() {
     if update_zurueckhalten "${target}"; then
         return 0
     fi
+    # Nicht mitten in ein Backup (pg_dump) deployen.
+    if sicherung_haelt_deploy; then
+        return 0
+    fi
 
     log "Neues Update-Ziel: ${target} (zuletzt deployt: ${last:-unbekannt}) — starte automatisches Update"
     if do_update; then
@@ -845,6 +852,7 @@ check_target_and_update() {
 
 while true; do
     _env_kanal_pruefen
+    sicherung_runde
 
     # Trigger check — runs every TRIGGER_POLL seconds so the UI reacts quickly
     if [ -f "${TRIGGER_FILE}" ]; then
@@ -895,6 +903,7 @@ while true; do
     while [ "${slept}" -lt "${INTERVAL}" ]; do
         sleep "${TRIGGER_POLL}"
         slept=$((slept + TRIGGER_POLL))
+        sicherung_runde
         # Auch auf eine Regionsanforderung frueh aufwachen, nicht nur auf den
         # Update-Trigger: Sonst schlaefe der Updater nach einem Ziel-Check bis
         # zu INTERVAL (Standard 300 s) weiter, waehrend im Panel ein gerade
