@@ -151,24 +151,24 @@ $Domain = Get-EnvWert $EnvDatei 'DOMAIN'
 function Get-Container {
     $ids = @()
     if ($DockerDa) {
-        $ids += Invoke-DockerZeilen @('ps', '-aq', '--filter', "label=com.docker.compose.project=$Projekt")
-        $ids += Invoke-DockerZeilen @('ps', '-aq', '--filter', 'name=^convoyplan-region-import-')
-        $ids += Invoke-DockerZeilen @('ps', '-aq', '--filter', "name=^$Projekt-updater-restart-")
-        $ids += Invoke-DockerZeilen @('ps', '-aq', '--filter', "name=^[0-9a-f]{12}_$Projekt-updater-1$")
+        $ids += @(Invoke-DockerZeilen @('ps', '-aq', '--filter', "label=com.docker.compose.project=$Projekt"))
+        $ids += @(Invoke-DockerZeilen @('ps', '-aq', '--filter', 'name=^convoyplan-region-import-'))
+        $ids += @(Invoke-DockerZeilen @('ps', '-aq', '--filter', "name=^$Projekt-updater-restart-"))
+        $ids += @(Invoke-DockerZeilen @('ps', '-aq', '--filter', "name=^[0-9a-f]{12}_$Projekt-updater-1$"))
     }
     return @($ids | Sort-Object -Unique)
 }
 function Get-Volumes {
     $v = @()
     if ($DockerDa) {
-        $v += Invoke-DockerZeilen @('volume', 'ls', '-q', '--filter', "label=com.docker.compose.project=$Projekt")
-        $v += Invoke-DockerZeilen @('volume', 'ls', '-q', '--filter', "name=^${Projekt}_")
+        $v += @(Invoke-DockerZeilen @('volume', 'ls', '-q', '--filter', "label=com.docker.compose.project=$Projekt"))
+        $v += @(Invoke-DockerZeilen @('volume', 'ls', '-q', '--filter', "name=^${Projekt}_"))
     }
     return @($v | Where-Object { $_ -like "${Projekt}_*" } | Sort-Object -Unique)
 }
 
-$Container = Get-Container
-$Volumes = Get-Volumes
+$Container = @(Get-Container)
+$Volumes = @(Get-Volumes)
 if (-not $Installiert -and $Container.Count -eq 0 -and $Volumes.Count -eq 0) {
     Stop-Deinstallation "In '$Dir' liegt keine ConvoyPlan-Installation, und Docker kennt kein Projekt '$Projekt'."
 }
@@ -239,13 +239,13 @@ if ($DockerDa) {
         if ($DatenLoeschen -eq 1) { $down += '--volumes' }
         try { & docker @down | Out-Host } catch { }
     }
-    $ids = Get-Container
+    $ids = @(Get-Container)
     if ($ids.Count -gt 0) { try { & docker rm -f @ids 2>&1 | Out-Null } catch { } }
-    $netze = Invoke-DockerZeilen @('network', 'ls', '-q', '--filter', "label=com.docker.compose.project=$Projekt")
+    $netze = @(Invoke-DockerZeilen @('network', 'ls', '-q', '--filter', "label=com.docker.compose.project=$Projekt"))
     if ($netze.Count -gt 0) { try { & docker network rm @netze 2>&1 | Out-Null } catch { } }
     Write-Host '✓ Container und Netz entfernt' -ForegroundColor Green
     if ($DatenLoeschen -eq 1) {
-        $vols = Get-Volumes
+        $vols = @(Get-Volumes)
         if ($vols.Count -gt 0) { try { & docker volume rm @vols 2>&1 | Out-Null } catch { } }
         Write-Host '✓ Volumes geloescht' -ForegroundColor Green
     }
