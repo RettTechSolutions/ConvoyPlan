@@ -199,6 +199,21 @@ echo 999999 > "$B/.lock.d/pid"                          # toter Halter
 RC="$(env PATH="$BIN:$OHNE" BACKUP_DIR="$B" bash "$INST/scripts/backup.sh" >"$TMP/out.log" 2>&1; echo $?)"
 check "Fall 5: verwaiste Sperre uebernommen" "$RC" 0
 
+# ── Fall 6: Aufbewahrung — Umgebung, sonst .env, sonst 30 ──────────────────
+# Ein Lauf aus dem Portal (Updater) kennt die Umgebung der systemd-Unit nicht;
+# der Installer schreibt BACKUP_RETENTION_DAYS deshalb auch in die .env.
+ohne_ret() { env -u BACKUP_RETENTION_DAYS PATH="$BIN:$PATH" BACKUP_DIR="$1" "${@:2}" \
+    bash "$INST/scripts/backup.sh" >"$TMP/out.log" 2>&1; echo $?; }
+printf 'COMPOSE_PROJECT_NAME=convoyplan\nBACKUP_RETENTION_DAYS=14\n' > "$INST/.env"
+B="$TMP/b6"
+check "Fall 6: Exit 0" "$(ohne_ret "$B")" 0
+check "Fall 6: Aufbewahrung aus der .env" "$(feld "$B/sicherungen.json" 'd["aufbewahrung_tage"]')" 14
+check "Fall 6: Umgebung vor .env" "$(ohne_ret "$B" BACKUP_RETENTION_DAYS=7; feld "$B/sicherungen.json" 'd["aufbewahrung_tage"]')" "0
+7"
+rm -f "$INST/.env"
+check "Fall 6: ohne beides 30" "$(ohne_ret "$B"; feld "$B/sicherungen.json" 'd["aufbewahrung_tage"]')" "0
+30"
+
 if [ "$FAILED" -ne 0 ]; then
     echo "test_backup_status: FEHLGESCHLAGEN"
     exit 1
