@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ConvoyPlan-Deinstallation für Linux und macOS — Gegenstück zu install.sh.
 #
-#   curl -fsSL https://raw.githubusercontent.com/RettTechSolutions/ConvoyPlan/main/scripts/uninstall.sh | bash
+#   curl -fsSL https://convoyplan.de/uninstall.sh | bash
 #
 # Ohne Rückfragen:
 #

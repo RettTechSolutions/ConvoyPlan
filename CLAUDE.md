@@ -47,7 +47,8 @@ Installer muss bis dahin mit der alten Fassung zurechtkommen. Fünf Regeln:
   `GET /api/setup/status` → `vorgabe`). Tests: `scripts/tests/test_caddy_tls_modus.sh`,
   `backend/tests/test_setup_vorgabe_aus_installer.py`, `frontend/e2e/setup-vorgabe-aus-installer.spec.ts`.
 
-**Deinstallation** (`scripts/uninstall.sh`, `uninstall.ps1`, Test `scripts/tests/test_uninstall.sh`)
+**Deinstallation** (`scripts/uninstall.sh`, `uninstall.ps1`, Test `scripts/tests/test_uninstall.sh`;
+`convoyplan.de/uninstall.sh` bzw. `.ps1` leiten wie beim Installer auf die Raw-Dateien von `main`)
 räumt ab, was der Installer anlegt — wer dort etwas Neues auf den Host legt (Unit, Datei, Eintrag,
 Container per `docker run`), zieht den Abbau mit. Standard ist zurückhaltend: Daten und `.env` bleiben,
 gelöscht wird nur mit `--delete-data`, Backups nur zusätzlich mit `--delete-backups`. Welche Installation

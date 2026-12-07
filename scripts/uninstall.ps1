@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 # ConvoyPlan-Deinstallation fuer Windows (Docker Desktop) - Gegenstueck zu install.ps1.
 #
-#   irm https://raw.githubusercontent.com/RettTechSolutions/ConvoyPlan/main/scripts/uninstall.ps1 | iex
+#   irm https://convoyplan.de/uninstall.ps1 | iex
 #
 # Dieselben Regeln wie scripts/uninstall.sh - wer eine aendert, zieht die andere mit:
 # Standard ist die zurueckhaltende Seite. Container, Netz, hosts-Eintrag und die
