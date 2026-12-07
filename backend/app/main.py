@@ -19,6 +19,7 @@ from app.api.routes import leitstellen_zentrale as leitstellen_zentrale_router
 from app.api.routes import datenbezug as datenbezug_router
 from app.api.routes import datenstaende as datenstaende_router
 from app.api.routes import funktionen as funktionen_router
+from app.api.routes import proxy_tls as proxy_tls_router
 from app.api.routes import rastplaetze as rastplaetze_router
 from app.api.routes import admin as admin_router
 from app.api.routes import branding as branding_router
@@ -386,6 +387,7 @@ app.include_router(mcp_consent_router.router, prefix="/api")
 app.include_router(org_mcp_router.router, prefix="/api")
 app.include_router(funktionen_router.admin_router, prefix="/api")
 app.include_router(funktionen_router.org_router, prefix="/api")
+app.include_router(proxy_tls_router.router, prefix="/api")
 app.include_router(org_plans_router.admin_router, prefix="/api")
 app.include_router(org_plans_router.org_router, prefix="/api")
 app.include_router(org_module_router.admin_router, prefix="/api")

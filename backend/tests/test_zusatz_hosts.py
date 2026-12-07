@@ -232,6 +232,43 @@ async def test_gleiche_namen_lassen_die_datei_stehen(hinterlegt, monkeypatch):
     reload.assert_not_awaited()
 
 
+# ── TLS-Modus aus der Datei (Portal, System → HTTPS-Zertifikat) ──────────
+
+
+@pytest.mark.parametrize("modus,erwartet", [
+    ("letsencrypt", "letsencrypt"), ("internal", "internal"), ("custom", "custom"),
+])
+def test_der_modus_ist_der_der_domain_nicht_der_zusatznamen(modus, erwartet):
+    """Lokale Zusatznamen tragen immer `tls internal`. Las die Anzeige die
+    ganze Datei, stand bei Let's Encrypt „interne CA" als eingestellt da."""
+    from app.services import proxy_tls
+
+    text = generate_caddyfile("convoy.example.de", modus, "a@b.de", ["192.168.1.10", "alias.example.de"])
+    assert proxy_tls.modus_aus_caddyfile(text) == erwartet
+
+
+@pytest.mark.skipif(not ENTRYPOINT.is_file(), reason="caddy/entrypoint.sh nicht im Baum")
+def test_entrypoint_warnt_trotz_lokaler_zusatznamen(tmp_path):
+    """CADDY_TLS_MODE=internal, Domain mit Let's Encrypt: die Warnung des
+    Entrypoints darf nicht am `tls internal` eines Zusatzblocks hängen bleiben."""
+    hinterlegt = tmp_path / "Caddyfile"
+    hinterlegt.write_text(generate_caddyfile("convoy.example.de", "auto", "a@b.de", ["192.168.1.10"]))
+    attrappe = tmp_path / "bin" / "caddy"
+    attrappe.parent.mkdir()
+    attrappe.write_text("#!/bin/sh\nexit 0\n")
+    attrappe.chmod(0o755)
+    lauf = subprocess.run(
+        ["sh", str(ENTRYPOINT)],
+        env={
+            "PATH": f"{attrappe.parent}:/usr/bin:/bin",
+            "CADDY_PERSISTED_CADDYFILE": str(hinterlegt),
+            "CADDY_TLS_MODE": "internal",
+        },
+        capture_output=True, text=True, check=True,
+    )
+    assert "CADDY_TLS_MODE=internal" in lauf.stderr
+
+
 # ── CORS ─────────────────────────────────────────────────────────────────
 
 

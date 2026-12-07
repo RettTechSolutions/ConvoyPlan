@@ -386,6 +386,12 @@ Superadmins haben Zugriff auf alle Verwaltungsfunktionen.
 5. Der Updater prüft standardmäßig alle 5 Minuten (`UPDATE_INTERVAL`) auf neue Stände im gewählten Kanal.
 6. Optional: E-Mail-Benachrichtigung an alle aktiven Superadmins **nach** einem automatischen Update aktivieren.
 
+### HTTPS-Zertifikat (Admin)
+
+1. **Admin** → **System** → **HTTPS-Zertifikat** zeigt Domain, eingestellten TLS-Modus und das Zertifikat, das der Proxy gerade ausliefert (Aussteller, gültig bis).
+2. Modus wählen: **Let's Encrypt** (Domain aus dem Internet erreichbar), **Interne Zertifizierungsstelle** (nur internes Netz) oder **Eigenes Zertifikat** (Zertifikat und Schlüssel als PEM hochladen). **Übernehmen** lädt den Proxy sofort neu; übernimmt er nicht, bleibt alles beim Alten.
+3. Passt das ausgelieferte Zertifikat nicht zum Modus, steht ein Hinweis in der Karte und ein **!** am Reiter „System". Hintergrund und Weg ohne Portal: [HTTPS im internen Netz](Installation-und-Setup#https-im-internen-netz).
+
 ### Live-Verkehrslage-Keys (Admin)
 
 1. **Admin** → **Live-Verkehrslage (Stau)**.
@@ -421,6 +427,7 @@ Zu bestimmten Anlässen färbt die Oberfläche auf Wunsch ihre Flächen ein: Hal
 |---|---|
 | Route wird nicht berechnet | GraphHopper-Logs prüfen: `docker compose logs -f graphhopper`. Erster Start dauert mehrere Minuten. |
 | Login schlägt fehl | JWT_SECRET in `.env` prüfen. Nach Änderung alle Container neu starten. |
+| Portal nach einem Update per HTTPS nicht erreichbar, Caddy-Log zeigt `NXDOMAIN` bei Let's Encrypt | Die Domain ist nur intern erreichbar, eingestellt ist aber Let's Encrypt. Siehe [HTTPS im internen Netz](Installation-und-Setup#https-im-internen-netz). |
 | Karte lädt nicht | Internetverbindung der Instanz prüfen — die Kacheln kommen über deren Kachel-Proxy (`/api/tiles/…`) von OpenStreetMap. |
 | PDF ist leer | Route muss vor dem PDF-Export berechnet worden sein. |
 | Tracking-Position wird nicht übertragen | Standortfreigabe im Browser erlauben. Verbindung zum WebSocket prüfen. |

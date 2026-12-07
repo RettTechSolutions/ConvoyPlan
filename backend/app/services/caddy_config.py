@@ -139,6 +139,26 @@ def default_sni(zusatz: list[str]) -> str:
     return next((h for h in zusatz if ist_ip(h)), "")
 
 
+_SITE_KOPF = re.compile(r"^[^\s#{}][^{]* \{$")
+
+
+def domain_block(caddyfile: str) -> str:
+    """Der erste Site-Block — der der Domain. Wer aus einer Caddyfile den
+    TLS-Modus liest, liest ihn hier: die Blöcke der weiteren Namen tragen für
+    lokale Namen immer ``tls internal``, auch wenn die Domain Let's Encrypt
+    nutzt. Ohne erkennbaren Block der ganze Text."""
+    zeilen = caddyfile.splitlines()
+    for i, zeile in enumerate(zeilen):
+        if _SITE_KOPF.match(zeile):
+            block = [zeile]
+            for weitere in zeilen[i + 1:]:
+                block.append(weitere)
+                if weitere == "}":
+                    break
+            return "\n".join(block) + "\n"
+    return caddyfile
+
+
 def zusatz_aus_caddyfile(caddyfile: str) -> list[str]:
     """Für welche weiteren Namen eine hinterlegte Caddyfile gebaut wurde."""
     for zeile in caddyfile.splitlines():

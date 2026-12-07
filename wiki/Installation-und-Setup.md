@@ -200,6 +200,35 @@ hosts-Eintrag mit der **LAN-IP** des Servers, nicht `127.0.0.1`).
 Der Setup-Wizard übernimmt Domain, E-Mail und TLS-Modus aus dem Installer als
 Vorschlag. Wer dort etwas anderes wählt, überschreibt die Wahl des Installers.
 
+**Nachträglich ändern:** Admin-Bereich → **System → HTTPS-Zertifikat**. Dort
+stehen der eingestellte Modus und das Zertifikat, das Caddy gerade ausliefert.
+Ein Wechsel wird sofort geladen; übernimmt Caddy die neue Konfiguration nicht,
+bleibt alles beim Alten. Eine Änderung von Hand an `/certs/Caddyfile` hält
+dagegen nicht: Die Proxy-Reparatur und die Nachrüstung beim Start erzeugen die
+Datei aus dem eingestellten Modus neu.
+
+Steht dort „Eingestellt: Let's Encrypt“, ausgeliefert wird aber ein Zertifikat
+der *Caddy Local Authority*, dann bekommt Caddy keins von Let's Encrypt und lebt
+von einem alten Zertifikat im Speicher. Nach dem nächsten Neustart des Proxy
+(etwa bei einem Update) gäbe es keins mehr, und das Portal wäre nicht
+erreichbar. Der Reiter „System“ trägt dann ein **!**. Ist die Domain nur intern
+erreichbar: auf **Interne Zertifizierungsstelle** umstellen.
+
+Ist das Portal schon nicht mehr erreichbar (kein Zertifikat), geht es ohne
+Portal. Voraussetzung: In der `.env` steht `CADDY_TLS_MODE=internal`.
+
+```bash
+cd ~/convoyplan
+docker compose exec db psql -U convoyplan -d convoyplan \
+  -c "UPDATE system_settings SET value='internal' WHERE key='tls_mode';"
+docker compose exec caddy rm /certs/Caddyfile
+docker compose restart caddy
+```
+
+Ohne die hinterlegte Datei erzeugt Caddy seine Konfiguration beim Start aus der
+`.env`, mit `tls internal`. Durch die geänderte Einstellung erzeugt auch das
+Backend bei jedem späteren Neuschreiben wieder `tls internal`.
+
 ### Unter weiteren Namen erreichbar
 
 Caddy antwortet nur auf die Namen, die er kennt. Ohne weitere Angabe ist das allein
@@ -287,11 +316,11 @@ sudo systemctl start convoyplan-backup.service    # jetzt eins anlegen
 das Gegenstück zum Installer. Ohne Optionen fragen sie nach:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/RettTechSolutions/ConvoyPlan/main/scripts/uninstall.sh | bash
+curl -fsSL https://convoyplan.de/uninstall.sh | bash
 ```
 
 ```powershell
-irm https://raw.githubusercontent.com/RettTechSolutions/ConvoyPlan/main/scripts/uninstall.ps1 | iex
+irm https://convoyplan.de/uninstall.ps1 | iex
 ```
 
 Standard ist die zurückhaltende Seite:
@@ -310,7 +339,7 @@ Verzeichnis sie wieder auf. Wer im Dialog die Daten löschen will, tippt zur
 Bestätigung die Domain der Instanz ein. Ohne Rückfragen:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/RettTechSolutions/ConvoyPlan/main/scripts/uninstall.sh \
+curl -fsSL https://convoyplan.de/uninstall.sh \
   | bash -s -- --yes --dir /opt/convoyplan --delete-data
 ```
 

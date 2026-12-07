@@ -46,6 +46,15 @@ Installer muss bis dahin mit der alten Fassung zurechtkommen. Fünf Regeln:
   der Setup-Assistent bekommt ihn als Vorschlag (`SETUP_*` im Backend,
   `GET /api/setup/status` → `vorgabe`). Tests: `scripts/tests/test_caddy_tls_modus.sh`,
   `backend/tests/test_setup_vorgabe_aus_installer.py`, `frontend/e2e/setup-vorgabe-aus-installer.spec.ts`.
+  Danach gilt `system_settings.tls_mode`, änderbar im Portal (System → HTTPS-Zertifikat,
+  `services/proxy_tls.py`, `PUT /api/admin/proxy/tls`): erst übernimmt Caddy, dann wird
+  gespeichert — lehnt er ab, bleibt alles, auch `cert.pem`/`key.pem`. Die Karte zeigt, was
+  Caddy **ausliefert** (TLS-Handschlag mit SNI); eingestellt Let's Encrypt, ausgeliefert die
+  interne CA ist der Fall vom 2026-12-07: Caddy lebte vom Zertifikat im Speicher, der neu
+  erstellte Container beim Update hatte keins mehr (`NXDOMAIN`). Eine Handänderung an
+  `/certs/Caddyfile` überschreibt jedes Neuschreiben; widerspricht sie `CADDY_TLS_MODE=internal`,
+  warnt der Entrypoint nur — die Wahl im Portal gilt. Tests: `backend/tests/test_proxy_tls_modus.py`,
+  `frontend/e2e/proxy-tls-im-admin.spec.ts`, `scripts/tests/test_caddy_tls_modus.sh`.
 
 **Weitere Namen** (`ADDITIONAL_HOSTS`, `--additional-hosts`, `CONVOYPLAN_ADDITIONAL_HOSTS`): Caddy kannte nur
 `DOMAIN`, jeder andere Name (IP, `.local`, zweiter DNS-Eintrag) scheiterte im TLS-Handshake. Jetzt je Name ein
@@ -56,11 +65,14 @@ Browser kein SNI, und hinter Dockers Port-Mapping sucht Caddy dann über die Con
 `caddy_config.py` (`zusatz_hosts`, `zusatz_bloecke`), `caddy/entrypoint.sh`, `install.sh`
 (`_zusatz_hosts_normalisieren`) und `install.ps1` (`Get-ZusatzHosts`); wer eine ändert, zieht die anderen mit —
 `tests/test_zusatz_hosts.py` vergleicht Backend und Entrypoint. Die hinterlegte `/certs/Caddyfile` trägt die Liste als
-Marke (`# ADDITIONAL_HOSTS:`), `ensure_caddyfile_current` baut bei Abweichung neu. CORS nimmt die Namen auf; Passkeys
+Marke (`# ADDITIONAL_HOSTS:`), `ensure_caddyfile_current` baut bei Abweichung neu. Wer aus der Datei den TLS-Modus liest
+(`proxy_tls.modus_aus_caddyfile`, Warnung im Entrypoint), liest nur den Block der Domain (`caddy_config.domain_block`) —
+lokale Zusatznamen tragen immer `tls internal`. CORS nimmt die Namen auf; Passkeys
 und Links bleiben bei `APP_BASE_URL`. Caddy und Backend lassen ungültige Einträge mit Warnung aus, die Installer lehnen
 sie ab. Tests: `scripts/tests/test_caddy_zusatz_hosts.sh` (mit `CADDY_ECHT=<caddy>` zusätzlich `caddy validate`).
 
-**Deinstallation** (`scripts/uninstall.sh`, `uninstall.ps1`, Test `scripts/tests/test_uninstall.sh`)
+**Deinstallation** (`scripts/uninstall.sh`, `uninstall.ps1`, Test `scripts/tests/test_uninstall.sh`;
+`convoyplan.de/uninstall.sh` bzw. `.ps1` leiten wie beim Installer auf die Raw-Dateien von `main`)
 räumt ab, was der Installer anlegt — wer dort etwas Neues auf den Host legt (Unit, Datei, Eintrag,
 Container per `docker run`), zieht den Abbau mit. Standard ist zurückhaltend: Daten und `.env` bleiben,
 gelöscht wird nur mit `--delete-data`, Backups nur zusätzlich mit `--delete-backups`. Welche Installation

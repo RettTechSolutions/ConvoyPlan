@@ -20,19 +20,32 @@ if [ -d /certs ]; then
 fi
 
 # If setup wizard wrote a Caddyfile to the shared volume, use it directly.
-if [ -f "/certs/Caddyfile" ]; then
-    echo "[caddy] Using persisted Caddyfile from /certs/Caddyfile"
+# CADDY_PERSISTED_CADDYFILE gibt es nur für scripts/tests/test_caddy_tls_modus.sh.
+PERSISTED="${CADDY_PERSISTED_CADDYFILE:-/certs/Caddyfile}"
+if [ -f "$PERSISTED" ]; then
+    echo "[caddy] Using persisted Caddyfile from $PERSISTED"
     # That file is written once, at setup time, so an install predating the
     # hardening headers keeps serving without them. The backend repairs it on
     # boot (app/services/caddy_config.py); flag it here too, because Caddy may
     # well start first and this is the only place the stale config is visible.
-    if ! grep -q "X-Content-Type-Options" /certs/Caddyfile; then
+    # Nach der Ersteinrichtung gilt der TLS-Modus aus dem Portal, nicht
+    # CADDY_TLS_MODE. Widersprechen sich beide, steht hier der Hinweis: Eine
+    # Domain, die nur intern auflöst, bekommt ohne `tls internal` kein
+    # Zertifikat — gemeldet 2026-12-07, sichtbar erst nach einem Neustart.
+    # Nur der erste Site-Block (die Domain): die Blöcke aus ADDITIONAL_HOSTS
+    # tragen für lokale Namen immer `tls internal` und verschwiegen sonst die Warnung.
+    if [ "${CADDY_TLS_MODE:-}" = "internal" ] \
+        && ! awk '/^[^[:space:]#{}][^{]* \{$/ {f=1} f {print} f && /^}$/ {exit}' "$PERSISTED" \
+            | grep -Eq '^[[:space:]]+tls[[:space:]]+[^[:space:]]'; then
+        echo "[caddy] WARNING: CADDY_TLS_MODE=internal, but the persisted Caddyfile uses Let's Encrypt — if the domain is not reachable from the internet there will be no certificate. Change it in the admin portal: System → HTTPS-Zertifikat" >&2
+    fi
+    if ! grep -q "X-Content-Type-Options" "$PERSISTED"; then
         echo "[caddy] WARNING: persisted Caddyfile has no security headers — the backend will regenerate it on start; re-run the setup wizard if this persists" >&2
     fi
-    if ! grep -q "handle /.well-known/oauth-\*" /certs/Caddyfile; then
+    if ! grep -q "handle /.well-known/oauth-\*" "$PERSISTED"; then
         echo "[caddy] WARNING: persisted Caddyfile has no MCP/OAuth routes — /mcp would be served by the frontend; the backend regenerates it on start" >&2
     fi
-    exec caddy run --config /certs/Caddyfile --adapter caddyfile
+    exec caddy run --config "$PERSISTED" --adapter caddyfile
 fi
 
 # Otherwise fall back to env-var-based generation (initial start before setup).
