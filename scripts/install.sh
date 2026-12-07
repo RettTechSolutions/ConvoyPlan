@@ -927,6 +927,26 @@ _backup_pfade_bei_update() {
   _backup_pfade_in_env "$dir" "${ziel:-$dir/backups}"
 }
 
+# _backup_unit DIR BACKUP_DIR — Inhalt von convoyplan-backup.service (rein).
+# Exit 75 heißt bei backup.sh „läuft schon" (etwa aus dem Portal gestartet): keine
+# Sicherung verloren, nur keine zweite. Ohne SuccessExitStatus stünde die Unit
+# danach als „failed" in systemctl --failed und im Monitoring.
+_backup_unit() {
+  cat <<UNIT
+[Unit]
+Description=ConvoyPlan backup (database, uploads, certificates)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+SuccessExitStatus=75
+Environment="BACKUP_DIR=${2}"
+Environment="BACKUP_RETENTION_DAYS=${BACKUP_AUFBEWAHRUNG_TAGE}"
+ExecStart="${1}/scripts/backup.sh"
+UNIT
+}
+
 # _backup_einrichten DIR BACKUP_DIR
 _backup_einrichten() {
   local dir="$1" ziel
@@ -941,18 +961,7 @@ _backup_einrichten() {
     return 0
   fi
   echo "→ Tägliches Backup (systemd-Timer) einrichten..."
-  _sudo tee /etc/systemd/system/convoyplan-backup.service >/dev/null <<UNIT
-[Unit]
-Description=ConvoyPlan backup (database, uploads, certificates)
-After=docker.service
-Requires=docker.service
-
-[Service]
-Type=oneshot
-Environment="BACKUP_DIR=${ziel}"
-Environment="BACKUP_RETENTION_DAYS=${BACKUP_AUFBEWAHRUNG_TAGE}"
-ExecStart="${dir}/scripts/backup.sh"
-UNIT
+  _backup_unit "$dir" "$ziel" | _sudo tee /etc/systemd/system/convoyplan-backup.service >/dev/null
   _sudo tee /etc/systemd/system/convoyplan-backup.timer >/dev/null <<UNIT
 [Unit]
 Description=Daily ConvoyPlan backup

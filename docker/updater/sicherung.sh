@@ -13,7 +13,8 @@
 #   sicherung_spiegeln          schreibt sicherung.json (atomar)
 #   sicherung_trigger_pruefen   backup-trigger -> backup.sh im Hintergrund
 #   sicherung_runde             beides, in jeder Trigger-Runde
-#   sicherung_haelt_deploy      0 = Deploy zurueckstellen (.laeuft ist frisch)
+#   sicherung_haelt_deploy      0 = Deploy zurueckstellen (.laeuft ist frisch) — auch
+#                               ein manueller Trigger wartet, statt pg_dump abzuschiessen
 
 SICHERUNG_STATUS_DIR="${SICHERUNG_STATUS_DIR:-/update_status}"
 SICHERUNG_HOLD_MAX="${BACKUP_HOLD_MAX:-7200}"
@@ -99,6 +100,9 @@ sicherung_runde() {
 
 # Alter der Datei ueber die Aenderungszeit (backup.sh schreibt .laeuft einmal
 # beim Start; ein verwaistes nach Absturz wird so nach BACKUP_HOLD_MAX ignoriert).
+# Gemeldet wird einmal je Lauf (Aenderungszeit von .laeuft): ein wartender Trigger
+# fragt alle TRIGGER_POLL Sekunden und schriebe sonst stundenlang dieselbe Zeile.
+_SICHERUNG_GEMELDET=""
 sicherung_haelt_deploy() {
     local f mtime jetzt
     [ -n "${BACKUP_DIR:-}" ] || return 1
@@ -107,6 +111,9 @@ sicherung_haelt_deploy() {
     mtime="$(stat -c %Y "${f}" 2>/dev/null || echo 0)"
     jetzt="$(date +%s)"
     [ $((jetzt - mtime)) -lt "${SICHERUNG_HOLD_MAX}" ] || return 1
-    log "Backup läuft — Update zurückgestellt"
+    if [ "${_SICHERUNG_GEMELDET}" != "${mtime}" ]; then
+        log "Backup läuft — Update zurückgestellt bis zu seinem Ende"
+        _SICHERUNG_GEMELDET="${mtime}"
+    fi
     return 0
 }
