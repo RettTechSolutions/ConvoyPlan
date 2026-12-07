@@ -2484,6 +2484,33 @@ export interface McpOrgPolicy {
     updated_at: string | null;
 }
 
+export type TlsModus = 'letsencrypt' | 'internal' | 'custom';
+
+/** TLS-Modus des Reverse Proxy (backend/app/services/proxy_tls.py). */
+export interface ProxyTlsStand {
+    domain: string | null;
+    /** Eingestellt (Datenbank); null ohne Ersteinrichtung. */
+    modus: TlsModus | null;
+    /** Was /certs/Caddyfile trägt; null ohne Datei. Weicht es ab, wurde sie von Hand geändert. */
+    datei_modus: TlsModus | null;
+    /** `internal`, wenn der Installer die interne CA gewählt hat (CADDY_TLS_MODE). */
+    installer_modus: 'internal' | '';
+    eigenes_zertifikat: boolean;
+    /** Was Caddy gerade ausliefert; null, wenn nicht feststellbar. */
+    ausgeliefert: { aussteller: string; gueltig_bis: string; intern: boolean } | null;
+    hinweise: string[];
+    /** Nur in der Antwort auf das Setzen. */
+    meldung?: string | null;
+    dauerhaft?: boolean | null;
+}
+
+export const proxyTlsApi = {
+    stand: () => api.get<ProxyTlsStand>('/api/admin/proxy/tls'),
+    /** Wirft mit der Begründung im `detail`; dann wurde nichts geändert. */
+    setzen: (modus: TlsModus, cert_pem = '', key_pem = '') =>
+        api.put<ProxyTlsStand>('/api/admin/proxy/tls', { modus, cert_pem, key_pem }),
+};
+
 export const mcpAdminApi = {
     status: () => api.get<McpStatus>('/api/admin/mcp/status'),
     /**
