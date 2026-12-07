@@ -49,6 +49,12 @@
             </li>
         {/each}
     </ul>
+    {#if plaetze.some((p) => p.quelle_sid)}
+        <!-- Pflicht nach den Nutzungsbedingungen von Toll Collect (Ziffer 4.2, 4.3, 8.7). -->
+        <p class="quelle" data-testid="rastplaetze-quelle-sid">
+            Teilweise: Toll Collect GmbH, Stellplatz-Informationsdienst — kann ungenau, unvollständig oder veraltet sein.
+        </p>
+    {/if}
     {#if plaetze.some((p) => p.quelle === 'osm')}
         <p class="quelle" data-testid="rastplaetze-quelle">
             Teilweise © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap-Mitwirkende</a>, ODbL

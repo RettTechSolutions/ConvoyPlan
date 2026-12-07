@@ -10,6 +10,7 @@
     } from '$lib/api';
     import { klappbar } from '$lib/klappbar/klappbar';
     import RastplaetzeOsmImport from './RastplaetzeOsmImport.svelte';
+    import RastplaetzeSidImport from './RastplaetzeSidImport.svelte';
 
     /**
      * Rastplätze für Großfahrzeuge (Superadmin). Gepflegt wird nur auf dem
@@ -244,7 +245,7 @@
                 <tbody>
                     {#each gefiltert as r (r.id)}
                         <tr data-rastplatz={r.id}>
-                            <td>{r.name}{#if r.quelle === 'osm'} <span class="osm" title={r.osm_ref ? `OpenStreetMap ${r.osm_ref}` : 'OpenStreetMap'}>OSM</span>{/if}</td>
+                            <td>{r.name}{#if r.quelle === 'osm'} <span class="osm" title={r.osm_ref ? `OpenStreetMap ${r.osm_ref}` : 'OpenStreetMap'}>OSM</span>{/if}{#if r.sid_ref} <span class="sid" title={`Stellplatz-Informationsdienst ${r.sid_ref}` + (r.sid_eigen ? '' : ' — ergänzt den Eintrag, wo etwas fehlt')}>{r.sid_eigen ? 'SID' : '+SID'}</span>{/if}</td>
                             <td>{artText(r.art)}</td>
                             <td>{r.stellplaetze_lkw ?? '–'}</td>
                             <td class="mono">{r.lat.toFixed(4)}, {r.lon.toFixed(4)}</td>
@@ -268,9 +269,11 @@
 
 {#if daten?.pflege}
     <RastplaetzeOsmImport onuebernommen={() => { void laden(); ongeaendert?.(); }} />
+    <RastplaetzeSidImport onuebernommen={() => { void laden(); ongeaendert?.(); }} />
 {/if}
 
 <style>
+    .sid { font-size: .68rem; padding: 0 .3rem; border-radius: 3px; background: rgba(59, 130, 246, .2); color: var(--text-2); }
     .osm { font-size: .68rem; padding: 0 .3rem; border-radius: 3px; background: rgba(126, 188, 89, .2); color: var(--text-2); }
     .section { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; margin-bottom: 1rem; }
     .section-header { display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap; margin-bottom: .5rem; }

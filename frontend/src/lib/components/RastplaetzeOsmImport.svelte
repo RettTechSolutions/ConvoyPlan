@@ -32,7 +32,8 @@
         try { laender = await rastplaetzeApi.osmLaender(); } catch { laender = [{ code: 'DE', name: 'Deutschland' }]; }
         try {
             const a = await rastplaetzeApi.osmAuftrag();
-            if (a?.zustand === 'laeuft') { land = a.land; verfolgen(a); }
+            // Ein laufender SID-Import gehört der SID-Karte (RastplaetzeSidImport.svelte).
+            if (a?.zustand === 'laeuft' && (a.quelle ?? 'osm') === 'osm') { land = a.land; verfolgen(a); }
         } catch { /* ohne Stand bleibt die Karte leer */ }
     });
     onDestroy(() => { aus = true; if (zeitgeber) clearTimeout(zeitgeber); });

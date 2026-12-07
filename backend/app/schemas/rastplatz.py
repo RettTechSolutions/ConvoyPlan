@@ -53,6 +53,10 @@ class RastplatzEintrag(RastplatzDaten):
     id: uuid.UUID
     # 'osm': aus OpenStreetMap übernommen — die Instanz nennt die Quelle (ODbL).
     quelle: Literal["redaktion", "osm"] = "redaktion"
+    # Enthält Daten aus dem Stellplatz-Informationsdienst von Toll Collect: die Instanz nennt
+    # die Quelle (Nutzungsbedingungen, Ziffer 4.2). Ein eigener Schalter statt eines dritten
+    # Werts für `quelle` — den verwürfen ältere Instanzen samt dem ganzen Stand.
+    quelle_sid: bool = False
 
 
 class RastplatzResponse(RastplatzEintrag):
@@ -60,3 +64,5 @@ class RastplatzResponse(RastplatzEintrag):
 
     aktualisiert_at: datetime | None = None
     osm_ref: str | None = None
+    sid_ref: str | None = None
+    sid_eigen: bool = False

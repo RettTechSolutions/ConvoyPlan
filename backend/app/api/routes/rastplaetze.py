@@ -24,6 +24,8 @@ from app.services import audit, betriebsart
 from app.services import rastplatz_abgleich as abgleich
 from app.services import rastplatz_osm as osm
 from app.services import rastplatz_osm_auftrag as osm_auftrag
+from app.services import rastplatz_sid as sid
+from app.services import rastplatz_sid_lauf as sid_lauf
 from app.services.fuel import haversine_m
 
 router = APIRouter(prefix="/admin/rastplaetze", tags=["admin"])
@@ -42,6 +44,8 @@ class Uebersicht(BaseModel):
 
 async def _uebersicht(db: AsyncSession) -> Uebersicht:
     zeilen = (await db.execute(select(Rastplatz).order_by(Rastplatz.name))).scalars().all()
+    if any(r.quelle_sid for r in zeilen) and not await abgleich.sid_erlaubt(db):
+        zeilen = [r for r in zeilen if not r.quelle_sid]
     hosting = betriebsart.ist_hosting()
     return Uebersicht(
         pflege=hosting,
@@ -240,14 +244,20 @@ def _land(data: OsmAnfrage) -> str:
 
 def _besetzt(exc: osm_auftrag.AuftragBesetzt) -> HTTPException:
     a = exc.auftrag
-    name = osm.LAENDER.get(a.get("land"), a.get("land"))
     was = "die Vorschau" if a.get("art") == "vorschau" else "die Übernahme"
-    return HTTPException(status_code=409, detail=f"Es läuft schon {was} für {name}. Bitte warten, bis sie fertig ist.")
+    if a.get("quelle") == "sid":
+        wofuer = "aus dem Stellplatz-Informationsdienst"
+    else:
+        wofuer = f"für {osm.LAENDER.get(a.get('land'), a.get('land'))}"
+    return HTTPException(status_code=409, detail=f"Es läuft schon {was} {wofuer}. Bitte warten, bis sie fertig ist.")
 
 
 @router.get("/osm/auftrag")
 async def osm_auftrag_stand(db: AsyncSession = Depends(get_db), _: User = Depends(require_superadmin)) -> dict | None:
-    """Der letzte Import-Auftrag (läuft, fertig oder Fehler) — das Portal fragt ihn ab."""
+    """Der letzte Import-Auftrag (läuft, fertig oder Fehler) — das Portal fragt ihn ab.
+
+    Gilt für OSM und SID (`quelle`; fehlt bei Aufträgen von vorher = OSM): es läuft
+    höchstens einer, beide schreiben in dieselbe Tabelle."""
     return await osm_auftrag.aktuell(db)
 
 
@@ -288,3 +298,98 @@ async def osm_uebernehmen(data: OsmAnfrage, request: Request,
         return await osm_auftrag.starten(db, "uebernehmen", land, protokollieren)
     except osm_auftrag.AuftragBesetzt as exc:
         raise _besetzt(exc) from exc
+
+
+# ── Import aus dem Stellplatz-Informationsdienst (Hosting-Server) ────────
+
+
+class SidStand(BaseModel):
+    eingerichtet: bool  # SID_STATISCH_URL gesetzt
+    freigegeben: bool
+    eigene: int  # Einträge, die ganz aus dem SID stammen
+    angehaengt: int  # Einträge mit angehängtem SID-Teil
+    quelle: str = sid.QUELLE_TEXT
+    hinweis: str = sid.HINWEIS_QUALITAET
+
+
+class SidFreigabe(BaseModel):
+    freigegeben: bool
+
+
+async def _sid_stand(db: AsyncSession) -> SidStand:
+    zeilen = (await db.execute(select(Rastplatz.sid_hash).where(Rastplatz.sid_ref.is_not(None)))).scalars().all()
+    eigene = sum(1 for h in zeilen if h is not None)
+    return SidStand(eingerichtet=sid_lauf.eingerichtet(), freigegeben=await sid_lauf.freigegeben(db),
+                    eigene=eigene, angehaengt=len(zeilen) - eigene)
+
+
+@router.get("/sid", response_model=SidStand)
+async def sid_stand(db: AsyncSession = Depends(get_db), _: User = Depends(require_superadmin)):
+    _nur_pflege()
+    return await _sid_stand(db)
+
+
+def _sid_eingerichtet() -> None:
+    _nur_pflege()
+    if not sid_lauf.eingerichtet():
+        raise HTTPException(status_code=409, detail="Kein SID-Abonnement eingetragen (SID_STATISCH_URL).")
+
+
+@router.post("/sid/vorschau", status_code=202)
+async def sid_vorschau(db: AsyncSession = Depends(get_db), _: User = Depends(require_superadmin)) -> dict:
+    """Vorschau starten; das Ergebnis steht danach unter `GET …/osm/auftrag` (`quelle: sid`)."""
+    _sid_eingerichtet()
+    try:
+        return await osm_auftrag.starten(db, "vorschau", "DE", quelle="sid")
+    except osm_auftrag.AuftragBesetzt as exc:
+        raise _besetzt(exc) from exc
+
+
+@router.post("/sid/uebernehmen", status_code=202)
+async def sid_uebernehmen(request: Request, db: AsyncSession = Depends(get_db),
+                          current: User = Depends(require_superadmin)) -> dict:
+    """Den Import starten. Der Server holt den Stand und rechnet den Plan selbst neu."""
+    _sid_eingerichtet()
+    await _protokoll(db, request, current, "sid_import_gestartet", None, {})
+    await db.commit()
+    actor_id, actor_email = current.id, current.email
+
+    async def protokollieren(adb: AsyncSession, ergebnis: dict) -> None:
+        await audit.record(adb, audit.RASTPLATZ_GEAENDERT, actor_id=actor_id, actor_email=actor_email,
+                           target_type="rastplatz", detail={
+                               "aktion": "sid_import", "neu": ergebnis["neu"]["anzahl"],
+                               "angehaengt": ergebnis["angehaengt"]["anzahl"],
+                               "aktualisiert": ergebnis["aktualisiert"]["anzahl"],
+                               "entfernt": ergebnis["entfernt"]["anzahl"]})
+        await adb.commit()
+
+    try:
+        return await osm_auftrag.starten(db, "uebernehmen", "DE", protokollieren, quelle="sid")
+    except osm_auftrag.AuftragBesetzt as exc:
+        raise _besetzt(exc) from exc
+
+
+@router.put("/sid/freigabe", response_model=SidStand)
+async def sid_freigabe(data: SidFreigabe, request: Request, db: AsyncSession = Depends(get_db),
+                       current: User = Depends(require_superadmin)):
+    """SID-Daten in Datenstand und Empfehlung hinausgeben — oder zurückhalten."""
+    _nur_pflege()
+    await sid_lauf.freigeben(db, data.freigegeben)
+    await _protokoll(db, request, current, "sid_freigegeben" if data.freigegeben else "sid_zurueckgehalten", None, {})
+    await db.commit()
+    return await _sid_stand(db)
+
+
+@router.post("/sid/entfernen", response_model=SidStand)
+async def sid_entfernen(request: Request, db: AsyncSession = Depends(get_db),
+                        current: User = Depends(require_superadmin)):
+    """Alles aus dem SID zurücknehmen und die Freigabe ausschalten."""
+    _nur_pflege()
+    # Nicht mitten in einen laufenden Import hinein.
+    laufend = osm_auftrag.besetzt(await osm_auftrag.aktuell(db))
+    if laufend is not None:
+        raise _besetzt(osm_auftrag.AuftragBesetzt(laufend))
+    ergebnis = await sid_lauf.alles_entfernen(db)
+    await _protokoll(db, request, current, "sid_entfernt", None, ergebnis)
+    await db.commit()
+    return await _sid_stand(db)

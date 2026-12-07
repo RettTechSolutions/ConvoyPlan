@@ -21,6 +21,16 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Neu
+
+- **Rastplätze aus dem Stellplatz-Informationsdienst (SID) von Toll Collect** (Hosting-Server,
+  Admin → Rastplätze): offizielle Zahl der Lkw-Stellplätze und Straße mit Fernziel je Zufahrt für
+  Rastanlagen und Autohöfe an deutschen Autobahnen, über die Mobilithek. SID-Daten ergänzen
+  vorhandene Einträge nur, wo etwas fehlt, und gehen erst nach ausdrücklicher Freigabe hinaus —
+  die Nutzungsbedingungen verlangen, die Empfänger vertraglich zu binden. Neue Einstellung
+  `SID_STATISCH_URL`. Eine selbst gehostete Instanz ohne gültige Lizenz zeigt die SID-Anteile
+  nicht mehr und löscht sie aus ihrem Spiegel.
+
 ## [2026.12.6] – 2026-12-04
 
 ### Geändert

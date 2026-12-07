@@ -131,6 +131,12 @@ sudo chmod 600 secrets/*
 > nur auf dem Server, **niemals ins Git**. (Der Ordner `secrets/` ist per
 > `.gitignore` ausgeschlossen.)
 
+> 🅿 **Dasselbe Maschinenkonto für Rastplätze:** Auf dem Hosting-Server lässt sich mit diesem
+> Zertifikat auch der *Stellplatz-Informationsdienst – statische Daten* von Toll Collect
+> abonnieren (HTTP Client Pull). Die HTTPS-Abruf-URL gehört dann in `SID_STATISCH_URL`; der
+> Import läuft im Admin-Portal unter **Rastplätze** (siehe Benutzerhandbuch, „Rastplätze für
+> Großfahrzeuge").
+
 ### 3.4 `.env` konfigurieren
 
 In `~/convoyplan/.env` ergänzen — die Feeds kommasepariert, jeweils als

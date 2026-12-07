@@ -12,7 +12,9 @@ so lange still — Tracking, Healthcheck, jede andere Anfrage.
 from __future__ import annotations
 
 import asyncio
+import re
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,15 +30,38 @@ class ImportFehler(Exception):
     pass
 
 
+def fehlertext(exc: Exception) -> str:
+    """Was Overpass gesagt hat, so genau wie möglich — „HTTPStatusError" allein sagte
+    nicht, ob der Server besetzt war oder die Abfrage abgelehnt hat."""
+    if isinstance(exc, overpass.OverpassUnvollstaendig):
+        return "Overpass hat die Abfrage abgebrochen (Teilergebnis)"
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        if code in overpass._BESETZT:
+            return f"Overpass ist ausgelastet (HTTP {code}), auch nach mehreren Versuchen"
+        m = re.search(r"Error</strong>:\s*([^<]+)", exc.response.text or "")
+        grund = f": {' '.join(m.group(1).split())[:200]}" if m else ""
+        return f"Overpass hat die Abfrage abgelehnt (HTTP {code}{grund})"
+    if isinstance(exc, httpx.TimeoutException):
+        return "Overpass hat nicht rechtzeitig geantwortet"
+    return f"Overpass nicht erreichbar ({exc.__class__.__name__})"
+
+
 async def holen(land: str) -> list[osm.Kandidat]:
-    try:
-        antwort = await overpass._post_overpass(osm.abfrage(land), timeout=osm.QL_TIMEOUT_S + 30, cache_s=CACHE_S)
-    except overpass.OverpassUnvollstaendig as exc:
-        raise ImportFehler("Overpass hat die Abfrage abgebrochen (Teilergebnis) — nichts übernommen. "
-                           "Später erneut versuchen.") from exc
-    except Exception as exc:
-        raise ImportFehler(f"Overpass nicht erreichbar ({exc.__class__.__name__}) — nichts übernommen.") from exc
-    return await asyncio.to_thread(osm.aus_overpass, antwort)
+    """Alle Kacheln nacheinander (der zweite Slot bei Overpass bleibt frei), jede im
+    Zwischenspeicher. Scheitert eine, scheitert alles — eine halbe Antwort sähe aus wie
+    abgerissene Rastplätze; eine Wiederholung holt die schon geholten aus dem Speicher."""
+    kacheln = osm.kacheln(land)
+    antworten = []
+    for nr, kachel in enumerate(kacheln, 1):
+        try:
+            antworten.append(await overpass._post_overpass(
+                osm.abfrage(land, kachel), timeout=osm.QL_TIMEOUT_S + 30, cache_s=CACHE_S))
+        except Exception as exc:
+            raise ImportFehler(f"{fehlertext(exc)} — Abschnitt {nr} von {len(kacheln)}, nichts übernommen. "
+                               "Später erneut versuchen; schon geholte Abschnitte kommen dann aus dem "
+                               "Zwischenspeicher.") from exc
+    return await asyncio.to_thread(osm.aus_overpass, osm.zusammenfuehren(antworten))
 
 
 def _daten(r: Rastplatz) -> RastplatzDaten:

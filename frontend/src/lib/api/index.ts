@@ -61,6 +61,8 @@ export interface RastplatzVorschlag {
 	hinweis: string | null;
 	/** 'osm': © OpenStreetMap-Mitwirkende, ODbL — die Oberfläche nennt die Quelle. */
 	quelle?: 'redaktion' | 'osm';
+	/** Enthält Daten aus dem Stellplatz-Informationsdienst von Toll Collect: Quelle nennen. */
+	quelle_sid?: boolean;
 }
 /** Ein fälliger Halt, der in einem geplanten Wegpunkt aufgeht („Tankhalt + TH"). */
 export interface ZusammengelegterHalt {
@@ -1754,6 +1756,10 @@ export interface Rastplatz extends RastplatzDaten {
     aktualisiert_at: string | null;
     quelle: 'redaktion' | 'osm';
     osm_ref: string | null;
+    /** Kennung im Stellplatz-Informationsdienst (nur Hosting-Server); angehängt oder eigen. */
+    sid_ref?: string | null;
+    /** Der Eintrag stammt ganz aus dem SID (nicht nur angehängt). */
+    sid_eigen?: boolean;
 }
 export interface RastplatzOsmGruppe { anzahl: number; namen: string[]; }
 /** Vorschau bzw. Ergebnis eines OSM-Imports (backend/app/services/rastplatz_osm.py). */
@@ -1770,6 +1776,8 @@ export interface RastplatzOsmPlan {
 /** Hintergrundauftrag des OSM-Imports (`GET …/osm/auftrag`); höchstens einer je Instanz. */
 export interface RastplatzOsmAuftrag {
     id: string;
+    /** Fehlt bei Aufträgen von vor dem SID-Import: dann OSM. */
+    quelle?: 'osm' | 'sid';
     art: 'vorschau' | 'uebernehmen';
     land: string;
     zustand: 'laeuft' | 'fertig' | 'fehler';
@@ -1805,7 +1813,37 @@ export const rastplaetzeApi = {
     osmVorschau: (land: string) => api.post<RastplatzOsmAuftrag>('/api/admin/rastplaetze/osm/vorschau', { land }),
     osmUebernehmen: (land: string) => api.post<RastplatzOsmAuftrag>('/api/admin/rastplaetze/osm/uebernehmen', { land }),
     osmAuftrag: () => api.get<RastplatzOsmAuftrag | null>('/api/admin/rastplaetze/osm/auftrag'),
+    sidStand: () => api.get<RastplatzSidStand>('/api/admin/rastplaetze/sid'),
+    sidVorschau: () => api.post<RastplatzSidAuftrag>('/api/admin/rastplaetze/sid/vorschau', {}),
+    sidUebernehmen: () => api.post<RastplatzSidAuftrag>('/api/admin/rastplaetze/sid/uebernehmen', {}),
+    sidFreigabe: (freigegeben: boolean) => api.put<RastplatzSidStand>('/api/admin/rastplaetze/sid/freigabe', { freigegeben }),
+    sidEntfernen: () => api.post<RastplatzSidStand>('/api/admin/rastplaetze/sid/entfernen', {}),
+    /** Der laufende oder letzte Auftrag — derselbe Abruf wie beim OSM-Import (`quelle`). */
+    sidAuftrag: () => api.get<RastplatzSidAuftrag | null>('/api/admin/rastplaetze/osm/auftrag'),
 };
+
+/** Stellplatz-Informationsdienst von Toll Collect (backend/app/services/rastplatz_sid.py). */
+export interface RastplatzSidStand {
+    eingerichtet: boolean;
+    freigegeben: boolean;
+    eigene: number;
+    angehaengt: number;
+    quelle: string;
+    hinweis: string;
+}
+export interface RastplatzSidPlan {
+    neu: RastplatzOsmGruppe;
+    angehaengt: RastplatzOsmGruppe;
+    aktualisiert: RastplatzOsmGruppe;
+    unveraendert: number;
+    von_hand: RastplatzOsmGruppe;
+    entfernt: RastplatzOsmGruppe;
+    entfernen_ausgesetzt: boolean;
+}
+export interface RastplatzSidAuftrag extends Omit<RastplatzOsmAuftrag, 'ergebnis' | 'quelle'> {
+    quelle?: 'osm' | 'sid';
+    ergebnis: RastplatzSidPlan | RastplatzOsmPlan | null;
+}
 
 export interface LeitstelleAenderung {
     feld: 'name' | 'anrufgruppe' | 'zusatz_kanaele' | 'district_codes' | 'geometry' | string;

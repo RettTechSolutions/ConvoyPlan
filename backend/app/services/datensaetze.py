@@ -99,10 +99,27 @@ async def _rastplaetze(db: AsyncSession) -> list[dict]:
     from app.models.rastplatz import Rastplatz
     from app.schemas.rastplatz import RastplatzEintrag
 
+    from app.services import rastplatz_sid as sid
+    from app.services import rastplatz_sid_lauf as sid_lauf
+
     zeilen = (await db.execute(select(Rastplatz))).scalars().all()
+    frei = await sid_lauf.freigegeben(db)
     # Genau die Felder des Vertrags (`RastplatzEintrag`), ohne `aktualisiert_at`:
-    # ein Speichern ohne Änderung ergibt so keinen neuen Stand.
-    return [RastplatzEintrag.model_validate(r, from_attributes=True).model_dump(mode="json") for r in zeilen]
+    # ein Speichern ohne Änderung ergibt so keinen neuen Stand. SID-Daten nur mit
+    # Freigabe (`rastplatz_sid.wirksam`).
+    eintraege = []
+    for r in zeilen:
+        basis = RastplatzEintrag.model_validate(r, from_attributes=True)
+        d = sid.wirksam(basis, sid_daten=r.sid_daten, sid_eigen=r.sid_eigen, frei=frei)
+        if d is None:
+            continue
+        e = basis.model_copy(update=d.model_dump()).model_dump(mode="json")
+        # Nur mitschicken, wenn gesetzt: sonst änderte das neue Feld jeden Eintrag des Stands.
+        e.pop("quelle_sid", None)
+        if sid.sid_beteiligt(sid_daten=r.sid_daten, sid_eigen=r.sid_eigen, frei=frei):
+            e["quelle_sid"] = True
+        eintraege.append(e)
+    return eintraege
 
 
 RASTPLAETZE = registrieren(Datensatz(

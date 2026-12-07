@@ -134,6 +134,9 @@ services:
       OPENDATA_TRAFFIC_API_KEYS: ${OPENDATA_TRAFFIC_API_KEYS:-}
       OPENDATA_TRAFFIC_CLIENT_CERT: ${OPENDATA_TRAFFIC_CLIENT_CERT:-}
       OPENDATA_TRAFFIC_CA_CERT: ${OPENDATA_TRAFFIC_CA_CERT:-}
+      # Stellplatz-Informationsdienst (Toll Collect, statische Daten) — nur Hosting-Server,
+      # Rastplatz-Import; Zertifikat wie oben (OPENDATA_TRAFFIC_CLIENT_CERT).
+      SID_STATISCH_URL: ${SID_STATISCH_URL:-}
       # Systemübersicht: Hardware-/Container-/Nutzungskennzahlen. Der
       # Container-Zustand kommt über den lesenden dockerproxy-Sidecar — das
       # Backend bekommt bewusst KEINEN Docker-Socket.
