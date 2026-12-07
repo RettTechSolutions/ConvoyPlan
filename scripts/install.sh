@@ -790,9 +790,48 @@ _systemd_da() {
 
 _backup_timer_aktiv() { _systemd_da && systemctl is-enabled convoyplan-backup.timer &>/dev/null; }
 
+# _pfad_absolut PFAD — absolut machen (ohne dass er existieren muss), ohne
+# Schrägstrich am Ende. Compose verlangt für die Container-Seite eines Volumes
+# einen absoluten Pfad.
+_pfad_absolut() {
+  local p="$1"
+  [[ "$p" == /* ]] || p="${PWD%/}/$p"
+  while [[ "$p" == */ && "$p" != / ]]; do p="${p%/}"; done
+  echo "$p"
+}
+
+# Steht ungequotet in der .env und in einem Volume-Eintrag der Compose-Datei.
+_sicherungspfad_gueltig() { [[ "$1" =~ ^/[A-Za-z0-9._/@+-]+$ ]]; }
+
+# _env_setzen DATEI SCHLÜSSEL WERT — ersetzt eine vorhandene Zeile oder hängt an.
+# Auch die auskommentierte Vorlage (# SCHLÜSSEL=) bleibt stehen; es zählt die aktive Zeile.
+_env_setzen() {
+  local datei="$1" key="$2" val="$3" tmp
+  if grep -q "^${key}=" "$datei" 2>/dev/null; then
+    tmp="$(mktemp "${datei}.XXXXXX")"
+    awk -v k="$key" -v v="$val" 'BEGIN{p=k"="} index($0,p)==1 && !g {print p v; g=1; next} index($0,p)==1 {next} {print}' "$datei" > "$tmp"
+    cat "$tmp" > "$datei"; rm -f "$tmp"
+  else
+    echo "${key}=${val}" >> "$datei"
+  fi
+}
+
+# _backup_pfade_in_env INSTALL_DIR BACKUP_DIR — die Pfade für den Updater
+# (Sicherungsstatus im Portal); beide absolut. Rückgabe 2 bei ungültigem Pfad.
+_backup_pfade_in_env() {
+  local inst ziel
+  inst="$(_pfad_absolut "$1")"; ziel="$(_pfad_absolut "$2")"
+  if ! _sicherungspfad_gueltig "$inst" || ! _sicherungspfad_gueltig "$ziel"; then
+    _fehler "Installations- und Backup-Verzeichnis dürfen nur A–Z a–z 0–9 . _ / @ + - enthalten."; return 2
+  fi
+  _env_setzen "$inst/.env" SICHERUNG_INSTALLATION "$inst"
+  _env_setzen "$inst/.env" SICHERUNG_ZIEL "$ziel"
+}
+
 # _backup_einrichten DIR BACKUP_DIR
 _backup_einrichten() {
-  local dir="$1" ziel="$2"
+  local dir="$1" ziel
+  ziel="$(_pfad_absolut "$2")"
   if [[ ! -x "$dir/scripts/backup.sh" ]]; then
     echo "  WARNUNG: scripts/backup.sh fehlt — Backup-Timer nicht eingerichtet."; return 0
   fi
@@ -951,6 +990,9 @@ _aktualisieren() {
   _cleanup_orphan_updaters "$(_ev COMPOSE_PROJECT_NAME)"
 
   local rc=0
+  if _backup_gewuenscht && ! _backup_timer_aktiv; then
+    _backup_pfade_in_env "$INSTALL_DIR" "${OPT_BACKUP_DIR:-$INSTALL_DIR/backups}" || exit 2
+  fi
   _starten "$INSTALL_DIR" "ConvoyPlan neu starten" || rc=$?
 
   _install_watchdog "$INSTALL_DIR" "$ref"
@@ -1245,6 +1287,9 @@ main() {
   echo ""
   _stack_dateien_holen "$INSTALL_DIR" "$ref" || exit 1
   _env_schreiben "$INSTALL_DIR/.env"
+  if (( backup == 1 )); then
+    _backup_pfade_in_env "$INSTALL_DIR" "${OPT_BACKUP_DIR:-$INSTALL_DIR/backups}" || exit 2
+  fi
   echo "✓ Konfiguration geschrieben ($INSTALL_DIR/.env, nur für den Besitzer lesbar)"
 
   _images_ziehen "$INSTALL_DIR" || exit 1

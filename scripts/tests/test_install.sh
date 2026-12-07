@@ -322,6 +322,26 @@ check "Let's Encrypt: kein hosts-Eintrag" "$(wc -l < "$TMP/etc-hosts" | tr -d ' 
 check "Backup: Zielverzeichnis 700" \
     "$(stat -c %a "$TMP/sicherung" 2>/dev/null || stat -f %Lp "$TMP/sicherung")" 700
 
+# Backup-Pfade in der .env (absolut, genau einmal, unter den SICHERUNG_*-Namen)
+ENVB="$TMP/mitbackup/.env"
+check "Backup: SICHERUNG_INSTALLATION in .env" \
+    "$(grep -c "^SICHERUNG_INSTALLATION=$TMP/mitbackup\$" "$ENVB")" 1
+check "Backup: SICHERUNG_ZIEL in .env" "$(grep -c "^SICHERUNG_ZIEL=$TMP/sicherung\$" "$ENVB")" 1
+check "Backup: alte Namen nicht in .env" "$(grep -cE '^(CONVOYPLAN_DIR|BACKUP_DIR)=' "$ENVB")" 0
+installieren --yes --dir "$TMP/mitbackup" --domain convoy.example.org --email it@example.org \
+    --region berlin --backup --backup-dir "$TMP/sicherung" --skip-preflight
+check "Backup, zweiter Lauf: kein Duplikat" \
+    "$(grep -cE '^SICHERUNG_(INSTALLATION|ZIEL)=' "$ENVB")" 2
+installieren --yes --dir "$TMP/relativ" --domain convoy.example.org --email it@example.org \
+    --region berlin --backup --backup-dir "rel/ziel/" --skip-preflight
+check "Backup: relatives Ziel wird absolut" \
+    "$(grep -c "^SICHERUNG_ZIEL=$PWD/rel/ziel\$" "$TMP/relativ/.env")" 1
+rm -rf "$PWD/rel"
+installieren --yes --dir "$TMP/mitleer" --domain convoy.example.org --email it@example.org \
+    --region berlin --backup --backup-dir "$TMP/mit leer" --skip-preflight
+check "Backup: Pfad mit Leerzeichen: Exit 2" "$?" 2
+check "Kein Backup: nichts in .env" "$(grep -c SICHERUNG_ "$TMP/kaputt/.env")" 0
+
 # Ungueltiges Datenbankpasswort aus der Umgebung
 CONVOYPLAN_DB_PASSWORD='geheim@geheim123' installieren --yes --dir "$TMP/pw" \
     --domain convoy.example.org --email it@example.org --region berlin --no-backup --skip-preflight
