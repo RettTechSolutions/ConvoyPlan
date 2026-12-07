@@ -334,6 +334,11 @@ def test_offsite_ohne_zielangaben():
         bucket="geheim", remote="x", pfad="/y")), JETZT)["offsite"]
     assert set(r) == {"zustand", "grund", "laeuft", "modus", "aufbewahrung_tage", "anbieter",
                       "letzte_erfolgreiche", "letzter_lauf"}
+    assert set(r["letzter_lauf"]) == {
+        "ergebnis", "beginn", "ende", "ordner_neu", "bytes_neu", "modus", "aufbewahrung_tage",
+        "anbieter", "meldung", "ausloeser"}
+    assert not {"bucket", "remote", "pfad"} & set(r["letzter_lauf"])
+    assert "geheim" not in json.dumps(r)
 
 
 def test_offsite_nicht_eingerichtet():
@@ -474,3 +479,18 @@ def test_offsite_ohne_feld_faellt_auf_ende_des_ok_laufs_zurueck():
 def test_offsite_fehler_ohne_feld_und_ohne_erfolg_hat_kein_datum():
     r = sicherung.status(_mit_off(status=_off_status(ergebnis="fehler", meldung="x")), JETZT)["offsite"]
     assert r["zustand"] == "fehler" and r["letzte_erfolgreiche"] is None
+
+
+def test_offsite_letzte_erfolgreiche_in_der_zukunft_ist_unbekannt():
+    r = sicherung.status(_mit_off(status=_off_status(
+        ergebnis="fehler", meldung="x", letzte_erfolgreiche=_z(-timedelta(days=30)))), JETZT)["offsite"]
+    assert r["letzte_erfolgreiche"] is None
+    r = sicherung.status(_mit_off(status=_off_status(
+        ergebnis="ok", ende=_z(-timedelta(days=30)), letzte_erfolgreiche=_z(-timedelta(days=30)))), JETZT)["offsite"]
+    assert r["zustand"] == "warnung"
+
+
+def test_offsite_kleine_uhrenabweichung_wird_toleriert():
+    r = sicherung.status(_mit_off(status=_off_status(
+        letzte_erfolgreiche=_z(-timedelta(minutes=2)))), JETZT)["offsite"]
+    assert r["zustand"] == "ok"

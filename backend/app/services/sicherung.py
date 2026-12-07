@@ -65,6 +65,12 @@ def _antwort(zustand: str, grund: str | None, **kw: Any) -> dict:
     return r
 
 
+# Nur diese Felder aus offsite.json gehen hinaus; nie Ziel, Bucket, Pfad.
+_OFFSITE_FELDER = ("ergebnis", "beginn", "ende", "ordner_neu", "bytes_neu", "modus",
+                   "aufbewahrung_tage", "anbieter", "meldung", "ausloeser", "letzte_erfolgreiche")
+_UHR_TOLERANZ_S = 300
+
+
 def _offsite_antwort(zustand: str, grund: str | None, **kw: Any) -> dict:
     r: dict[str, Any] = {
         "zustand": zustand, "grund": grund, "laeuft": False, "modus": None,
@@ -103,12 +109,17 @@ def _offsite(spiegel: dict, jetzt: datetime) -> dict:
     # (letzte_erfolgreiche); aeltere Fassungen kennen das Feld nicht: dann nur ein ok-Lauf.
     ende = None
     if st:
-        ende = _zeit(st.get("letzte_erfolgreiche"))
-        if ende is None and st.get("ergebnis") == "ok":
-            ende = _zeit(st.get("ende"))
+        kandidaten = [_zeit(st.get("letzte_erfolgreiche"))]
+        if st.get("ergebnis") == "ok":
+            kandidaten.append(_zeit(st.get("ende")))
+        # Zukunft (Uhrenabweichung) gilt als unbekannt, sonst bliebe es ewig ok.
+        for k in kandidaten:
+            if k is not None and (k - jetzt).total_seconds() <= _UHR_TOLERANZ_S:
+                ende = k
+                break
     zustand, grund = "ok", None
     if abgebrochen:
-        zustand, grund = "fehler", "Upload abgebrochen (läuft seit über 6 Stunden nicht mehr)."
+        zustand, grund = "fehler", f"Upload abgebrochen (läuft seit über {OFFSITE_HOLD_MAX_S // 3600} Stunden nicht mehr)."
     elif st and st.get("ergebnis") == "fehler":
         zustand = "fehler"
         meldung = st.get("meldung")
@@ -123,7 +134,8 @@ def _offsite(spiegel: dict, jetzt: datetime) -> dict:
     aufb = st.get("aufbewahrung_tage") if st else None
     anbieter = st.get("anbieter") if st else None
     return _offsite_antwort(
-        zustand, grund, laeuft=laeuft, letzter_lauf=st,
+        zustand, grund, laeuft=laeuft,
+        letzter_lauf={k: st[k] for k in _OFFSITE_FELDER if k in st} if st else None,
         modus=modus if modus in ("anbieter", "server") else None,
         aufbewahrung_tage=aufb if isinstance(aufb, int) and not isinstance(aufb, bool) else None,
         anbieter=anbieter if isinstance(anbieter, str) else None,
