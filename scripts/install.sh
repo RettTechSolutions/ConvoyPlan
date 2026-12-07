@@ -705,7 +705,9 @@ _ev() { grep -m1 "^${1}=" "$INSTALL_DIR/.env" 2>/dev/null | cut -d= -f2- || true
 # INSTANCE_MODE, TLS_MODE, LICENSE_KEY, GITHUB_TOKEN, INSTALL_DIR.
 # Rechte 600 von Anfang an: DB-Passwort und JWT_SECRET stehen darin.
 _env_schreiben() {
-  local datei="$1"
+  local datei="$1" sicherung
+  # Neu konfigurieren schreibt die Datei von Grund auf: die Backup-Pfade überleben das.
+  sicherung="$(grep -E '^SICHERUNG_(INSTALLATION|ZIEL)=' "$datei" 2>/dev/null)" || true
   ( umask 077; : > "$datei" )
   cat > "$datei" <<ENVEOF
 POSTGRES_USER=convoyplan
@@ -755,6 +757,7 @@ ENVEOF
   if [[ -n "$GITHUB_TOKEN" ]]; then
     echo "GITHUB_TOKEN=${GITHUB_TOKEN}" >> "$datei"
   fi
+  [[ -n "$sicherung" ]] && printf '%s\n' "$sicherung" >> "$datei"
   chmod 600 "$datei"
 }
 
@@ -826,6 +829,31 @@ _backup_pfade_in_env() {
   fi
   _env_setzen "$inst/.env" SICHERUNG_INSTALLATION "$inst"
   _env_setzen "$inst/.env" SICHERUNG_ZIEL "$ziel"
+}
+
+# Zielverzeichnis eines schon eingerichteten Backups: .env, dann die systemd-Unit
+# (CONVOYPLAN_UNIT_DATEI nur für Tests), sonst leer.
+_backup_ziel_bestehend() {
+  local dir="$1" z unit="${CONVOYPLAN_UNIT_DATEI:-/etc/systemd/system/convoyplan-backup.service}"
+  z="$(grep -m1 '^SICHERUNG_ZIEL=' "$dir/.env" 2>/dev/null | cut -d= -f2-)" || true
+  if [[ "$z" == /* ]]; then echo "$z"; return; fi
+  z="$(sed -n 's/^Environment="\{0,1\}BACKUP_DIR=\([^"]*\)"\{0,1\}$/\1/p' "$unit" 2>/dev/null | head -n1)" || true
+  [[ "$z" == /* ]] && echo "$z"
+  return 0
+}
+
+# _backup_pfade_bei_update DIR TIMER WUNSCH — bei laufendem Timer (TIMER=1) immer,
+# sonst nur mit Wunsch (WUNSCH=1); sonst nichts. Vorhandene Schlüssel entfallen nie.
+_backup_pfade_bei_update() {
+  local dir="$1" timer="$2" wunsch="$3" ziel
+  if [[ "$timer" == 1 ]]; then
+    ziel="$(_backup_ziel_bestehend "$dir")"
+  elif [[ "$wunsch" == 1 ]]; then
+    ziel="${OPT_BACKUP_DIR:-$(_backup_ziel_bestehend "$dir")}"
+  else
+    return 0
+  fi
+  _backup_pfade_in_env "$dir" "${ziel:-$dir/backups}"
 }
 
 # _backup_einrichten DIR BACKUP_DIR
@@ -990,13 +1018,13 @@ _aktualisieren() {
   _cleanup_orphan_updaters "$(_ev COMPOSE_PROJECT_NAME)"
 
   local rc=0
-  if _backup_gewuenscht && ! _backup_timer_aktiv; then
-    _backup_pfade_in_env "$INSTALL_DIR" "${OPT_BACKUP_DIR:-$INSTALL_DIR/backups}" || exit 2
-  fi
+  local timer=0 wunsch=0
+  if _backup_timer_aktiv; then timer=1; elif _backup_gewuenscht; then wunsch=1; fi
+  _backup_pfade_bei_update "$INSTALL_DIR" "$timer" "$wunsch" || exit 2
   _starten "$INSTALL_DIR" "ConvoyPlan neu starten" || rc=$?
 
   _install_watchdog "$INSTALL_DIR" "$ref"
-  if ! _backup_timer_aktiv && _backup_gewuenscht; then
+  if (( wunsch == 1 )); then
     _backup_einrichten "$INSTALL_DIR" "${OPT_BACKUP_DIR:-$INSTALL_DIR/backups}"
   fi
   (( rc == 0 )) || exit "$rc"

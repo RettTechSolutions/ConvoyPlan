@@ -41,6 +41,21 @@ trap 'rm -rf "$TMP"' EXIT
     CONVOYPLAN_INSTALL_LIB=1 . "$INSTALL"
     set +e +u
 
+    # Backup-Pfade beim Update
+    UT="$(mktemp -d)"; mkdir -p "$UT/i"; : > "$UT/i/.env"
+    printf '[Service]\nEnvironment="BACKUP_DIR=/srv/unit"\n' > "$UT/unit"
+    CONVOYPLAN_UNIT_DATEI="$UT/unit"
+    _backup_pfade_bei_update "$UT/i" 1 0
+    check "Update mit Timer: Ziel aus der Unit" "$(grep '^SICHERUNG_ZIEL=' "$UT/i/.env")" SICHERUNG_ZIEL=/srv/unit
+    check "Update mit Timer: Installation" "$(grep -c "^SICHERUNG_INSTALLATION=$UT/i\$" "$UT/i/.env")" 1
+    echo "SICHERUNG_ZIEL=/srv/env" > "$UT/i/.env"
+    _backup_pfade_bei_update "$UT/i" 1 0
+    check "Update mit Timer: .env vor Unit" "$(grep '^SICHERUNG_ZIEL=' "$UT/i/.env")" SICHERUNG_ZIEL=/srv/env
+    : > "$UT/i/.env"
+    _backup_pfade_bei_update "$UT/i" 0 0
+    check "Update ohne Timer und Wunsch: nichts" "$(wc -c < "$UT/i/.env" | tr -d ' ')" 0
+    rm -rf "$UT"; unset CONVOYPLAN_UNIT_DATEI
+
     # Optionen
     _optionen_lesen --yes --domain convoy.example.org --email it@example.org \
         --region bayern --tls internal --no-backup --https-port 8443
@@ -340,7 +355,14 @@ rm -rf "$PWD/rel"
 installieren --yes --dir "$TMP/mitleer" --domain convoy.example.org --email it@example.org \
     --region berlin --backup --backup-dir "$TMP/mit leer" --skip-preflight
 check "Backup: Pfad mit Leerzeichen: Exit 2" "$?" 2
-check "Kein Backup: nichts in .env" "$(grep -c SICHERUNG_ "$TMP/kaputt/.env")" 0
+installieren --yes --dir "$TMP/ohnebackup" --domain convoy.example.org --email it@example.org \
+    --region berlin --no-backup --skip-preflight
+check "Kein Backup: nichts in .env" "$(grep -c SICHERUNG_ "$TMP/ohnebackup/.env")" 0
+# Neu konfigurieren (Datei wird neu geschrieben) behaelt die Schluessel
+DB_PASSWORD=x JWT_SECRET=y DOMAIN=d ACME_EMAIL=e HTTP_PORT=80 HTTPS_PORT=443 OSM_URL=u OSM_FILE=f \
+    JAVA_OPTS=j INSTANCE_MODE=selfhost TLS_MODE=letsencrypt LICENSE_KEY="" GITHUB_TOKEN="" \
+    INSTALL_DIR="$TMP/mitbackup" bash -c 'CONVOYPLAN_INSTALL_LIB=1 . "$0"; _env_schreiben "$1"' "$INSTALL" "$ENVB"
+check "Neu schreiben: Schluessel bleiben" "$(grep -cE '^SICHERUNG_(INSTALLATION|ZIEL)=' "$ENVB")" 2
 
 # Ungueltiges Datenbankpasswort aus der Umgebung
 CONVOYPLAN_DB_PASSWORD='geheim@geheim123' installieren --yes --dir "$TMP/pw" \
