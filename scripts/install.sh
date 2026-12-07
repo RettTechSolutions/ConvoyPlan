@@ -967,6 +967,12 @@ _hinweis_backup() {
   echo "  Die .env (JWT_SECRET!) ist nicht im Backup — getrennt und sicher aufbewahren."
 }
 
+_hinweis_deinstallation() {
+  # Gegenstück nennen; Daten bleiben dort ohne --delete-data.
+  echo "  Deinstallieren (Daten bleiben, außer mit --delete-data):"
+  echo "    curl -fsSL https://convoyplan.de/uninstall.sh | bash -s -- --dir \"$1\""
+}
+
 # ── Ablauf ───────────────────────────────────────────────────────────────────
 
 _aktualisieren() {
@@ -1364,6 +1370,7 @@ main() {
   echo "    docker compose --project-directory \"$INSTALL_DIR\" logs -f graphhopper"
   [[ "$TLS_MODE" == internal ]] && _hinweis_interne_ca "$INSTALL_DIR"
   _hinweis_backup "$INSTALL_DIR"
+  _hinweis_deinstallation "$INSTALL_DIR"
   echo ""
 }
 
