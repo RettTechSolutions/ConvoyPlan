@@ -357,6 +357,39 @@ Anbieter aus (`gmial.com`), steht unter dem Feld „Meintest du …?": den Vorsc
 | Planer | Org-Admin |
 | Org-Admin | Org-Admin oder Superadmin |
 
+### Gelöschte Konvois und Fahrzeuge wiederherstellen (Org-Admin)
+
+Konvois und Fahrzeuge werden beim Löschen wirklich entfernt. Damit ein Versehen nicht gleich die ganze
+Instanz zurücksetzen muss, legt ConvoyPlan für jede Organisation **Wiederherstellungspunkte** an: jede Nacht
+gegen 02:30 Uhr (Ortszeit des Servers, Europe/Berlin) und auf Wunsch sofort. Ein Punkt hält Konvois,
+Wegpunkte, Routen, Fahrzeuge und die Zuordnung der Fahrzeuge zu den Konvois fest. Ein neuer Punkt entsteht nur,
+wenn sich seit dem letzten etwas geändert hat. Punkte bleiben 14 Tage; der jüngste bleibt immer.
+Demo-Organisationen haben keine Punkte.
+
+Im Org-Admin gibt es dafür den Reiter **Wiederherstellung** (nur für Org-Admins):
+
+1. Einen Punkt wählen. „Jetzt Punkt anlegen“ erzeugt einen neuen (höchstens fünf von Hand pro Tag).
+2. Die Liste zeigt, was dieser Stand enthält und **heute nicht mehr vorhanden ist**.
+3. Konvois und Fahrzeuge ankreuzen und „Wiederherstellen“ wählen. Das gilt ganz oder gar nicht.
+
+Was dabei passiert:
+
+- Zurück kommt nur, was heute fehlt, mit seiner alten Kennung. Bestehende Konvois, Fahrzeuge und Wegpunkte
+  werden nie verändert.
+- Ein Konvoi kommt mit Wegpunkten und Route zurück. Die Route wird **nicht** neu berechnet.
+- Ein Fahrzeug wird nur in heutige Konvois im Status „in Planung“ wieder eingeplant, ans Ende der
+  Marschfolge und ohne seine frühere Sonderfunktion (Spitzenführer, Schließender …). Läuft ein Konvoi schon
+  oder ist er abgeschlossen, bleibt er unberührt.
+- Teilverbände werden nicht wieder an ihren Konvoi gehängt. Fehlt der übergeordnete Konvoi, kommt der Konvoi
+  eigenständig zurück.
+- Gibt es den früheren Besitzer nicht mehr, wird Besitzer, wer wiederhergestellt hat.
+- Was nicht klappt oder anders ausfällt, steht als Hinweis im Ergebnis. Hat inzwischen jemand anderes dasselbe
+  zurückgeholt oder etwas geändert, meldet ConvoyPlan das und holt nichts zurück; dann Liste neu laden.
+
+Die Wiederherstellung wird im Audit-Log festgehalten. Bei abgelaufenem Plan der Organisation ist sie wie jedes
+Schreiben gesperrt. Punkte sind nicht Teil des Organisations-Exports. Die ganze Instanz zurückzusetzen ist
+Sache des Betreibers, siehe [Backup und Wiederherstellung](Installation-und-Setup#backup-und-wiederherstellung).
+
 ---
 
 ## Admin-Bereich

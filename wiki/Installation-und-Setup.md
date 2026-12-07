@@ -310,6 +310,38 @@ sudo systemctl start convoyplan-backup.service    # jetzt eins anlegen
 > Ziel auf ein anderes Laufwerk oder ein NAS legen (`--backup-dir`) oder den
 > Ordner regelmäßig abholen.
 
+#### Sicherung im Admin-Portal
+
+Unter **Admin → System → Sicherung** zeigt ConvoyPlan, ob das Backup läuft, wie es beim letzten Mal ausging,
+wie viel Platz die Sicherungen belegen und was aufbewahrt wird. „Jetzt sichern“ startet ein Backup sofort (dasselbe
+`backup.sh` wie der Timer; es läuft immer nur eines). Das Portal warnt, wenn das letzte Backup scheiterte
+oder die letzte erfolgreiche Sicherung älter als 48 Stunden ist. Den Zeitplan bestimmt weiterhin der
+systemd-Timer.
+
+Bewusst **nicht** im Portal: Herunterladen und Wiederherstellen. Die Sicherung enthält die ganze Datenbank,
+und ein Konto mit Portalzugang soll sie nicht herausholen können. Wiederherstellen geht auf dem Server mit
+`scripts/restore.sh`. Einzelne gelöschte Konvois und Fahrzeuge holen Org-Admins selbst zurück, siehe
+[Benutzerhandbuch](Benutzerhandbuch#gelöschte-konvois-und-fahrzeuge-wiederherstellen-org-admin).
+
+Damit der Updater die Sicherung sehen und starten kann, stehen zwei Zeilen in der `.env`, beide mit
+**absolutem** Pfad:
+
+```
+SICHERUNG_INSTALLATION=/opt/convoyplan
+SICHERUNG_ZIEL=/opt/convoyplan/backups
+```
+
+Der Installer schreibt sie bei der Installation, beim erneuten Lauf und beim Aktualisieren (das Ziel nimmt er aus
+einer vorhandenen `.env`, sonst aus der Backup-Unit, sonst `<Installationsverzeichnis>/backups`). Eine
+bestehende Installation bekommt sie also mit dem nächsten Lauf des Installers; man kann sie auch von Hand
+eintragen und den Stack neu starten. Die Namen heißen nicht `CONVOYPLAN_DIR` oder `BACKUP_DIR`, weil ein
+relativer Wert dort das Starten des ganzen Stacks bräche; relative Pfade lehnt der Updater ab. Die zugehörige
+Compose-Änderung kommt bei frischen Installationen erst mit dem nächsten Release an. Bis dahin zeigt das Portal
+„nicht eingebunden“ oder „Updater meldet keinen Sicherungsstatus“. Das heißt nicht, dass kein Backup existiert.
+
+**Automatische Updates warten auf ein laufendes Backup**, damit die Datenbank nicht mitten im Dump neu gestartet
+wird, höchstens zwei Stunden. Ein von Hand ausgelöstes Update wartet nicht.
+
 ### Deinstallation
 
 `scripts/uninstall.sh` (Linux, macOS) und `scripts/uninstall.ps1` (Windows) sind

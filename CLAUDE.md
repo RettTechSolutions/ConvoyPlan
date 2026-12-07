@@ -190,6 +190,83 @@ Updater optional (fehlt = 0), damit ein neuer Updater mit einem alten Backend we
 `docker/updater/tests/test_anwesenheit.sh`, `backend/tests/test_update_bei_anwesenheit.py`,
 `backend/tests/test_update_bei_fahrer_links.py`, `backend/tests/test_update_bei_trackern.py`.
 
+### Sicherung: Wiederherstellungspunkte je Organisation, Instanz-Backup im Portal
+
+Zwei getrennte Dinge, die dieselbe Lücke schließen: Konvois und Fahrzeuge werden **hart**
+gelöscht, und das Instanz-Backup lief unsichtbar auf dem Host. Spec:
+`docs/superpowers/specs/2026-12-07-sicherung-design.md`, Plan daneben.
+
+**Wiederherstellungspunkte** (`services/wiederherstellung.py` rein, `wiederherstellung_lauf.py`
+Datenbank und Schleife, `api/routes/org_wiederherstellung.py`, Migration `0088`): je Organisation ein
+gzip-JSON-Stand von `convoys`, `waypoints`, `routes`, `convoy_vehicles`, `vehicles` mit allen Spalten
+(über `org_export.zeile`), als `bytea` in der Datenbank — also im Instanz-Backup. Nur bei geändertem
+Inhalt entsteht ein neuer Punkt (Hash über das ungepackte JSON), sonst rückt `geprueft_at` vor.
+Nachts ab 02:30 `Europe/Berlin`, einmal je Kalendertag (`nacht_loop`, im Cluster nur ein Knoten per
+`pg_try_advisory_lock`); von Hand höchstens `MANUELL_JE_TAG` = 5 je Organisation und Tag (429). Aufbewahrung
+`RETENTION_WIEDERHERSTELLUNG_DAYS` (14), der jüngste Punkt einer Organisation **nie**. Demo-Organisationen
+haben keine Punkte (404), ein abgelaufener Plan antwortet 402 (die Sperre aus `get_org_context`), nur Rolle
+`admin`, nicht über MCP. Kein Teil von `org_export` (`NICHT_EXPORTIERT`). Vier Regeln:
+
+- **Zurück kommt nur, was heute per ID fehlt**, mit seiner alten ID; nichts Bestehendes wird angefasst.
+  Alles oder nichts, in einer Transaktion unter Sperre der Organisationszeile. Eine Auswahl, die es heute
+  gibt oder die nicht im Punkt steht, ist 409 (`NichtMehrFehlend`); ebenso ein Ziel, das gleichzeitig
+  verschwand (`InzwischenGeaendert`, FK-Verletzung) — „bitte neu laden“, nie die Schema-Meldung.
+- **Fahrzeuge werden nur in heutige Konvois mit Status `planning` wieder eingeplant**, ans Ende der
+  Marschfolge, und verlieren dabei ihre `sonderfunktion` (sonst zwei Spitzenführer, ein Schließender nicht
+  am Ende). Beides steht als Hinweis im Ergebnis. Unterkonvois werden **nicht** wieder angehängt: fehlt der
+  Elternkonvoi, kommt der Konvoi eigenständig zurück. Live-Spalten der Zuordnung bleiben, wie sie waren.
+- **Besitzer weg: der Wiederherstellende übernimmt** (Hinweis). Die Route wird nicht neu berechnet, sie
+  kommt, wie sie war.
+- **Punkt und Schema dürfen auseinanderlaufen** (`zeile_zurueck`): fehlende Spalten bekommen den
+  Standardwert, unbekannte entfallen. Ein neues Modell in diesem Stand gehört in `REIHENFOLGE`/`_MODELL`.
+
+Audit: `org.wiederhergestellt`, `org.wiederherstellungspunkt_angelegt`. Oberfläche: Reiter
+„Wiederherstellung“ im Org-Admin (`Wiederherstellung.svelte`). Anwenderdoku: `wiki/Benutzerhandbuch.md`.
+
+**Instanz-Backup im Portal** (Karte „Sicherung“ in Admin → System, `SicherungKarte.svelte`,
+`GET /api/admin/sicherung`, `POST /api/admin/sicherung/jetzt`, nur Superadmin). **Kein Download und
+keine Wiederherstellung der Instanz im Portal** — bewusst: ein Konto mit Portalzugang könnte sonst die
+ganze Datenbank herausholen. Wiederherstellen bleibt `restore.sh` auf dem Host. Der Zeitplan bleibt beim
+systemd-Timer des Installers.
+
+- **`scripts/backup.sh` schreibt seinen Stand selbst**, egal wer es startet (`BACKUP_AUSLOESER`): Sperre
+  (`flock` auf `.lock`, Exit 75 bei laufender), `.laeuft`, `letzter-lauf.json` (auch per `trap` bei Abbruch)
+  und `sicherungen.json` an der Wurzel von `BACKUP_DIR` — die Ordner sind 700, root —, je Ordner zuletzt
+  `status.json` („vollständig“). Der Index ist nach `beginn` (UTC) sortiert, nicht nach dem Ordnernamen, der
+  die Ortszeit dessen trägt, der die Sicherung gemacht hat.
+- **Das Backend liest `BACKUP_DIR` nicht.** Es läuft nicht als root. Der Updater (`docker/updater/sicherung.sh`,
+  von **beiden** Varianten gesourct) spiegelt die Dateien nach `/update_status/sicherung.json`, nimmt den
+  Auslöser `/update_status/backup-trigger` entgegen und startet die `backup.sh` des **Hosts** (Log
+  `/update_status/backup.log`). Dafür sind Installationsverzeichnis (nur lesend) und Ziel unter demselben
+  **absoluten** Pfad gemountet wie auf dem Host: `backup.sh` ruft per Docker-Socket `docker run -v` auf, und
+  der Daemon löst Host-Pfade auf.
+- **Ein Deploy wartet auf ein laufendes Backup** — nur der **automatische** (`sicherung_haelt_deploy`, wie
+  `anwesenheit.sh`; der manuelle Trigger entscheidet der Betreiber bewusst und kostet im Fehlerfall eine
+  abgebrochene Sicherung). Sonst tauschte ein Auto-Update den DB-Container mitten im `pg_dump`. Gedeckelt
+  durch das Alter von `.laeuft`: `BACKUP_HOLD_MAX` (7200 s). **Dieselbe Zahl steht in
+  `services/sicherung.HOLD_MAX_S`**, die ein älteres `.laeuft` als „abgebrochen“ zeigt — wer eine ändert,
+  zieht die andere mit.
+- **Zustand** (`services/sicherung.py`, rein): `ok`, `warnung` (letzte erfolgreiche Sicherung älter als 48 h
+  oder keine), `fehler` (letzter Lauf gescheitert oder abgebrochen), `nicht_eingebunden`, `updater_alt`
+  (Spiegel älter als 600 s oder fehlt — Updater läuft nicht oder ist alt). Nie „kein Backup“, wenn nur der
+  Mount fehlt.
+- **Mount über `.env`: `SICHERUNG_INSTALLATION` und `SICHERUNG_ZIEL`**, beide absolut; Compose reicht sie
+  dem Updater als `CONVOYPLAN_DIR`/`BACKUP_DIR`. Die Namen sind neu, weil `BACKUP_DIR` in `.env.example` schon
+  als *relativer* Wert vorkam und ein relativer Bind-Mount jedes `docker compose up` gebrochen hätte; der
+  Updater lehnt relative Pfade ab (`_sich_grund`). Ohne die Variablen mountet Compose ein leeres Volume
+  (`sicherung_leer`). Der Installer schreibt sie bei Neuinstallation, beim erneuten Lauf und beim Update
+  (`_backup_pfade_bei_update`; Ziel aus vorhandener `.env`, sonst aus der systemd-Unit, sonst
+  `<Installation>/backups`). Bestandsinstallationen bekommen sie mit dem nächsten Installer-Lauf oder von Hand;
+  die Compose-Änderung erreicht frische Installationen erst mit dem nächsten Release (`_release_ref`, siehe
+  „Installer-Scripts“) — bis dahin sagt das Portal „nicht eingebunden“ mit Verweis aufs Wiki.
+- Die `.env` ist **nicht** im Backup; die Karte sagt es.
+
+Tests: `backend/tests/test_wiederherstellung.py` (Regeln, dann durch die App), `test_wiederherstellung_api.py`,
+`test_sicherung_status.py`, `scripts/tests/test_backup_status.sh`, `scripts/tests/test_install.sh`,
+`docker/updater/tests/test_sicherung.sh`, `frontend/e2e/wiederherstellung.spec.ts`,
+`frontend/e2e/sicherung-im-admin.spec.ts`. Anwenderdoku: `wiki/Installation-und-Setup.md`,
+„Backup und Wiederherstellung“.
+
 ### Der Routing-Graph und der Deploy
 
 Zwei Dateien entscheiden hier, und man muss sie auseinanderhalten.

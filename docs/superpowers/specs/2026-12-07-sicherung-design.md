@@ -1,6 +1,6 @@
 # Sicherung: Instanz-Backup im Portal, Wiederherstellungspunkte je Organisation
 
-Stand: 2026-12-07 · Status: zur Freigabe
+Stand: 2026-12-07 · Status: umgesetzt
 
 ## Worum es geht
 
@@ -217,6 +217,25 @@ nicht eingebunden“ mit Verweis aufs Wiki, nie „kein Backup“. Der Installer
 `CONVOYPLAN_DIR` und `BACKUP_DIR` in die `.env` (auch beim erneuten Lauf über eine bestehende
 Installation); fehlen sie, bindet Compose nichts ein, und das Portal sagt das. Für Bestand reicht
 ein erneuter Installer-Lauf oder zwei Zeilen von Hand (Wiki). *Meine Entscheidung.*
+
+## Abweichungen bei der Umsetzung
+
+Der Code folgt dem Spec bis auf diese Punkte; wo sie dem Text oben widersprechen, gelten sie.
+
+1. **Das Backend bindet `BACKUP_DIR` nicht ein** (Spec: nur lesend unter `/backups`). Der Installer legt es mit
+   `chmod 700` für root an, das Backend läuft als Nicht-root. Stattdessen spiegelt der Updater (root) den Stand nach
+   `/update_status/sicherung.json`.
+2. **Die Statusdateien liegen an der Wurzel von `BACKUP_DIR`** (`sicherungen.json`, `letzter-lauf.json`, `.laeuft`),
+   nicht nur im Ordner der Sicherung; die Ordner sind 700. `status.json` je Ordner bleibt.
+3. **Altes Löschen läuft in der Backend-Schleife**, nicht im `retention`-Container: dessen Umgebung ist eine feste
+   Liste in der Compose-Datei, die erst mit dem nächsten Release kommt.
+4. **Kein automatisches Update während eines Backups.** Der Updater stellt es zurück, solange `.laeuft` jünger als
+   `BACKUP_HOLD_MAX` (7200 s) ist; im Backend dieselbe Zahl als `HOLD_MAX_S`.
+5. **Nur automatische Updates warten** (Entscheidung 9), nicht der manuelle Trigger — wie `anwesenheit.sh`.
+6. **Mount-Variablen heißen `SICHERUNG_INSTALLATION` und `SICHERUNG_ZIEL`** (Entscheidung 10), nicht `CONVOYPLAN_DIR`
+   und `BACKUP_DIR`: nur der Installer schreibt sie, immer absolut; ein relativer Wert (wie `BACKUP_DIR` in `.env.example`)
+   hätte jedes `compose up` gebrochen. Ziel des Installers: vorhandene `.env`, dann systemd-Unit, dann Standard.
+   Der Test des Updaters heißt `test_sicherung.sh` (nicht `test_backup_trigger.sh`).
 
 ## Tests
 
