@@ -1,6 +1,6 @@
 # Sicherung außer Haus: verschlüsselte Kopie in S3 oder OneDrive
 
-Status: Entwurf, zur Freigabe
+Status: freigegeben (2026-12-07)
 Baut auf: `2026-12-07-sicherung-design.md` (Instanz-Backup im Portal)
 
 ## Warum
