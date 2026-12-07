@@ -2,6 +2,36 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# `irm … | iex` laeuft in der Sitzung des Aufrufers: ein `exit` schloesse dort
+# das PowerShell-Fenster, bevor jemand die Meldung gelesen hat - auch nach einem
+# erfolgreichen Update. Deshalb endet das Skript ueber Exit-Skript (throw mit
+# Marke) und der Rumpf steht in einem try (das in PowerShell keinen eigenen
+# Gueltigkeitsbereich hat, Funktionen und Variablen bleiben, wo sie waren).
+# Als Datei oder in einem Einmalprozess (-Command, -File, -NonInteractive)
+# folgt das echte `exit $Code` fuer den Exitcode; an einer offenen
+# Eingabeaufforderung nur $LASTEXITCODE, das Fenster bleibt offen.
+$EndeMarke = 'ConvoyPlan-Skriptende'
+function Exit-Skript {
+    param([int]$Code)
+    $global:LASTEXITCODE = $Code
+    throw $EndeMarke
+}
+function Test-OffeneEingabe {
+    if ($PSCommandPath) { return $false }
+    $argumente = @([Environment]::GetCommandLineArgs() | Select-Object -Skip 1 |
+        Where-Object { $_ -match '^[-/]' } | ForEach-Object { $_.Substring(1).ToLowerInvariant() })
+    if ($argumente | Where-Object { $_ -like 'noe*' }) { return $true }    # -NoExit
+    $einmal = $argumente | Where-Object {
+        $_ -like 'noni*' -or ($_ -and ('command'.StartsWith($_) -or 'file'.StartsWith($_) -or
+                                       'encodedcommand'.StartsWith($_) -or $_ -eq 'ec'))
+    }
+    return -not $einmal
+}
+
+try {
+# Rumpf bewusst nicht eingerueckt; das try endet am Dateiende.
+
+
 Write-Host ''
 Write-Host @'
    ____                            ____  _
@@ -164,7 +194,7 @@ function Invoke-ImagesZiehen {
     Write-Host '        Registry gestoert (Docker Hub, ghcr.io): Netzwerk, Proxy oder DNS pruefen.' -ForegroundColor Red
     Write-Host '        Danach den Installer erneut starten und [J] Nur aktualisieren waehlen.' -ForegroundColor Red
     Write-Host '        Die Einstellungen sind bereits gespeichert.' -ForegroundColor Red
-    exit 1
+    Exit-Skript 1
 }
 
 # ── Optionen ─────────────────────────────────────────────────────────────────
@@ -184,7 +214,7 @@ $Unattended = [bool]($env:CONVOYPLAN_YES -match '^(1|true|yes|ja)$')
 function Stop-Installer {
     param([string]$Meldung, [int]$Code = 1)
     Write-Host "FEHLER: $Meldung" -ForegroundColor Red
-    exit $Code
+    Exit-Skript $Code
 }
 
 # Read-Host wirft ohne Konsole (powershell -NonInteractive, Aufruf aus einem
@@ -272,7 +302,7 @@ function Test-DockerAvailable {
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
         Write-Host 'FEHLER: docker nicht gefunden. Docker Desktop installieren:' -ForegroundColor Red
         Write-Host '        https://docs.docker.com/desktop/install/windows-install/'
-        exit 1
+        Exit-Skript 1
     }
     # try/catch UND Exit-Code: Windows PowerShell 5.1 wirft bei Ausgabe auf
     # stderr (ErrorActionPreference Stop), PowerShell 7 setzt nur den Exit-Code.
@@ -280,12 +310,12 @@ function Test-DockerAvailable {
     try { docker compose version 2>&1 | Out-Null; $ok = ($LASTEXITCODE -eq 0) } catch { $ok = $false }
     if (-not $ok) {
         Write-Host 'FEHLER: Docker Compose Plugin nicht gefunden.' -ForegroundColor Red
-        exit 1
+        Exit-Skript 1
     }
     try { docker info 2>&1 | Out-Null; $ok = ($LASTEXITCODE -eq 0) } catch { $ok = $false }
     if (-not $ok) {
         Write-Host 'FEHLER: Docker laeuft nicht. Docker Desktop starten.' -ForegroundColor Red
-        exit 1
+        Exit-Skript 1
     }
     Write-Host '✓ Docker und Docker Compose gefunden' -ForegroundColor Green
 }
@@ -375,7 +405,7 @@ function Start-Stack {
         Write-Host 'FEHLER: Der Stack liess sich nicht starten (Port 80/443 belegt? .env beschaedigt?).' -ForegroundColor Red
         Write-Host "        docker compose --project-directory `"$Verzeichnis`" ps"
         Write-Host "        docker compose --project-directory `"$Verzeichnis`" logs --tail 50"
-        exit 1
+        Exit-Skript 1
     }
     Write-Host '-> Warten, bis das Backend bereit ist' -NoNewline
     $frist = 420; $t = 0; $zustand = ''
@@ -386,7 +416,7 @@ function Start-Stack {
             Write-Host ''
             Write-Host "FEHLER: Das Backend startet nicht (Zustand: $zustand). Letzte Zeilen:" -ForegroundColor Red
             docker compose --project-directory $Verzeichnis logs --tail 30 backend 2>&1 | ForEach-Object { Write-Host "    $_" }
-            exit 1
+            Exit-Skript 1
         }
         Write-Host '.' -NoNewline
         Start-Sleep -Seconds 5; $t += 5
@@ -548,7 +578,7 @@ if (Test-Path $EnvFile) {
             Write-Host '╚══════════════════════════════════════════════════════════╝' -ForegroundColor Green
             if ($Vorher['CADDY_TLS_MODE'] -eq 'internal') { Write-HinweisInterneCa $InstallDir }
             Write-Host ''
-            exit 0
+            Exit-Skript 0
         }
         Write-Host ''
         Write-Host '✓ Bestehende Werte als Vorauswahl geladen.'
@@ -756,3 +786,8 @@ if ($TlsMode -eq 'internal') { Write-HinweisInterneCa $InstallDir }
 Write-Host '  Backup: die Skripte scripts/backup.sh und restore.sh brauchen eine Linux-Shell.' -ForegroundColor DarkGray
 Write-Host '  Unter Windows Docker Desktop ist ConvoyPlan fuer Test und Erprobung gedacht.' -ForegroundColor DarkGray
 Write-Host ''
+
+} catch {
+    if ("$($_.Exception.Message)" -ne $EndeMarke) { throw }
+    if (-not (Test-OffeneEingabe)) { exit $global:LASTEXITCODE }
+}
