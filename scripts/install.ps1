@@ -187,6 +187,17 @@ function Stop-Installer {
     exit $Code
 }
 
+# Read-Host wirft ohne Konsole (powershell -NonInteractive, Aufruf aus einem
+# Werkzeug) eine Ausnahme samt Stacktrace. Wie in uninstall.ps1 und install.sh
+# ohne Terminal: klar abbrechen und den Weg ohne Rueckfragen nennen.
+function Read-Frage {
+    param([string]$Text)
+    try { return Read-Host $Text }
+    catch [System.Management.Automation.PSInvalidOperationException] {
+        Stop-Installer 'Keine Konsole fuer Rueckfragen. Ohne Rueckfragen: $env:CONVOYPLAN_YES=''1'' und die CONVOYPLAN_*-Variablen (siehe Kopf dieses Skripts bzw. Wiki).' 2
+    }
+}
+
 # Dieselben Regeln wie in install.sh (_domain_gueltig, _email_gueltig,
 # _db_passwort_gueltig) — wer eine aendert, zieht die andere mit.
 function Test-Domain   { param([string]$D) return ($D.Length -le 253 -and $D -match '^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$') }
@@ -291,12 +302,12 @@ function Read-Input {
         Stop-Installer "$Prompt fehlt - ohne Rueckfragen bitte `$env:$EnvName setzen." 2
     }
     if ($Default) {
-        $val = Read-Host "$Prompt [$Default]"
+        $val = Read-Frage "$Prompt [$Default]"
         if (-not $val) { return $Default }
         return $val
     }
     do {
-        $val = Read-Host $Prompt
+        $val = Read-Frage $Prompt
         if (-not $val) { Write-Host '  Dieses Feld ist Pflicht.' -ForegroundColor Yellow }
     } while (-not $val)
     return $val
@@ -423,7 +434,7 @@ function Test-Vorab {
     $fehler    | ForEach-Object { Write-Host "  FEHLER: $_" -ForegroundColor Red }
     if ($fehler) { Stop-Installer 'Vorabpruefung nicht bestanden. Trotzdem versuchen: $env:CONVOYPLAN_SKIP_PREFLIGHT=''1''' }
     if (-not $Unattended) {
-        $weiter = Read-Host 'Trotzdem fortfahren? [j/N]'
+        $weiter = Read-Frage 'Trotzdem fortfahren? [j/N]'
         if ($weiter -notmatch '^[jJyY]$') { Stop-Installer 'Abgebrochen.' }
     }
 }
@@ -456,7 +467,7 @@ function Set-HostsEintrag {
     else {
         Write-Host ''
         Write-Host "'$Domain' loest auf diesem Rechner nicht auf."
-        $eintragen = (Read-Host "In $datei auf 127.0.0.1 eintragen? [J/n]") -notmatch '^[nN]$'
+        $eintragen = (Read-Frage "In $datei auf 127.0.0.1 eintragen? [J/n]") -notmatch '^[nN]$'
     }
     if (-not $eintragen) {
         Write-Host "  Hinweis: '$Domain' per DNS oder '127.0.0.1 $Domain' in $datei erreichbar machen." -ForegroundColor Yellow
@@ -502,7 +513,7 @@ if (Test-Path $EnvFile) {
             Write-Host "Bestehende ConvoyPlan-Installation in '$InstallDir' gefunden." -ForegroundColor Cyan
             Write-Host '  [J] Nur aktualisieren - Einstellungen beibehalten  (empfohlen)' -ForegroundColor Green
             Write-Host '  [n] Neu konfigurieren - Werte als Vorauswahl laden'
-            $updateChoice = Read-Host 'Auswahl [J/n]'
+            $updateChoice = Read-Frage 'Auswahl [J/n]'
         }
 
         if ($updateChoice -ine 'n') {
@@ -562,7 +573,7 @@ if (-not $TlsMode) {
         Write-Host '  2) Interne CA    - nur im internen Netz; Browser muessen der Wurzel vertrauen'
         Write-Host '     (Ein eigenes Zertifikat der Organisation laedt man im Setup-Assistenten hoch.)'
         $std = if ($TlsMode -eq 'internal') { '2' } else { '1' }
-        $wahl = Read-Host "Auswahl [$std]"
+        $wahl = Read-Frage "Auswahl [$std]"
         if (-not $wahl) { $wahl = $std }
         switch ($wahl) {
             '1' { $TlsMode = 'letsencrypt' }
@@ -623,9 +634,9 @@ if (-not $OsmChoice) {
         Write-Host '  5) Eigene URL eingeben (https://download.geofabrik.de/...osm.pbf)'
         # Bei einer Neukonfiguration bleibt die bisherige Region mit Enter erhalten.
         if ($PrevOsmFile) {
-            $OsmChoice = Read-Host "Auswahl [Enter = beibehalten: $PrevOsmFile]"
+            $OsmChoice = Read-Frage "Auswahl [Enter = beibehalten: $PrevOsmFile]"
         } else {
-            $OsmChoice = Read-Host 'Auswahl [1]'
+            $OsmChoice = Read-Frage 'Auswahl [1]'
             if (-not $OsmChoice) { $OsmChoice = '1' }
         }
         if ($OsmChoice -eq '5') { $OsmChoice = Read-Input 'OSM-Download-URL' '' 'CONVOYPLAN_REGION' }
@@ -665,9 +676,9 @@ $PrevLicense = Get-Vorher 'LICENSE_KEY'
 $LicenseKey = $env:CONVOYPLAN_LICENSE
 if (-not $LicenseKey -and -not $Unattended) {
     if ($PrevLicense) {
-        $LicenseKey = Read-Host 'Lizenzschluessel [Enter = bestehenden beibehalten]'
+        $LicenseKey = Read-Frage 'Lizenzschluessel [Enter = bestehenden beibehalten]'
     } else {
-        $LicenseKey = Read-Host 'Lizenzschluessel [Enter = Demo-Modus]'
+        $LicenseKey = Read-Frage 'Lizenzschluessel [Enter = Demo-Modus]'
     }
 }
 if (-not $LicenseKey) { $LicenseKey = $PrevLicense }
