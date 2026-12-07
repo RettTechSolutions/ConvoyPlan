@@ -8,8 +8,8 @@ geparste Dict samt ``jetzt`` herein.
 Regeln:
 
 * Kein Spiegel, ein unlesbarer oder einer, dessen ``gespiegelt_at`` älter als
-  ``SPIEGEL_ALT_S`` ist: ``updater_alt`` — der Updater spiegelt nicht, jede andere Aussage
-  wäre geraten.
+  ``SPIEGEL_ALT_S`` ist: ``updater_alt`` — der Updater spiegelt gerade nicht (läuft nicht,
+  ist alt oder arbeitet an einem Update/Regionswechsel), jede andere Aussage wäre geraten.
 * ``.laeuft`` trägt ``beginn`` (UTC). Älter als ``HOLD_MAX_S`` (gleich ``BACKUP_HOLD_MAX``
   des Updaters, 2 h) oder ohne lesbaren ``beginn``: abgebrochen — ``laeuft`` false,
   Zustand ``fehler``. Sonst zeigte das Portal „läuft" für immer.
@@ -58,12 +58,14 @@ def _antwort(zustand: str, grund: str | None, **kw: Any) -> dict:
 
 def status(spiegel: dict | None, jetzt: datetime) -> dict:
     if not isinstance(spiegel, dict):
-        return _antwort("updater_alt", "Der Updater meldet keinen Sicherungsstatus "
-                        "(Datei fehlt oder ist unlesbar). Er läuft nicht oder ist noch alt.")
+        return _antwort("updater_alt", "Der Updater meldet gerade keinen Sicherungsstand "
+                        "(Statusdatei fehlt oder ist unlesbar).")
     gespiegelt = _zeit(spiegel.get("gespiegelt_at"))
     if gespiegelt is None or (jetzt - gespiegelt).total_seconds() > SPIEGEL_ALT_S:
-        return _antwort("updater_alt", "Der Updater hat den Sicherungsstatus seit über "
-                        f"{SPIEGEL_ALT_S // 60} Minuten nicht aktualisiert.")
+        # Auch ein Updater mitten in einem Update oder Regionswechsel spiegelt nicht:
+        # neutral bleiben, keine Aussage über seine Version.
+        return _antwort("updater_alt", "Der Updater meldet gerade keinen Sicherungsstand "
+                        f"(seit über {SPIEGEL_ALT_S // 60} Minuten keine Aktualisierung).")
     if not spiegel.get("eingebunden"):
         grund = spiegel.get("grund")
         return _antwort("nicht_eingebunden",

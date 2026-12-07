@@ -57,6 +57,15 @@ def test_spiegel_zu_alt():
     assert r["zustand"] == "updater_alt" and r["grund"]
 
 
+def test_updater_alt_ist_neutral_formuliert():
+    """Ein Spiegel veraltet auch, wenn der Updater lange arbeitet (Update, Regionswechsel):
+    der Grund sagt nur, dass gerade kein Stand kommt — keine Behauptung über seine Version."""
+    for spiegel in (None, _spiegel(gespiegelt_at=_z(timedelta(seconds=sicherung.SPIEGEL_ALT_S + 5)))):
+        grund = sicherung.status(spiegel, JETZT)["grund"]
+        assert "meldet gerade keinen Sicherungsstand" in grund
+        assert "alt" not in grund.split() and "Version" not in grund
+
+
 def test_spiegel_ohne_lesbaren_zeitstempel():
     assert sicherung.status(_spiegel(gespiegelt_at="gestern"), JETZT)["zustand"] == "updater_alt"
     assert sicherung.status({"eingebunden": True}, JETZT)["zustand"] == "updater_alt"

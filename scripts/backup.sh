@@ -183,7 +183,9 @@ PG_DB="${POSTGRES_DB:-$(env_get POSTGRES_DB)}"; PG_DB="${PG_DB:-convoyplan}"
 DB_CONTAINER="${DB_CONTAINER:-${PROJECT}-db-1}"
 BACKEND_CONTAINER="${BACKEND_CONTAINER:-${PROJECT}-backend-1}"
 BACKUP_DIR="${BACKUP_DIR:-$ROOT_DIR/backups}"
-RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-30}"
+# Auch aus der .env: ein Lauf aus dem Portal (Updater) kennt die Umgebung der
+# systemd-Unit nicht; der Installer schreibt den Wert deshalb auch dorthin.
+RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-$(env_get BACKUP_RETENTION_DAYS | tr -d '"')}"; RETENTION_DAYS="${RETENTION_DAYS:-30}"
 AUSLOESER="${BACKUP_AUSLOESER:-zeitplan}"
 
 mkdir -p "$BACKUP_DIR"

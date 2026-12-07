@@ -43,10 +43,25 @@ grep -q '"eingebunden": false' "$J"; check $? "ohne backup.sh nicht eingebunden"
 
 CONVOYPLAN_DIR="./inst" BACKUP_DIR="./bk" lauf sicherung_spiegeln
 grep -q '"eingebunden": false' "$J" && grep -q 'absolute Pfade' "$J"; check $? "relative Pfade: nicht eingebunden mit Grund"
+grep -q 'SICHERUNG_INSTALLATION' "$J"; check $? "relative Pfade: Grund nennt die Schluessel der .env"
+CONVOYPLAN_DIR="" BACKUP_DIR="" lauf sicherung_spiegeln
+grep -q 'SICHERUNG_INSTALLATION' "$J" && grep -q 'SICHERUNG_ZIEL' "$J" && grep -q 'Installer erneut' "$J"
+check $? "nicht eingebunden: Grund nennt SICHERUNG_INSTALLATION/SICHERUNG_ZIEL und den Installer"
+grep -q 'CONVOYPLAN_DIR' "$J"; [ $? -ne 0 ]; check $? "nicht eingebunden: Grund nennt nicht die Updater-internen Namen"
+# Veraltetes backup.sh (Installer lief vor dem Release): schreibt weder .laeuft
+# noch Index — eingebunden waere eine Anzeige, die nie mehr stimmt.
+echo '#!/bin/bash' > "$INST/scripts/backup.sh"
+CONVOYPLAN_DIR="$INST" BACKUP_DIR="$BK" lauf sicherung_spiegeln
+grep -q '"eingebunden": false' "$J" && grep -q 'veraltet' "$J" && grep -q 'Installer erneut' "$J"
+check $? "backup.sh ohne Statusprotokoll: nicht eingebunden, veraltet"
+: > "$TMP/status/backup-trigger"; : > "$LOGF"
+CONVOYPLAN_DIR="$INST" BACKUP_DIR="$BK" lauf sicherung_trigger_pruefen
+grep -q 'nicht möglich' "$LOGF"; check $? "veraltetes backup.sh: Trigger startet nichts"
 (set -e; source "$UPDATER_DIR/sicherung.sh"; r="$(_sich_roh "$TMP/gibtsnicht")"; [ "$r" = null ] && : > "$TMP/roh_ok"); [ -e "$TMP/roh_ok" ]; check $? "_sich_roh auf fehlender Datei unter set -e: null, kein Abbruch"
 echo "── Fall 2: eingebunden, Index durchgereicht ────────────────────────────"
 cat > "$INST/scripts/backup.sh" <<'B'
 #!/bin/bash
+# kennt das Statusprotokoll: letzter-lauf.json
 echo "ausloeser=${BACKUP_AUSLOESER:-} dir=${BACKUP_DIR:-}" > "$BACKUP_DIR/aufruf.txt"
 B
 echo '{"sicherungen": [{"ordner": "20261207-023000"}]}' > "$BK/sicherungen.json"
@@ -96,6 +111,19 @@ for f in update.sh update-images.sh; do
     grep -q 'sicherung_runde' "$UPDATER_DIR/$f"; check $? "$f ruft sicherung_runde in der Trigger-Schleife"
 done
 grep -q 'SICHERUNG_ZIEL:-sicherung_leer' "$UPDATER_DIR/../../docker-compose.yml"; check $? "Compose nutzt SICHERUNG_ZIEL"
+# Der Restart-Helper (_spawn_restart_helper) baut den Updater nur aus dessen
+# eigener Umgebung neu: jede ${VAR} aus den Volumes muss dort als Schluessel stehen.
+python3 - "$UPDATER_DIR/../../docker-compose.yml" <<'PY'
+import re, sys, yaml
+dienst = yaml.safe_load(open(sys.argv[1]))["services"]["updater"]
+env = dienst.get("environment") or {}
+schluessel = set(env) if isinstance(env, dict) else {e.split("=", 1)[0] for e in env}
+fehlt = sorted({v for vol in dienst.get("volumes", []) for v in re.findall(r"\$\{([A-Z0-9_]+)", str(vol))} - schluessel)
+if fehlt:
+    print("  fehlt in environment:", ", ".join(fehlt))
+    sys.exit(1)
+PY
+check $? "jede Volume-Variable des Updaters steht in seinem environment (Restart-Helper)"
 grep -q 'COPY sicherung.sh /sicherung.sh' "$UPDATER_DIR/Dockerfile"; check $? "Dockerfile kopiert sicherung.sh"
 grep -q 'chmod +x.*/sicherung.sh' "$UPDATER_DIR/Dockerfile"; check $? "Dockerfile chmod"
 for t in test_update_lock_precedence.sh test_image_signatures.sh test_graphhopper_import_deploy.sh; do

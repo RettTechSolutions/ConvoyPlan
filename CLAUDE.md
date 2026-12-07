@@ -254,15 +254,32 @@ systemd-Timer des Installers.
   zieht die andere mit.
 - **Zustand** (`services/sicherung.py`, rein): `ok`, `warnung` (letzte erfolgreiche Sicherung älter als 48 h
   oder keine), `fehler` (letzter Lauf gescheitert oder abgebrochen), `nicht_eingebunden`, `updater_alt`
-  (Spiegel älter als 600 s oder fehlt — Updater läuft nicht oder ist alt). Nie „kein Backup“, wenn nur der
-  Mount fehlt.
+  (Spiegel älter als 600 s oder fehlt — Updater läuft nicht, ist alt oder steckt in einem langen Update bzw.
+  Regionswechsel; der Text bleibt deshalb neutral: „meldet gerade keinen Sicherungsstand“). Nie „kein Backup“,
+  wenn nur der Mount fehlt. Bei `nicht_eingebunden` und `updater_alt` zeigt die Karte den `grund`.
+- **Veraltetes `backup.sh`**: Der Installer holt es vom letzten Release. Ein Skript von vor dem Portal schreibt
+  weder `.laeuft` noch Index — eingebunden stünde das Portal für immer auf Altbestand, und die Deploy-Sperre
+  griffe nie. `_sich_grund` erkennt es am Statusprotokoll (`letzter-lauf.json` im Skript) und meldet „nicht
+  eingebunden“ mit „Installer erneut ausführen“. Wer das Protokoll umbenennt, zieht den Marker mit.
+- **Nach „Jetzt sichern“** greift der Updater den Auftrag erst in seiner nächsten Runde auf (bis 10 s). Die
+  Karte fragt nach dem 202 alle 3 s nach und hält den Knopf gesperrt, bis `laeuft` oder ein neuerer
+  `letzter_lauf` erscheint, höchstens 60 s; nach einer Ablehnung (409) lädt sie neu.
 - **Mount über `.env`: `SICHERUNG_INSTALLATION` und `SICHERUNG_ZIEL`**, beide absolut; Compose reicht sie
   dem Updater als `CONVOYPLAN_DIR`/`BACKUP_DIR`. Die Namen sind neu, weil `BACKUP_DIR` in `.env.example` schon
   als *relativer* Wert vorkam und ein relativer Bind-Mount jedes `docker compose up` gebrochen hätte; der
   Updater lehnt relative Pfade ab (`_sich_grund`). Ohne die Variablen mountet Compose ein leeres Volume
-  (`sicherung_leer`). Der Installer schreibt sie bei Neuinstallation, beim erneuten Lauf und beim Update
-  (`_backup_pfade_bei_update`; Ziel aus vorhandener `.env`, sonst aus der systemd-Unit, sonst
-  `<Installation>/backups`). Bestandsinstallationen bekommen sie mit dem nächsten Installer-Lauf oder von Hand;
+  (`sicherung_leer`). **Sie stehen auch unter eigenem Namen im `environment` des Updaters**: der
+  Restart-Helper (`_spawn_restart_helper`) erzeugt den Updater nur aus dessen Umgebung neu, ohne `.env`, und
+  ohne sie liefen die Volumes nach jedem Selbst-Update auf die Platzhalter. `test_sicherung.sh` prüft, dass
+  jede `${VAR}` aus den Volumes des Updaters dort steht. Der Installer schreibt sie bei Neuinstallation, beim
+  erneuten Lauf und beim Update (`_backup_pfade_bei_update`; Ziel aus vorhandener `.env`, sonst aus der
+  systemd-Unit, sonst `<Installation>/backups`). Taugt ein Pfad nicht (Zeichen außerhalb
+  `[A-Za-z0-9._/@+-]`, oder Ziel = Installation, was zwei Mounts auf denselben Pfad ergäbe), **warnt** er,
+  schreibt nichts und macht weiter — das Backup läuft, das Portal zeigt „nicht eingebunden“.
+- **Aufbewahrung**: Der Timer hat `BACKUP_RETENTION_DAYS` aus der Unit, ein Lauf aus dem Portal nicht.
+  `backup.sh` liest den Wert deshalb ersatzweise aus der `.env` (Umgebung > `.env` > 30), und der Installer
+  schreibt ihn mit den Pfaden dorthin, falls er fehlt (`BACKUP_AUFBEWAHRUNG_TAGE`, 14, derselbe Wert wie in
+  der Unit). Nicht über die Umgebung des Updaters: die `.env` liegt im gemounteten Installationsverzeichnis. Bestandsinstallationen bekommen sie mit dem nächsten Installer-Lauf oder von Hand;
   die Compose-Änderung erreicht frische Installationen erst mit dem nächsten Release (`_release_ref`, siehe
   „Installer-Scripts“) — bis dahin sagt das Portal „nicht eingebunden“ mit Verweis aufs Wiki.
 - Die `.env` ist **nicht** im Backup; die Karte sagt es.

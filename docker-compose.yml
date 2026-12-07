@@ -445,6 +445,12 @@ services:
       # setzt SICHERUNG_INSTALLATION/SICHERUNG_ZIEL, und zwar absolut.
       CONVOYPLAN_DIR: ${SICHERUNG_INSTALLATION:-}
       BACKUP_DIR: ${SICHERUNG_ZIEL:-}
+      # Auch unter eigenem Namen: der Restart-Helper (_spawn_restart_helper in
+      # update-images.sh) erzeugt den Updater nur aus dessen Umgebung neu, ohne
+      # .env — fehlten sie hier, liefen die Volumes unten nach jedem
+      # Selbst-Update auf die Platzhalter (wie STACK_FILE_PATH und *_IMAGE).
+      SICHERUNG_INSTALLATION: ${SICHERUNG_INSTALLATION:-}
+      SICHERUNG_ZIEL: ${SICHERUNG_ZIEL:-}
     entrypoint: ["/bin/bash", "/update-images.sh"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock

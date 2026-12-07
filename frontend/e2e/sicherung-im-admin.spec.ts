@@ -80,6 +80,32 @@ test('nicht eingebunden zeigt die Erklärung statt „kein Backup“', async ({ 
 	await expect(page.getByTestId('system-hinweis')).toHaveCount(0);
 });
 
+test('nicht eingebunden nennt den Grund des Updaters', async ({ page }) => {
+	const grund = 'SICHERUNG_INSTALLATION und SICHERUNG_ZIEL fehlen in der .env — Installer erneut ausführen.';
+	const { karte } = await systemReiter(page, {
+		'GET /api/admin/sicherung': stand({
+			zustand: 'nicht_eingebunden', grund,
+			letzter_lauf: null, sicherungen: [], ziel: null, aufbewahrung_tage: null, letzte_erfolgreiche: null,
+		}),
+	});
+	await expect(karte.getByTestId('sicherung-erklaerung')).toContainText(grund);
+	await expect(karte).not.toContainText('CONVOYPLAN_DIR');
+	await expect(karte).not.toContainText(/Compose-Datei/);
+});
+
+test('ohne Spiegel neutral: der Updater meldet gerade keinen Stand', async ({ page }) => {
+	const grund = 'Der Updater meldet gerade keinen Sicherungsstand (seit über 10 Minuten keine Aktualisierung).';
+	const { karte } = await systemReiter(page, {
+		'GET /api/admin/sicherung': stand({
+			zustand: 'updater_alt', grund,
+			letzter_lauf: null, sicherungen: [], ziel: null, aufbewahrung_tage: null, letzte_erfolgreiche: null,
+		}),
+	});
+	await expect(karte.getByTestId('sicherung-erklaerung')).toContainText(grund);
+	await expect(karte).not.toContainText(/zu alte Version/);
+	await expect(karte.getByRole('button', { name: 'Jetzt sichern' })).toBeDisabled();
+});
+
 test('Jetzt sichern schickt POST und zeigt „läuft“', async ({ page }) => {
 	let laeuft = false;
 	const { aufrufe, karte } = await systemReiter(page, {
@@ -94,12 +120,76 @@ test('Jetzt sichern schickt POST und zeigt „läuft“', async ({ page }) => {
 	await expect(karte.getByRole('button', { name: /Sicherung läuft/ })).toBeDisabled();
 });
 
-test('eine Ablehnung (409) zeigt den Grund', async ({ page }) => {
-	const { karte } = await systemReiter(page);
-	await page.route('**/api/admin/sicherung/jetzt', (r) =>
-		r.fulfill({ status: 409, json: { detail: 'Es läuft bereits eine Sicherung.' } }));
+test('eine Ablehnung (409) zeigt den Grund und lädt den Stand neu', async ({ page }) => {
+	let gets = 0;
+	let abgelehnt = false;
+	const { karte } = await systemReiter(page, {
+		'GET /api/admin/sicherung': () => { gets++; return stand({ laeuft: abgelehnt }); },
+	});
+	await page.route('**/api/admin/sicherung/jetzt', (r) => {
+		abgelehnt = true;
+		return r.fulfill({ status: 409, json: { detail: 'Es läuft bereits eine Sicherung.' } });
+	});
+	await expect.poll(() => gets).toBeGreaterThan(0);
+	const vorher = gets;
 	await karte.getByRole('button', { name: 'Jetzt sichern' }).click();
 	await expect(karte).toContainText('Es läuft bereits eine Sicherung.');
+	await expect.poll(() => gets).toBeGreaterThan(vorher);
+	await expect(karte.getByTestId('sicherung-kopf-status')).toContainText('läuft');
+});
+
+test('nach dem Anstoßen fragt die Karte nach, bis der Lauf beginnt — der Knopf bleibt gesperrt', async ({ page }) => {
+	// Der Updater greift den Auftrag erst in seiner nächsten Runde auf (bis 10 s);
+	// die erste Antwort nach dem 202 sagt deshalb noch nicht „läuft“.
+	await page.clock.install();
+	let gets = 0;
+	let laeuftAb = Infinity;
+	let fertig = false;
+	const { karte } = await systemReiter(page, {
+		'GET /api/admin/sicherung': () => { gets++; return stand({ laeuft: !fertig && gets >= laeuftAb }); },
+		'POST /api/admin/sicherung/jetzt': () => { laeuftAb = gets + 3; return {}; },
+	});
+	const knopf = karte.locator('.section-header button');
+	await karte.getByRole('button', { name: 'Jetzt sichern' }).click();
+	await expect.poll(() => gets).toBeGreaterThanOrEqual(laeuftAb - 2);
+	await expect(knopf).toBeDisabled();
+	await expect(karte.getByTestId('sicherung-kopf-status')).toHaveCount(0);
+	for (let i = 0; i < 3 && gets < laeuftAb; i++) {
+		await page.clock.runFor(3_000);
+		await expect(knopf).toBeDisabled();
+	}
+	await expect(karte.getByTestId('sicherung-kopf-status')).toContainText('läuft');
+	await expect(knopf).toBeDisabled();
+
+	// Solange er läuft, alle 10 s; danach ist der Knopf wieder frei.
+	fertig = true;
+	const bisher = gets;
+	await page.clock.runFor(10_000);
+	await expect.poll(() => gets).toBeGreaterThan(bisher);
+	await expect(karte.getByRole('button', { name: 'Jetzt sichern' })).toBeEnabled();
+	await expect(karte.getByTestId('sicherung-kopf-status')).toHaveCount(0);
+});
+
+test('beginnt nach dem Anstoßen nichts, gibt die Karte den Knopf nach einer Minute wieder frei', async ({ page }) => {
+	await page.clock.install();
+	let gets = 0;
+	const { karte } = await systemReiter(page, {
+		'GET /api/admin/sicherung': () => { gets++; return stand(); },
+		'POST /api/admin/sicherung/jetzt': {},
+	});
+	const knopf = karte.locator('.section-header button');
+	await knopf.click();
+	await page.clock.runFor(30_000);
+	await expect(knopf).toBeDisabled();
+	const nachHalberMinute = gets;
+	await page.clock.runFor(31_000);
+	await expect(knopf).toBeEnabled();
+	await expect(knopf).toHaveText('Jetzt sichern');
+	expect(nachHalberMinute).toBeGreaterThan(3);
+	// Danach kein Nachfragen mehr.
+	const danach = gets;
+	await page.clock.runFor(20_000);
+	expect(gets).toBe(danach);
 });
 
 test('gescheitertes Backup setzt den Hinweis am Reiter System', async ({ page }) => {

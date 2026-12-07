@@ -36,15 +36,24 @@ _sich_roh() {
     return 0
 }
 
-# Leer = eingebunden; sonst der Grund.
+# Leer = eingebunden; sonst der Grund. Die Texte nennen die Schluessel der .env
+# (SICHERUNG_*), nicht die Namen im Updater — der Betreiber sieht nur die .env.
+#
+# Veraltet: Der Installer holt scripts/backup.sh vom letzten Release, nicht von
+# main. Ein Skript von vor dem Backup-Portal schreibt weder .laeuft noch Index;
+# eingebunden zeigte das Portal dann fuer immer Altbestand, und die Deploy-Sperre
+# griffe nie. Erkannt am Statusprotokoll (letzter-lauf.json) im Skript.
 _sich_grund() {
     if [ -z "${CONVOYPLAN_DIR:-}" ] || [ -z "${BACKUP_DIR:-}" ]; then
-        echo "CONVOYPLAN_DIR/BACKUP_DIR sind für den Updater nicht eingebunden (Compose-Datei von vor dem Backup-Portal)."
+        echo "SICHERUNG_INSTALLATION und SICHERUNG_ZIEL fehlen in der .env — Installer erneut ausführen."
     elif [ "${CONVOYPLAN_DIR#/}" = "${CONVOYPLAN_DIR}" ] || [ "${BACKUP_DIR#/}" = "${BACKUP_DIR}" ]; then
-        echo "CONVOYPLAN_DIR und BACKUP_DIR müssen absolute Pfade sein (beginnen mit /)."
+        echo "SICHERUNG_INSTALLATION und SICHERUNG_ZIEL in der .env müssen absolute Pfade sein (beginnen mit /) — Installer erneut ausführen."
     elif [ ! -f "${CONVOYPLAN_DIR}/scripts/backup.sh" ]; then
-        echo "${CONVOYPLAN_DIR}/scripts/backup.sh fehlt."
+        echo "${CONVOYPLAN_DIR}/scripts/backup.sh fehlt — Installer erneut ausführen."
+    elif ! grep -q 'letzter-lauf.json' "${CONVOYPLAN_DIR}/scripts/backup.sh" 2>/dev/null; then
+        echo "scripts/backup.sh ist veraltet (meldet keinen Status) — Installer erneut ausführen."
     fi
+    return 0
 }
 
 sicherung_spiegeln() {

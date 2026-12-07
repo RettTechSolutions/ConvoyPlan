@@ -54,6 +54,38 @@ trap 'rm -rf "$TMP"' EXIT
     : > "$UT/i/.env"
     _backup_pfade_bei_update "$UT/i" 0 0
     check "Update ohne Timer und Wunsch: nichts" "$(wc -c < "$UT/i/.env" | tr -d ' ')" 0
+    # Ohne Ziel in .env und Unit: <Installation>/backups
+    : > "$UT/i/.env"; : > "$UT/unit"
+    _backup_pfade_bei_update "$UT/i" 1 0
+    check "Update mit Timer ohne Ziel: <Installation>/backups" \
+        "$(grep '^SICHERUNG_ZIEL=' "$UT/i/.env")" "SICHERUNG_ZIEL=$UT/i/backups"
+    # Wunsch (--backup) ohne Timer: --backup-dir vor vorhandener .env
+    echo "SICHERUNG_ZIEL=/srv/env" > "$UT/i/.env"
+    OPT_BACKUP_DIR=/srv/opt _backup_pfade_bei_update "$UT/i" 0 1
+    check "Update mit Wunsch: --backup-dir vor .env" "$(grep '^SICHERUNG_ZIEL=' "$UT/i/.env")" SICHERUNG_ZIEL=/srv/opt
+    echo "SICHERUNG_ZIEL=/srv/env" > "$UT/i/.env"
+    _backup_pfade_bei_update "$UT/i" 0 1
+    check "Update mit Wunsch ohne --backup-dir: .env" "$(grep '^SICHERUNG_ZIEL=' "$UT/i/.env")" SICHERUNG_ZIEL=/srv/env
+    # Unit einer alten Installation mit Leerzeichen im Ziel: Warnung, weiter, nichts geschrieben
+    : > "$UT/i/.env"
+    printf '[Service]\nEnvironment="BACKUP_DIR=/srv/mit leer"\n' > "$UT/unit"
+    aus="$(_backup_pfade_bei_update "$UT/i" 1 0 2>&1)"; rc=$?
+    check "Unit-Ziel mit Leerzeichen: kein Abbruch" "$rc" 0
+    check "Unit-Ziel mit Leerzeichen: Warnung" "$(printf '%s' "$aus" | grep -c 'WARNUNG')" 1
+    check "Unit-Ziel mit Leerzeichen: keine Schluessel" "$(grep -c 'SICHERUNG_' "$UT/i/.env")" 0
+    # Ziel gleich Installation: zwei Mounts auf denselben Pfad startet Compose nicht
+    : > "$UT/i/.env"
+    aus="$(_backup_pfade_in_env "$UT/i" "$UT/i/" 2>&1)"; rc=$?
+    check "Ziel = Installation: kein Abbruch" "$rc" 0
+    check "Ziel = Installation: Warnung" "$(printf '%s' "$aus" | grep -c 'WARNUNG')" 1
+    check "Ziel = Installation: keine Schluessel" "$(grep -c 'SICHERUNG_' "$UT/i/.env")" 0
+    # Aufbewahrung: Portal-Laeufe lesen sie aus der .env (der Timer aus der Unit)
+    : > "$UT/i/.env"
+    _backup_pfade_in_env "$UT/i" /srv/b
+    check "Aufbewahrung in .env (wie die Unit)" "$(grep '^BACKUP_RETENTION_DAYS=' "$UT/i/.env")" BACKUP_RETENTION_DAYS=14
+    printf 'BACKUP_RETENTION_DAYS=30\n' > "$UT/i/.env"
+    _backup_pfade_in_env "$UT/i" /srv/b
+    check "Aufbewahrung: vorhandener Wert bleibt" "$(grep '^BACKUP_RETENTION_DAYS=' "$UT/i/.env")" BACKUP_RETENTION_DAYS=30
     rm -rf "$UT"; unset CONVOYPLAN_UNIT_DATEI
 
     # Optionen
@@ -400,9 +432,22 @@ installieren --yes --dir "$TMP/relativ" --domain convoy.example.org --email it@e
 check "Backup: relatives Ziel wird absolut" \
     "$(grep -c "^SICHERUNG_ZIEL=$PWD/rel/ziel\$" "$TMP/relativ/.env")" 1
 rm -rf "$PWD/rel"
+# Ein Pfad mit Leerzeichen taugt nicht fuer die .env, wohl aber fuer den Timer:
+# Warnung, keine Schluessel (Portal: nicht eingebunden), Installation laeuft weiter.
 installieren --yes --dir "$TMP/mitleer" --domain convoy.example.org --email it@example.org \
     --region berlin --backup --backup-dir "$TMP/mit leer" --skip-preflight
-check "Backup: Pfad mit Leerzeichen: Exit 2" "$?" 2
+check "Backup: Pfad mit Leerzeichen: Exit 0" "$?" 0
+check "Backup: Pfad mit Leerzeichen: Warnung" "$(grep -c 'WARNUNG: .*SICHERUNG_' "$TMP/ausgabe")" 1
+check "Backup: Pfad mit Leerzeichen: keine Schluessel" "$(grep -c '^SICHERUNG_' "$TMP/mitleer/.env")" 0
+# Dasselbe beim Update einer bestehenden Installation
+installieren --yes --dir "$TMP/ohnebackup" --domain convoy.example.org --email it@example.org \
+    --region berlin --no-backup --skip-preflight
+installieren --yes --dir "$TMP/ohnebackup" --backup --backup-dir "$TMP/mit leer"
+check "Update mit Leerzeichen im Ziel: Exit 0" "$?" 0
+check "Update mit Leerzeichen im Ziel: Warnung" "$(grep -c 'WARNUNG: .*SICHERUNG_' "$TMP/ausgabe")" 1
+check "Update mit Leerzeichen im Ziel: meldet Aktualisierung" "$(grep -c 'wurde aktualisiert' "$TMP/ausgabe")" 1
+check "Update mit Leerzeichen im Ziel: keine Schluessel" "$(grep -c '^SICHERUNG_' "$TMP/ohnebackup/.env")" 0
+rm -rf "$TMP/ohnebackup"
 installieren --yes --dir "$TMP/ohnebackup" --domain convoy.example.org --email it@example.org \
     --region berlin --no-backup --skip-preflight
 check "Kein Backup: nichts in .env" "$(grep -c SICHERUNG_ "$TMP/ohnebackup/.env")" 0
@@ -411,6 +456,7 @@ DB_PASSWORD=x JWT_SECRET=y DOMAIN=d ACME_EMAIL=e HTTP_PORT=80 HTTPS_PORT=443 OSM
     JAVA_OPTS=j INSTANCE_MODE=selfhost TLS_MODE=letsencrypt LICENSE_KEY="" GITHUB_TOKEN="" \
     INSTALL_DIR="$TMP/mitbackup" bash -c 'CONVOYPLAN_INSTALL_LIB=1 . "$0"; _env_schreiben "$1"' "$INSTALL" "$ENVB"
 check "Neu schreiben: Schluessel bleiben" "$(grep -cE '^SICHERUNG_(INSTALLATION|ZIEL)=' "$ENVB")" 2
+check "Neu schreiben: Aufbewahrung bleibt" "$(grep -c '^BACKUP_RETENTION_DAYS=14$' "$ENVB")" 1
 
 # Ungueltiges Datenbankpasswort aus der Umgebung
 CONVOYPLAN_DB_PASSWORD='geheim@geheim123' installieren --yes --dir "$TMP/pw" \

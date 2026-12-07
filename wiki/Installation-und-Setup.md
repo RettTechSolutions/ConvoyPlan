@@ -332,12 +332,18 @@ SICHERUNG_ZIEL=/opt/convoyplan/backups
 ```
 
 Der Installer schreibt sie bei der Installation, beim erneuten Lauf und beim Aktualisieren (das Ziel nimmt er aus
-einer vorhandenen `.env`, sonst aus der Backup-Unit, sonst `<Installationsverzeichnis>/backups`). Eine
+einer vorhandenen `.env`, sonst aus der Backup-Unit, sonst `<Installationsverzeichnis>/backups`), dazu
+`BACKUP_RETENTION_DAYS=14`, falls die Zeile fehlt — ein Backup aus dem Portal bewahrt dann genauso lange auf wie
+das des Timers. Enthält ein Pfad Leerzeichen, Umlaute oder andere Zeichen außer `A–Z a–z 0–9 . _ / @ + -`, oder
+ist das Backup-Ziel das Installationsverzeichnis selbst, warnt der Installer und lässt die beiden Zeilen weg; das
+Backup läuft trotzdem, nur das Portal zeigt es nicht an. Eine
 bestehende Installation bekommt sie also mit dem nächsten Lauf des Installers; man kann sie auch von Hand
 eintragen und den Stack neu starten. Die Namen heißen nicht `CONVOYPLAN_DIR` oder `BACKUP_DIR`, weil ein
 relativer Wert dort das Starten des ganzen Stacks bräche; relative Pfade lehnt der Updater ab. Die zugehörige
 Compose-Änderung kommt bei frischen Installationen erst mit dem nächsten Release an. Bis dahin zeigt das Portal
-„nicht eingebunden“ oder „Updater meldet keinen Sicherungsstatus“. Das heißt nicht, dass kein Backup existiert.
+„nicht eingebunden“ oder „Der Updater meldet gerade keinen Sicherungsstand“. Das heißt nicht, dass kein Backup
+existiert. Dasselbe gilt für ein `scripts/backup.sh` von vor dem Backup-Portal: das Portal meldet es als veraltet;
+der Installer bringt ein neues mit. Den genauen Grund nennt die Karte.
 
 **Automatische Updates warten auf ein laufendes Backup**, damit die Datenbank nicht mitten im Dump neu gestartet
 wird, höchstens zwei Stunden. Ein von Hand ausgelöstes Update wartet nicht.
@@ -649,7 +655,7 @@ openssl rand -hex 32
 | `RETENTION_OAUTH_TOKENS_GRACE_DAYS` | `30` | Karenz für tote MCP-Refresh-Tokens — kürzer setzen schwächt die Wiederverwendungserkennung |
 | `RETENTION_OAUTH_CLIENTS_DAYS` | `7` | Verwaiste MCP-Registrierungen (ohne Tokens und Codes) älter als dieser Wert werden gelöscht |
 | `BACKUP_DIR` | `./backups` | Zielverzeichnis für `scripts/backup.sh` |
-| `BACKUP_RETENTION_DAYS` | `30` | Aufbewahrungsdauer der Backups |
+| `BACKUP_RETENTION_DAYS` | `30` | Aufbewahrungsdauer der Backups in Tagen (der Installer setzt 14 in Unit und `.env`) |
 
 > Details zu Härtung, Audit-Log, DSGVO und Backup/Restore: **[Sicherheit und Datenschutz](Sicherheit-und-Datenschutz)**.
 
