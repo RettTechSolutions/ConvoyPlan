@@ -115,8 +115,81 @@ def test_sperren_je_lizenz_und_je_instanz(signieren):
 def test_jeder_grund_hat_eine_meldung():
     for grund in ("lizenz_fehlt", "instanz_fehlt", "lizenz_ungueltig", "lizenz_abgelaufen",
                   "lizenz_andere_instanz", "lizenz_ungebunden", "vertrag_abgelaufen", "gesperrt",
-                  "zu_viele_abrufe"):
+                  "modul_fehlt", "zu_viele_abrufe"):
         assert datenbezug.GRUENDE[grund]
+
+
+@pytest.mark.parametrize("datensatz,modul", [
+    ("leitstellen.katalog", "daten-leitstellen"),
+    ("leitstellen.stand", "daten-leitstellen"),
+    ("rastplaetze.stand", "daten-rastplaetze"),
+    ("leitstellen.eingang", None),
+    ("", None),
+])
+def test_benoetigtes_modul(datensatz, modul):
+    assert datenbezug.benoetigtes_modul(datensatz) == modul
+
+
+def test_basislizenz_bekommt_keine_daten(signieren):
+    """`free` ist die Basisinstallation, auch bei Schlüsseln v2 aus dem Lizenzmanager."""
+    frei = signieren(v=2, contract="free")
+    assert datenbezug.pruefen(frei, "inst-a", HEUTE, datensatz="leitstellen.katalog").grund == "modul_fehlt"
+    assert datenbezug.pruefen(frei, "inst-a", HEUTE, datensatz="rastplaetze.stand").grund == "modul_fehlt"
+    # Was eine Instanz uns schickt, ist kein Bezug.
+    assert datenbezug.pruefen(frei, "inst-a", HEUTE, datensatz="leitstellen.eingang").ok
+
+
+@pytest.mark.parametrize("schluessel", [
+    {},  # v1: kein contract
+    {"v": 2, "contract": "wartung_basis"},
+    {"v": 2, "contract": "hosting", "contract_until": "2027-12-31"},
+])
+def test_bestand_v1_v2_behaelt_den_bezug(signieren, schluessel):
+    s = signieren(**schluessel)
+    for datensatz in ("leitstellen.katalog", "rastplaetze.stand"):
+        assert datenbezug.pruefen(s, "inst-a", HEUTE, datensatz=datensatz).ok
+
+
+@pytest.fixture
+def kette(monkeypatch):
+    from app.services import lizenz_kette
+    from tests.lizenzserver_attrappe import Kette
+
+    k = Kette()
+    monkeypatch.setattr(lizenz_kette, "WURZELN", k.wurzeln)
+    return k
+
+
+def _v3(kette, **felder) -> str:
+    from tests.lizenzserver_attrappe import lizenz_payload
+
+    return kette.lizenz(lizenz_payload(instance_id="inst-a", **felder))
+
+
+def test_v3_braucht_das_modul_je_datensatz(kette):
+    nur_leitstellen = _v3(kette, contract="wartung_basis", module=["daten-leitstellen", "tracker"])
+    assert datenbezug.pruefen(nur_leitstellen, "inst-a", HEUTE, datensatz="leitstellen.katalog").ok
+    assert datenbezug.pruefen(nur_leitstellen, "inst-a", HEUTE, datensatz="leitstellen.stand").ok
+    assert datenbezug.pruefen(
+        nur_leitstellen, "inst-a", HEUTE, datensatz="rastplaetze.stand"
+    ).grund == "modul_fehlt"
+    # Auch ein bezahlter Vertrag ohne Modul bekommt nichts: Das Modul entscheidet, nicht der Vertrag.
+    ohne = _v3(kette, contract="wartung_plus", module=[])
+    assert datenbezug.pruefen(ohne, "inst-a", HEUTE, datensatz="leitstellen.katalog").grund == "modul_fehlt"
+
+
+def test_v3_free_nachlizenziert(kette):
+    """Die aufgewertete Basislizenz (gleicher Vertrag, mehr Module) bekommt die Daten."""
+    frei = _v3(kette, contract="free", module=[])
+    auf = _v3(kette, contract="free", module=["daten-leitstellen", "daten-rastplaetze"])
+    assert datenbezug.pruefen(frei, "inst-a", HEUTE, datensatz="rastplaetze.stand").grund == "modul_fehlt"
+    assert datenbezug.pruefen(auf, "inst-a", HEUTE, datensatz="rastplaetze.stand").ok
+
+
+def test_alter_modulname_leitstellen_funk(kette):
+    alt = _v3(kette, module=["leitstellen-funk"])
+    assert datenbezug.pruefen(alt, "inst-a", HEUTE, datensatz="leitstellen.katalog").ok
+    assert datenbezug.pruefen(alt, "inst-a", HEUTE, datensatz="rastplaetze.stand").grund == "modul_fehlt"
 
 
 def test_fingerabdruck_ist_nicht_der_schluessel(signieren):
@@ -179,6 +252,12 @@ async def test_jede_anfrage_steht_im_protokoll_ohne_den_schluessel(client, hosti
     assert (b.ergebnis, b.lizenz_fp, b.kunde, b.datensatz) == (
         "ok", datenbezug.fingerabdruck(s), "FF Beispiel", "leitstellen.katalog")
     assert all(s not in (x.lizenz_fp or "") for x in (a, b))
+
+
+async def test_basislizenz_bekommt_den_katalog_nicht(client, hosting, signieren):
+    r = await client.get("/api/leitstellen/katalog", headers=_kopf(signieren(v=2, contract="free")))
+    assert r.status_code == 403 and r.json()["detail"]["grund"] == "modul_fehlt"
+    assert [a.ergebnis for a in await _abrufe()] == ["modul_fehlt"]
 
 
 async def test_grenze_je_stunde(client, hosting, signieren, monkeypatch):

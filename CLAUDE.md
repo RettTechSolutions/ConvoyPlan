@@ -555,7 +555,13 @@ Ausführung in `services/leitstellen_abgleich_lauf.py`, Migration `0080`. Plan:
   Gebiet frei). Der gepflegte Bestand ist die Arbeit des Herstellers; unter AGPL schützt nur, was
   den Server nicht ohne Lizenz verlässt. Geprüft in `services/datenbezug.py` (`pruefen`, rein):
   Signatur und `expires`, **gebunden** (ein Schlüssel ohne `instance_id` gälte überall, die Kennung im
-  Kopf gibt der Client selbst an), `contract_until` + 14 Tage, nicht gesperrt. Ablehnung ist 403 bzw.
+  Kopf gibt der Client selbst an), `contract_until` + 14 Tage, nicht gesperrt, und **das Modul des
+  Datensatzes** (`daten-leitstellen`, `daten-rastplaetze`; `benoetigtes_modul`, alter Name
+  `leitstellen-funk` gilt als `daten-leitstellen`). Eine Basislizenz (`free`) bekommt keine gepflegten
+  Daten; v1/v2 ohne Module beziehen weiter, außer mit `contract = free`. Nachlizenziert wird ohne Zutun
+  des Kunden: Der Lizenzserver schickt die aufgewertete Lizenz als `lizenz_neu` mit der nächsten
+  Meldung. Der Eingang (`*.eingang`) braucht kein Modul. Ein neuer Datensatz braucht sein Modul auch
+  im Lizenzserver (`ausstellen.DATENMODULE`). Ablehnung ist 403 bzw.
   429 mit `detail.grund`/`detail.meldung`; die Instanz zeigt die Meldung und löscht nichts, ohne eigene
   gültige Lizenz fragt sie gar nicht erst. Jede Anfrage steht in `datenbezug_abrufe` (Migration `0083`,
   nur SHA-256 des Schlüssels, 180 Tage), je Schlüssel und Datensatz `GRENZE_JE_STUNDE`, gezählt in der

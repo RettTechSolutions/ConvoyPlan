@@ -17,6 +17,13 @@ Gültig heißt (`pruefen`, ohne Datenbank und Uhr):
   Plans. Ohne `contract_until` (Schlüssel vor v2) entscheidet `expires` allein.
 - **Nicht gesperrt** — Fingerabdruck des Schlüssels oder Instanzkennung in
   `datenbezug_sperren`, gepflegt vom Superadmin.
+- **Datensatz lizenziert** — eine Lizenz v3 trägt das Modul `daten-<datensatz>`
+  (`daten-leitstellen`, `daten-rastplaetze`; `modul_freigeschaltet`). Eine
+  Basislizenz (`free`) bekommt keine gepflegten Daten. Nachlizenziert wird ohne
+  Zutun des Kunden: Der Lizenzserver schickt die aufgewertete Lizenz mit der
+  nächsten Meldung (`lizenz_neu`). Schlüssel v1/v2 kennen keine Module und
+  beziehen weiter, außer mit `contract = free`. Den Eingang (eine Instanz schickt
+  uns etwas) betrifft das nicht.
 
 Jede Anfrage steht im Protokoll (`datenbezug_abrufe`, auch Ablehnungen), und je
 Schlüssel gilt `GRENZE_JE_STUNDE` — gezählt in der Datenbank, damit die Grenze
@@ -55,8 +62,31 @@ GRUENDE: dict[str, str] = {
                          "Bitte beim Hersteller einen Schlüssel für diese Instanz anfordern.",
     "vertrag_abgelaufen": "Der Wartungsvertrag ist abgelaufen; gepflegte Daten gibt es erst nach Verlängerung.",
     "gesperrt": "Der Datenbezug für diese Lizenz bzw. Instanz ist gesperrt. Bitte den Hersteller kontaktieren.",
+    "modul_fehlt": "Diese gepflegten Daten sind in der Lizenz nicht enthalten. Nach dem Nachlizenzieren "
+                   "kommt die erweiterte Lizenz mit der nächsten Meldung an den Lizenzserver von selbst.",
     "zu_viele_abrufe": "Zu viele Abrufe in der letzten Stunde. Der tägliche Abgleich braucht einen.",
 }
+
+
+#: Frühere Modulnamen in schon ausgestellten Lizenzen.
+ALTE_MODULE: dict[str, str] = {"leitstellen-funk": "daten-leitstellen"}
+
+
+def benoetigtes_modul(datensatz: str) -> str | None:
+    """Welches Modul der Bezug braucht: ``leitstellen.katalog`` und
+    ``leitstellen.stand`` → ``daten-leitstellen``. Der Eingang (``*.eingang``)
+    und eine Anfrage ohne Datensatz brauchen keins."""
+    name, _, art = (datensatz or "").partition(".")
+    if not name or art == "eingang":
+        return None
+    return f"daten-{name}"
+
+
+def modul_freigeschaltet(info: LicenseInfo, modul: str) -> bool:
+    if info.version >= 3:
+        return modul in {ALTE_MODULE.get(m, m) for m in info.module}
+    # v1/v2 kennen keine Module; bisher ausgestellte behalten, was sie hatten.
+    return info.contract != "free"
 
 
 @dataclass(frozen=True)
@@ -91,6 +121,7 @@ def pruefen(
     heute: date,
     gesperrte_lizenzen: frozenset[str] = frozenset(),
     gesperrte_instanzen: frozenset[str] = frozenset(),
+    datensatz: str = "",
 ) -> Befund:
     """Darf diese Anfrage Daten bekommen? Rein — Sperren und Datum kommen herein."""
     schluessel = (schluessel or "").strip()
@@ -119,6 +150,9 @@ def pruefen(
         return Befund("vertrag_abgelaufen", fp, info)
     if bis is not None and heute > bis:
         return Befund("vertrag_abgelaufen", fp, info)
+    modul = benoetigtes_modul(datensatz)
+    if modul and not modul_freigeschaltet(info, modul):
+        return Befund("modul_fehlt", fp, info)
     return Befund(OK, fp, info)
 
 
@@ -154,7 +188,7 @@ async def zulassen(db: AsyncSession, request: Request, datensatz: str, instanz: 
     """Prüfen, protokollieren, bei Ablehnung 403 bzw. 429 mit Grund werfen."""
     jetzt = datetime.now(timezone.utc)
     lizenzen, instanzen = await sperren_laden(db)
-    befund = pruefen(schluessel, instanz, jetzt.date(), lizenzen, instanzen)
+    befund = pruefen(schluessel, instanz, jetzt.date(), lizenzen, instanzen, datensatz=datensatz)
     if befund.ok and await abrufe_letzte_stunde(db, befund.fingerabdruck, datensatz, jetzt) >= GRENZE_JE_STUNDE:
         befund = Befund("zu_viele_abrufe", befund.fingerabdruck, befund.lizenz)
     info = befund.lizenz

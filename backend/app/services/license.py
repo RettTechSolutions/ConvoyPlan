@@ -48,7 +48,7 @@ class LicenseInfo:
     # Ende des Wartungs-/Hostingvertrags (YYYY-MM-DD), leer = keins.
     contract_until: str = ""
     # Ab v3 (Lizenzserver, ``services/lizenz_kette.py``). ``module`` steht im
-    # Format, gesperrt wird damit noch nichts (O1 im Lizenzserver-Plan).
+    # Format; ``hosting`` und ``daten-*`` (``services/datenbezug.py``) wirken.
     kunde: str = ""
     instance_pub: str = ""
     module: list[str] = field(default_factory=list)
