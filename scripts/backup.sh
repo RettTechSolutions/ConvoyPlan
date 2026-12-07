@@ -7,11 +7,142 @@
 # Cron:    0 3 * * *  /opt/convoyplan/scripts/backup.sh >> /var/log/convoyplan-backup.log 2>&1
 #
 # Env overrides: COMPOSE_PROJECT_NAME, POSTGRES_USER, POSTGRES_DB, DB_CONTAINER,
-#                BACKUP_DIR, BACKUP_RETENTION_DAYS
+#                BACKEND_CONTAINER, BACKUP_DIR, BACKUP_RETENTION_DAYS,
+#                BACKUP_AUSLOESER (zeitplan|portal|…, nur für den Status)
+#
+# Neben den Ordnern schreibt das Skript an die Wurzel von BACKUP_DIR (Rechte 644,
+# gelesen vom Updater, der sie fürs Admin-Portal spiegelt):
+#   .lock              Sperre — läuft schon eine Sicherung, Exit 75 ohne Änderung
+#   .laeuft            {"beginn","ausloeser","pid"}, solange eine läuft
+#   letzter-lauf.json  {"ergebnis":"ok"|"fehler","beginn","ende","ordner","meldung","ausloeser"}
+#   sicherungen.json   {"ziel","aufbewahrung_tage","sicherungen":[{"ordner","groesse_bytes",
+#                       "vollstaendig","pruefsummen_ok"}]}, neueste zuerst
+# und je Ordner zuletzt status.json {"beginn","ende","groesse_bytes","version"}.
+#
+# Läuft auf dem Host (GNU coreutils) und im Updater-Container (busybox): nur
+# Optionen, die beide kennen (du -sk, date -u +…, flock -n), JSON ohne jq.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(dirname "$SCRIPT_DIR")"
+
+# ── Status für das Portal ───────────────────────────────────────────────────
+
+# JSON-Zeichenkette samt Anführungszeichen: \ und " maskiert, Zeilenumbruch,
+# Tab und CR als Escape, übrige Steuerzeichen entfernt.
+_json_str() {
+    local LC_ALL=C s="$1"
+    s="${s//\\/\\\\}"
+    s="${s//\"/\\\"}"
+    s="${s//$'\n'/\\n}"
+    s="${s//$'\t'/\\t}"
+    s="${s//$'\r'/\\r}"
+    s="${s//[$'\001'-$'\037'$'\177']/}"
+    printf '"%s"' "$s"
+}
+# Wie _json_str, aber leer → null.
+_json_str_oder_null() {
+    if [ -n "$1" ]; then _json_str "$1"; else printf 'null'; fi
+}
+_jetzt() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+# Größe eines Verzeichnisses in Bytes (du -sk: GNU und busybox).
+_groesse_bytes() {
+    local kb
+    kb="$(du -sk "$1" 2>/dev/null | cut -f1)" || kb=0
+    case "$kb" in ''|*[!0-9]*) kb=0 ;; esac
+    echo $((kb * 1024))
+}
+# Datei atomar und lesbar (644) an ihren Platz bringen: Inhalt kommt über stdin.
+_status_schreiben() {
+    local ziel="$1" tmp
+    tmp="$(dirname "$ziel")/.$(basename "$ziel").tmp"
+    cat > "$tmp"
+    chmod 644 "$tmp"
+    mv -f "$tmp" "$ziel"
+}
+
+# sicherungen.json: alle Ordner 20*, neueste zuerst. vollstaendig = status.json
+# liegt (sie entsteht als letzte Datei). pruefsummen_ok ist nur für den Ordner
+# dieses Laufs true (SHA256SUMS gerade geschrieben); alle anderen bleiben null —
+# sha256sum -c über jede Sicherung bei jedem Lauf wäre bei großen Backups zu teuer.
+_index_schreiben() {
+    local ordner=() d name i erster=1 pruef aufbewahrung
+    for d in "$BACKUP_DIR"/20*/; do
+        [ -d "$d" ] || continue
+        ordner+=("$(basename "$d")")
+    done
+    case "$RETENTION_DAYS" in ''|*[!0-9]*) aufbewahrung=null ;; *) aufbewahrung="$RETENTION_DAYS" ;; esac
+    {
+        printf '{"ziel": %s, "aufbewahrung_tage": %s, "sicherungen": [' \
+            "$(_json_str "$BACKUP_DIR")" "$aufbewahrung"
+        for ((i = ${#ordner[@]} - 1; i >= 0; i--)); do
+            name="${ordner[$i]}"
+            pruef=null
+            if [ "$name" = "$TS" ] && [ "$PRUEFSUMMEN_OK" = 1 ]; then pruef=true; fi
+            [ "$erster" = 1 ] || printf ', '
+            erster=0
+            printf '{"ordner": %s, "groesse_bytes": %s, "vollstaendig": %s, "pruefsummen_ok": %s}' \
+                "$(_json_str "$name")" "$(_groesse_bytes "$BACKUP_DIR/$name")" \
+                "$([ -f "$BACKUP_DIR/$name/status.json" ] && echo true || echo false)" "$pruef"
+        done
+        printf ']}\n'
+    } | _status_schreiben "$BACKUP_DIR/sicherungen.json"
+}
+
+# Sperre: flock, wo vorhanden (Host und busybox); sonst ein Verzeichnis per
+# mkdir (atomar) mit PID, damit ein abgestürzter Lauf nicht ewig sperrt.
+SPERRE_DIR=""
+_sperren() {
+    : >> "$BACKUP_DIR/.lock"
+    chmod 644 "$BACKUP_DIR/.lock"
+    if command -v flock >/dev/null 2>&1; then
+        exec 9>>"$BACKUP_DIR/.lock"
+        flock -n 9 || return 1
+        return 0
+    fi
+    local halter
+    if ! mkdir "$BACKUP_DIR/.lock.d" 2>/dev/null; then
+        halter="$(cat "$BACKUP_DIR/.lock.d/pid" 2>/dev/null || true)"
+        case "$halter" in ''|*[!0-9]*) halter="" ;; esac
+        if [ -n "$halter" ] && kill -0 "$halter" 2>/dev/null; then
+            return 1
+        fi
+        echo "[backup] verwaiste Sperre (PID ${halter:-?}) wird übernommen"
+        rm -rf "$BACKUP_DIR/.lock.d"
+        mkdir "$BACKUP_DIR/.lock.d" 2>/dev/null || return 1
+    fi
+    echo $$ > "$BACKUP_DIR/.lock.d/pid"
+    SPERRE_DIR="$BACKUP_DIR/.lock.d"
+}
+
+# Ende jedes Laufs nach erworbener Sperre, auch bei Abbruch (set -e, exit 1,
+# Signal): letzter-lauf.json und Index schreiben, .laeuft entfernen.
+_abschluss() {
+    local rc=$? ergebnis=ok meldung="" fehler=""
+    set +e
+    if [ "$rc" -ne 0 ] || [ "$FERTIG" != 1 ]; then
+        ergebnis=fehler
+        meldung="${SCHRITT} fehlgeschlagen"
+        if [ -n "$FEHLER_LOG" ] && [ -s "$FEHLER_LOG" ]; then
+            cat "$FEHLER_LOG" >&2
+            fehler="$(tail -n 1 "$FEHLER_LOG")"
+            [ -z "$fehler" ] || meldung="$meldung: $fehler"
+        fi
+        echo "[backup] FEHLER: $meldung" >&2
+    fi
+    _index_schreiben
+    printf '{"ergebnis": "%s", "beginn": "%s", "ende": "%s", "ordner": %s, "meldung": %s, "ausloeser": %s}\n' \
+        "$ergebnis" "$BEGINN" "$(_jetzt)" "$(_json_str_oder_null "$ORDNER")" \
+        "$(_json_str_oder_null "$meldung")" "$(_json_str "$AUSLOESER")" \
+        | _status_schreiben "$BACKUP_DIR/letzter-lauf.json"
+    rm -f "$BACKUP_DIR/.laeuft"
+    [ -z "$FEHLER_LOG" ] || rm -f "$FEHLER_LOG"
+    [ -z "$SPERRE_DIR" ] || rm -rf "$SPERRE_DIR"
+    [ "$ergebnis" = ok ] || [ "$rc" -ne 0 ] || rc=1
+    exit "$rc"
+}
+
+# ── Konfiguration ───────────────────────────────────────────────────────────
 
 # Read a single KEY=value from .env WITHOUT sourcing the file. Sourcing executes
 # it, so an unquoted value such as `JAVA_OPTS=-Xmx6g -Xms1g …` would be run as a
@@ -26,23 +157,54 @@ PROJECT="${COMPOSE_PROJECT_NAME:-$(env_get COMPOSE_PROJECT_NAME)}"; PROJECT="${P
 PG_USER="${POSTGRES_USER:-$(env_get POSTGRES_USER)}"; PG_USER="${PG_USER:-convoyplan}"
 PG_DB="${POSTGRES_DB:-$(env_get POSTGRES_DB)}"; PG_DB="${PG_DB:-convoyplan}"
 DB_CONTAINER="${DB_CONTAINER:-${PROJECT}-db-1}"
+BACKEND_CONTAINER="${BACKEND_CONTAINER:-${PROJECT}-backend-1}"
 BACKUP_DIR="${BACKUP_DIR:-$ROOT_DIR/backups}"
 RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-30}"
+AUSLOESER="${BACKUP_AUSLOESER:-zeitplan}"
 
+mkdir -p "$BACKUP_DIR"
+if ! _sperren; then
+    echo "[backup] Eine Sicherung läuft bereits — dieser Lauf endet ohne Änderung." >&2
+    exit 75   # EX_TEMPFAIL; letzter-lauf.json und .laeuft gehören dem laufenden
+fi
+
+# Ab hier gehört der Status diesem Lauf.
+BEGINN="$(_jetzt)"
 TS="$(date +%Y%m%d-%H%M%S)"
 DEST="$BACKUP_DIR/$TS"
+ORDNER=""
+SCHRITT="Vorbereitung"
+FERTIG=0
+PRUEFSUMMEN_OK=0
+FEHLER_LOG=""
+trap _abschluss EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+printf '{"beginn": "%s", "ausloeser": %s, "pid": %s}\n' "$BEGINN" "$(_json_str "$AUSLOESER")" "$$" \
+    | _status_schreiben "$BACKUP_DIR/.laeuft"
+FEHLER_LOG="$(mktemp)"
+
+SCHRITT="Anlegen des Sicherungsordners"
 mkdir -p "$DEST"
 chmod 700 "$DEST"   # backup may contain TLS material / sensitive data
+ORDNER="$TS"
 echo "[backup] target: $DEST"
 
 # 1) Database (compressed SQL, restorable with psql)
+SCHRITT="Datenbank-Dump"
 echo "[backup] dumping PostgreSQL from container '$DB_CONTAINER'…"
+# stderr erst in eine Datei (die letzte Zeile geht in die Meldung), danach ins
+# Protokoll — bei Erfolg hier, bei Fehler in _abschluss.
 docker exec "$DB_CONTAINER" pg_dump -U "$PG_USER" -d "$PG_DB" --no-owner --clean --if-exists \
+    2>"$FEHLER_LOG" \
     | gzip > "$DEST/database.sql.gz"
+cat "$FEHLER_LOG" >&2
+: > "$FEHLER_LOG"
 
 # 2) Named volumes (uploaded branding logos + Caddy TLS material)
 backup_volume() {
     local vol="$1" out="$2"
+    SCHRITT="Sicherung des Volumes $vol"
     if docker volume inspect "$vol" >/dev/null 2>&1; then
         echo "[backup] archiving volume $vol…"
         # Fail loudly — a swallowed error here produced silent, incomplete backups.
@@ -64,6 +226,7 @@ backup_volume "${PROJECT}_cert_uploads" "certs.tar.gz"
 backup_volume "${PROJECT}_caddy_data" "caddy-data.tar.gz"
 
 # 3) Keep the stack definition next to the data for reference
+SCHRITT="Kopie der Compose-Datei"
 cp "$ROOT_DIR/docker-compose.yml" "$DEST/" 2>/dev/null || true
 
 # IMPORTANT: .env is intentionally NOT included here — it holds JWT_SECRET, from
@@ -75,12 +238,24 @@ if [ -f "$ROOT_DIR/.env" ]; then
 fi
 
 # 4) Integrity checksums
-( cd "$DEST" && sha256sum ./* > SHA256SUMS 2>/dev/null || true )
+SCHRITT="Prüfsummen"
+if ( cd "$DEST" && sha256sum ./* > SHA256SUMS 2>/dev/null ); then
+    PRUEFSUMMEN_OK=1
+fi
 
-# 5) Prune backups older than the retention window
+# 5) status.json als letzte Datei: ihr Vorhandensein heißt „vollständig“.
+SCHRITT="Abschluss der Sicherung"
+VERSION="$(docker exec "$BACKEND_CONTAINER" printenv APP_VERSION 2>/dev/null || true)"
+printf '{"beginn": "%s", "ende": "%s", "groesse_bytes": %s, "version": %s}\n' \
+    "$BEGINN" "$(_jetzt)" "$(_groesse_bytes "$DEST")" "$(_json_str_oder_null "$VERSION")" \
+    > "$DEST/status.json"
+
+# 6) Prune backups older than the retention window
+SCHRITT="Aufräumen alter Sicherungen"
 if [ "$RETENTION_DAYS" -gt 0 ]; then
     find "$BACKUP_DIR" -maxdepth 1 -type d -name '20*' -mtime "+$RETENTION_DAYS" \
         -exec rm -rf {} + 2>/dev/null || true
 fi
 
+FERTIG=1
 echo "[backup] done — $(du -sh "$DEST" | cut -f1)"
