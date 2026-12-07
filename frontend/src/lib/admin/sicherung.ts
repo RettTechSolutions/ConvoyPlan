@@ -38,3 +38,14 @@ export function groesse(bytes: number | null | undefined): string {
 	while (w >= 1024 && i < einheiten.length - 1) { w /= 1024; i++; }
 	return `${w.toLocaleString('de-DE', { maximumFractionDigits: i === 0 ? 0 : 1 })} ${einheiten[i]}`;
 }
+
+const ANBIETER_NAMEN: Record<string, string> = {
+	s3: 'S3', onedrive: 'OneDrive', drive: 'Google Drive', b2: 'Backblaze B2', sftp: 'SFTP',
+	webdav: 'WebDAV', dropbox: 'Dropbox', azureblob: 'Azure Blob', swift: 'Swift', ftp: 'FTP',
+};
+
+/** Anzeigename des Anbietertyps; Unbekanntes bleibt, wie es gemeldet wurde. */
+export function anbieterName(typ: string | null | undefined): string {
+	if (!typ) return '—';
+	return ANBIETER_NAMEN[typ.toLowerCase()] ?? typ;
+}

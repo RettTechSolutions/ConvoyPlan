@@ -7,7 +7,7 @@
 	import { onDestroy } from 'svelte';
 	import { sicherungApi, type SicherungEintrag, type SicherungStand } from '$lib/api';
 	import { klappbar } from '$lib/klappbar/klappbar';
-	import { groesse, sicherungKopfStatus, SCHUTZ_TEXT } from './sicherung';
+	import { groesse, sicherungKopfStatus, SCHUTZ_TEXT, anbieterName } from './sicherung';
 	import { nachfrager } from './nachfragen';
 
 	let { stand, neuLaden }: { stand: SicherungStand | null; neuLaden: () => Promise<void> } = $props();
@@ -207,7 +207,7 @@
 				</p>
 			{:else if offsite}
 				{#if offsite.grund && offsite.zustand !== 'ok'}<p class="hint warn">{offsite.grund}</p>{/if}
-				<p class="hint">Ziel: {offsite.anbieter ?? '—'} · verschlüsselt (rclone crypt)
+				<p class="hint">Ziel: {anbieterName(offsite.anbieter)} · verschlüsselt (rclone crypt)
 					{#if offsite.aufbewahrung_tage != null} · Aufbewahrung {offsite.aufbewahrung_tage} Tage{/if}</p>
 				{#if offsite.modus}
 					<p class="hint" data-testid="offsite-schutz">Schutz: {SCHUTZ_TEXT[offsite.modus]}</p>

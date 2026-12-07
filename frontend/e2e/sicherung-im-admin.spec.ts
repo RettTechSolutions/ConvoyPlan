@@ -256,7 +256,7 @@ test('kopie außer Haus zeigt Schutzstufe anbieter', async ({ page }) => {
 	const o = offsiteAbschnitt(karte);
 	await expect(o).toContainText('Kopie außer Haus');
 	await expect(o.getByTestId('offsite-schutz')).toContainText(SCHUTZ_ANBIETER);
-	await expect(o).toContainText('s3');
+	await expect(o).toContainText('Ziel: S3 ·');
 	await expect(o).toContainText('2 Ordner');
 	await expect(o).toContainText('1,2 GB');
 	await expect(o.getByTestId('offsite-status')).toContainText('ok');
@@ -345,14 +345,39 @@ test('veraltete Kopie außer Haus (Warnung) setzt den Hinweis', async ({ page })
 	await expect(page.getByTestId('system-hinweis')).toBeVisible();
 });
 
-test('kein Bucket, Remote oder Link aufs Ziel', async ({ page }) => {
+test('Anbietertyp hübsch, Unbekanntes unverändert', async ({ page }) => {
 	const { karte } = await systemReiter(page, {
-		'GET /api/admin/sicherung': stand({ offsite: offsiteOk() }),
+		'GET /api/admin/sicherung': stand({ offsite: offsiteOk({ anbieter: 'onedrive' }) }),
 	});
-	const o = offsiteAbschnitt(karte);
-	const text = (await o.innerText()).toLowerCase();
-	expect(text).not.toMatch(/convoyplan-offsite|convoyplan-ziel|bucket|s3:\/\//);
-	const hrefs = await o.locator('a').evaluateAll((as) => as.map((a) => a.getAttribute('href') ?? ''));
-	for (const h of hrefs) expect(h).toMatch(/^https:\/\/github\.com\/RettTechSolutions\/ConvoyPlan\/wiki\//);
-	await expect(o.locator('a[download]')).toHaveCount(0);
+	await expect(offsiteAbschnitt(karte)).toContainText('Ziel: OneDrive ·');
+	const { karte: k2 } = await systemReiter(page, {
+		'GET /api/admin/sicherung': stand({ offsite: offsiteOk({ anbieter: 'exotisch' }) }),
+	});
+	await expect(offsiteAbschnitt(k2)).toContainText('Ziel: exotisch ·');
+});
+
+test('Kopie außer Haus zeigt keine Zielangaben', async ({ page }) => {
+	const geheim = 'convoyplan-offsite:geheim-bucket/pfad';
+	const lauf = {
+		ergebnis: 'ok', beginn: '2026-12-07T02:35:00Z', ende: '2026-12-07T02:41:00Z',
+		ordner_neu: 2, bytes_neu: GB, modus: 'anbieter', aufbewahrung_tage: 30, anbieter: 's3',
+		meldung: 'Hochgeladen', ausloeser: 'timer', letzte_erfolgreiche: '2026-12-07T02:41:00Z',
+		remote: geheim, bucket: 'geheim-bucket',
+	};
+	const wiki = /^https:\/\/github\.com\/RettTechSolutions\/ConvoyPlan\/wiki\//;
+	for (const o of [
+		offsiteOk({ remote: geheim, bucket: 'geheim-bucket', pfad: 'geheim-bucket/pfad', letzter_lauf: lauf }),
+		offsite({ remote: geheim, bucket: 'geheim-bucket' }),
+	]) {
+		const { karte } = await systemReiter(page, { 'GET /api/admin/sicherung': stand({ offsite: o }) });
+		const abschnitt = offsiteAbschnitt(karte);
+		await expect(abschnitt).toBeVisible();
+		expect(await page.content()).not.toContain('geheim-bucket');
+		const text = (await abschnitt.innerText()).toLowerCase();
+		expect(text).not.toMatch(/convoyplan-offsite|convoyplan-ziel|bucket|s3:\/\//);
+		const hrefs = await abschnitt.locator('a').evaluateAll((as) => as.map((a) => a.getAttribute('href') ?? ''));
+		for (const h of hrefs) expect(h).toMatch(wiki);
+		await expect(abschnitt.locator('a[download]')).toHaveCount(0);
+		await page.goto('about:blank');
+	}
 });
