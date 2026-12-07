@@ -39,6 +39,7 @@ from app.models.vehicle import Vehicle
 from app.models.waypoint import Waypoint
 from app.models.wiederherstellungspunkt import Wiederherstellungspunkt
 from app.services.org_export import zeile
+from app.services.pdf import SONDERFUNKTION_LABELS
 
 FORMAT = "convoyplan-wiederherstellung"
 FORMAT_VERSION = 1
@@ -388,7 +389,17 @@ def planen(
             if grund is None:
                 position = naechste.get(kid, 0)
                 naechste[kid] = position + 1
-                zeilen["convoy_vehicles"].append({**cv, "position": position})
+                neu = {**cv, "position": position}
+                # Am Ende der Marschfolge passt die alte Sonderfunktion nicht mehr: ein zweiter
+                # Spitzenführer, ein Schließender, der nicht zuletzt fährt. Sie fällt weg.
+                if cv.get("sonderfunktion"):
+                    funktion = SONDERFUNKTION_LABELS.get(cv["sonderfunktion"], cv["sonderfunktion"])
+                    hinweise.append(
+                        f"Fahrzeug „{fahrzeug_name}“ ist in „{konvoi_name}“ wieder eingeplant, "
+                        f"am Ende der Marschfolge und ohne seine frühere Sonderfunktion „{funktion}“."
+                    )
+                    neu["sonderfunktion"] = None
+                zeilen["convoy_vehicles"].append(neu)
             else:
                 hinweise.append(
                     f"Fahrzeug „{fahrzeug_name}“ wird in „{konvoi_name}“ nicht wieder eingeplant: {grund}."

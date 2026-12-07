@@ -8,8 +8,12 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 
+from app.api.routes import convoys as convoy_routes
+from app.api.routes import vehicles as vehicle_routes
 from app.database import AsyncSessionLocal, engine
+from app.models.audit_log import AuditLog
 from app.models.convoy import Convoy, ConvoyVehicle
 from app.models.organization import Organization, UserOrganization
 from app.models.route import Route
@@ -17,7 +21,8 @@ from app.models.user import User
 from app.models.vehicle import Vehicle
 from app.models.waypoint import Waypoint
 from app.models.wiederherstellungspunkt import Wiederherstellungspunkt
-from app.services import org_export, wiederherstellung
+from app.services import org_export, wiederherstellung, wiederherstellung_lauf
+from tests.fake_request import fake_request
 
 
 @pytest.fixture(autouse=True)
@@ -290,6 +295,45 @@ class TestRegeln:
         assert any("K2" in h and "nicht wieder eingeplant" in h and "Konvoi läuft" in h
                    for h in plan.hinweise)
 
+    def test_frueherer_konvoi_geloescht(self):
+        weg = _uid()
+        stand = self._stand(
+            convoys=[self._konvoi(weg, "Weg")],
+            vehicles=[self._fahrzeug(self.fz_weg, "MTW")],
+            convoy_vehicles=[self._cv(weg, self.fz_weg, 0)],
+        )
+        heute = self._heute()
+        f = wiederherstellung.fehlend(stand, heute)
+        assert f.fahrzeuge[0]["war_in"] == [
+            {"id": str(weg), "name": "Weg", "wird_eingeplant": False, "grund": "Konvoi gelöscht"}
+        ]
+        plan = self._planen(stand, heute, fahrzeuge=[self.fz_weg])
+        assert plan.zeilen["convoy_vehicles"] == []
+        assert any("MTW" in h and "„Weg“" in h and "Konvoi gelöscht" in h for h in plan.hinweise)
+
+    def test_wieder_eingeplant_ohne_sonderfunktion(self):
+        k1 = _uid()
+        stand = self._stand(
+            convoys=[self._konvoi(k1, "K1")],
+            vehicles=[self._fahrzeug(self.fz_weg, "MTW")],
+            convoy_vehicles=[{**self._cv(k1, self.fz_weg, 2), "sonderfunktion": "schließender"}],
+        )
+        plan = self._planen(stand, self._heute(konvois=[k1], naechste={k1: 4}), fahrzeuge=[self.fz_weg])
+        [cv] = plan.zeilen["convoy_vehicles"]
+        assert cv["position"] == 4
+        assert cv["sonderfunktion"] is None
+        assert any("MTW" in h and "„K1“" in h and "Schließender" in h for h in plan.hinweise)
+
+    def test_sonderfunktion_bleibt_mit_konvoi(self):
+        stand = self._stand(
+            convoys=[self._konvoi(self.k_b, "B")],
+            vehicles=[self._fahrzeug(self.fz_weg, "MTW")],
+            convoy_vehicles=[{**self._cv(self.k_b, self.fz_weg, 3), "sonderfunktion": "schließender"}],
+        )
+        plan = self._planen(stand, self._heute(), konvois=[self.k_b], fahrzeuge=[self.fz_weg])
+        assert plan.zeilen["convoy_vehicles"][0]["sonderfunktion"] == "schließender"
+        assert not any("Schließender" in h for h in plan.hinweise)
+
     def test_zwei_fahrzeuge_in_denselben_konvoi(self):
         k1, f2 = _uid(), _uid()
         stand = self._stand(
@@ -309,6 +353,7 @@ class TestRegeln:
         )
         plan = self._planen(stand, self._heute(), konvois=[self.k_b])
         assert plan.zeilen["convoys"][0]["parent_convoy_id"] is None
+        assert any("„B“" in h and "„Eltern“" in h and "eigenständig" in h for h in plan.hinweise)
 
     def test_elternkonvoi_kommt_mit(self):
         eltern = _uid()
@@ -393,3 +438,207 @@ class TestRegeln:
         with pytest.raises(ValueError):
             wiederherstellung.format_pruefen({"format": wiederherstellung.FORMAT, "version": 2})
         wiederherstellung.format_pruefen({"format": wiederherstellung.FORMAT, "version": 1})
+
+
+# ---------------------------------------------------------------------------
+# Durch die Datenbank: löschen wie die App, zurückholen, vergleichen
+# ---------------------------------------------------------------------------
+
+async def _konvoi_loeschen(ids, konvoi_id):
+    async with AsyncSessionLocal() as db:
+        user = await db.get(User, ids["admin"])
+        org = await db.get(Organization, ids["org_a"])
+        await convoy_routes.delete_convoy(konvoi_id, fake_request("DELETE"), (user, org, "admin"), db)
+
+
+async def _fahrzeug_loeschen(ids, fahrzeug_id):
+    async with AsyncSessionLocal() as db:
+        user = await db.get(User, ids["admin"])
+        org = await db.get(Organization, ids["org_a"])
+        await vehicle_routes.delete_vehicle(fahrzeug_id, (user, org, "admin"), db)
+
+
+async def _wiederherstellen(ids, punkt_id, *, konvois=(), fahrzeuge=()):
+    async with AsyncSessionLocal() as db:
+        user = await db.get(User, ids["admin"])
+        org = await db.get(Organization, ids["org_a"])
+        return await wiederherstellung_lauf.wiederherstellen(
+            db, org, punkt_id, konvois=set(konvois), fahrzeuge=set(fahrzeuge),
+            admin=user, request=fake_request("POST"),
+        )
+
+
+async def _bild(konvoi_id) -> dict:
+    """Alles, was zu einem Konvoi gehört, in der Form von ``org_export.zeile``."""
+    async with AsyncSessionLocal() as db:
+        konvoi = await db.get(Convoy, konvoi_id)
+        if konvoi is None:
+            return {}
+
+        async def alle(modell, *sortierung):
+            return [org_export.zeile(o) for o in (await db.execute(
+                select(modell).where(modell.convoy_id == konvoi_id).order_by(*sortierung)
+            )).scalars().all()]
+
+        return {
+            "konvoi": org_export.zeile(konvoi),
+            "wegpunkte": await alle(Waypoint, Waypoint.id),
+            "route": await alle(Route, Route.id),
+            "zuordnungen": await alle(ConvoyVehicle, ConvoyVehicle.vehicle_id),
+        }
+
+
+class TestDurchDieDatenbank:
+    async def test_geloeschter_konvoi_kommt_identisch_zurueck(self, orgs):
+        async with AsyncSessionLocal() as db:
+            cv = await db.get(ConvoyVehicle, (orgs["k1"], orgs["elw"]))
+            cv.sonderfunktion = "spitzenführer"
+            cv.staerke_soll_mannschaften = 8
+            await db.commit()
+        vorher = await _bild(orgs["k1"])
+        assert vorher["wegpunkte"] and vorher["route"] and vorher["zuordnungen"]
+        punkt_id, _ = await _anlegen(orgs["org_a"])
+
+        await _konvoi_loeschen(orgs, orgs["k1"])
+        assert await _bild(orgs["k1"]) == {}
+
+        ergebnis = await _wiederherstellen(orgs, punkt_id, konvois=[orgs["k1"]])
+        assert (ergebnis.konvois, ergebnis.fahrzeuge) == (1, 0)
+        assert await _bild(orgs["k1"]) == vorher
+
+    async def test_bestehendes_unberuehrt(self, orgs):
+        punkt_id, _ = await _anlegen(orgs["org_a"])
+        async with AsyncSessionLocal() as db:
+            (await db.get(Convoy, orgs["k1"])).name = "Neuer Name"
+            await db.commit()
+        await _konvoi_loeschen(orgs, orgs["k2"])
+
+        await _wiederherstellen(orgs, punkt_id, konvois=[orgs["k2"]])
+        async with AsyncSessionLocal() as db:
+            assert (await db.get(Convoy, orgs["k1"])).name == "Neuer Name"
+            assert (await db.get(Convoy, orgs["k2"])) is not None
+
+    async def test_fahrzeug_zurueck_in_geplanten_konvoi(self, orgs):
+        async with AsyncSessionLocal() as db:
+            (await db.get(Convoy, orgs["k1"])).status = "running"
+            db.add(ConvoyVehicle(convoy_id=orgs["k1"], vehicle_id=orgs["lf"], position=1))
+            await db.commit()
+        punkt_id, _ = await _anlegen(orgs["org_a"])
+
+        await _fahrzeug_loeschen(orgs, orgs["lf"])
+        async with AsyncSessionLocal() as db:
+            assert await db.get(Vehicle, orgs["lf"]) is None
+            # Nach dem Löschen: ein anderes Fahrzeug weiter hinten in K2
+            gw = Vehicle(name="GW", owner_id=orgs["admin"], org_id=orgs["org_a"])
+            db.add(gw)
+            await db.flush()
+            db.add(ConvoyVehicle(convoy_id=orgs["k2"], vehicle_id=gw.id, position=5))
+            await db.commit()
+
+        async with AsyncSessionLocal() as db:
+            org = await db.get(Organization, orgs["org_a"])
+            f = await wiederherstellung_lauf.fehlend_fuer(db, org, punkt_id)
+        assert [x["name"] for x in f.fahrzeuge] == ["LF"]
+        assert {w["name"].split()[0]: w["wird_eingeplant"] for w in f.fahrzeuge[0]["war_in"]} == {
+            "K1": False, "K2": True,
+        }
+
+        ergebnis = await _wiederherstellen(orgs, punkt_id, fahrzeuge=[orgs["lf"]])
+        assert (ergebnis.konvois, ergebnis.fahrzeuge) == (0, 1)
+        assert any("Konvoi läuft" in h for h in ergebnis.hinweise)
+        async with AsyncSessionLocal() as db:
+            assert (await db.get(Vehicle, orgs["lf"])).name == "LF"
+            zuordnungen = (await db.execute(
+                select(ConvoyVehicle.convoy_id, ConvoyVehicle.position)
+                .where(ConvoyVehicle.vehicle_id == orgs["lf"])
+            )).all()
+        assert zuordnungen == [(orgs["k2"], 6)]
+
+    async def test_konvoi_und_fahrzeug_zusammen(self, orgs):
+        punkt_id, _ = await _anlegen(orgs["org_a"])
+        vorher = await _bild(orgs["k1"])
+        await _fahrzeug_loeschen(orgs, orgs["elw"])
+        await _konvoi_loeschen(orgs, orgs["k1"])
+
+        await _wiederherstellen(orgs, punkt_id, konvois=[orgs["k1"]], fahrzeuge=[orgs["elw"]])
+        assert await _bild(orgs["k1"]) == vorher
+
+    async def test_doppelt_wiederherstellen(self, orgs):
+        punkt_id, _ = await _anlegen(orgs["org_a"])
+        await _konvoi_loeschen(orgs, orgs["k2"])
+        await _wiederherstellen(orgs, punkt_id, konvois=[orgs["k2"]])
+        with pytest.raises(wiederherstellung.NichtMehrFehlend) as e:
+            await _wiederherstellen(orgs, punkt_id, konvois=[orgs["k2"]])
+        assert e.value.ids == {orgs["k2"]}
+
+    async def test_eindeutigkeit_verletzt_heisst_nicht_mehr_fehlend(self, orgs, monkeypatch):
+        """Hat ein zweiter Lauf die Zeile schon geschrieben, scheitert das Einfügen am
+        Primärschlüssel — das ist kein 500, sondern „nicht mehr fehlend“, und nichts bleibt halb."""
+        punkt_id, _ = await _anlegen(orgs["org_a"])
+        await _konvoi_loeschen(orgs, orgs["k2"])
+        echt = wiederherstellung_lauf.heute_lesen
+
+        aufrufe = []
+
+        async def veraltet(db, org_id, **kw):
+            heute = await echt(db, org_id, **kw)
+            if not aufrufe:  # nur der erste Blick ist veraltet: K1 „fehlt“ scheinbar
+                heute.konvoi_ids.discard(orgs["k1"])
+            aufrufe.append(1)
+            return heute
+
+        monkeypatch.setattr(wiederherstellung_lauf, "heute_lesen", veraltet)
+        with pytest.raises(wiederherstellung.NichtMehrFehlend) as e:
+            await _wiederherstellen(orgs, punkt_id, konvois=[orgs["k2"], orgs["k1"]])
+        assert isinstance(e.value.__cause__, IntegrityError)
+        assert e.value.ids == {orgs["k1"]}
+        async with AsyncSessionLocal() as db:
+            assert await db.get(Convoy, orgs["k2"]) is None  # eine Transaktion: nichts kam zurück
+
+    async def test_anderer_integritaetsfehler_ist_kein_nicht_mehr_fehlend(self, orgs):
+        punkt_id, _ = await _anlegen(orgs["org_a"])
+        await _konvoi_loeschen(orgs, orgs["k2"])
+        # Punkt von „vor einer Migration“, der eine heute verpflichtende Spalte ohne Standard nicht kennt.
+        async with AsyncSessionLocal() as db:
+            p = await db.get(Wiederherstellungspunkt, punkt_id)
+            stand = wiederherstellung.entpacken(p.daten)
+            for k in stand["convoys"]:
+                del k["name"]
+            p.daten, _ = wiederherstellung.packen(stand)
+            await db.commit()
+        with pytest.raises(ValueError) as e:
+            await _wiederherstellen(orgs, punkt_id, konvois=[orgs["k2"]])
+        assert not isinstance(e.value, wiederherstellung.NichtMehrFehlend)
+        assert isinstance(e.value.__cause__, IntegrityError)
+        async with AsyncSessionLocal() as db:
+            assert await db.get(Convoy, orgs["k2"]) is None
+
+    async def test_fremder_punkt(self, orgs):
+        punkt_b, _ = await _anlegen(orgs["org_b"])
+        async with AsyncSessionLocal() as db:
+            org = await db.get(Organization, orgs["org_a"])
+            with pytest.raises(LookupError):
+                await wiederherstellung_lauf.fehlend_fuer(db, org, punkt_b)
+            with pytest.raises(LookupError):
+                await wiederherstellung_lauf.fehlend_fuer(db, org, uuid.uuid4())
+        with pytest.raises(LookupError):
+            await _wiederherstellen(orgs, punkt_b, konvois=[orgs["fremd_k"]])
+
+    async def test_audit(self, orgs):
+        punkt_id, _ = await _anlegen(orgs["org_a"])
+        await _konvoi_loeschen(orgs, orgs["k2"])
+        await _fahrzeug_loeschen(orgs, orgs["elw"])
+        await _wiederherstellen(orgs, punkt_id, konvois=[orgs["k2"]], fahrzeuge=[orgs["elw"]])
+        async with AsyncSessionLocal() as db:
+            eintraege = (await db.execute(
+                select(AuditLog).where(AuditLog.org_id == orgs["org_a"],
+                                       AuditLog.action == "org.wiederhergestellt")
+            )).scalars().all()
+        assert len(eintraege) == 1
+        e = eintraege[0]
+        assert e.actor_id == orgs["admin"]
+        assert e.target_type == "organization" and e.target_id == str(orgs["org_a"])
+        assert e.detail["punkt_id"] == str(punkt_id)
+        assert e.detail["konvois"] == [str(orgs["k2"])]
+        assert e.detail["fahrzeuge"] == [str(orgs["elw"])]
+        assert wiederherstellung_lauf.audit.ORG_PUNKT_ANGELEGT == "org.wiederherstellungspunkt_angelegt"
