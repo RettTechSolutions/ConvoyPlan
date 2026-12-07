@@ -88,6 +88,16 @@ trap 'rm -rf "$TMP"' EXIT
     check "Aufbewahrung: vorhandener Wert bleibt" "$(grep '^BACKUP_RETENTION_DAYS=' "$UT/i/.env")" BACKUP_RETENTION_DAYS=30
     rm -rf "$UT"; unset CONVOYPLAN_UNIT_DATEI
 
+    # Backup-Unit: Exit 75 (läuft schon, z. B. aus dem Portal) ist kein Fehlschlag
+    UT="$(mktemp -d)"; mkdir -p "$UT/i"; : > "$UT/i/.env"
+    _backup_unit /opt/convoyplan /srv/sich > "$UT/unit"
+    check "Backup-Unit: Exit 75 gilt als Erfolg" "$(grep -c '^SuccessExitStatus=75$' "$UT/unit")" 1
+    check "Backup-Unit: ExecStart" "$(grep '^ExecStart=' "$UT/unit")" 'ExecStart="/opt/convoyplan/scripts/backup.sh"'
+    CONVOYPLAN_UNIT_DATEI="$UT/unit"
+    _backup_pfade_bei_update "$UT/i" 1 0
+    check "Backup-Unit: Ziel liest das Update wieder" "$(grep '^SICHERUNG_ZIEL=' "$UT/i/.env")" SICHERUNG_ZIEL=/srv/sich
+    rm -rf "$UT"; unset CONVOYPLAN_UNIT_DATEI
+
     # Optionen
     _optionen_lesen --yes --domain convoy.example.org --email it@example.org \
         --region bayern --tls internal --no-backup --https-port 8443

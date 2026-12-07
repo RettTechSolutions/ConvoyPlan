@@ -99,6 +99,9 @@ BACKUP_DIR="$BK" lauf sicherung_haelt_deploy; [ $? -eq 1 ]; check $? "ohne .laeu
 echo '{}' > "$BK/.laeuft"
 BACKUP_DIR="$BK" lauf sicherung_haelt_deploy; check $? "frisches .laeuft: halten"
 grep -q "Backup läuft — Update zurückgestellt" "$LOGF"; check $? "Log-Zeile"
+: > "$LOGF"
+BACKUP_DIR="$BK" lauf bash -c 'source "'"$UPDATER_DIR"'/sicherung.sh"; log() { echo "$*" >> "'"$LOGF"'"; }; sicherung_haelt_deploy; sicherung_haelt_deploy; sicherung_haelt_deploy'
+[ "$(grep -c "Backup läuft" "$LOGF")" = 1 ]; check $? "wartender Trigger: einmal je Lauf gemeldet, nicht je Abfrage"
 touch -d '3 hours ago' "$BK/.laeuft"
 BACKUP_DIR="$BK" lauf sicherung_haelt_deploy; [ $? -eq 1 ]; check $? "aelter als 2 h: nicht halten"
 HOLD_MAX=60 BACKUP_DIR="$BK" lauf sicherung_haelt_deploy; [ $? -eq 1 ]; check $? "BACKUP_HOLD_MAX respektiert"
@@ -110,6 +113,24 @@ for f in update.sh update-images.sh; do
     grep -q 'sicherung_haelt_deploy' "$UPDATER_DIR/$f"; check $? "$f ruft sicherung_haelt_deploy"
     grep -q 'sicherung_runde' "$UPDATER_DIR/$f"; check $? "$f ruft sicherung_runde in der Trigger-Schleife"
 done
+# Ein manueller Trigger darf ein laufendes Backup nicht abschiessen: geprueft wird,
+# BEVOR der Trigger konsumiert (rm -f) wird.
+python3 - "$UPDATER_DIR" <<'PY'
+import sys
+from pathlib import Path
+d = Path(sys.argv[1])
+fehler = []
+for name in ("update.sh", "update-images.sh"):
+    text = (d / name).read_text()
+    rm = text.index('rm -f "${TRIGGER_FILE}"')
+    davor = text[text.rindex("while true; do", 0, rm):rm]
+    if "sicherung_haelt_deploy" not in davor:
+        fehler.append(name)
+if fehler:
+    print("  Trigger ohne Backup-Pruefung:", ", ".join(fehler))
+    sys.exit(1)
+PY
+check $? "manueller Trigger wartet auf ein laufendes Backup (beide Updater)"
 grep -q 'SICHERUNG_ZIEL:-sicherung_leer' "$UPDATER_DIR/../../docker-compose.yml"; check $? "Compose nutzt SICHERUNG_ZIEL"
 # Der Restart-Helper (_spawn_restart_helper) baut den Updater nur aus dessen
 # eigener Umgebung neu: jede ${VAR} aus den Volumes muss dort als Schluessel stehen.

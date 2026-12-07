@@ -270,6 +270,12 @@ wait_or_trigger() {
 
 while true; do
   sicherung_runde
+  # Ein manueller Trigger wartet auf ein laufendes Backup (der Deploy tauschte den
+  # DB-Container unter pg_dump weg): liegen lassen, nach dem Backup greift er.
+  if [ -f "${TRIGGER_FILE}" ] && sicherung_haelt_deploy; then
+    sleep "${TRIGGER_POLL}"
+    continue
+  fi
   # Check trigger first (may have been set while we were working)
   if [ -f "${TRIGGER_FILE}" ]; then
     log "Trigger erkannt — erzwinge Update"
