@@ -18,6 +18,11 @@ Regeln:
   UTC des Updaters). Ordner ohne ``status.json`` (``beginn``/``ende`` null, von vor dem
   Backup-Portal) stehen in der Liste, zählen aber nicht und sind kein Fehler; gibt es nur
   solche, ist es eine Warnung (Alter unbekannt).
+* Kopie außer Haus (``offsite``): ein Block neben der Sicherung, vom Updater unter
+  ``spiegel["offsite"]`` gespiegelt. Er trägt nie Ziel, Bucket oder Zugang — ``anbieter``
+  ist nur der Typ aus ``offsite.json``. ``.offsite-laeuft`` älter als ``OFFSITE_HOLD_MAX_S``:
+  abgebrochen (``fehler``). Letzter Lauf ``fehler``: ``fehler``. Keine erfolgreiche
+  Übertragung oder älter als ``WARN_STUNDEN``: ``warnung``. ``nicht_eingerichtet`` ist kein Fehler.
 """
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -27,6 +32,10 @@ TRIGGER = "/update_status/backup-trigger"
 WARN_STUNDEN = 48
 SPIEGEL_ALT_S = 600
 HOLD_MAX_S = 7200  # = BACKUP_HOLD_MAX des Updaters (docker/updater/sicherung.sh)
+OFFSITE_TRIGGER = "/update_status/offsite-trigger"
+# = OFFSITE_HOLD_MAX in docker/updater/sicherung.sh und docker-compose.yml:
+# wer eine Zahl aendert, aendert die anderen mit.
+OFFSITE_HOLD_MAX_S = 21600
 
 
 def _zeit(wert: Any) -> datetime | None:
@@ -56,7 +65,76 @@ def _antwort(zustand: str, grund: str | None, **kw: Any) -> dict:
     return r
 
 
+def _offsite_antwort(zustand: str, grund: str | None, **kw: Any) -> dict:
+    r: dict[str, Any] = {
+        "zustand": zustand, "grund": grund, "laeuft": False, "modus": None,
+        "aufbewahrung_tage": None, "anbieter": None, "letzte_erfolgreiche": None,
+        "letzter_lauf": None,
+    }
+    r.update(kw)
+    return r
+
+
+def _offsite(spiegel: dict, jetzt: datetime) -> dict:
+    off = spiegel.get("offsite")
+    if not isinstance(off, dict):
+        return _offsite_antwort(
+            "nicht_eingerichtet",
+            "Der Updater meldet keinen Stand für die Kopie außer Haus (Updater zu alt oder noch nicht aktualisiert).")
+    if not off.get("eingerichtet"):
+        grund = off.get("grund")
+        return _offsite_antwort("nicht_eingerichtet",
+                                grund if isinstance(grund, str) and grund else "Nicht eingerichtet.")
+    st = off.get("status") if isinstance(off.get("status"), dict) else None
+    if st is not None and st.get("ergebnis") == "nicht_eingerichtet":
+        meldung = st.get("meldung")
+        return _offsite_antwort("nicht_eingerichtet",
+                                meldung if isinstance(meldung, str) and meldung else "Nicht eingerichtet.")
+
+    laeuft = abgebrochen = False
+    if off.get("laeuft") is not None:
+        beginn = _zeit(_dict(off["laeuft"]).get("beginn"))
+        if beginn is None or (jetzt - beginn).total_seconds() > OFFSITE_HOLD_MAX_S:
+            abgebrochen = True
+        else:  # auch Beginn in der Zukunft (Uhrenabweichung) gilt als laufend
+            laeuft = True
+
+    ende = _zeit(st.get("ende")) if st and st.get("ergebnis") == "ok" else None
+    zustand, grund = "ok", None
+    if abgebrochen:
+        zustand, grund = "fehler", "Upload abgebrochen (läuft seit über 6 Stunden nicht mehr)."
+    elif st and st.get("ergebnis") == "fehler":
+        zustand = "fehler"
+        meldung = st.get("meldung")
+        grund = meldung if isinstance(meldung, str) and meldung else "Der letzte Upload ist fehlgeschlagen."
+    elif ende is None:
+        zustand, grund = "warnung", "Es wurde noch keine erfolgreiche Übertragung außer Haus gemeldet."
+    elif jetzt - ende > timedelta(hours=WARN_STUNDEN):
+        zustand = "warnung"
+        grund = f"Die letzte erfolgreiche Übertragung außer Haus ist älter als {WARN_STUNDEN} Stunden."
+
+    modus = st.get("modus") if st else None
+    aufb = st.get("aufbewahrung_tage") if st else None
+    anbieter = st.get("anbieter") if st else None
+    return _offsite_antwort(
+        zustand, grund, laeuft=laeuft, letzter_lauf=st,
+        modus=modus if modus in ("anbieter", "server") else None,
+        aufbewahrung_tage=aufb if isinstance(aufb, int) and not isinstance(aufb, bool) else None,
+        anbieter=anbieter if isinstance(anbieter, str) else None,
+        letzte_erfolgreiche=_iso(ende) if ende else None,
+    )
+
+
 def status(spiegel: dict | None, jetzt: datetime) -> dict:
+    r = _sicherung_status(spiegel, jetzt)
+    if r["zustand"] in ("updater_alt", "nicht_eingebunden") or not isinstance(spiegel, dict):
+        r["offsite"] = _offsite_antwort("nicht_eingerichtet", r["grund"])
+    else:
+        r["offsite"] = _offsite(spiegel, jetzt)
+    return r
+
+
+def _sicherung_status(spiegel: dict | None, jetzt: datetime) -> dict:
     if not isinstance(spiegel, dict):
         return _antwort("updater_alt", "Der Updater meldet gerade keinen Sicherungsstand "
                         "(Statusdatei fehlt oder ist unlesbar).")

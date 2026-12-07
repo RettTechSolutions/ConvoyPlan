@@ -298,4 +298,154 @@ def test_beide_routen_verlangen_superadmin():
             gefunden += 1
             deps = [d.call for d in route.dependant.dependencies]
             assert require_superadmin in deps
-    assert gefunden == 2
+    assert gefunden == 3
+
+
+# ── Kopie außer Haus ─────────────────────────────────────────────────────────
+
+def _off_status(alter: timedelta = timedelta(hours=2), **kw):
+    s = {"ergebnis": "ok", "beginn": _z(alter + timedelta(minutes=10)), "ende": _z(alter),
+         "ordner_neu": 1, "bytes_neu": 1000, "modus": "anbieter", "aufbewahrung_tage": 30,
+         "anbieter": "s3", "meldung": None, "ausloeser": "backup"}
+    s.update(kw)
+    return s
+
+
+def _off(status=None, laeuft=None, **kw):
+    o = {"eingerichtet": True, "grund": None, "status": status, "laeuft": laeuft}
+    o.update(kw)
+    return o
+
+
+def _mit_off(**kw):
+    return _spiegel(offsite=_off(**kw))
+
+
+def test_offsite_ok():
+    r = sicherung.status(_mit_off(status=_off_status()), JETZT)["offsite"]
+    assert r["zustand"] == "ok" and r["grund"] is None and r["laeuft"] is False
+    assert r["modus"] == "anbieter" and r["aufbewahrung_tage"] == 30 and r["anbieter"] == "s3"
+    assert r["letzte_erfolgreiche"] == _z(timedelta(hours=2))
+    assert r["letzter_lauf"]["ergebnis"] == "ok"
+
+
+def test_offsite_ohne_zielangaben():
+    r = sicherung.status(_mit_off(status=_off_status(
+        bucket="geheim", remote="x", pfad="/y")), JETZT)["offsite"]
+    assert set(r) == {"zustand", "grund", "laeuft", "modus", "aufbewahrung_tage", "anbieter",
+                      "letzte_erfolgreiche", "letzter_lauf"}
+
+
+def test_offsite_nicht_eingerichtet():
+    r = sicherung.status(_mit_off(eingerichtet=False, grund="nicht eingerichtet"), JETZT)["offsite"]
+    assert r["zustand"] == "nicht_eingerichtet" and r["grund"] == "nicht eingerichtet"
+    assert r["laeuft"] is False and r["modus"] is None
+
+
+def test_offsite_ergebnis_nicht_eingerichtet_ist_kein_fehler():
+    r = sicherung.status(_mit_off(status=_off_status(
+        ergebnis="nicht_eingerichtet", meldung="Kein Ziel")), JETZT)["offsite"]
+    assert r["zustand"] == "nicht_eingerichtet"
+
+
+def test_offsite_alter_updater_ohne_block():
+    r = sicherung.status(_spiegel(), JETZT)["offsite"]
+    assert r["zustand"] == "nicht_eingerichtet"
+    assert "Updater" in r["grund"]
+
+
+def test_offsite_bei_updater_alt_traegt_grund_der_sicherung():
+    r = sicherung.status(None, JETZT)
+    assert r["offsite"]["zustand"] == "nicht_eingerichtet"
+    assert r["offsite"]["grund"] == r["grund"]
+
+
+def test_offsite_laeuft_frisch():
+    r = sicherung.status(_mit_off(status=_off_status(), laeuft={
+        "beginn": _z(timedelta(minutes=5)), "ausloeser": "portal", "pid": 3}), JETZT)["offsite"]
+    assert r["laeuft"] is True and r["zustand"] == "ok"
+
+
+def test_offsite_veraltetes_laeuft():
+    r = sicherung.status(_mit_off(status=_off_status(), laeuft={
+        "beginn": _z(timedelta(seconds=sicherung.OFFSITE_HOLD_MAX_S + 60)),
+        "ausloeser": "portal", "pid": 3}), JETZT)["offsite"]
+    assert r["laeuft"] is False and r["zustand"] == "fehler"
+    assert "Upload abgebrochen" in r["grund"]
+
+
+def test_offsite_letzter_lauf_fehler():
+    r = sicherung.status(_mit_off(status=_off_status(
+        ergebnis="fehler", meldung="Ziel nicht erreichbar")), JETZT)["offsite"]
+    assert r["zustand"] == "fehler" and r["grund"] == "Ziel nicht erreichbar"
+
+
+def test_offsite_zu_alt_ist_warnung():
+    r = sicherung.status(_mit_off(status=_off_status(timedelta(hours=49))), JETZT)["offsite"]
+    assert r["zustand"] == "warnung"
+
+
+def test_offsite_noch_nie_hochgeladen_ist_warnung():
+    r = sicherung.status(_mit_off(status=None), JETZT)["offsite"]
+    assert r["zustand"] == "warnung" and r["letzte_erfolgreiche"] is None
+
+
+def test_offsite_kaputte_form_wirft_nicht():
+    for o in ("text", [], {"eingerichtet": True, "status": "x", "laeuft": 5}):
+        r = sicherung.status(_spiegel(offsite=o), JETZT)["offsite"]
+        assert r["zustand"] in {"ok", "warnung", "fehler", "nicht_eingerichtet"}
+
+
+@pytest.fixture
+def off_pfade(pfade, monkeypatch):
+    monkeypatch.setattr(sicherung, "OFFSITE_TRIGGER", str(pfade / "offsite-trigger"))
+    return pfade
+
+
+def _schreibe(pfade, **kw):
+    (pfade / "sicherung.json").write_text(json.dumps(_spiegel_jetzt(offsite=_off(**kw))))
+
+
+async def test_hochladen_legt_trigger_an_und_zweiter_409(off_pfade, als_superadmin):
+    _schreibe(off_pfade, status=_off_status())
+    r = await _call("post", "/api/admin/sicherung/hochladen")
+    assert r.status_code == 202
+    assert (off_pfade / "offsite-trigger").exists()
+    assert (await _call("post", "/api/admin/sicherung/hochladen")).status_code == 409
+    zeilen = [c.args[0] for c in als_superadmin.add.call_args_list]
+    assert any(getattr(z, "action", None) == "admin.offsite.triggered" for z in zeilen)
+
+
+async def test_hochladen_ohne_skript_409(off_pfade, als_superadmin):
+    _schreibe(off_pfade, eingerichtet=False, grund="scripts/offsite.sh fehlt — Installer erneut ausführen")
+    r = await _call("post", "/api/admin/sicherung/hochladen")
+    assert r.status_code == 409
+    assert "offsite.sh fehlt" in r.json()["detail"]
+    assert not (off_pfade / "offsite-trigger").exists()
+
+
+async def test_hochladen_409_wenn_es_schon_laeuft(off_pfade, als_superadmin):
+    _schreibe(off_pfade, status=_off_status(), laeuft={
+        "beginn": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "ausloeser": "backup", "pid": 1})
+    assert (await _call("post", "/api/admin/sicherung/hochladen")).status_code == 409
+    assert not (off_pfade / "offsite-trigger").exists()
+
+
+async def test_hochladen_503_bei_nicht_beschreibbarem_volume(off_pfade, als_superadmin, monkeypatch):
+    _schreibe(off_pfade, status=_off_status())
+    import os
+    monkeypatch.setattr(os, "makedirs", lambda *a, **k: (_ for _ in ()).throw(PermissionError("ro")))
+    r = await _call("post", "/api/admin/sicherung/hochladen")
+    assert r.status_code == 503
+
+
+async def test_hochladen_ohne_superadmin_403(off_pfade):
+    import uuid
+    from app.api.deps import TokenData, get_token_data
+    app.dependency_overrides[get_token_data] = lambda: TokenData(user_id=uuid.uuid4())
+    try:
+        r = await _call("post", "/api/admin/sicherung/hochladen")
+    finally:
+        app.dependency_overrides.clear()
+    assert r.status_code == 403
+    assert not (off_pfade / "offsite-trigger").exists()
