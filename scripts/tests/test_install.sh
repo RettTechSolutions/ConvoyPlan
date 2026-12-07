@@ -56,6 +56,45 @@ trap 'rm -rf "$TMP"' EXIT
     OPT_YES=""; OPT_BACKUP=""
     CONVOYPLAN_YES=true; OPT_YES=true; _optionen_lesen
     check "Optionen: CONVOYPLAN_YES=true zaehlt als ja" "$OPT_YES" 1
+    _optionen_lesen --no-hosts
+    check "Optionen: --no-hosts"   "$OPT_HOSTS" 0
+    _optionen_lesen --hosts
+    check "Optionen: --hosts"      "$OPT_HOSTS" 1
+    OPT_HOSTS=nein; _optionen_lesen
+    check "Optionen: CONVOYPLAN_HOSTS=nein zaehlt als 0" "$OPT_HOSTS" 0
+    OPT_HOSTS=""
+
+    # hosts-Datei
+    H="$TMP/hosts"
+    printf '127.0.0.1\tlocalhost\n# 127.0.0.1 alt.intern\n10.0.0.5 nas.intern Convoy.Intern\n' > "$H"
+    check "hosts: vorhandener Name, Gross/klein egal" "$(ja _hosts_hat "$H" convoy.intern)" ja
+    check "hosts: auskommentiert zaehlt nicht" "$(ja _hosts_hat "$H" alt.intern)" nein
+    check "hosts: Teilname zaehlt nicht"  "$(ja _hosts_hat "$H" intern)" nein
+    check "hosts: fehlende Datei"         "$(ja _hosts_hat "$TMP/gibtsnicht" x.intern)" nein
+    printf '127.0.0.1 localhost' > "$H"            # ohne Zeilenende
+    _hosts_eintragen "$H" convoyplan.local
+    _hosts_eintragen "$H" convoyplan.local
+    check "hosts: Eintrag genau einmal" "$(grep -c 'convoyplan.local' "$H")" 1
+    check "hosts: klebt nicht an der letzten Zeile" "$(sed -n 1p "$H")" "127.0.0.1 localhost"
+    check "hosts: Eintrag auf 127.0.0.1" "$(awk '/convoyplan.local/ {print $1}' "$H")" 127.0.0.1
+
+    HOSTS_DATEI="$TMP/hosts-leer"; : > "$HOSTS_DATEI"
+    _domain_loest_auf() { return 1; }
+    check "hosts noetig: interne CA, loest nicht auf" "$(ja _hosts_noetig convoy.intern internal)" ja
+    check "hosts noetig: nicht bei Let's Encrypt"     "$(ja _hosts_noetig convoy.intern letsencrypt)" nein
+    check "hosts noetig: nicht bei IP"                "$(ja _hosts_noetig 10.0.0.5 internal)" nein
+    check "hosts noetig: nicht bei localhost"         "$(ja _hosts_noetig localhost internal)" nein
+    _domain_loest_auf() { return 0; }
+    check "hosts noetig: DNS wird nie uebersteuert"   "$(ja _hosts_noetig convoy.intern internal)" nein
+    _domain_loest_auf() { return 1; }
+    OPT_YES=1; OPT_HOSTS=0
+    _hosts_einrichten convoy.intern internal >/dev/null </dev/null
+    check "hosts: --no-hosts schreibt nichts" "$(grep -c convoy.intern "$HOSTS_DATEI")" 0
+    OPT_HOSTS=""
+    _hosts_einrichten convoy.intern internal >/dev/null </dev/null
+    check "hosts: --yes traegt ohne Rueckfrage ein" "$(grep -c convoy.intern "$HOSTS_DATEI")" 1
+    OPT_YES=""
+    unset -f _domain_loest_auf
 
     # Domain
     check "Domain: normal"          "$(ja _domain_gueltig convoy.example.org)" ja
@@ -198,13 +237,15 @@ case "$url" in
   *) exit 22 ;;
 esac
 EOF
+# getent: kein Name loest auf — wie eine Domain ohne DNS-Eintrag.
+printf '#!/bin/sh\nexit 2\n' > "$BIN/getent"
 # sudo: Optionen (-n fuer „ohne Passwort?") ueberspringen, dann ausfuehren.
 printf '#!/bin/sh\nwhile [ "${1#-}" != "$1" ]; do shift; done\nexec "$@"\n' > "$BIN/sudo"
 chmod +x "$BIN"/*
 
 installieren() {
     PATH="$BIN:$PATH" HOME="$TMP/home" CONVOYPLAN_PLAIN=1 CONVOYPLAN_START_FRIST_S=10 \
-        CONVOYPLAN_NO_SYSTEMD=1 \
+        CONVOYPLAN_NO_SYSTEMD=1 CONVOYPLAN_HOSTS_DATEI="$TMP/etc-hosts" \
         bash "$INSTALL" "$@" </dev/null > "$TMP/ausgabe" 2>&1
 }
 
@@ -231,6 +272,14 @@ check "Installation: Hinweis auf die Wurzel der internen CA" \
     "$(grep -c 'pki/authorities/local/root.crt' "$TMP/ausgabe")" 1
 check "Installation: Setup-Adresse genannt" \
     "$(grep -c 'https://convoy.example.org/setup' "$TMP/ausgabe")" 1
+# Der Befehl muss von ueberall gehen: ohne --project-directory findet Compose
+# die Installation nur aus ihrem Verzeichnis heraus.
+check "Installation: Logs-Befehl mit Installationsverzeichnis" \
+    "$(grep -cF "docker compose --project-directory \"$ZIEL\" logs -f graphhopper" "$TMP/ausgabe")" 1
+check "Installation: kein Logs-Befehl ohne Verzeichnis" \
+    "$(grep -c 'docker compose logs' "$TMP/ausgabe")" 0
+check "Installation: interne CA ohne DNS -> hosts-Eintrag" \
+    "$(awk '$2 == "convoy.example.org" {print $1}' "$TMP/etc-hosts")" 127.0.0.1
 
 # Zweiter Lauf mit --yes: bestehende Installation wird aktualisiert, die .env
 # (Passwort, Secret) bleibt.
@@ -269,6 +318,7 @@ installieren --yes --dir "$TMP/mitbackup" --domain convoy.example.org --email it
 check "Backup ohne systemd: Exit 0" "$?" 0
 check "Backup ohne systemd: crontab-Zeile mit Ziel" \
     "$(grep -c "BACKUP_DIR=\"$TMP/sicherung\"" "$TMP/ausgabe")" 1
+check "Let's Encrypt: kein hosts-Eintrag" "$(wc -l < "$TMP/etc-hosts" | tr -d ' ')" 1
 check "Backup: Zielverzeichnis 700" \
     "$(stat -c %a "$TMP/sicherung" 2>/dev/null || stat -f %Lp "$TMP/sicherung")" 700
 

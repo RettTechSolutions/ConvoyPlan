@@ -48,8 +48,9 @@ public_router = APIRouter(prefix="/region", tags=["region"])
 
 # Von der GraphHopper-Region geschrieben (Task 6/7), hier nur lesend
 # gemountet (OSM_PATH, read-only siehe docker-compose.yml). Fehlt die Datei
-# (noch kein Wechsel seit der Installation durchgefuehrt), gilt die in
-# docker-compose.yml hinterlegte Werkseinstellung (DACH) als aktiv.
+# (noch kein Wechsel seit der Installation durchgefuehrt), gilt die Region aus
+# der .env (OSM_DOWNLOAD_URL/OSM_FILENAME, vom Installer gewaehlt und dem
+# Backend wie GraphHopper durchgereicht), sonst die Werkseinstellung (DACH).
 _REGION_FILE_NAME = ".region"
 _DEFAULT_REGION_URL = "https://download.geofabrik.de/europe/dach/dach-latest.osm.pbf"
 _DEFAULT_REGION_FILENAME = "dach-latest.osm.pbf"
@@ -292,8 +293,9 @@ async def preview(body: RegionUrls, _: User = Depends(require_superadmin)):
 def _read_active_region() -> dict:
     """Liest die aktuell aktive Region aus `.region` (siehe Modul-Docstring).
 
-    Existiert die Datei nicht oder ist sie nicht lesbar, gilt die
-    Werkseinstellung aus docker-compose.yml als aktiv — kein Fehler, sondern
+    Existiert die Datei nicht oder ist sie nicht lesbar, gilt die Region aus
+    der .env (`settings.osm_download_url`), ohne sie die Werkseinstellung
+    aus docker-compose.yml — kein Fehler, sondern
     der Normalzustand direkt nach der Installation, bevor je ein Wechsel
     stattgefunden hat.
     """
@@ -311,8 +313,8 @@ def _read_active_region() -> dict:
         # — kein Fehlerfall, den man weiterreichen muesste.
         pass
     return {
-        "url": values.get("OSM_DOWNLOAD_URL", _DEFAULT_REGION_URL),
-        "filename": values.get("OSM_FILENAME", _DEFAULT_REGION_FILENAME),
+        "url": values.get("OSM_DOWNLOAD_URL", settings.osm_download_url or _DEFAULT_REGION_URL),
+        "filename": values.get("OSM_FILENAME", settings.osm_filename or _DEFAULT_REGION_FILENAME),
         "java_opts": values.get("JAVA_OPTS", settings.java_opts),
         # Nur bei einer zusammengesetzten Region gesetzt (siehe
         # `region_compose`): die kanonische, "|"-getrennte Liste der
