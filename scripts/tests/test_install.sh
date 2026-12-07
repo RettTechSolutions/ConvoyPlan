@@ -272,6 +272,12 @@ check "Installation: Hinweis auf die Wurzel der internen CA" \
     "$(grep -c 'pki/authorities/local/root.crt' "$TMP/ausgabe")" 1
 check "Installation: Setup-Adresse genannt" \
     "$(grep -c 'https://convoy.example.org/setup' "$TMP/ausgabe")" 1
+# Der Befehl muss von ueberall gehen: ohne --project-directory findet Compose
+# die Installation nur aus ihrem Verzeichnis heraus.
+check "Installation: Logs-Befehl mit Installationsverzeichnis" \
+    "$(grep -cF "docker compose --project-directory \"$ZIEL\" logs -f graphhopper" "$TMP/ausgabe")" 1
+check "Installation: kein Logs-Befehl ohne Verzeichnis" \
+    "$(grep -c 'docker compose logs' "$TMP/ausgabe")" 0
 check "Installation: interne CA ohne DNS -> hosts-Eintrag" \
     "$(awk '$2 == "convoy.example.org" {print $1}' "$TMP/etc-hosts")" 127.0.0.1
 

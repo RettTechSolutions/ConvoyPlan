@@ -1285,11 +1285,15 @@ main() {
   echo "╠══════════════════════════════════════════════════════════╣"
   printf "║  %-56s║\n" "$GH_HINT1"
   printf "║  %-56s║\n" "$GH_HINT2"
-  echo "║  Logs:  docker compose logs -f graphhopper               ║"
+  echo "║  Fortschritt: Befehl unter diesem Kasten                 ║"
   echo "╠══════════════════════════════════════════════════════════╣"
   echo "║  Lizenz: Admin-Panel > System > Lizenz nach dem Setup    ║"
   echo "║  Anfrage: anfrage@convoyplan.de (mit Instanz-UUID)       ║"
   echo "╚══════════════════════════════════════════════════════════╝"
+  # Mit Verzeichnis, damit der Befehl von überall geht; der Pfad passt
+  # nicht in den Kasten.
+  echo "  Routing-Graph beobachten:"
+  echo "    docker compose --project-directory \"$INSTALL_DIR\" logs -f graphhopper"
   [[ "$TLS_MODE" == internal ]] && _hinweis_interne_ca "$INSTALL_DIR"
   _hinweis_backup "$INSTALL_DIR"
   echo ""
