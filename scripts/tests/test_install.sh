@@ -362,6 +362,8 @@ installieren --yes --dir "$TMP/mitbackup" --domain convoy.example.org --email it
     --region berlin --backup --backup-dir "$TMP/sicherung" --skip-preflight \
     --additional-hosts "10.0.0.5,Convoy.LAN"
 check "Backup ohne systemd: Exit 0" "$?" 0
+check "Abschluss nennt den Deinstaller mit Verzeichnis" \
+    "$(grep -c -- "uninstall.sh | bash -s -- --dir \"$TMP/mitbackup\"" "$TMP/ausgabe")" 1
 check "Neuinstallation: ADDITIONAL_HOSTS normalisiert in der .env" \
     "$(grep '^ADDITIONAL_HOSTS=' "$TMP/mitbackup/.env")" 'ADDITIONAL_HOSTS="10.0.0.5, convoy.lan"'
 check "Backup ohne systemd: crontab-Zeile mit Ziel" \
