@@ -785,6 +785,8 @@ Write-Host '╚═════════════════════�
 if ($TlsMode -eq 'internal') { Write-HinweisInterneCa $InstallDir }
 Write-Host '  Backup: die Skripte scripts/backup.sh und restore.sh brauchen eine Linux-Shell.' -ForegroundColor DarkGray
 Write-Host '  Unter Windows Docker Desktop ist ConvoyPlan fuer Test und Erprobung gedacht.' -ForegroundColor DarkGray
+Write-Host '  Deinstallieren (Daten bleiben, ausser auf ausdruecklichen Wunsch):' -ForegroundColor DarkGray
+Write-Host "    `$env:CONVOYPLAN_DIR='$InstallDir'; irm https://convoyplan.de/uninstall.ps1 | iex" -ForegroundColor DarkGray
 Write-Host ''
 
 } catch {
