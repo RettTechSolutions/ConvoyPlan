@@ -28,11 +28,14 @@ from app.models.rastplatz import Rastplatz
 from app.models.route import Route
 from app.models.user import User
 from app.models.waypoint import Waypoint
+from app.schemas.rastplatz import RastplatzDaten
 from app.schemas.route import BrueckenPruefung, RouteResponse
 from app.services import bruecken as bruecken_svc
 from app.services import durchfahrtshoehe as hoehe_svc
 from app.services import geometry as geo_svc
 from app.services import rastplatz_empfehlung as rastplatz_svc
+from app.services import rastplatz_sid
+from app.services import rastplatz_sid_lauf as sid_lauf
 from app.services import gewichtsgrenzen as gewicht_svc
 from app.services import routing as routing_svc
 from app.services import schedule as schedule_svc
@@ -166,15 +169,23 @@ async def _rastplaetze_anhaengen(db: AsyncSession, convoy: Convoy, analyse: dict
         zeilen = (await db.execute(select(Rastplatz).where(
             Rastplatz.lat.between(min_lat, max_lat), Rastplatz.lon.between(min_lon, max_lon),
         ))).scalars().all()
-        plaetze = [
-            rastplatz_svc.Platz(
-                id=str(r.id), name=r.name, lat=r.lat, lon=r.lon, art=r.art,
-                stellplaetze_lkw=r.stellplaetze_lkw, max_laenge_m=r.max_laenge_m,
-                fahrtrichtung_grad=r.fahrtrichtung_grad, richtung=r.richtung,
-                versorgung=tuple(r.versorgung or ()), hinweis=r.hinweis, quelle=r.quelle,
-            )
-            for r in zeilen
-        ]
+        # SID-Daten nur mit Freigabe (services/rastplatz_sid.py); auf einer Instanz sind
+        # sie schon im Spiegel enthalten (`quelle_sid`), die SID-Spalten dort leer.
+        frei = await sid_lauf.freigegeben(db) if any(r.sid_ref for r in zeilen) else False
+        plaetze = []
+        for r in zeilen:
+            d = rastplatz_sid.wirksam(RastplatzDaten.model_validate(r, from_attributes=True),
+                                      sid_daten=r.sid_daten, sid_eigen=r.sid_eigen, frei=frei)
+            if d is None:
+                continue
+            plaetze.append(rastplatz_svc.Platz(
+                id=str(r.id), name=d.name, lat=d.lat, lon=d.lon, art=d.art,
+                stellplaetze_lkw=d.stellplaetze_lkw, max_laenge_m=d.max_laenge_m,
+                fahrtrichtung_grad=d.fahrtrichtung_grad, richtung=d.richtung,
+                versorgung=tuple(d.versorgung or ()), hinweis=d.hinweis, quelle=r.quelle,
+                quelle_sid=bool(r.quelle_sid) or rastplatz_sid.sid_beteiligt(
+                    sid_daten=r.sid_daten, sid_eigen=r.sid_eigen, frei=frei),
+            ))
         laengen = [cv.vehicle.length_cm for cv in convoy.convoy_vehicles
                    if getattr(cv, "vehicle", None) is not None and cv.vehicle.length_cm]
         rastplatz_svc.anhaengen(halte, route_coords, plaetze, len(convoy.convoy_vehicles),

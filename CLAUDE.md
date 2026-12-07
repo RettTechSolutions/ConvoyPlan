@@ -648,10 +648,33 @@ Minuten auf. Der Stand liegt in `system_settings` (jeder Knoten liest ihn, kein 
 einer zur Zeit (gleicher Auftrag = der laufende, anderer = 409), über `FRIST` gilt ein laufender als
 abgebrochen. Das Protokoll schreibt den Start mit Adresse aus der Anfrage, das Ergebnis der Auftrag.
 
+**Import aus dem Stellplatz-Informationsdienst** (SID, Toll Collect; `services/rastplatz_sid.py` rein,
+`rastplatz_sid_lauf.py` führt aus, Migration `0087`, Karte *Aus dem Stellplatz-Informationsdienst übernehmen*):
+statische Daten (DATEX II 2.3, `ParkingTablePublication`) per HTTPS von der Mobilithek, `SID_STATISCH_URL` mit
+dem Zertifikat der Baustellen-Feeds (`OPENDATA_TRAFFIC_CLIENT_CERT`). Läuft durch denselben Hintergrundauftrag
+wie OSM (`rastplatz_osm_auftrag`, Feld `quelle`; einer zur Zeit über beide). Die Nutzungsbedingungen von Toll
+Collect verlangen Quellenangabe und bei Weitergabe die **vertragliche Bindung** der Empfänger, und Toll Collect
+kann jederzeit kündigen — daher vier Regeln:
+- **Eigene Ebene.** Neben einem Eintrag (< `NAH_M`, der *nächste*, nicht der erste — die Anlagen beider
+  Fahrtrichtungen liegen dicht beieinander) wird die Anlage nur **angehängt** (`sid_ref`, `sid_daten`), die
+  Spalten des Eintrags bleiben; sonst ein eigener Eintrag mit `sid_hash` (Handänderung wie bei `osm_hash`).
+  `quelle` bleibt `redaktion`/`osm` — ein dritter Wert ließe ältere Instanzen den ganzen Stand verwerfen; die
+  Herkunft trägt `quelle_sid`.
+- **Wirksam nur über `rastplatz_sid.wirksam`**: SID füllt Lücken, überschreibt nie. Wer einen weiteren Leser
+  der Tabelle baut (heute Datenstand und `routing._rastplaetze_anhaengen`), geht darüber.
+- **Freigabe** (`rastplaetze.sid_freigegeben`, Standard aus): ohne sie geht nichts vom SID hinaus, eigene
+  SID-Einträge fallen aus dem Stand. `quelle_sid` steht im Stand nur, wenn gesetzt — sonst änderte das Feld
+  jeden Eintrag. Die Planung nennt Toll Collect samt Qualitätshinweis (`RastplatzVorschlaege.svelte`).
+- **Zurücknehmbar**: „Alles aus dem SID entfernen" löscht eigene, löst angehängte, schaltet die Freigabe ab.
+Getestet gegen einen echten Auszug (`tests/proben/sid_statisch_auszug.xml`): private Autohöfe heißen `DE-PR-…`,
+und `parkingOccupanyDetectionType` steht mit Tippfehler im Schema. Die dynamischen Daten (Belegung) sind nicht
+angebunden. Tests: `tests/test_rastplaetze_sid.py`, `frontend/e2e/rastplaetze-sid-import.spec.ts`.
+
 Tests: `tests/test_rastplaetze.py` (Regel, Pflege, Import, ganz durch mit echter Signatur,
 manipulierter Stand), `tests/test_rastplaetze_osm.py` (Abbildung, Zusammenfassen, Abgleich,
 gestelltes Overpass), `frontend/e2e/rastplaetze-in-der-planung.spec.ts`,
-`frontend/e2e/rastplaetze-im-admin.spec.ts`, `frontend/e2e/rastplaetze-osm-import.spec.ts`. Anwenderdoku: `wiki/Konvoi-Planung.md` und
+`frontend/e2e/rastplaetze-im-admin.spec.ts`, `frontend/e2e/rastplaetze-osm-import.spec.ts`,
+`frontend/e2e/rastplaetze-sid-import.spec.ts`. Anwenderdoku: `wiki/Konvoi-Planung.md` und
 `wiki/Benutzerhandbuch.md`, „Rastplätze für Großfahrzeuge".
 
 ### Marschbefehl nach FwDV 100, Anlage 4

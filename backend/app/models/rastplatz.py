@@ -10,7 +10,7 @@ Hosting-Server. Gelesen wird sie von der Halte-Empfehlung
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, Float, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Float, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -30,6 +30,7 @@ class Rastplatz(Base):
         ),
         CheckConstraint("quelle IN ('redaktion', 'osm')", name="ck_rastplaetze_quelle"),
         UniqueConstraint("osm_ref", name="uq_rastplaetze_osm_ref"),
+        UniqueConstraint("sid_ref", name="uq_rastplaetze_sid_ref"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -52,6 +53,21 @@ class Rastplatz(Base):
     osm_ref: Mapped[str | None] = mapped_column(String(40), nullable=True)
     osm_land: Mapped[str | None] = mapped_column(String(2), nullable=True)
     osm_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Stellplatz-Informationsdienst (Migration 0087, services/rastplatz_sid.py), nur auf dem
+    # Hosting-Server: Kennung der Anlage, ihre Daten als eigene Ebene (wirksam nur über
+    # `rastplatz_sid.wirksam`) und — bei einem Eintrag, der ganz aus dem SID stammt — der
+    # Inhalt, den der Import geschrieben hat.
+    sid_ref: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    sid_daten: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    sid_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Auf einer selbst gehosteten Instanz: der Eintrag enthält SID-Daten (Quelle nennen).
+    # Auf dem Hosting-Server ergibt es sich aus den Spalten oben und der Freigabe.
+    quelle_sid: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     aktualisiert_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+    @property
+    def sid_eigen(self) -> bool:
+        """Stammt ganz aus dem SID (nicht nur angehängt)."""
+        return self.sid_hash is not None

@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Auszug aus den statischen Daten des Stellplatz-Informationsdienstes (SID) von Toll Collect,
+     Stand 2026-12-07, drei von 1840 Anlagen, unverändert bis auf die Einrückung.
+     Quelle: Toll Collect GmbH, Stellplatz-Informationsdienst, über die Mobilithek.
+     Geprüft in tests/test_rastplaetze_sid.py. -->
+<d2LogicalModel xmlns="http://datex2.eu/schema/2/2_0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" modelBaseVersion="2" xsi:schemaLocation="http://datex2.eu/schema/2/2_0 https://datex2.eu/schema/2/2_3/DATEXIISchema_2_2_3.xsd">
+ <exchange><supplierIdentification><country>de</country><nationalIdentifier>Toll Collect</nationalIdentifier></supplierIdentification></exchange>
+ <payloadPublication lang="en" xsi:type="GenericPublication">
+  <publicationTime>2026-12-07T01:30:04.878220+00:00</publicationTime>
+  <publicationCreator><country>de</country><nationalIdentifier>Toll Collect</nationalIdentifier></publicationCreator>
+  <genericPublicationName>ParkingTablePublication</genericPublicationName>
+  <genericPublicationExtension><parkingTablePublication><parkingTable id="0" version="2026-12-07-1">
+   <parkingTableVersionTime>2026-12-07T01:00:00+00:00</parkingTableVersionTime>
+ <parkingRecord id="DE-PR-700016" version="2026-12-07-1" xsi:type="InterUrbanParkingSite">
+  <parkingName><values><value lang="de">Autohof Bremgarten</value></values></parkingName>
+  <parkingRecordVersionTime>2026-12-07T01:00:00+00:00</parkingRecordVersionTime>
+  <parkingNumberOfSpaces>140</parkingNumberOfSpaces>
+  <parkingOccupanyDetectionType>modelBased</parkingOccupanyDetectionType>
+  <operator id="DE-PR-700016-operator" version="2026-12-07-1" xsi:type="ContactDetails">
+   <contactOrganisationName><values><value lang="de">TRB GmbH</value></values></contactOrganisationName>
+   <publishingAgreement>true</publishingAgreement>
+  </operator>
+  <parkingLocation xsi:type="Point"><pointByCoordinates><pointCoordinates><latitude>47.9099799</latitude><longitude>7.5917921</longitude></pointCoordinates></pointByCoordinates></parkingLocation>
+  <tariffsAndPayment><freeOfCharge>false</freeOfCharge></tariffsAndPayment>
+  <parkingEquipmentOrServiceFacility equipmentOrServiceFacilityIndex="0"><parkingEquipmentOrServiceFacility xsi:type="Equipment"><availability>available</availability><equipmentType>toilet</equipmentType></parkingEquipmentOrServiceFacility></parkingEquipmentOrServiceFacility>
+  <parkingEquipmentOrServiceFacility equipmentOrServiceFacilityIndex="1"><parkingEquipmentOrServiceFacility xsi:type="Equipment"><availability>available</availability><equipmentType>shower</equipmentType></parkingEquipmentOrServiceFacility></parkingEquipmentOrServiceFacility>
+  <parkingEquipmentOrServiceFacility equipmentOrServiceFacilityIndex="2"><parkingEquipmentOrServiceFacility xsi:type="Equipment"><availability>available</availability><equipmentType>internetWireless</equipmentType></parkingEquipmentOrServiceFacility></parkingEquipmentOrServiceFacility>
+  <parkingEquipmentOrServiceFacility equipmentOrServiceFacilityIndex="3"><parkingEquipmentOrServiceFacility xsi:type="Equipment"><availability>available</availability><equipmentType>cashMachine</equipmentType></parkingEquipmentOrServiceFacility></parkingEquipmentOrServiceFacility>
+  <parkingEquipmentOrServiceFacility equipmentOrServiceFacilityIndex="4"><parkingEquipmentOrServiceFacility xsi:type="Equipment"><availability>available</availability><equipmentType>vendingMachine</equipmentType></parkingEquipmentOrServiceFacility></parkingEquipmentOrServiceFacility>
+  <parkingEquipmentOrServiceFacility equipmentOrServiceFacilityIndex="5"><parkingEquipmentOrServiceFacility xsi:type="Equipment"><availability>available</availability><equipmentType>copyMachineOrService</equipmentType></parkingEquipmentOrServiceFacility></parkingEquipmentOrServiceFacility>
+  <parkingEquipmentOrServiceFacility equipmentOrServiceFacilityIndex="6"><parkingEquipmentOrServiceFacility xsi:type="Equipment"><availability>notAvailable</availability><equipmentType>safeDeposit</equipmentType></parkingEquipmentOrServiceFacility></parkingEquipmentOrServiceFacility>
+  <parkingEquipmentOrServiceFacility equipmentOrServiceFacilityIndex="7"><parkingEquipmentOrServiceFacility xsi:type="Equipment"><availability>notAvailable</availability><equipmentType>luggageLocker</equipmentType></parkingEquipmentOrServiceFacility></parkingEquipmentOrServiceFacility>
+  <parkingEquipmentOrServiceFacility equipmentOrServiceFacilityIndex="8"><parkingEquipmentOrServiceFacility xsi:type="Equipment"><availability>available</availability><equipmentType>freshWater</equipmentType></parkingEquipmentOrServiceFacility></parkingEquipmentOrServiceFacility>
+  <parkingEquipmentOrServiceFacility equipmentOrServiceFacilityIndex="9"><parkingEquipmentOrServiceFacility xsi:type="Equipment"><availability>notAvailable</availability><equipmentType>electricChargingStation</equipmentType></parkingEquipmentOrServiceFacility></parkingEquipmentOrServiceFacility>
+  <parkingEquipmentOrServiceFacility equipmentOrServiceFacilityIndex="10"><parkingEquipmentOrServiceFacility xsi:type="ServiceFacility"><availability>notAvailable</availability><serviceFacilityType>hotel</serviceFacilityType></parkingEquipmentOrServiceFacility></parkingEquipmentOrServiceFacility>
+  <parkingEquipmentOrServiceFacility equipmentOrServiceFacilityIndex="11"><parkingEquipmentOrServiceFacility xsi:type="ServiceFacility"><availability>notAvailable</availability><serviceFacilityType>motel</serviceFacilityType></parkingEquipmentOrServiceFacility></parkingEquipmentOrServiceFacility>
+  <parkingEquipmentOrServiceFacility equipmentOrServiceFacilityIndex="12"><parkingEquipmentOrServiceFacility xsi:type="ServiceFacility"><availability>available</availability><serviceFacilityType>shop</serviceFacilityType></parkingEquipmentOrServiceFacility></parkingEquipmentOrServiceFacility>
+  <parkingEquipmentOrServiceFacility equipmentOrServiceFacilityIndex="13"><parkingEquipmentOrServiceFacility xsi:type="ServiceFacility"><availability>available</availability><serviceFacilityType>cafe</serviceFacilityType></parkingEquipmentOrServiceFacility></parkingEquipmentOrServiceFacility>
+  <parkingEquipmentOrServiceFacility equipmentOrServiceFacilityIndex="14"><parkingEquipmentOrServiceFacility xsi:type="ServiceFacility"><availability>available</availability><serviceFacilityType>restaurant</serviceFacilityType></parkingEquipmentOrServiceFacility></parkingEquipmentOrServiceFacility>
+  <parkingEquipmentOrServiceFacility equipmentOrServiceFacilityIndex="15"><parkingEquipmentOrServiceFacility xsi:type="ServiceFacility"><availability>available</availability><serviceFacilityType>sparePartsShopping</serviceFacilityType></parkingEquipmentOrServiceFacility></parkingEquipmentOrServiceFacility>
+  <parkingEquipmentOrServiceFacility equipmentOrServiceFacilityIndex="16"><parkingEquipmentOrServiceFacility xsi:type="ServiceFacility"><availability>available</availability><serviceFacilityType>petrolStation</serviceFacilityType></parkingEquipmentOrServiceFacility></parkingEquipmentOrServiceFacility>
+  <parkingEquipmentOrServiceFacility equipmentOrServiceFacilityIndex="17"><parkingEquipmentOrServiceFacility xsi:type="ServiceFacility"><availability>notAvailable</availability><serviceFacilityType>tyreRepair</serviceFacilityType></parkingEquipmentOrServiceFacility></parkingEquipmentOrServiceFacility>
+  <parkingEquipmentOrServiceFacility equipmentOrServiceFacilityIndex="18"><parkingEquipmentOrServiceFacility xsi:type="ServiceFacility"><availability>notAvailable</availability><serviceFacilityType>truckRepair</serviceFacilityType></parkingEquipmentOrServiceFacility></parkingEquipmentOrServiceFacility>
+  <parkingEquipmentOrServiceFacility equipmentOrServiceFacilityIndex="19"><parkingEquipmentOrServiceFacility xsi:type="ServiceFacility"><availability>notAvailable</availability><serviceFacilityType>truckWash</serviceFacilityType></parkingEquipmentOrServiceFacility></parkingEquipmentOrServiceFacility>
+  <parkingEquipmentOrServiceFacility equipmentOrServiceFacilityIndex="20"><parkingEquipmentOrServiceFacility xsi:type="ServiceFacility"><availability>notAvailable</availability><serviceFacilityType>laundry</serviceFacilityType></parkingEquipmentOrServiceFacility></parkingEquipmentOrServiceFacility>
+  <parkingThresholds><almostFullDecreasing>112</almostFullDecreasing><almostFullIncreasing>112</almostFullIncreasing><fullDecreasing>140</fullDecreasing><fullIncreasing>140</fullIncreasing></parkingThresholds>
+  <parkingReservation>notAvailable</parkingReservation>
+  <parkingSiteAddress id="DE-PR-700016-parkingSiteAddress" version="2026-12-07-1" xsi:type="ContactDetails">
+   <contactDetailsStreet>An der BAB 5</contactDetailsStreet><contactDetailsHouseNumber>1</contactDetailsHouseNumber><contactDetailsPostcode>79258</contactDetailsPostcode>
+   <contactDetailsCity><values><value lang="de">Hartheim am Rhein</value></values></contactDetailsCity><country>de</country>
+  </parkingSiteAddress>
+  <parkingUsageScenario scenarioIndex="0"><parkingUsageScenario><parkingUsageScenario>restArea</parkingUsageScenario></parkingUsageScenario></parkingUsageScenario>
+  <parkingUsageScenario scenarioIndex="1"><parkingUsageScenario><parkingUsageScenario>truckParking</parkingUsageScenario></parkingUsageScenario></parkingUsageScenario>
+  <parkingAccess id="DE-PR-700016-parkingAccess-2026-12-07-1-0">
+   <accessCategory>vehicleEntrance</accessCategory>
+   <accessName><values><value lang="de">DE-PR-700016-Access1</value></values></accessName>
+   <location xsi:type="Point"><pointByCoordinates><pointCoordinates><latitude>47.9078027</latitude><longitude>7.5924478</longitude></pointCoordinates></pointByCoordinates></location>
+  </parkingAccess>
+  <parkingStandardsAndSecurity>
+   <parkingSecurity>areaSeperatedFromSurroundings</parkingSecurity><parkingSecurity>lighting</parkingSecurity><parkingSecurity>other</parkingSecurity>
+   <certifiedSecureParking>false</certifiedSecureParking>
+  </parkingStandardsAndSecurity>
+  <interUrbanParkingSiteLocation>nearbyMotorway</interUrbanParkingSiteLocation>
+ </parkingRecord>
+ <parkingRecord id="DE-BB-273804" version="2026-12-07-1" xsi:type="InterUrbanParkingSite">
+  <parkingName><values><value lang="de">Dorngrund Süd</value></values></parkingName>
+  <parkingRecordVersionTime>2026-12-03T09:49:16.101807+00:00</parkingRecordVersionTime>
+  <parkingNumberOfSpaces>15</parkingNumberOfSpaces>
+  <parkingOccupanyDetectionType>modelBased</parkingOccupanyDetectionType>
+  <operator id="DE-BB-273804-operator" version="2026-12-07-1" xsi:type="ContactDetails">
+   <contactOrganisationName><values><value lang="de">Niederlassung Nordost</value></values></contactOrganisationName>
+   <contactDetailsTelephoneNumber>+49 3302 8040</contactDetailsTelephoneNumber>
+   <contactDetailsEMail>nordost@autobahn.de</contactDetailsEMail>
+   <urlLinkAddress>https://www.autobahn.de/nordost</urlLinkAddress>
+   <publishingAgreement>true</publishingAgreement>
+  </operator>
+  <parkingLocation xsi:type="Point"><pointByCoordinates><pointCoordinates><latitude>53.263434</latitude><longitude>12.143702</longitude></pointCoordinates></pointByCoordinates></parkingLocation>
+  <tariffsAndPayment><freeOfCharge>true</freeOfCharge></tariffsAndPayment>
+  <parkingThresholds><almostFullDecreasing>14</almostFullDecreasing><almostFullIncreasing>14</almostFullIncreasing><fullDecreasing>18</fullDecreasing><fullIncreasing>18</fullIncreasing></parkingThresholds>
+  <parkingSiteAddress id="DE-BB-273804-parkingSiteAddress" version="2026-12-07-1" xsi:type="ContactDetails">
+   <contactDetailsStreet>An der BAB A 24</contactDetailsStreet><contactDetailsPostcode>16949</contactDetailsPostcode>
+   <contactDetailsCity><values><value lang="de">Triglitz</value></values></contactDetailsCity><country>de</country>
+  </parkingSiteAddress>
+  <parkingUsageScenario scenarioIndex="0"><parkingUsageScenario><parkingUsageScenario>restArea</parkingUsageScenario></parkingUsageScenario></parkingUsageScenario>
+  <parkingUsageScenario scenarioIndex="1"><parkingUsageScenario><parkingUsageScenario>truckParking</parkingUsageScenario><truckParkingDynamicManagement>noDynamicParkingManagement</truckParkingDynamicManagement></parkingUsageScenario></parkingUsageScenario>
+  <parkingAccess id="DE-BB-273804-parkingAccess-2026-12-07-1-0">
+   <accessCategory>vehicleEntrance</accessCategory>
+   <accessName><values><value lang="de">DE-BB-273804-Access1</value></values></accessName>
+   <primaryRoad>
+    <roadIdentifier><values><value lang="de">A24</value></values></roadIdentifier>
+    <roadDestination><values><value lang="de">Dreieck Havelland (A 10)</value></values></roadDestination>
+    <distanceToThisRoad>8</distanceToThisRoad>
+   </primaryRoad>
+   <location xsi:type="Point"><pointByCoordinates><pointCoordinates><latitude>53.2643418</latitude><longitude>12.1417083</longitude></pointCoordinates></pointByCoordinates></location>
+  </parkingAccess>
+  <parkingStandardsAndSecurity><parkingSecurity>none</parkingSecurity><parkingSecurity>unknown</parkingSecurity><certifiedSecureParking>false</certifiedSecureParking></parkingStandardsAndSecurity>
+  <interUrbanParkingSiteLocation>motorway</interUrbanParkingSiteLocation>
+ </parkingRecord>
+ <parkingRecord id="DE-BB-364603" version="2026-12-07-1" xsi:type="InterUrbanParkingSite">
+  <parkingName><values><value lang="de">Jühnsdorfer Heide</value></values></parkingName>
+  <parkingRecordVersionTime>2026-12-03T09:49:16.112226+00:00</parkingRecordVersionTime>
+  <parkingNumberOfSpaces>18</parkingNumberOfSpaces>
+  <parkingOccupanyDetectionType>modelBased</parkingOccupanyDetectionType>
+  <operator id="DE-BB-364603-operator" version="2026-12-07-1" xsi:type="ContactDetails">
+   <contactOrganisationName><values><value lang="de">Niederlassung Nordost</value></values></contactOrganisationName>
+   <contactDetailsTelephoneNumber>+49 3302 8040</contactDetailsTelephoneNumber>
+   <contactDetailsEMail>nordost@autobahn.de</contactDetailsEMail>
+   <urlLinkAddress>https://www.autobahn.de/nordost</urlLinkAddress>
+   <publishingAgreement>true</publishingAgreement>
+  </operator>
+  <parkingLocation xsi:type="Point"><pointByCoordinates><pointCoordinates><latitude>52.308356</latitude><longitude>13.369242</longitude></pointCoordinates></pointByCoordinates></parkingLocation>
+  <tariffsAndPayment><freeOfCharge>true</freeOfCharge></tariffsAndPayment>
+  <parkingThresholds><almostFullDecreasing>18</almostFullDecreasing><almostFullIncreasing>18</almostFullIncreasing><fullDecreasing>28</fullDecreasing><fullIncreasing>28</fullIncreasing></parkingThresholds>
+  <parkingSiteAddress id="DE-BB-364603-parkingSiteAddress" version="2026-12-07-1" xsi:type="ContactDetails">
+   <contactDetailsStreet>An der A 10</contactDetailsStreet><contactDetailsPostcode>15831</contactDetailsPostcode>
+   <contactDetailsCity><values><value lang="de">Blankenfelde-Mahlow</value></values></contactDetailsCity><country>de</country>
+  </parkingSiteAddress>
+  <parkingUsageScenario scenarioIndex="0"><parkingUsageScenario><parkingUsageScenario>restArea</parkingUsageScenario></parkingUsageScenario></parkingUsageScenario>
+  <parkingUsageScenario scenarioIndex="1"><parkingUsageScenario><parkingUsageScenario>truckParking</parkingUsageScenario><truckParkingDynamicManagement>noDynamicParkingManagement</truckParkingDynamicManagement></parkingUsageScenario></parkingUsageScenario>
+  <parkingAccess id="DE-BB-364603-parkingAccess-2026-12-07-1-0">
+   <accessCategory>vehicleEntrance</accessCategory>
+   <accessName><values><value lang="de">DE-BB-364603-Access1</value></values></accessName>
+   <primaryRoad>
+    <roadIdentifier><values><value lang="de">A10</value></values></roadIdentifier>
+    <roadDestination><values><value lang="de">Magdeburg / Leipzig</value></values></roadDestination>
+    <distanceToThisRoad>16</distanceToThisRoad>
+   </primaryRoad>
+   <location xsi:type="Point"><pointByCoordinates><pointCoordinates><latitude>52.307835</latitude><longitude>13.372251</longitude></pointCoordinates></pointByCoordinates></location>
+  </parkingAccess>
+  <parkingStandardsAndSecurity><parkingSecurity>none</parkingSecurity><parkingSecurity>unknown</parkingSecurity><certifiedSecureParking>false</certifiedSecureParking></parkingStandardsAndSecurity>
+  <interUrbanParkingSiteLocation>motorway</interUrbanParkingSiteLocation>
+ </parkingRecord>
+  </parkingTable></parkingTablePublication></genericPublicationExtension>
+ </payloadPublication>
+</d2LogicalModel>

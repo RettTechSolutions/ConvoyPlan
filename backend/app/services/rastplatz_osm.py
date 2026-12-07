@@ -261,6 +261,20 @@ class _Raster:
                         bester = (nr, wert)
         return None if bester is None else bester[1]
 
+    def naechster(self, lat: float, lon: float, ausser=lambda wert: False) -> object | None:
+        """Der *nächste* Ort in Reichweite (nicht der erste), ohne die von `ausser`."""
+        zeile, spalte = self._zelle(lat, lon)
+        cos = math.cos(math.radians(min(89.9, abs(lat) + 2 * self._GRAD)))
+        breit = math.ceil(1 / cos)
+        bester: tuple[float, int, object] | None = None
+        for z in (zeile - 1, zeile, zeile + 1):
+            for s in range(spalte - breit, spalte + breit + 1):
+                for nr, b_lat, b_lon, wert in self._zellen.get((z, s), ()):
+                    d = haversine_m(b_lon, b_lat, lon, lat)
+                    if d < NAH_M and not ausser(wert) and (bester is None or (d, nr) < bester[:2]):
+                        bester = (d, nr, wert)
+        return None if bester is None else bester[2]
+
 
 def _benannt(d: RastplatzDaten) -> bool:
     return d.name not in _FALLBACK_NAME.values()

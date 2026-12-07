@@ -35,6 +35,7 @@ class RastplatzVorschlag(BaseModel):
     versorgung: list[str] = []
     hinweis: str | None = None
     quelle: str = "redaktion"  # 'osm': © OpenStreetMap-Mitwirkende, ODbL
+    quelle_sid: bool = False  # Daten aus dem Stellplatz-Informationsdienst von Toll Collect
 
 
 class DurationHalt(BaseModel):

@@ -337,6 +337,14 @@ class Settings(BaseSettings):
     # scheitert die TLS-Verifikation ("self-signed cert in chain").
     opendata_traffic_ca_cert: str = ""
 
+    # Stellplatz-Informationsdienst (SID) von Toll Collect, statische Daten: die
+    # HTTPS-Abruf-URL des Abonnements in der Mobilithek ("…/subscription/<ID>/
+    # clientPullService?subscriptionID=<ID>"). Nur auf dem Hosting-Server, für den
+    # Rastplatz-Import (services/rastplatz_sid_lauf.py). Authentifiziert wird mit
+    # demselben Client-Zertifikat wie die Baustellen-Feeds
+    # (opendata_traffic_client_cert). Leer = Import nicht verfügbar.
+    sid_statisch_url: str = ""
+
     # Live-Verkehrslage (Fließgeschwindigkeit/Stau) von kommerziellen Anbietern.
     # Vollständig vorbereitet, aber inaktiv, solange kein Key gesetzt ist —
     # sobald eine Installation einen eigenen API-Key hinterlegt, fließt die

@@ -76,3 +76,16 @@ test('Rastplätze aus OpenStreetMap nennen die Quelle', async ({ page }) => {
 	await expect(page.getByTestId('rastplaetze-quelle')).toContainText('OpenStreetMap-Mitwirkende');
 	await expect(page.getByTestId('rastplaetze-quelle').getByRole('link')).toHaveAttribute('href', 'https://www.openstreetmap.org/copyright');
 });
+
+test('Rastplätze mit Daten aus dem Stellplatz-Informationsdienst nennen Toll Collect samt Qualitätshinweis', async ({ page }) => {
+	// Nutzungsbedingungen von Toll Collect: Quellenangabe bei jeder Verwendung, und wer
+	// weitergibt, weist auf mögliche Ungenauigkeit hin (Ziffer 4.2, 8.7).
+	await planung(page, {
+		[`GET /api/convoys/${CONVOY}/route`]: route([{ ...HALT, rastplaetze: [{ ...RASTPLATZ, quelle_sid: true }] }]),
+	});
+	await tab(page, 'Route').click();
+	const quelle = page.getByTestId('rastplaetze-quelle-sid');
+	await expect(quelle).toContainText('Toll Collect GmbH, Stellplatz-Informationsdienst');
+	await expect(quelle).toContainText('ungenau, unvollständig oder veraltet');
+	await expect(page.getByTestId('rastplaetze-quelle')).toHaveCount(0);
+});

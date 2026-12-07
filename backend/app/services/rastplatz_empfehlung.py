@@ -48,6 +48,7 @@ class Platz:
     versorgung: tuple[str, ...] = field(default_factory=tuple)
     hinweis: str | None = None
     quelle: str = "redaktion"
+    quelle_sid: bool = False  # Daten aus dem SID von Toll Collect: Quelle nennen
 
 
 def peilung(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
@@ -154,6 +155,7 @@ def fuer_halt(
             "abstand_m": round(abstand), "stellplaetze_lkw": p.stellplaetze_lkw,
             "reicht": _reicht(p, fahrzeuge), "richtung": p.richtung,
             "versorgung": list(p.versorgung), "hinweis": p.hinweis, "quelle": p.quelle,
+            "quelle_sid": p.quelle_sid,
         })
     treffer.sort(key=lambda t: (t["reicht"] is False, t["vor_km"], t["abstand_m"]))
     return treffer[:MAX_JE_HALT]
