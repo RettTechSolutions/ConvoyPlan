@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import undefer
 
 from app.api.routes import convoys as convoy_routes
 from app.api.routes import vehicles as vehicle_routes
@@ -89,7 +90,7 @@ async def test_punkt_enthaelt_konvois_und_fahrzeuge(orgs):
     punkt_id, neu = await _anlegen(orgs["org_a"])
     assert neu is True
     async with AsyncSessionLocal() as db:
-        p = await db.get(Wiederherstellungspunkt, punkt_id)
+        p = await db.get(Wiederherstellungspunkt, punkt_id, options=[undefer(Wiederherstellungspunkt.daten)])
         stand = wiederherstellung.entpacken(p.daten)
         assert p.anzahl_konvois == 2
         assert p.anzahl_fahrzeuge == 2
@@ -108,7 +109,7 @@ async def test_punkt_enthaelt_konvois_und_fahrzeuge(orgs):
 async def test_fremde_org_nicht_im_punkt(orgs):
     punkt_id, _ = await _anlegen(orgs["org_a"])
     async with AsyncSessionLocal() as db:
-        stand = wiederherstellung.entpacken((await db.get(Wiederherstellungspunkt, punkt_id)).daten)
+        stand = wiederherstellung.entpacken((await db.get(Wiederherstellungspunkt, punkt_id, options=[undefer(Wiederherstellungspunkt.daten)])).daten)
     assert str(orgs["fremd_k"]) not in {c["id"] for c in stand["convoys"]}
     assert str(orgs["fremd_fz"]) not in {v["id"] for v in stand["vehicles"]}
 
@@ -600,7 +601,7 @@ class TestDurchDieDatenbank:
         await _konvoi_loeschen(orgs, orgs["k2"])
         # Punkt von „vor einer Migration“, der eine heute verpflichtende Spalte ohne Standard nicht kennt.
         async with AsyncSessionLocal() as db:
-            p = await db.get(Wiederherstellungspunkt, punkt_id)
+            p = await db.get(Wiederherstellungspunkt, punkt_id, options=[undefer(Wiederherstellungspunkt.daten)])
             stand = wiederherstellung.entpacken(p.daten)
             for k in stand["convoys"]:
                 del k["name"]

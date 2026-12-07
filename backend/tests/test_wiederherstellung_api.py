@@ -20,7 +20,8 @@ from zoneinfo import ZoneInfo
 import jwt as _jwt
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, event, func, select
+from sqlalchemy.orm import undefer
 
 from app.config import settings
 from app.database import AsyncSessionLocal, engine
@@ -260,6 +261,42 @@ async def test_gestrige_manuelle_zaehlen_nicht(orgs, client):
     assert (await client.post(URL, headers=_h(orgs.admin))).status_code == 201
 
 
+class _Abfragen:
+    """Mitschnitt der SQL-Anweisungen während eines Aufrufs."""
+
+    def __init__(self):
+        self.sql: list[str] = []
+
+    def _mit(self, conn, cursor, statement, *a):
+        self.sql.append(statement)
+
+    def __enter__(self):
+        event.listen(engine.sync_engine, "before_cursor_execute", self._mit)
+        return self
+
+    def __exit__(self, *exc):
+        event.remove(engine.sync_engine, "before_cursor_execute", self._mit)
+
+    def lesen_daten(self) -> list[str]:
+        return [s for s in self.sql if s.lstrip().upper().startswith("SELECT")
+                and "org_wiederherstellungspunkte.daten" in s]
+
+
+async def test_liste_und_unveraendert_laden_den_inhalt_nicht(orgs, client):
+    """Der gepackte Stand ist MB groß: Liste und Hash-Vergleich kommen ohne ihn aus."""
+    for _ in range(2):
+        await _punkt(orgs.org_a)
+        await _konvoi_umbenennen(orgs.k1, f"anders-{uuid.uuid4().hex[:6]}")
+    assert (await client.post(URL, headers=_h(orgs.admin))).status_code == 201
+    with _Abfragen() as q:
+        r = await client.get(URL, headers=_h(orgs.admin))
+        assert r.status_code == 200 and len(r.json()) == 3
+        r = await client.post(URL, headers=_h(orgs.admin))
+        assert r.status_code == 200 and r.json()["unveraendert"] is True
+    assert q.sql, "Mitschnitt leer — Listener hängt nicht an der Engine der App"
+    assert q.lesen_daten() == []
+
+
 async def test_manuell_unveraendert_200_ohne_neuen_punkt(orgs, client):
     r = await client.post(URL, headers=_h(orgs.admin))
     assert r.status_code == 201
@@ -344,7 +381,7 @@ async def test_leere_auswahl_422(orgs, client):
 async def test_unbekanntes_format_409(orgs, client):
     punkt = await _punkt(orgs.org_a)
     async with AsyncSessionLocal() as db:
-        p = await db.get(Wiederherstellungspunkt, punkt)
+        p = await db.get(Wiederherstellungspunkt, punkt, options=[undefer(Wiederherstellungspunkt.daten)])
         stand = wiederherstellung.entpacken(p.daten)
         stand["version"] = 99
         p.daten, _ = wiederherstellung.packen(stand)

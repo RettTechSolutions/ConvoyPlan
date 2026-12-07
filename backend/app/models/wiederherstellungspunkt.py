@@ -31,7 +31,9 @@ class Wiederherstellungspunkt(Base):
     alembic_rev: Mapped[str | None] = mapped_column(String(64), nullable=True)
     inhalt_sha256: Mapped[str] = mapped_column(String(64))
     groesse_bytes: Mapped[int] = mapped_column(Integer)
-    daten: Mapped[bytes] = mapped_column(LargeBinary)
+    # Megabytes je Punkt: nur laden, wer den Stand braucht (``undefer``,
+    # wiederherstellung_lauf._stand). Liste und Hash-Vergleich kommen ohne aus.
+    daten: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
     anzahl_konvois: Mapped[int] = mapped_column(Integer)
     anzahl_fahrzeuge: Mapped[int] = mapped_column(Integer)
     erstellt_von: Mapped[uuid.UUID | None] = mapped_column(

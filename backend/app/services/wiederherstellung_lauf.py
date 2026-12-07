@@ -38,6 +38,7 @@ from fastapi import Request
 from sqlalchemy import func, inspect, insert, select, text
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from app.config import settings
 from app.database import AsyncSessionLocal, engine
@@ -154,7 +155,7 @@ async def _stand(db: AsyncSession, org_id, punkt_id) -> tuple[Wiederherstellungs
         select(Wiederherstellungspunkt).where(
             Wiederherstellungspunkt.id == punkt_id,
             Wiederherstellungspunkt.organization_id == org_id,
-        )
+        ).options(undefer(Wiederherstellungspunkt.daten))
     )).scalar_one_or_none()
     if punkt is None:
         raise LookupError("Wiederherstellungspunkt nicht gefunden")
