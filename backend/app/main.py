@@ -34,6 +34,7 @@ from app.api.routes import system_metrics as system_metrics_router
 from app.api.routes import track as track_router
 from app.api.routes import mcp_consent as mcp_consent_router
 from app.api.routes import org_mcp as org_mcp_router
+from app.api.routes import org_wiederherstellung as org_wiederherstellung_router
 from app.api.routes import org_plans as org_plans_router
 from app.api.routes import org_module as org_module_router
 from app.api.routes import kartengebiet as kartengebiet_router
@@ -190,6 +191,7 @@ async def _lifespan(_app: FastAPI):
     from app.services.leitstellen_abgleich_lauf import abgleich_loop
     from app.services.lizenz_meldung_lauf import meldung_loop
     from app.services.lizenz_aktivierung_lauf import abholen_loop
+    from app.services.wiederherstellung_lauf import nacht_loop
     notify_task = asyncio.create_task(update_notify_loop())
     # Watches /update_status/deploy_alert.json for failed-deploy / auto-rollback
     # / aborted-boot markers written by the updater and entrypoint, and emails
@@ -223,6 +225,9 @@ async def _lifespan(_app: FastAPI):
     # Holt eine per Aktivierungscode angefragte Lizenz ab, solange sie aussteht
     # (lizenz_aktivierung_lauf.py) — ohne offene Anfrage kein Netzverkehr.
     abholen_task = asyncio.create_task(abholen_loop())
+    # Ab 02:30 Ortszeit je Organisation ein Wiederherstellungspunkt, danach alte
+    # aufräumen — einmal je Tag, im Cluster nur ein Knoten (wiederherstellung_lauf.py).
+    wiederherstellung_task = asyncio.create_task(nacht_loop())
     # Hosting nur mit Lizenz (betriebsart.py): vor der ersten Anfrage prüfen,
     # danach regelmäßig — ein zweites Backend erfährt Lizenzänderungen so auch.
     from app.services import betriebsart
@@ -249,10 +254,11 @@ async def _lifespan(_app: FastAPI):
         abgleich_task.cancel()
         meldung_task.cancel()
         abholen_task.cancel()
+        wiederherstellung_task.cancel()
         erlaubnis_task.cancel()
         outcome = await asyncio.gather(
             notify_task, alert_task, metrics_task, expiry_task, feedback_task, melder_task, anwesenheit_task,
-            telegram_task, abgleich_task, meldung_task, abholen_task, erlaubnis_task,
+            telegram_task, abgleich_task, meldung_task, abholen_task, wiederherstellung_task, erlaubnis_task,
             return_exceptions=True,
         )
         logger.debug("Hintergrund-Tasks beendet: %r", outcome)
@@ -385,6 +391,7 @@ app.include_router(track_router.ws_router, prefix="/api")
 app.include_router(version_router.router, prefix="/api")
 app.include_router(mcp_consent_router.router, prefix="/api")
 app.include_router(org_mcp_router.router, prefix="/api")
+app.include_router(org_wiederherstellung_router.router, prefix="/api")
 app.include_router(funktionen_router.admin_router, prefix="/api")
 app.include_router(funktionen_router.org_router, prefix="/api")
 app.include_router(proxy_tls_router.router, prefix="/api")

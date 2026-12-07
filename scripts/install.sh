@@ -744,7 +744,9 @@ _ev() { grep -m1 "^${1}=" "$INSTALL_DIR/.env" 2>/dev/null | cut -d= -f2- || true
 # INSTANCE_MODE, TLS_MODE, LICENSE_KEY, GITHUB_TOKEN, INSTALL_DIR, ZUSATZ_HOSTS.
 # Rechte 600 von Anfang an: DB-Passwort und JWT_SECRET stehen darin.
 _env_schreiben() {
-  local datei="$1"
+  local datei="$1" sicherung
+  # Neu konfigurieren schreibt die Datei von Grund auf: Backup-Pfade und Aufbewahrung überleben das.
+  sicherung="$(grep -E '^(SICHERUNG_(INSTALLATION|ZIEL)|BACKUP_RETENTION_DAYS)=' "$datei" 2>/dev/null)" || true
   ( umask 077; : > "$datei" )
   cat > "$datei" <<ENVEOF
 POSTGRES_USER=convoyplan
@@ -798,6 +800,7 @@ ENVEOF
     echo "# Weitere Namen der Instanz (IP, .local, zweiter DNS-Eintrag)" >> "$datei"
     echo "ADDITIONAL_HOSTS=\"${ZUSATZ_HOSTS}\"" >> "$datei"
   fi
+  [[ -n "$sicherung" ]] && printf '%s\n' "$sicherung" >> "$datei"
   chmod 600 "$datei"
 }
 
@@ -842,9 +845,92 @@ _systemd_da() {
 
 _backup_timer_aktiv() { _systemd_da && systemctl is-enabled convoyplan-backup.timer &>/dev/null; }
 
+# _pfad_absolut PFAD — absolut machen (ohne dass er existieren muss), ohne
+# Schrägstrich am Ende. Compose verlangt für die Container-Seite eines Volumes
+# einen absoluten Pfad.
+_pfad_absolut() {
+  local p="$1"
+  [[ "$p" == /* ]] || p="${PWD%/}/$p"
+  while [[ "$p" == */ && "$p" != / ]]; do p="${p%/}"; done
+  echo "$p"
+}
+
+# Aufbewahrung des Backups in Tagen: in der Unit und in der .env (Läufe aus dem Portal).
+BACKUP_AUFBEWAHRUNG_TAGE=14
+
+# Steht ungequotet in der .env und in einem Volume-Eintrag der Compose-Datei.
+_sicherungspfad_gueltig() { [[ "$1" =~ ^/[A-Za-z0-9._/@+-]+$ ]]; }
+
+# _env_setzen DATEI SCHLÜSSEL WERT — ersetzt eine vorhandene Zeile oder hängt an.
+# Auch die auskommentierte Vorlage (# SCHLÜSSEL=) bleibt stehen; es zählt die aktive Zeile.
+_env_setzen() {
+  local datei="$1" key="$2" val="$3" tmp
+  if grep -q "^${key}=" "$datei" 2>/dev/null; then
+    tmp="$(mktemp "${datei}.XXXXXX")"
+    awk -v k="$key" -v v="$val" 'BEGIN{p=k"="} index($0,p)==1 && !g {print p v; g=1; next} index($0,p)==1 {next} {print}' "$datei" > "$tmp"
+    cat "$tmp" > "$datei"; rm -f "$tmp"
+  else
+    echo "${key}=${val}" >> "$datei"
+  fi
+}
+
+# _backup_pfade_in_env INSTALL_DIR BACKUP_DIR — die Pfade für den Updater
+# (Sicherungsstatus im Portal); beide absolut. Taugt ein Pfad dafür nicht
+# (Zeichen außerhalb von A–Z a–z 0–9 . _ / @ + -, oder Ziel = Installation, was
+# zwei Mounts auf denselben Pfad ergäbe und den Updater nicht starten ließe):
+# Warnung, nichts schreiben, weiter — das Backup selbst geht trotzdem, das Portal
+# zeigt „nicht eingebunden“. Dazu die Aufbewahrung, falls sie fehlt: der Timer hat
+# sie aus der Unit, ein Lauf aus dem Portal liest sie aus der .env (backup.sh).
+_backup_pfade_in_env() {
+  local inst ziel
+  inst="$(_pfad_absolut "$1")"; ziel="$(_pfad_absolut "$2")"
+  if ! _sicherungspfad_gueltig "$inst" || ! _sicherungspfad_gueltig "$ziel"; then
+    echo "  WARNUNG: SICHERUNG_INSTALLATION/SICHERUNG_ZIEL nicht in die .env geschrieben —" \
+      "Installations- und Backup-Verzeichnis dürfen nur A–Z a–z 0–9 . _ / @ + - enthalten" \
+      "(${inst}, ${ziel}). Das Backup läuft trotzdem; das Admin-Portal zeigt es nicht an." >&2
+    return 0
+  fi
+  if [[ "$inst" == "$ziel" ]]; then
+    echo "  WARNUNG: SICHERUNG_INSTALLATION/SICHERUNG_ZIEL nicht in die .env geschrieben —" \
+      "das Backup-Verzeichnis darf nicht das Installationsverzeichnis selbst sein (${ziel})." \
+      "Das Admin-Portal zeigt das Backup nicht an." >&2
+    return 0
+  fi
+  _env_setzen "$inst/.env" SICHERUNG_INSTALLATION "$inst"
+  _env_setzen "$inst/.env" SICHERUNG_ZIEL "$ziel"
+  grep -q '^BACKUP_RETENTION_DAYS=' "$inst/.env" 2>/dev/null \
+    || _env_setzen "$inst/.env" BACKUP_RETENTION_DAYS "$BACKUP_AUFBEWAHRUNG_TAGE"
+}
+
+# Zielverzeichnis eines schon eingerichteten Backups: .env, dann die systemd-Unit
+# (CONVOYPLAN_UNIT_DATEI nur für Tests), sonst leer.
+_backup_ziel_bestehend() {
+  local dir="$1" z unit="${CONVOYPLAN_UNIT_DATEI:-/etc/systemd/system/convoyplan-backup.service}"
+  z="$(grep -m1 '^SICHERUNG_ZIEL=' "$dir/.env" 2>/dev/null | cut -d= -f2-)" || true
+  if [[ "$z" == /* ]]; then echo "$z"; return; fi
+  z="$(sed -n 's/^Environment="\{0,1\}BACKUP_DIR=\([^"]*\)"\{0,1\}$/\1/p' "$unit" 2>/dev/null | head -n1)" || true
+  [[ "$z" == /* ]] && echo "$z"
+  return 0
+}
+
+# _backup_pfade_bei_update DIR TIMER WUNSCH — bei laufendem Timer (TIMER=1) immer,
+# sonst nur mit Wunsch (WUNSCH=1); sonst nichts. Vorhandene Schlüssel entfallen nie.
+_backup_pfade_bei_update() {
+  local dir="$1" timer="$2" wunsch="$3" ziel
+  if [[ "$timer" == 1 ]]; then
+    ziel="$(_backup_ziel_bestehend "$dir")"
+  elif [[ "$wunsch" == 1 ]]; then
+    ziel="${OPT_BACKUP_DIR:-$(_backup_ziel_bestehend "$dir")}"
+  else
+    return 0
+  fi
+  _backup_pfade_in_env "$dir" "${ziel:-$dir/backups}"
+}
+
 # _backup_einrichten DIR BACKUP_DIR
 _backup_einrichten() {
-  local dir="$1" ziel="$2"
+  local dir="$1" ziel
+  ziel="$(_pfad_absolut "$2")"
   if [[ ! -x "$dir/scripts/backup.sh" ]]; then
     echo "  WARNUNG: scripts/backup.sh fehlt — Backup-Timer nicht eingerichtet."; return 0
   fi
@@ -864,7 +950,7 @@ Requires=docker.service
 [Service]
 Type=oneshot
 Environment="BACKUP_DIR=${ziel}"
-Environment="BACKUP_RETENTION_DAYS=14"
+Environment="BACKUP_RETENTION_DAYS=${BACKUP_AUFBEWAHRUNG_TAGE}"
 ExecStart="${dir}/scripts/backup.sh"
 UNIT
   _sudo tee /etc/systemd/system/convoyplan-backup.timer >/dev/null <<UNIT
@@ -882,7 +968,7 @@ WantedBy=timers.target
 UNIT
   _sudo systemctl daemon-reload
   _sudo systemctl enable --now convoyplan-backup.timer >/dev/null 2>&1
-  echo "  ✓ Backup täglich gegen 03:15 nach ${ziel}, 14 Tage aufbewahrt"
+  echo "  ✓ Backup täglich gegen 03:15 nach ${ziel}, ${BACKUP_AUFBEWAHRUNG_TAGE} Tage aufbewahrt"
 }
 
 # Ob ein Backup eingerichtet werden soll: Option, sonst Rückfrage (Standard ja).
@@ -1016,10 +1102,13 @@ _aktualisieren() {
   _cleanup_orphan_updaters "$(_ev COMPOSE_PROJECT_NAME)"
 
   local rc=0
+  local timer=0 wunsch=0
+  if _backup_timer_aktiv; then timer=1; elif _backup_gewuenscht; then wunsch=1; fi
+  _backup_pfade_bei_update "$INSTALL_DIR" "$timer" "$wunsch"
   _starten "$INSTALL_DIR" "ConvoyPlan neu starten" || rc=$?
 
   _install_watchdog "$INSTALL_DIR" "$ref"
-  if ! _backup_timer_aktiv && _backup_gewuenscht; then
+  if (( wunsch == 1 )); then
     _backup_einrichten "$INSTALL_DIR" "${OPT_BACKUP_DIR:-$INSTALL_DIR/backups}"
   fi
   (( rc == 0 )) || exit "$rc"
@@ -1319,6 +1408,9 @@ main() {
   echo ""
   _stack_dateien_holen "$INSTALL_DIR" "$ref" || exit 1
   _env_schreiben "$INSTALL_DIR/.env"
+  if (( backup == 1 )); then
+    _backup_pfade_in_env "$INSTALL_DIR" "${OPT_BACKUP_DIR:-$INSTALL_DIR/backups}"
+  fi
   echo "✓ Konfiguration geschrieben ($INSTALL_DIR/.env, nur für den Besitzer lesbar)"
 
   _images_ziehen "$INSTALL_DIR" || exit 1

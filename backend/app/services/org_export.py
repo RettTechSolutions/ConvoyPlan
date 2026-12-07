@@ -116,6 +116,7 @@ NICHT_EXPORTIERT = frozenset({
     "organization_plans",    # Paket und Notiz des Betreibers — Vertragsdaten, nicht Daten der Organisation
     "organization_modules",  # Freischaltungen des Betreibers — wie der Plan, kein Inhalt der Organisation
     "organization_kartengebiete",  # Länderfreigabe des Betreibers — wie die Module
+    "org_wiederherstellungspunkte",  # Sicherungsstände der Organisation — Betriebsvorsorge, keine Daten zum Mitnehmen
     "oauth_codes",           # kurzlebige Autorisierungscodes (Minuten)
     "oauth_refresh_tokens",  # Zugangstokens — gehören in keine Exportdatei
     # Rund um die Beiträge der Aktionsseiten: Der Bot-Token ist ein Geheimnis,

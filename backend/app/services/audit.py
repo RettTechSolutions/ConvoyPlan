@@ -35,6 +35,11 @@ ORG_KARTENGEBIET_SET = "admin.org.kartengebiet_set"
 # Ein Export trägt alle Daten der Organisation aus dem System — wer ihn wann
 # gezogen hat, gehört ins Protokoll.
 ORG_EXPORTED = "org.exported"
+# Wiederherstellung gelöschter Konvois und Fahrzeuge aus einem Punkt der Organisation
+# (services/wiederherstellung_lauf.py) — und das Anlegen eines Punkts von Hand.
+ORG_WIEDERHERGESTELLT = "org.wiederhergestellt"
+ORG_PUNKT_ANGELEGT = "org.wiederherstellungspunkt_angelegt"
+BACKUP_TRIGGERED = "admin.backup.triggered"
 API_KEY_CREATED = "admin.api_key.created"
 API_KEY_REVOKED = "admin.api_key.revoked"
 LICENSE_ACTIVATED = "license.activated"
@@ -89,6 +94,34 @@ def client_ip(request: Request | None) -> str | None:
     return request.client.host if request.client else None
 
 
+def eintrag(
+    action: str,
+    *,
+    request: Request | None = None,
+    actor_id: uuid.UUID | None = None,
+    actor_email: str | None = None,
+    org_id: uuid.UUID | None = None,
+    target_type: str | None = None,
+    target_id: str | None = None,
+    detail: dict | None = None,
+) -> AuditLog:
+    """Der Eintrag allein, ohne Commit — für Vorgänge, deren Protokoll in derselben
+    Transaktion stehen muss wie die Änderung selbst (``record`` schluckt Fehler und
+    rollt dabei zurück, was die Änderung mitnähme)."""
+    ua = request.headers.get("user-agent") if request else None
+    return AuditLog(
+        action=action,
+        actor_id=actor_id,
+        actor_email=actor_email,
+        org_id=org_id,
+        target_type=target_type,
+        target_id=str(target_id) if target_id is not None else None,
+        ip=client_ip(request),
+        user_agent=ua[:512] if ua else None,
+        detail=detail,
+    )
+
+
 async def record(
     db: AsyncSession,
     action: str,
@@ -102,19 +135,10 @@ async def record(
     detail: dict | None = None,
 ) -> None:
     try:
-        ua = request.headers.get("user-agent") if request else None
-        entry = AuditLog(
-            action=action,
-            actor_id=actor_id,
-            actor_email=actor_email,
-            org_id=org_id,
-            target_type=target_type,
-            target_id=str(target_id) if target_id is not None else None,
-            ip=client_ip(request),
-            user_agent=ua[:512] if ua else None,
-            detail=detail,
-        )
-        db.add(entry)
+        db.add(eintrag(
+            action, request=request, actor_id=actor_id, actor_email=actor_email,
+            org_id=org_id, target_type=target_type, target_id=target_id, detail=detail,
+        ))
         await db.commit()
     except Exception:
         logger.warning("Audit record failed for action=%s", action, exc_info=True)

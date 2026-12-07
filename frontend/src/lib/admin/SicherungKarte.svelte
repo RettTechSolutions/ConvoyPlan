@@ -1,0 +1,170 @@
+<!--
+	Karte „Sicherung“ im Reiter System (backend/app/services/sicherung.py).
+	Nur Anzeige und Anstoßen — nie ein Download (das Backup enthält den TLS-Schlüssel
+	der internen CA). Den Stand lädt die Seite, weil auch der Hinweis am Reiter ihn braucht.
+-->
+<script lang="ts">
+	import { onDestroy } from 'svelte';
+	import { sicherungApi, type SicherungEintrag, type SicherungStand } from '$lib/api';
+	import { klappbar } from '$lib/klappbar/klappbar';
+	import { groesse, sicherungKopfStatus } from './sicherung';
+
+	let { stand, neuLaden }: { stand: SicherungStand | null; neuLaden: () => Promise<void> } = $props();
+
+	const WIKI = 'https://github.com/RettTechSolutions/ConvoyPlan/wiki/Installation-und-Setup#backup-und-wiederherstellung';
+	let fehler = $state('');
+	let sendet = $state(false);
+	// Nach dem 202 greift der Updater den Auftrag erst in seiner nächsten Runde auf
+	// (bis 10 s); bis „läuft“ oder ein neuerer letzter Lauf erscheint, bleibt der
+	// Knopf gesperrt und die Karte fragt nach — höchstens WARTEN_MS lang.
+	const WARTEN_MS = 60_000;
+	const NACHFRAGEN_MS = 3_000;
+	let wartet = $state(false);
+	let vorherBeginn: string | null = null;
+	let warteTimer: ReturnType<typeof setInterval> | null = null;
+	let warteEnde: ReturnType<typeof setTimeout> | null = null;
+
+	const kopf = $derived(sicherungKopfStatus(stand));
+	const nichtDa = $derived(stand?.zustand === 'nicht_eingebunden' || stand?.zustand === 'updater_alt');
+	const gesperrt = $derived(sendet || wartet || !stand || stand.laeuft || nichtDa);
+
+	function zeit(iso: string | null | undefined): string {
+		if (!iso) return '—';
+		const d = new Date(iso);
+		return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+	}
+
+	function eintragStatus(e: SicherungEintrag): string {
+		if (e.beginn == null && e.ende == null) return 'älterer Stand, ohne Statusangaben';
+		if (!e.vollstaendig) return 'unvollständig';
+		return e.pruefsummen_ok === false ? 'Prüfsummen weichen ab' : 'ok';
+	}
+
+	function wartenBeenden() {
+		wartet = false;
+		if (warteTimer) { clearInterval(warteTimer); warteTimer = null; }
+		if (warteEnde) { clearTimeout(warteEnde); warteEnde = null; }
+	}
+
+	function aufStartWarten() {
+		wartenBeenden();
+		vorherBeginn = stand?.letzter_lauf?.beginn ?? null;
+		wartet = true;
+		warteTimer = setInterval(() => { neuLaden(); }, NACHFRAGEN_MS);
+		warteEnde = setTimeout(wartenBeenden, WARTEN_MS);
+	}
+
+	$effect(() => {
+		if (!wartet) return;
+		const beginn = stand?.letzter_lauf?.beginn ?? null;
+		if (stand?.laeuft || (beginn && beginn !== vorherBeginn)) wartenBeenden();
+	});
+
+	async function jetzt() {
+		fehler = '';
+		sendet = true;
+		try {
+			await sicherungApi.jetzt();
+			aufStartWarten();
+			await neuLaden();
+		} catch (e: unknown) {
+			fehler = e instanceof Error ? e.message : 'Sicherung konnte nicht gestartet werden';
+			// 409 (läuft schon, nicht eingebunden): der angezeigte Stand ist überholt.
+			try { await neuLaden(); } catch { /* Stand bleibt, die Meldung steht */ }
+		} finally {
+			sendet = false;
+		}
+	}
+
+	// Solange ein Lauf läuft, alle 10 s fragen; sonst nur beim Öffnen (Seite).
+	let timer: ReturnType<typeof setInterval> | null = null;
+	$effect(() => {
+		if (stand?.laeuft && !timer) timer = setInterval(() => { neuLaden(); }, 10_000);
+		else if (!stand?.laeuft && timer) { clearInterval(timer); timer = null; }
+	});
+	onDestroy(() => { if (timer) clearInterval(timer); wartenBeenden(); });
+</script>
+
+<div class="section" use:klappbar={'system-sicherung'}>
+	<div class="section-header">
+		<strong>Sicherung</strong>
+		{#if kopf}
+			<span class="badge kopf-status {kopf.klasse}" data-testid="sicherung-kopf-status">{kopf.text}</span>
+		{:else}
+			<span class="kopf-status"></span>
+		{/if}
+		<button class="btn-small" onclick={jetzt} disabled={gesperrt}>
+			{stand?.laeuft ? 'Sicherung läuft …' : sendet || wartet ? 'Sicherung startet …' : 'Jetzt sichern'}
+		</button>
+	</div>
+
+	{#if fehler}<p class="fehler" role="alert">{fehler}</p>{/if}
+
+	{#if !stand}
+		<p class="hint">Lade…</p>
+	{:else if nichtDa}
+		<p class="hint" data-testid="sicherung-erklaerung">
+			{#if stand.zustand === 'updater_alt'}
+				{stand.grund ?? 'Der Updater meldet gerade keinen Sicherungsstand.'}
+			{:else}
+				Sicherung für das Portal nicht eingebunden{stand.grund ? `: ${stand.grund}` : '.'}
+			{/if}
+			Ob ein Backup läuft, kann das Portal hier deshalb nicht sehen — das heißt nicht, dass es keines gibt.
+			Einrichtung: <a href={WIKI} target="_blank" rel="noopener">Backup und Wiederherstellung</a>.
+		</p>
+	{:else}
+		{#if stand.grund && stand.zustand !== 'ok'}<p class="hint warn">{stand.grund}</p>{/if}
+		{#if stand.letzter_lauf}
+			<p>
+				Letzte: {zeit(stand.letzter_lauf.ende ?? stand.letzter_lauf.beginn)} ·
+				{stand.letzter_lauf.ergebnis === 'ok' ? 'ok' : 'gescheitert'}
+				{#if stand.sicherungen[0]?.pruefsummen_ok} · Prüfsummen ✓{/if}
+			</p>
+			{#if stand.letzter_lauf.ergebnis !== 'ok' && stand.letzter_lauf.meldung}
+				<p class="hint warn">{stand.letzter_lauf.meldung}</p>
+			{/if}
+		{:else}
+			<p class="hint">Noch kein Lauf aufgezeichnet.</p>
+		{/if}
+		<p class="hint">
+			Aufbewahrung: {stand.aufbewahrung_tage != null ? `${stand.aufbewahrung_tage} Tage` : '—'}
+			· Ziel: {stand.ziel ?? '—'}
+		</p>
+		{#if stand.sicherungen.length}
+			<table>
+				<tbody>
+					{#each stand.sicherungen as e (e.ordner)}
+						<tr>
+							<td><code>{e.ordner}</code></td>
+							<td>{groesse(e.groesse_bytes)}</td>
+							<td class:neutral={e.beginn == null && e.ende == null}>{eintragStatus(e)}</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		{/if}
+	{/if}
+
+	<p class="hint env-hinweis">
+		⚠ Das Backup enthält die <code>.env</code> nicht — sichere sie getrennt.
+	</p>
+</div>
+
+<style>
+	.section { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; margin-bottom: 1rem; box-shadow: var(--shadow); overflow-x: auto; }
+	.section-header { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: space-between; align-items: center; margin-bottom: .75rem; font-size: var(--text-sm); font-weight: 500; color: var(--text-1); }
+	.btn-small { padding: .2rem .5rem; font-size: var(--text-xs); border-radius: 3px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); cursor: pointer; }
+	.btn-small:disabled { opacity: .5; cursor: default; }
+	.badge-update { background: rgba(210,120,30,.2); color: #e8a050; border: 1px solid rgba(210,120,30,.4); }
+	.badge-warn { background: rgba(180,60,40,.15); color: var(--color-primary); border: 1px solid rgba(180,60,40,.3); }
+	code { background: var(--surface-2); padding: .1rem .3rem; border-radius: 3px; font-size: var(--text-xs); font-family: monospace; color: var(--text-1); }
+	.hint { color: var(--text-muted); font-size: var(--text-sm); }
+	.warn { color: var(--color-primary); }
+	.fehler { color: var(--color-primary); font-size: var(--text-sm); }
+	table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); margin: .5rem 0; }
+	td { padding: .2rem .5rem .2rem 0; }
+	.neutral { color: var(--text-muted); }
+	.env-hinweis { margin-top: .75rem; }
+	.badge { display: inline-block; padding: .15rem .5rem; border-radius: 3px; font-size: var(--text-xs); font-weight: 600; }
+	.kopf-status { margin-right: auto; }
+</style>

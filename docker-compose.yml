@@ -439,10 +439,26 @@ services:
       DOCKER_METRICS_ENABLED: ${DOCKER_METRICS_ENABLED:-true}
       DOCKER_API_URL: ${DOCKER_API_URL:-http://dockerproxy:2375}
       DOCKER_STATS_ENABLED: ${DOCKER_STATS_ENABLED:-true}
+      # Backup aus dem Portal (docker/updater/sicherung.sh): der Updater fuehrt
+      # scripts/backup.sh des Hosts aus. Beide Pfade sind unter identischen
+      # absoluten Pfaden gemountet; leer = nicht eingebunden. Nur der Installer
+      # setzt SICHERUNG_INSTALLATION/SICHERUNG_ZIEL, und zwar absolut.
+      CONVOYPLAN_DIR: ${SICHERUNG_INSTALLATION:-}
+      BACKUP_DIR: ${SICHERUNG_ZIEL:-}
+      # Auch unter eigenem Namen: der Restart-Helper (_spawn_restart_helper in
+      # update-images.sh) erzeugt den Updater nur aus dessen Umgebung neu, ohne
+      # .env — fehlten sie hier, liefen die Volumes unten nach jedem
+      # Selbst-Update auf die Platzhalter (wie STACK_FILE_PATH und *_IMAGE).
+      SICHERUNG_INSTALLATION: ${SICHERUNG_INSTALLATION:-}
+      SICHERUNG_ZIEL: ${SICHERUNG_ZIEL:-}
     entrypoint: ["/bin/bash", "/update-images.sh"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - update_status:/update_status
+      # Ohne gesetzte Variablen: ein leeres benanntes Volume als Platzhalter
+      # (kein Bind-Mount auf einen nicht vorhandenen Pfad).
+      - ${SICHERUNG_INSTALLATION:-sicherung_leer}:${SICHERUNG_INSTALLATION:-/sicherung-installation}:ro
+      - ${SICHERUNG_ZIEL:-sicherung_leer}:${SICHERUNG_ZIEL:-/sicherung-ziel}
       # Wenn STACK_FILE_PATH gesetzt → richtige Datei gemountet.
       # Wenn leer (Altinstallation) → /dev/null (leere Datei); Updater erkennt
       # das und lädt die Compose-Datei selbst via Docker-Labels nach.
@@ -468,4 +484,5 @@ volumes:
   cert_uploads:
   logo_uploads:
   update_status:
+  sicherung_leer:
   tile_cache:

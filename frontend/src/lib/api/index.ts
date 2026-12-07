@@ -2504,6 +2504,43 @@ export interface ProxyTlsStand {
     dauerhaft?: boolean | null;
 }
 
+export interface SicherungEintrag {
+    ordner: string;
+    beginn: string | null;
+    ende: string | null;
+    groesse_bytes: number | null;
+    vollstaendig: boolean;
+    pruefsummen_ok: boolean | null;
+}
+
+export interface SicherungLauf {
+    ergebnis: string;
+    meldung: string | null;
+    ausloeser: string | null;
+    beginn: string | null;
+    ende: string | null;
+}
+
+export type SicherungZustand = 'nicht_eingebunden' | 'updater_alt' | 'ok' | 'warnung' | 'fehler';
+
+export interface SicherungStand {
+    zustand: SicherungZustand;
+    grund: string | null;
+    laeuft: boolean;
+    letzter_lauf: SicherungLauf | null;
+    sicherungen: SicherungEintrag[];
+    ziel: string | null;
+    aufbewahrung_tage: number | null;
+    letzte_erfolgreiche: string | null;
+}
+
+/** Instanz-Backup (Task 9): nur Anzeige und Anstoßen, nie ein Download. */
+export const sicherungApi = {
+    status: () => api.get<SicherungStand>('/api/admin/sicherung'),
+    /** Wirft mit der Begründung im `detail` bei 409 (läuft schon / nicht eingebunden) und 503. */
+    jetzt: () => api.post<unknown>('/api/admin/sicherung/jetzt', undefined),
+};
+
 export const proxyTlsApi = {
     stand: () => api.get<ProxyTlsStand>('/api/admin/proxy/tls'),
     /** Wirft mit der Begründung im `detail`; dann wurde nichts geändert. */
@@ -2644,6 +2681,56 @@ export const funktionenApi = {
 
 export const orgModuleApi = {
     get: () => api.get<OrgModule>('/api/org/modules'),
+};
+
+/** Wiederherstellungspunkte der Organisation (backend/app/api/routes/org_wiederherstellung.py). */
+export interface Wiederherstellungspunkt {
+    id: string;
+    erstellt_at: string;
+    /** Zuletzt bestätigt, dass sich nichts geändert hat — sonst gleich `erstellt_at`. */
+    geprueft_at: string;
+    anlass: 'zeitplan' | 'manuell';
+    erstellt_von_name: string | null;
+    anzahl_konvois: number;
+    anzahl_fahrzeuge: number;
+    groesse_bytes: number;
+}
+
+/** Antwort auf „Jetzt Punkt anlegen": `unveraendert`, wenn kein neuer entstand. */
+export type WiederherstellungspunktAngelegt = Wiederherstellungspunkt & { unveraendert?: boolean };
+
+export interface FehlenderKonvoi {
+    id: string;
+    name: string;
+    wegpunkte: number;
+    fahrzeuge: number;
+    /** Unterkonvois, die es heute noch gibt — sie bleiben eigenständig. */
+    unterkonvois_heute: string[];
+}
+
+export interface FehlendesFahrzeug {
+    id: string;
+    name: string;
+    war_in: { id: string; name: string; wird_eingeplant: boolean; grund: string | null }[];
+}
+
+export interface Fehlend {
+    konvois: FehlenderKonvoi[];
+    fahrzeuge: FehlendesFahrzeug[];
+}
+
+export interface WiederherstellungErgebnis {
+    konvois: number;
+    fahrzeuge: number;
+    hinweise: string[];
+}
+
+export const wiederherstellungApi = {
+    punkte: () => api.get<Wiederherstellungspunkt[]>('/api/org/wiederherstellung/punkte'),
+    anlegen: () => api.post<WiederherstellungspunktAngelegt>('/api/org/wiederherstellung/punkte', null),
+    fehlend: (id: string) => api.get<Fehlend>(`/api/org/wiederherstellung/punkte/${id}/fehlend`),
+    wiederherstellen: (id: string, auswahl: { konvois: string[]; fahrzeuge: string[] }) =>
+        api.post<WiederherstellungErgebnis>(`/api/org/wiederherstellung/punkte/${id}/wiederherstellen`, auswahl),
 };
 
 /** Kartengebiet je Organisation (backend/app/services/kartengebiet.py). */

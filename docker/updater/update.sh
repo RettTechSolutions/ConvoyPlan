@@ -57,6 +57,9 @@ source /graphhopper-deploy.sh
 # Kein automatisches Update, solange Nutzer angemeldet sind (Kopf der Datei).
 # shellcheck source=./anwesenheit.sh
 source /anwesenheit.sh
+# Backup aus dem Portal: Trigger, Spiegel, kein Deploy waehrend eines Laufs.
+# shellcheck source=./sicherung.sh
+source /sicherung.sh
 
 # ── Self-repair: health gate + rollback (source/build path) ──────────────────
 # A deploy counts as good only once the backend actually reports HEALTHY, not
@@ -242,6 +245,7 @@ wait_or_trigger() {
     while [ "${slept}" -lt "${INTERVAL}" ]; do
         sleep "${TRIGGER_POLL}"
         slept=$((slept + TRIGGER_POLL))
+        sicherung_runde
         if [ -f "${TRIGGER_FILE}" ]; then
             return 0  # trigger detected
         fi
@@ -265,6 +269,7 @@ wait_or_trigger() {
 }
 
 while true; do
+  sicherung_runde
   # Check trigger first (may have been set while we were working)
   if [ -f "${TRIGGER_FILE}" ]; then
     log "Trigger erkannt — erzwinge Update"
@@ -361,6 +366,10 @@ while true; do
       log "Update verfügbar (${TARGET_DESC} ${REMOTE:0:7}) — Modus 'notify': keine automatische Installation (manuell über das Admin-Panel updaten)."
       echo "${CHANNEL} ${REMOTE}" > "${LAST_NOTIFIED_FILE}"
     fi
+  elif [ -n "${DEPLOYED}" ] && [ "${DEPLOYED}" != "${REMOTE}" ] && \
+       sicherung_haelt_deploy; then
+    # Ein Backup laeuft (pg_dump): den DB-Container jetzt nicht tauschen.
+    :
   elif [ -n "${DEPLOYED}" ] && [ "${DEPLOYED}" != "${REMOTE}" ] && \
        update_zurueckhalten "${CHANNEL} ${REMOTE}"; then
     # Angemeldete Nutzer: nicht automatisch deployen. Der manuelle Trigger
