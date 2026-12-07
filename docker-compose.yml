@@ -434,17 +434,18 @@ services:
       DOCKER_STATS_ENABLED: ${DOCKER_STATS_ENABLED:-true}
       # Backup aus dem Portal (docker/updater/sicherung.sh): der Updater fuehrt
       # scripts/backup.sh des Hosts aus. Beide Pfade sind unter identischen
-      # absoluten Pfaden gemountet; leer = nicht eingebunden (Installer setzt sie).
-      CONVOYPLAN_DIR: ${CONVOYPLAN_DIR:-}
-      BACKUP_DIR: ${BACKUP_DIR:-}
+      # absoluten Pfaden gemountet; leer = nicht eingebunden. Nur der Installer
+      # setzt SICHERUNG_INSTALLATION/SICHERUNG_ZIEL, und zwar absolut.
+      CONVOYPLAN_DIR: ${SICHERUNG_INSTALLATION:-}
+      BACKUP_DIR: ${SICHERUNG_ZIEL:-}
     entrypoint: ["/bin/bash", "/update-images.sh"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - update_status:/update_status
       # Ohne gesetzte Variablen: ein leeres benanntes Volume als Platzhalter
       # (kein Bind-Mount auf einen nicht vorhandenen Pfad).
-      - ${CONVOYPLAN_DIR:-sicherung_leer}:${CONVOYPLAN_DIR:-/sicherung-installation}:ro
-      - ${BACKUP_DIR:-sicherung_leer}:${BACKUP_DIR:-/sicherung-ziel}
+      - ${SICHERUNG_INSTALLATION:-sicherung_leer}:${SICHERUNG_INSTALLATION:-/sicherung-installation}:ro
+      - ${SICHERUNG_ZIEL:-sicherung_leer}:${SICHERUNG_ZIEL:-/sicherung-ziel}
       # Wenn STACK_FILE_PATH gesetzt → richtige Datei gemountet.
       # Wenn leer (Altinstallation) → /dev/null (leere Datei); Updater erkennt
       # das und lädt die Compose-Datei selbst via Docker-Labels nach.

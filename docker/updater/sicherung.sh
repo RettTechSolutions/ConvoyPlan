@@ -26,13 +26,22 @@ _sich_json_str() {
 
 # Dateiinhalt als rohes JSON, oder null wenn fehlt/leer.
 _sich_roh() {
-    if [ -s "$1" ]; then tr -d '\n' < "$1"; else printf 'null'; fi
+    # backup.sh kann die Datei zwischen Pruefung und Lesen loeschen; unter
+    # `set -e` darf das den Updater nicht beenden.
+    local out=""
+    if [ -s "$1" ]; then
+        out="$( { tr -d '\n' < "$1"; } 2>/dev/null )" || out=""
+    fi
+    printf '%s' "${out:-null}"
+    return 0
 }
 
 # Leer = eingebunden; sonst der Grund.
 _sich_grund() {
     if [ -z "${CONVOYPLAN_DIR:-}" ] || [ -z "${BACKUP_DIR:-}" ]; then
         echo "CONVOYPLAN_DIR/BACKUP_DIR sind für den Updater nicht eingebunden (Compose-Datei von vor dem Backup-Portal)."
+    elif [ "${CONVOYPLAN_DIR#/}" = "${CONVOYPLAN_DIR}" ] || [ "${BACKUP_DIR#/}" = "${BACKUP_DIR}" ]; then
+        echo "CONVOYPLAN_DIR und BACKUP_DIR müssen absolute Pfade sein (beginnen mit /)."
     elif [ ! -f "${CONVOYPLAN_DIR}/scripts/backup.sh" ]; then
         echo "${CONVOYPLAN_DIR}/scripts/backup.sh fehlt."
     fi
