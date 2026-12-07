@@ -59,7 +59,7 @@ done
 ziel_pfad() { echo "$FAKE_ZIEL/${1#convoyplan-offsite:}"; }
 case "${pos[0]:-}" in
     lsf)
-        [ -z "${FAKE_LSF_FEHLER:-}" ] || exit 1
+        [ -z "${FAKE_LSF_FEHLER:-}" ] || exit "$FAKE_LSF_FEHLER"
         ( cd "$FAKE_ZIEL" && for f in */status.json; do [ -f "$f" ] && echo "$f"; done )
         exit 0 ;;
     copy)
@@ -239,6 +239,15 @@ check "Ziel nicht erreichbar: meldung" "$(feld "$TMP/$F/b/offsite.json" 'd["meld
     "Ziel nicht erreichbar"
 check "Ziel nicht erreichbar: kein copy" "$(anzahl "$TMP/$F/rclone.log" '^copy')" 0
 
+# Erster Lauf gegen ein Ziel mit Ordnern: Wurzel fehlt, lsf endet mit 3
+F=leer; vorbereiten $F; konfig "$TMP/$F/k" anbieter
+ordner "$TMP/$F/b" 20261205-030000 2
+check "Ziel leer (lsf Exit 3): Exit 0" "$(lauf $F FAKE_LSF_FEHLER=3)" 0
+check "Ziel leer: ergebnis ok" "$(feld "$TMP/$F/b/offsite.json" 'd["ergebnis"]')" ok
+check "Ziel leer: ordner_neu 1" "$(feld "$TMP/$F/b/offsite.json" 'd["ordner_neu"]')" 1
+check "Ziel leer: hochgeladen" "$(ja test -f "$TMP/$F/z/20261205-030000/status.json")" ja
+check "Ziel leer: nur lsf und copy, nichts angelegt" "$(grep -cvE '^(lsf|copy) ' "$TMP/$F/rclone.log")" 0
+
 F=env; vorbereiten $F; konfig "$TMP/$F/k" irgendwas
 check "falscher Modus: Exit 1" "$(lauf $F)" 1
 check "falscher Modus: ergebnis fehler" "$(feld "$TMP/$F/b/offsite.json" 'd["ergebnis"]')" fehler
@@ -363,6 +372,20 @@ check "Container: Sicherungen ro gemountet" \
 check "Container: festgelegtes Image" "$(anzahl "$TMP/$F/rclone.log" 'rclone/rclone:[0-9.]*@sha256:')" \
     "$(anzahl "$TMP/$F/rclone.log" '^run')"
 check "Container: rclone.conf bleibt 600" "$(rechte "$TMP/$F/k/rclone.conf")" 600
+
+# Installation nur lesend (Updater): chmod auf rclone.conf scheitert still
+F=ro; vorbereiten $F; konfig "$TMP/$F/k" server
+ordner "$TMP/$F/b" 20261205-030000 2
+cat > "$BIN/chmod" <<'CHMOD'
+#!/usr/bin/env bash
+case "$*" in *rclone.conf*) echo "chmod: Read-only file system" >&2; exit 1 ;; esac
+exec /bin/chmod "$@"
+CHMOD
+/bin/chmod +x "$BIN/chmod"
+check "nur lesend: Exit 0" "$(lauf $F)" 0
+check "nur lesend: ergebnis ok" "$(feld "$TMP/$F/b/offsite.json" 'd["ergebnis"]')" ok
+check "nur lesend: keine chmod-Meldung" "$(ja grep -q 'Read-only' "$TMP/$F/out.log")" nein
+rm -f "$BIN/chmod"
 
 if [ "$FAILED" -ne 0 ]; then
     echo "test_offsite: FEHLGESCHLAGEN"

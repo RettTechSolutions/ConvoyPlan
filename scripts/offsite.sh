@@ -185,7 +185,8 @@ _abschluss() {
     fi
     _status "$ergebnis"
     # rclone schreibt die Datei beim Erneuern eines Tokens neu; sie bleibt 600.
-    [ ! -f "$KONFIG_DIR/rclone.conf" ] || chmod 600 "$KONFIG_DIR/rclone.conf"
+    # Im Updater ist die Installation nur lesend gemountet: dort scheitert chmod still.
+    [ ! -f "$KONFIG_DIR/rclone.conf" ] || chmod 600 "$KONFIG_DIR/rclone.conf" 2>/dev/null || true
     rm -f "$BACKUP_DIR/.offsite-laeuft"
     [ -z "$SPERRE_DIR" ] || rm -rf "$SPERRE_DIR"
     [ "$ergebnis" = ok ] || [ "$rc" -ne 0 ] || rc=1
@@ -252,9 +253,17 @@ GRENZE="$(date -u -d "@$(( $(date +%s) - TAGE * 86400 ))" +%Y-%m-%dT%H:%M:%SZ)"
 SCHRITT="Abfrage des Ziels"
 echo "[offsite] Modus $MODUS, Aufbewahrung $TAGE Tage, Ziel vom Typ ${ANBIETER:-unbekannt}"
 # Vollständig auf dem Ziel = <ordner>/status.json liegt dort.
-if ! VORHANDEN="$(_rclone lsf --files-only --recursive --max-depth 2 --include "/*/status.json" "$CRYPT_REMOTE:")"; then
-    _fehler "Ziel nicht erreichbar"
-fi
+# Exit 3 = Verzeichnis fehlt: beim ersten Lauf gegen ein Ziel mit Ordnern
+# (OneDrive, SFTP, lokal) gibt es die Wurzel des crypt-Remotes noch nicht. Das
+# Ziel gilt dann als leer; angelegt wird nichts, das tut copy selbst.
+LSF_RC=0
+VORHANDEN="$(_rclone lsf --files-only --recursive --max-depth 2 --include "/*/status.json" "$CRYPT_REMOTE:")" \
+    || LSF_RC=$?
+case "$LSF_RC" in
+    0) ;;
+    3) echo "[offsite] Ziel noch leer (Verzeichnis fehlt)"; VORHANDEN="" ;;
+    *) _fehler "Ziel nicht erreichbar" ;;
+esac
 
 for d in "$BACKUP_DIR"/20*/; do
     [ -d "$d" ] || continue
@@ -280,6 +289,7 @@ for d in "$BACKUP_DIR"/20*/; do
         _fehler "Upload von $name gescheitert"
     fi
     ORDNER_NEU=$((ORDNER_NEU + 1))
+    # Größe des lokalen Ordners (du -sk), nicht die übertragenen Bytes.
     BYTES_NEU=$((BYTES_NEU + $(_groesse_bytes "$d")))
 done
 
