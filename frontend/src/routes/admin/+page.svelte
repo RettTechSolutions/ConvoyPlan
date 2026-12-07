@@ -22,7 +22,9 @@
     import { adminApi, mfaApi, leistellenApi, datenbezugApi, funktionenApi, type Funktionen, datenstandApi, type DatenstandUebersicht, type DatenbezugUebersicht as DatenbezugDaten, licenseApi, mcpAdminApi, orgPlanAdminApi, type AdminOrgPlanRow, orgModuleAdminApi, kartengebietAdminApi, type AdminKartengebietZeile, type KartengebietAuswahl, type OrgModul, type OrgModule, type OrgModulKatalog, type OrgPlanCatalogEntry, regionApi, type AdminUser, type AdminUserCreate, type AdminOrg, type Leitstelle, type LeistelleDetail, type LeitstellenAbgleichStatus, type LicenseStatus, type SmtpConfig, type SmtpConfigResponse, type ImapConfig, type ImapConfigResponse, type EmailSperre, type AltbestandEintrag, type ApiKey, type ApiKeyCreated, type DemoSettings, type DemoStats, type DemoSessionInfo, type DemoLeadInfo, type DemoIpLock, type DemoIpAllowlistEntry, type RegionStatus, type RegionPhase, type McpStatus, type McpClient, type McpConnection, type McpOrgPolicy, feedbackAdminApi, type FeedbackReport, type FeedbackStats, type FeedbackStatus, type FeedbackSeverity, type FeedbackKind } from '$lib/api';
     import { brandingStore, applyBranding, normalizeBranding, BRANDING_DEFAULTS } from '$lib/stores/branding';
     import { brandingApi, type BrandingUpdate } from '$lib/api';
-    import { proxyTlsApi, type ProxyTlsStand } from '$lib/api';
+    import { proxyTlsApi, sicherungApi, type ProxyTlsStand, type SicherungStand } from '$lib/api';
+    import SicherungKarte from '$lib/admin/SicherungKarte.svelte';
+    import { sicherungHinweis } from '$lib/admin/sicherung';
     import SuperadminLogin from '$lib/components/SuperadminLogin.svelte';
     import SystemOverview from '$lib/components/SystemOverview.svelte';
     import RegionCard from '$lib/components/RegionCard.svelte';
@@ -54,7 +56,7 @@
             case 'mcp': loadMcp(); break;
             case 'meldungen': loadFeedback(); break;
             case 'demo': loadDemoSettings(); break;
-            case 'system': loadProxyTls(); loadUpdateStatus(); loadUpdateChannel(); loadUpdateMode(); loadLicenseStatus(); loadGithubTokenStatus(); loadMcp(); break;
+            case 'system': loadSicherung(); loadProxyTls(); loadUpdateStatus(); loadUpdateChannel(); loadUpdateMode(); loadLicenseStatus(); loadGithubTokenStatus(); loadMcp(); break;
         }
     }
 
@@ -319,7 +321,7 @@
         await loadUsers();
         await loadLeitstellen();
         await loadBranding();
-        await Promise.all([loadGithubTokenStatus(), loadTrafficKeys(), loadUpdateStatus(), loadUpdateChannel(), loadUpdateMode(), loadMfaStatus(), loadSmtpSettings(), loadImap(), loadDemoSettings(), loadFeedbackStats(), loadProxyTls()]);
+        await Promise.all([loadGithubTokenStatus(), loadTrafficKeys(), loadUpdateStatus(), loadUpdateChannel(), loadUpdateMode(), loadMfaStatus(), loadSmtpSettings(), loadImap(), loadDemoSettings(), loadFeedbackStats(), loadProxyTls(), loadSicherung()]);
         await loadRegionStatus();
         startRegionStatusPolling();
     }
@@ -1013,7 +1015,7 @@
         if (regionSwitchBusy) return { zeichen: '…', text: 'Regionswechsel läuft', klasse: 'laeuft' };
         if (bau === 'import' || bau === 'download') return { zeichen: '…', text: 'Graph wird gebaut', klasse: 'laeuft' };
         if (updateStatus?.update_available) return { zeichen: '↑', text: 'Update verfügbar', klasse: 'update' };
-        return null;
+        return sicherungHinweis(sicherungStand);
     });
     const updateKopfStatus = $derived.by((): { text: string; klasse: string } | null => {
         if (updateTriggering) return { text: 'Update läuft', klasse: 'badge-update' };
@@ -1034,6 +1036,16 @@
     // Reiter „System" trägt dann einen Hinweis.
     let tlsStand = $state<ProxyTlsStand | null>(null);
     const tlsDroht = $derived(tlsStand?.modus === 'letsencrypt' && tlsStand.ausgeliefert?.intern === true);
+    // Instanz-Backup: nur gescheitert oder veraltet (`fehler`/`warnung`) steht am Reiter.
+    let sicherungStand = $state<SicherungStand | null>(null);
+    async function loadSicherung() {
+        try {
+            sicherungStand = await sicherungApi.status();
+        } catch {
+            // ohne Antwort keine Karte mit Inhalt; der nächste Reiterwechsel fragt neu
+        }
+    }
+
     async function loadProxyTls() {
         try {
             tlsStand = await proxyTlsApi.stand();
@@ -4864,6 +4876,9 @@
 
         <!-- ── Kartenregion ── -->
         <RegionCard />
+
+        <!-- ── Sicherung (Instanz-Backup) ── -->
+        <SicherungKarte stand={sicherungStand} neuLaden={loadSicherung} />
 
         <!-- ── GitHub-Konfiguration ── -->
         <div class="section" use:klappbar={'system-github'}>

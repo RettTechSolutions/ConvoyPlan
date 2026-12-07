@@ -2504,6 +2504,43 @@ export interface ProxyTlsStand {
     dauerhaft?: boolean | null;
 }
 
+export interface SicherungEintrag {
+    ordner: string;
+    beginn: string | null;
+    ende: string | null;
+    groesse_bytes: number | null;
+    vollstaendig: boolean;
+    pruefsummen_ok: boolean | null;
+}
+
+export interface SicherungLauf {
+    ergebnis: string;
+    meldung: string | null;
+    ausloeser: string | null;
+    beginn: string | null;
+    ende: string | null;
+}
+
+export type SicherungZustand = 'nicht_eingebunden' | 'updater_alt' | 'ok' | 'warnung' | 'fehler';
+
+export interface SicherungStand {
+    zustand: SicherungZustand;
+    grund: string | null;
+    laeuft: boolean;
+    letzter_lauf: SicherungLauf | null;
+    sicherungen: SicherungEintrag[];
+    ziel: string | null;
+    aufbewahrung_tage: number | null;
+    letzte_erfolgreiche: string | null;
+}
+
+/** Instanz-Backup (Task 9): nur Anzeige und Anstoßen, nie ein Download. */
+export const sicherungApi = {
+    status: () => api.get<SicherungStand>('/api/admin/sicherung'),
+    /** Wirft mit der Begründung im `detail` bei 409 (läuft schon / nicht eingebunden) und 503. */
+    jetzt: () => api.post<unknown>('/api/admin/sicherung/jetzt', undefined),
+};
+
 export const proxyTlsApi = {
     stand: () => api.get<ProxyTlsStand>('/api/admin/proxy/tls'),
     /** Wirft mit der Begründung im `detail`; dann wurde nichts geändert. */
