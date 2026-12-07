@@ -22,7 +22,8 @@ import hashlib
 import json
 import uuid
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from fastapi.encoders import jsonable_encoder
 from geoalchemy2 import Geometry
@@ -43,6 +44,27 @@ from app.services.pdf import SONDERFUNKTION_LABELS
 
 FORMAT = "convoyplan-wiederherstellung"
 FORMAT_VERSION = 1
+
+# Manuelle Punkte je Organisation und Kalendertag (Ortszeit). Ein unveränderter Stand
+# legt keinen an und zählt deshalb nicht.
+MANUELL_JE_TAG = 5
+
+# Der nächtliche Lauf: ab dieser Uhrzeit, einmal je Kalendertag, in Ortszeit des Servers.
+ORTSZEIT = ZoneInfo("Europe/Berlin")
+NACHT_AB = time(2, 30)
+
+
+def tagesbeginn(jetzt: datetime) -> datetime:
+    """Mitternacht des Kalendertags von ``jetzt`` in Ortszeit (als Zeitpunkt mit Zone)."""
+    tag = jetzt.astimezone(ORTSZEIT).date()
+    return datetime(tag.year, tag.month, tag.day, tzinfo=ORTSZEIT)
+
+
+def nacht_faellig(jetzt: datetime, letzter_lauf: str | None) -> bool:
+    """Ob der nächtliche Lauf jetzt dran ist. ``letzter_lauf`` ist das ISO-Datum (Ortszeit)."""
+    ort = jetzt.astimezone(ORTSZEIT)
+    return ort.time() >= NACHT_AB and letzter_lauf != ort.date().isoformat()
+
 
 # Reihenfolge: Eltern vor Kindern (Konvois vor Wegpunkten usw.).
 TABELLEN: tuple[type, ...] = (Convoy, Waypoint, Route, ConvoyVehicle, Vehicle)

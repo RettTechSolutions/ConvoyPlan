@@ -13,9 +13,14 @@ Drei Dinge, die man kennen muss:
   Eindeutigkeitsverletzung (SQLSTATE 23505) ebenfalls ``NichtMehrFehlend``. Jeder andere
   Integritätsfehler — etwa ein Punkt von vor einer Migration, dem eine heute verpflichtende
   Spalte ohne Standard fehlt — ist ein ``ValueError`` mit Text, kein „nicht mehr fehlend“.
+  Die Ausnahme ist die Fremdschlüsselverletzung (23503): Dann ist ein Ziel zwischen Planen
+  und Einfügen verschwunden (etwa der Planungs-Konvoi, in den ein Fahrzeug zurückkommen
+  sollte) — ``InzwischenGeaendert``, neu laden hilft.
 - **Eine Transaktion** samt Audit-Eintrag: Scheitert eine Zeile, kommt nichts zurück, und
   ein Protokoll ohne Wiederherstellung (oder umgekehrt) gibt es nicht. Deshalb
   ``audit.eintrag`` statt ``audit.record`` — das schluckt Fehler per Rollback.
+- **Jeder Fehler rollt zurück**, bevor er weitergeht: sonst hielte die Sitzung die Sperre
+  auf der Organisationszeile bis zum Ende der Anfrage.
 - **Eingefügt per Core** (``insert(Model.__table__)``), nicht über ORM-Objekte: die Zeilen
   bringen ihre alten IDs und Zeitstempel mit, und ``onupdate``/Ereignisse der Modelle sollen
   daran nichts ändern.
@@ -23,33 +28,46 @@ Drei Dinge, die man kennen muss:
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
 from fastapi import Request
-from sqlalchemy import func, inspect, insert, select
+from sqlalchemy import func, inspect, insert, select, text
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
+from app.database import AsyncSessionLocal, engine
 from app.models.convoy import Convoy, ConvoyVehicle
 from app.models.organization import Organization
 from app.models.route import Route
+from app.models.settings import SystemSetting
 from app.models.user import User
 from app.models.vehicle import Vehicle
 from app.models.waypoint import Waypoint
 from app.models.wiederherstellungspunkt import Wiederherstellungspunkt
-from app.services import audit
+from app.services import audit, knoten
 from app.services.wiederherstellung import (
     REIHENFOLGE,
     Fehlend,
     Heute,
+    ORTSZEIT,
     NichtMehrFehlend,
+    alte_loeschen,
     entpacken,
     fehlend,
     format_pruefen,
+    nacht_faellig,
     planen,
+    punkt_anlegen,
+    tagesbeginn,
     zeile_zurueck,
 )
+
+logger = logging.getLogger(__name__)
 
 _MODELL: dict[str, type] = {
     "convoys": Convoy,
@@ -60,6 +78,16 @@ _MODELL: dict[str, type] = {
 }
 
 _EINDEUTIG = "23505"  # unique_violation
+_FREMDSCHLUESSEL = "23503"  # foreign_key_violation
+
+
+class InzwischenGeaendert(Exception):
+    """Ein Ziel der Wiederherstellung ist zwischen Planen und Einfügen verschwunden."""
+
+    MELDUNG = "Inzwischen geändert — bitte neu laden und erneut versuchen."
+
+    def __init__(self) -> None:
+        super().__init__(self.MELDUNG)
 
 
 @dataclass
@@ -169,8 +197,9 @@ async def wiederherstellen(
     """Holt die gewählten Konvois und Fahrzeuge aus dem Punkt zurück — alles oder nichts.
 
     ``LookupError``: Punkt unbekannt oder fremd. ``NichtMehrFehlend``: eine Auswahl gibt es
-    heute (wieder) oder sie steht nicht im Punkt. ``ValueError``: Format unbekannt oder der
-    Punkt passt nicht zum heutigen Schema.
+    heute (wieder) oder sie steht nicht im Punkt. ``InzwischenGeaendert``: ein Ziel ist
+    gleichzeitig verschwunden. ``ValueError``: Format unbekannt oder der Punkt passt nicht
+    zum heutigen Schema.
     """
     # Nach einem Rollback sind die ORM-Objekte abgelaufen; was danach gebraucht wird, vorher merken.
     org_id, admin_id, admin_email = org.id, admin.id, admin.email
@@ -213,7 +242,10 @@ async def wiederherstellen(
         await db.commit()
     except (IntegrityError, DataError) as fehler:
         await db.rollback()
-        if not isinstance(fehler, IntegrityError) or _sqlstate(fehler) != _EINDEUTIG:
+        zustand = _sqlstate(fehler) if isinstance(fehler, IntegrityError) else None
+        if zustand == _FREMDSCHLUESSEL:
+            raise InzwischenGeaendert() from fehler
+        if zustand != _EINDEUTIG:
             raise ValueError(
                 "Der Wiederherstellungspunkt passt nicht zum heutigen Stand der Datenbank; "
                 "es wurde nichts zurückgeholt."
@@ -222,9 +254,97 @@ async def wiederherstellen(
         jetzt = await heute_lesen(db, org_id)
         schon_da = (konvois & jetzt.konvoi_ids) | (fahrzeuge & jetzt.fahrzeug_ids)
         raise NichtMehrFehlend(schon_da or (konvois | fahrzeuge)) from fehler
+    except BaseException:
+        # Auch Abbruch (CancelledError) und Unerwartetes: die Sperre sofort freigeben.
+        await db.rollback()
+        raise
 
     return Ergebnis(
         konvois=len(plan.zeilen["convoys"]),
         fahrzeuge=len(plan.zeilen["vehicles"]),
         hinweise=plan.hinweise,
     )
+
+
+# ---------------------------------------------------------------------------
+# Manuelle Punkte und der nächtliche Lauf
+# ---------------------------------------------------------------------------
+
+LAUF_SCHLUESSEL = "wiederherstellung.letzter_lauf"
+SPERRE = knoten.sperrschluessel("wiederherstellung")
+TAKT_S = 600
+
+
+async def manuelle_heute(db: AsyncSession, org_id, jetzt: datetime | None = None) -> int:
+    """Manuelle Punkte der Organisation seit Mitternacht (Ortszeit)."""
+    ab = tagesbeginn(jetzt or datetime.now(timezone.utc))
+    return await db.scalar(
+        select(func.count()).select_from(Wiederherstellungspunkt).where(
+            Wiederherstellungspunkt.organization_id == org_id,
+            Wiederherstellungspunkt.anlass == "manuell",
+            Wiederherstellungspunkt.erstellt_at >= ab,
+        )
+    ) or 0
+
+
+async def nachtlauf(db: AsyncSession, jetzt: datetime) -> int:
+    """Ab 02:30 Ortszeit einmal je Kalendertag: je Organisation ein Punkt, danach aufräumen.
+
+    Gibt die Zahl neuer Punkte zurück. Jede Organisation in eigener Sitzung — scheitert eine,
+    kommen die übrigen trotzdem dran. Der Merker wird erst am Ende gesetzt: Bricht der Lauf ab,
+    holt ihn der nächste Durchgang nach, und unveränderte Organisationen legen dabei nichts an.
+    """
+    merker = await db.get(SystemSetting, LAUF_SCHLUESSEL)
+    if not nacht_faellig(jetzt, merker.value if merker is not None else None):
+        return 0
+
+    org_ids = (await db.execute(
+        select(Organization.id).where(Organization.is_demo.is_(False)).order_by(Organization.created_at)
+    )).scalars().all()
+    neu = 0
+    for org_id in org_ids:
+        try:
+            async with AsyncSessionLocal() as sitzung:
+                org = await sitzung.get(Organization, org_id)
+                if org is None or org.is_demo:
+                    continue
+                _, ist_neu = await punkt_anlegen(sitzung, org, anlass="zeitplan", von=None)
+                await sitzung.commit()
+                neu += int(ist_neu)
+        except Exception:
+            logger.exception("Wiederherstellungspunkt für Organisation %s gescheitert", org_id)
+
+    geloescht = await alte_loeschen(db, tage=settings.retention_wiederherstellung_days)
+    tag = jetzt.astimezone(ORTSZEIT).date().isoformat()
+    merker = await db.get(SystemSetting, LAUF_SCHLUESSEL)
+    if merker is None:
+        db.add(SystemSetting(key=LAUF_SCHLUESSEL, value=tag))
+    else:
+        merker.value = tag
+    await db.commit()
+    logger.info("Wiederherstellungspunkte: %d neu, %d alte gelöscht", neu, geloescht)
+    return neu
+
+
+async def nachtlauf_gesperrt() -> int | None:
+    """``nachtlauf`` unter der Sperre im Cluster. ``None``: ein anderer Knoten ist dran."""
+    async with engine.connect() as conn:
+        if not await conn.scalar(text("SELECT pg_try_advisory_lock(:k)"), {"k": SPERRE}):
+            return None
+        try:
+            async with AsyncSessionLocal() as db:
+                return await nachtlauf(db, datetime.now(timezone.utc))
+        finally:
+            await conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": SPERRE})
+
+
+async def nacht_loop() -> None:
+    """Alle zehn Minuten nachsehen, ob der nächtliche Lauf dran ist."""
+    while True:
+        try:
+            await nachtlauf_gesperrt()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Nächtlicher Lauf der Wiederherstellungspunkte: unerwarteter Fehler")
+        await asyncio.sleep(TAKT_S)

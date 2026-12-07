@@ -26,7 +26,7 @@ class Wiederherstellungspunkt(Base):
     erstellt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # Zuletzt festgestellt, dass der Stand unverändert ist (statt eines neuen Punkts).
     geprueft_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    anlass: Mapped[str] = mapped_column(String(20))  # nachts | manuell | …
+    anlass: Mapped[str] = mapped_column(String(20))  # zeitplan | manuell
     format_version: Mapped[int] = mapped_column(Integer)
     alembic_rev: Mapped[str | None] = mapped_column(String(64), nullable=True)
     inhalt_sha256: Mapped[str] = mapped_column(String(64))
