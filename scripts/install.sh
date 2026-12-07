@@ -927,9 +927,10 @@ _backup_pfade_bei_update() {
   _backup_pfade_in_env "$dir" "${ziel:-$dir/backups}"
 }
 
-# _backup_unit_text DIR ZIEL — Inhalt von convoyplan-backup.service. Kein
-# Zeitlimit: nach der Sicherung lädt backup.sh die Kopie außer Haus hoch, und das
-# kann Stunden dauern (bei Type=oneshot gilt sonst TimeoutStartSec des Systems).
+# _backup_unit_text DIR ZIEL — Inhalt von convoyplan-backup.service. Nach der
+# Sicherung lädt backup.sh die Kopie außer Haus hoch, und das kann Stunden dauern;
+# TimeoutStartSec=infinity macht die unbegrenzte Laufzeit ausdrücklich (bei
+# Type=oneshot gilt ohnehin keine Startfrist).
 _backup_unit_text() {
   local dir="$1" ziel="$2"
   cat <<UNIT

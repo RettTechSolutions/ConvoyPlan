@@ -166,7 +166,7 @@ _abschluss() {
     # Kopie außer Haus erst jetzt: Status endgültig, .laeuft weg, Sperre frei.
     # Der Exit-Code der Sicherung bleibt, was auch immer offsite.sh meldet.
     if [ "$ergebnis" = ok ] && [ "$rc" -eq 0 ]; then
-        exec 9>&- 2>/dev/null
+        exec 9>&-
         _offsite_nachlauf
     fi
     exit "$rc"

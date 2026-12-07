@@ -254,7 +254,10 @@ B="$TMP/b7b"
 attrappe_offsite 0
 SCHLANK="$TMP/bin-ohne-flock"; mkdir -p "$SCHLANK"
 for t in bash env python3 cat chmod mv rm mkdir date du cut tail sort find gzip sed tr grep sha256sum mktemp dirname basename head stat kill printf; do
-    p="/usr/bin/$t"; [ -x "$p" ] || p="/bin/$t"; [ -x "$p" ] || p="$(command -v $t 2>/dev/null)" && ln -sf "$p" "$SCHLANK/$t"
+    p="/usr/bin/$t"
+    [ -x "$p" ] || p="/bin/$t"
+    [ -x "$p" ] || { echo "FAIL — Werkzeug fehlt fuer Fall 7b: $t"; FAILED=1; continue; }
+    ln -sf "$p" "$SCHLANK/$t"
 done
 ln -sf "$BIN/docker" "$SCHLANK/docker"
 check "Fall 7b: Exit 0 ohne flock" \
@@ -268,6 +271,12 @@ attrappe_offsite 1
 check "Fall 8: Backup-Exit bleibt 0" "$(lauf "$B")" 0
 check "Fall 8: offsite.sh lief" "$(proto aufgerufen)" ja
 check "Fall 8: letzter-lauf.json ok" "$(feld "$B/letzter-lauf.json" 'd["ergebnis"]')" ok
+attrappe_offsite 75
+attrappe_offsite 1
+sed -i 's|^echo "offsite-ausgabe"|echo "offsite-stderr-marke" >\&2|' "$INST/scripts/offsite.sh"
+check "Fall 8: Backup-Exit 0 mit stderr der Attrappe" "$(lauf "$TMP/b8c")" 0
+check "Fall 8: stderr von offsite.sh im Protokoll" "$(grep -c offsite-stderr-marke "$TMP/out.log")" 1
+check "Fall 8: Exit-Meldung im Protokoll" "$(grep -c 'Kopie außer Haus endete mit Exit 1' "$TMP/out.log")" 1
 attrappe_offsite 75
 check "Fall 8: auch Exit 75 von offsite.sh aendert nichts" "$(lauf "$TMP/b8b")" 0
 
