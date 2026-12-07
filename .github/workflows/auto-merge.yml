@@ -11,8 +11,8 @@ name: Auto-merge
 # Dependabot-PRs erhalten das Label "auto-merge" automatisch und werden somit
 # nach grünen Checks ebenfalls automatisch gemergt (nur patch/minor — major
 # bleibt zur manuellen Review offen; den Typ liest der Schritt
-# "Dependabot-Update-Typ bestimmen" aus der Commit-Nachricht, ohne Fremd-Action). Nach dem Abarbeiten einer Dependabot-
-# Welle schneidet auto-release.yml automatisch ein Patch-Release.
+# "Dependabot-Update-Typ bestimmen" aus der Commit-Nachricht, ohne
+# Fremd-Action). Nach dem Abarbeiten einer Dependabot-Welle schneidet auto-release.yml automatisch ein Patch-Release.
 #
 # Voraussetzungen (einmalig in den Repo-Settings, siehe
 # .github/repo-setup-checklist.md):
@@ -20,12 +20,23 @@ name: Auto-merge
 #   2. Ruleset aus .github/rulesets/main.json importieren (Required Checks +
 #      Merge Queue).
 #   3. Label "auto-merge" anlegen.
+#   4. MERGE_QUEUE_TOKEN als Actions- UND als Dependabot-Secret.
 #
-# Hinweis zur Sicherheit: Wir nutzen pull_request_target und checken bewusst
-# KEINEN PR-Code aus. Der Job ruft ausschließlich die GitHub-API auf, daher
-# ist die Verwendung des schreibenden Tokens hier unkritisch. pull_request_target
-# läuft zudem im Kontext des Basis-Repos und hat damit auch bei Dependabot-PRs
-# die nötigen Schreibrechte.
+# Auslöser ist `pull_request`, nicht `pull_request_target`: Seit dem
+# 2026-12-02 sperrt GitHub `pull_request_target` in öffentlichen Repos per
+# Standard-Policy (https://gh.io/securely-using-pull_request_target), jeder Lauf
+# endete mit startup_failure und null Jobs. Alle PRs, die hier automatisch
+# gemergt werden (eigene Branches, Dependabot), kommen aus diesem Repo; dafür
+# reicht `pull_request`:
+#   - Eigene Branches: Actions-Secrets und die Rechte aus `permissions:`.
+#   - Dependabot: GITHUB_TOKEN startet lesend, `permissions:` hebt ihn an.
+#     Secrets sieht Dependabot nur aus "Secrets and variables → Dependabot" —
+#     MERGE_QUEUE_TOKEN muss DORT ein zweites Mal liegen, sonst greift der
+#     Rückfall auf GITHUB_TOKEN (Auto-Merge an, aber nicht in der Queue).
+#   - Forks: kein Secret, kein Schreibrecht — der Job läuft dort nicht
+#     (Bedingung head.repo == Repo); Auto-Merge geht dort von Hand.
+# Bei `pull_request` gilt der Workflow aus dem PR-Branch. Wer ihn dort ändern
+# kann, hat ohnehin Push-Rechte. Es wird weiterhin kein PR-Code ausgeführt.
 #
 # WICHTIG (Merge Queue!): Der eingebaute GITHUB_TOKEN kann Auto-Merge zwar
 # *aktivieren*, aber GitHub lässt ihn einen PR NICHT in eine Merge Queue
@@ -40,7 +51,7 @@ name: Auto-merge
 # eingereiht) — das erklärt genau den bisherigen Zustand.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, ready_for_review, labeled, synchronize]
 
 permissions:
@@ -57,16 +68,17 @@ jobs:
     runs-on: ubuntu-latest
     if: >-
       github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
       (contains(github.event.pull_request.labels.*.name, 'auto-merge') ||
        github.actor == 'dependabot[bot]')
     steps:
       # Für Dependabot-PRs den SemVer-Typ bestimmen, damit nur Patch- und
       # Minor-Updates automatisch gemergt werden; Major bleibt zur Review offen.
       #
-      # Früher per dependabot/fetch-metadata. Seit dem 2026-12-02 startete der
-      # Workflow damit nicht mehr (startup_failure, null Jobs — auch bei PRs
-      # ohne Label, weil GitHub die Actions vor jedem `if:` prüft). Gelesen wird
-      # jetzt dasselbe, was fetch-metadata liest: der YAML-Block, den Dependabot
+      # Früher per dependabot/fetch-metadata; ersetzt, um ohne Fremd-Action
+      # mit schreibendem Token auszukommen (Anlass war der Ausfall ab dem
+      # 2026-12-02, dessen Ursache dann die pull_request_target-Sperre war,
+      # siehe Kopf). Gelesen wird dasselbe, was fetch-metadata liest: der YAML-Block, den Dependabot
       # in die Nachricht des ersten Commits schreibt (`updated-dependencies:`,
       # je Abhängigkeit ein `update-type: version-update:semver-…`).
       #
