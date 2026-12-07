@@ -16,13 +16,43 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# `irm … | iex` laeuft in der Sitzung des Aufrufers: ein `exit` schloesse dort
+# das PowerShell-Fenster, bevor jemand die Meldung gelesen hat - auch nach einem
+# erfolgreichen Update. Deshalb endet das Skript ueber Exit-Skript (throw mit
+# Marke) und der Rumpf steht in einem try (das in PowerShell keinen eigenen
+# Gueltigkeitsbereich hat, Funktionen und Variablen bleiben, wo sie waren).
+# Als Datei oder in einem Einmalprozess (-Command, -File, -NonInteractive)
+# folgt das echte `exit $Code` fuer den Exitcode; an einer offenen
+# Eingabeaufforderung nur $LASTEXITCODE, das Fenster bleibt offen.
+$EndeMarke = 'ConvoyPlan-Skriptende'
+function Exit-Skript {
+    param([int]$Code)
+    $global:LASTEXITCODE = $Code
+    throw $EndeMarke
+}
+function Test-OffeneEingabe {
+    if ($PSCommandPath) { return $false }
+    $argumente = @([Environment]::GetCommandLineArgs() | Select-Object -Skip 1 |
+        Where-Object { $_ -match '^[-/]' } | ForEach-Object { $_.Substring(1).ToLowerInvariant() })
+    if ($argumente | Where-Object { $_ -like 'noe*' }) { return $true }    # -NoExit
+    $einmal = $argumente | Where-Object {
+        $_ -like 'noni*' -or ($_ -and ('command'.StartsWith($_) -or 'file'.StartsWith($_) -or
+                                       'encodedcommand'.StartsWith($_) -or $_ -eq 'ec'))
+    }
+    return -not $einmal
+}
+
+try {
+# Rumpf bewusst nicht eingerueckt; das try endet am Dateiende.
+
+
 $ImagePrefix = 'ghcr.io/retttechsolutions/convoyplan/'
 $HostsMarke  = '# ConvoyPlan (Installer)'
 
 function Stop-Deinstallation {
     param([string]$Meldung, [int]$Code = 1)
     Write-Host "FEHLER: $Meldung" -ForegroundColor Red
-    exit $Code
+    Exit-Skript $Code
 }
 
 function Get-JaNein {
@@ -258,3 +288,8 @@ if ($DatenLoeschen -ne 1) {
     Write-Host '  Endgueltig loeschen: $env:CONVOYPLAN_DELETE_DATA=''1'' und dieses Skript erneut.'
 }
 Write-Host ''
+
+} catch {
+    if ("$($_.Exception.Message)" -ne $EndeMarke) { throw }
+    if (-not (Test-OffeneEingabe)) { exit $global:LASTEXITCODE }
+}
