@@ -14,10 +14,19 @@
 	const WIKI = 'https://github.com/RettTechSolutions/ConvoyPlan/wiki/Installation-und-Setup#backup-und-wiederherstellung';
 	let fehler = $state('');
 	let sendet = $state(false);
+	// Nach dem 202 greift der Updater den Auftrag erst in seiner nächsten Runde auf
+	// (bis 10 s); bis „läuft“ oder ein neuerer letzter Lauf erscheint, bleibt der
+	// Knopf gesperrt und die Karte fragt nach — höchstens WARTEN_MS lang.
+	const WARTEN_MS = 60_000;
+	const NACHFRAGEN_MS = 3_000;
+	let wartet = $state(false);
+	let vorherBeginn: string | null = null;
+	let warteTimer: ReturnType<typeof setInterval> | null = null;
+	let warteEnde: ReturnType<typeof setTimeout> | null = null;
 
 	const kopf = $derived(sicherungKopfStatus(stand));
 	const nichtDa = $derived(stand?.zustand === 'nicht_eingebunden' || stand?.zustand === 'updater_alt');
-	const gesperrt = $derived(sendet || !stand || stand.laeuft || nichtDa);
+	const gesperrt = $derived(sendet || wartet || !stand || stand.laeuft || nichtDa);
 
 	function zeit(iso: string | null | undefined): string {
 		if (!iso) return '—';
@@ -31,14 +40,37 @@
 		return e.pruefsummen_ok === false ? 'Prüfsummen weichen ab' : 'ok';
 	}
 
+	function wartenBeenden() {
+		wartet = false;
+		if (warteTimer) { clearInterval(warteTimer); warteTimer = null; }
+		if (warteEnde) { clearTimeout(warteEnde); warteEnde = null; }
+	}
+
+	function aufStartWarten() {
+		wartenBeenden();
+		vorherBeginn = stand?.letzter_lauf?.beginn ?? null;
+		wartet = true;
+		warteTimer = setInterval(() => { neuLaden(); }, NACHFRAGEN_MS);
+		warteEnde = setTimeout(wartenBeenden, WARTEN_MS);
+	}
+
+	$effect(() => {
+		if (!wartet) return;
+		const beginn = stand?.letzter_lauf?.beginn ?? null;
+		if (stand?.laeuft || (beginn && beginn !== vorherBeginn)) wartenBeenden();
+	});
+
 	async function jetzt() {
 		fehler = '';
 		sendet = true;
 		try {
 			await sicherungApi.jetzt();
+			aufStartWarten();
 			await neuLaden();
 		} catch (e: unknown) {
 			fehler = e instanceof Error ? e.message : 'Sicherung konnte nicht gestartet werden';
+			// 409 (läuft schon, nicht eingebunden): der angezeigte Stand ist überholt.
+			try { await neuLaden(); } catch { /* Stand bleibt, die Meldung steht */ }
 		} finally {
 			sendet = false;
 		}
@@ -50,7 +82,7 @@
 		if (stand?.laeuft && !timer) timer = setInterval(() => { neuLaden(); }, 10_000);
 		else if (!stand?.laeuft && timer) { clearInterval(timer); timer = null; }
 	});
-	onDestroy(() => { if (timer) clearInterval(timer); });
+	onDestroy(() => { if (timer) clearInterval(timer); wartenBeenden(); });
 </script>
 
 <div class="section" use:klappbar={'system-sicherung'}>
@@ -62,7 +94,7 @@
 			<span class="kopf-status"></span>
 		{/if}
 		<button class="btn-small" onclick={jetzt} disabled={gesperrt}>
-			{stand?.laeuft || sendet ? 'Sicherung läuft …' : 'Jetzt sichern'}
+			{stand?.laeuft ? 'Sicherung läuft …' : sendet || wartet ? 'Sicherung startet …' : 'Jetzt sichern'}
 		</button>
 	</div>
 
@@ -72,9 +104,11 @@
 		<p class="hint">Lade…</p>
 	{:else if nichtDa}
 		<p class="hint" data-testid="sicherung-erklaerung">
-			{stand.zustand === 'updater_alt'
-				? 'Der Updater kennt die Sicherungsanzeige noch nicht (zu alte Version).'
-				: 'Sicherungsverzeichnis nicht eingebunden.'}
+			{#if stand.zustand === 'updater_alt'}
+				{stand.grund ?? 'Der Updater meldet gerade keinen Sicherungsstand.'}
+			{:else}
+				Sicherung für das Portal nicht eingebunden{stand.grund ? `: ${stand.grund}` : '.'}
+			{/if}
 			Ob ein Backup läuft, kann das Portal hier deshalb nicht sehen — das heißt nicht, dass es keines gibt.
 			Einrichtung: <a href={WIKI} target="_blank" rel="noopener">Backup und Wiederherstellung</a>.
 		</p>
