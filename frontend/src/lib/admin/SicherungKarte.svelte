@@ -7,25 +7,41 @@
 	import { onDestroy } from 'svelte';
 	import { sicherungApi, type SicherungEintrag, type SicherungStand } from '$lib/api';
 	import { klappbar } from '$lib/klappbar/klappbar';
-	import { groesse, sicherungKopfStatus } from './sicherung';
+	import { groesse, sicherungKopfStatus, SCHUTZ_TEXT } from './sicherung';
+	import { nachfrager } from './nachfragen';
 
 	let { stand, neuLaden }: { stand: SicherungStand | null; neuLaden: () => Promise<void> } = $props();
 
 	const WIKI = 'https://github.com/RettTechSolutions/ConvoyPlan/wiki/Installation-und-Setup#backup-und-wiederherstellung';
+	const WIKI_OFFSITE = 'https://github.com/RettTechSolutions/ConvoyPlan/wiki/Installation-und-Setup#kopie-außer-haus';
 	let fehler = $state('');
 	let sendet = $state(false);
 	// Nach dem 202 greift der Updater den Auftrag erst in seiner nächsten Runde auf
 	// (bis 10 s); bis „läuft“ oder ein neuerer letzter Lauf erscheint, bleibt der
-	// Knopf gesperrt und die Karte fragt nach — höchstens WARTEN_MS lang.
-	const WARTEN_MS = 60_000;
-	const NACHFRAGEN_MS = 3_000;
+	// Knopf gesperrt und die Karte fragt nach (`nachfragen.ts`).
 	let wartet = $state(false);
 	let vorherBeginn: string | null = null;
-	let warteTimer: ReturnType<typeof setInterval> | null = null;
-	let warteEnde: ReturnType<typeof setTimeout> | null = null;
+	const sicherungNachfrager = nachfrager(() => neuLaden(), () => { wartet = false; });
+
+	let offsiteSendet = $state(false);
+	let offsiteWartet = $state(false);
+	let offsiteFehler = $state('');
+	let offsiteVorherBeginn: string | null = null;
+	const offsiteNachfrager = nachfrager(() => neuLaden(), () => { offsiteWartet = false; });
 
 	const kopf = $derived(sicherungKopfStatus(stand));
 	const nichtDa = $derived(stand?.zustand === 'nicht_eingebunden' || stand?.zustand === 'updater_alt');
+	const offsite = $derived(stand?.offsite ?? null);
+	const offsiteDa = $derived(!!offsite && offsite.zustand !== 'nicht_eingerichtet');
+	const offsiteStatus = $derived.by((): { text: string; klasse: string } | null => {
+		if (!offsite) return null;
+		if (offsite.laeuft) return { text: 'läuft', klasse: 'badge-update' };
+		if (offsite.zustand === 'ok') return { text: '● ok', klasse: 'badge-ok' };
+		if (offsite.zustand === 'fehler') return { text: 'gescheitert', klasse: 'badge-warn' };
+		if (offsite.zustand === 'warnung') return { text: 'veraltet', klasse: 'badge-warn' };
+		return null;
+	});
+	const offsiteGesperrt = $derived(offsiteSendet || offsiteWartet || !offsiteDa || !!offsite?.laeuft || nichtDa);
 	const gesperrt = $derived(sendet || wartet || !stand || stand.laeuft || nichtDa);
 
 	function zeit(iso: string | null | undefined): string {
@@ -42,16 +58,43 @@
 
 	function wartenBeenden() {
 		wartet = false;
-		if (warteTimer) { clearInterval(warteTimer); warteTimer = null; }
-		if (warteEnde) { clearTimeout(warteEnde); warteEnde = null; }
+		sicherungNachfrager.stop();
 	}
 
 	function aufStartWarten() {
 		wartenBeenden();
 		vorherBeginn = stand?.letzter_lauf?.beginn ?? null;
 		wartet = true;
-		warteTimer = setInterval(() => { neuLaden(); }, NACHFRAGEN_MS);
-		warteEnde = setTimeout(wartenBeenden, WARTEN_MS);
+		sicherungNachfrager.start();
+	}
+
+	function offsiteWartenBeenden() {
+		offsiteWartet = false;
+		offsiteNachfrager.stop();
+	}
+
+	$effect(() => {
+		if (!offsiteWartet) return;
+		const beginn = stand?.offsite?.letzter_lauf?.beginn ?? null;
+		if (stand?.offsite?.laeuft || (beginn && beginn !== offsiteVorherBeginn)) offsiteWartenBeenden();
+	});
+
+	async function hochladen() {
+		offsiteFehler = '';
+		offsiteSendet = true;
+		try {
+			await sicherungApi.hochladen();
+			offsiteWartenBeenden();
+			offsiteVorherBeginn = stand?.offsite?.letzter_lauf?.beginn ?? null;
+			offsiteWartet = true;
+			offsiteNachfrager.start();
+			await neuLaden();
+		} catch (e: unknown) {
+			offsiteFehler = e instanceof Error ? e.message : 'Upload konnte nicht gestartet werden';
+			try { await neuLaden(); } catch { /* Stand bleibt, die Meldung steht */ }
+		} finally {
+			offsiteSendet = false;
+		}
 	}
 
 	$effect(() => {
@@ -82,7 +125,7 @@
 		if (stand?.laeuft && !timer) timer = setInterval(() => { neuLaden(); }, 10_000);
 		else if (!stand?.laeuft && timer) { clearInterval(timer); timer = null; }
 	});
-	onDestroy(() => { if (timer) clearInterval(timer); wartenBeenden(); });
+	onDestroy(() => { if (timer) clearInterval(timer); wartenBeenden(); offsiteWartenBeenden(); });
 </script>
 
 <div class="section" use:klappbar={'system-sicherung'}>
@@ -145,6 +188,52 @@
 		{/if}
 	{/if}
 
+	{#if stand}
+		<div class="offsite" data-testid="offsite">
+			<div class="offsite-kopf">
+				<strong>Kopie außer Haus</strong>
+				{#if offsiteStatus}
+					<span class="badge {offsiteStatus.klasse}" data-testid="offsite-status">{offsiteStatus.text}</span>
+				{/if}
+				<button class="btn-small" onclick={hochladen} disabled={offsiteGesperrt}>
+					{offsite?.laeuft ? 'Upload läuft …' : offsiteSendet || offsiteWartet ? 'Upload startet …' : 'Jetzt hochladen'}
+				</button>
+			</div>
+			{#if offsiteFehler}<p class="fehler" role="alert">{offsiteFehler}</p>{/if}
+			{#if !offsiteDa}
+				<p class="hint">
+					Keine Kopie außer Haus eingerichtet.
+					<a href={WIKI_OFFSITE} target="_blank" rel="noopener">Einrichtung im Wiki</a>.
+				</p>
+			{:else if offsite}
+				{#if offsite.grund && offsite.zustand !== 'ok'}<p class="hint warn">{offsite.grund}</p>{/if}
+				<p class="hint">Ziel: {offsite.anbieter ?? '—'} · verschlüsselt (rclone crypt)
+					{#if offsite.aufbewahrung_tage != null} · Aufbewahrung {offsite.aufbewahrung_tage} Tage{/if}</p>
+				{#if offsite.modus}
+					<p class="hint" data-testid="offsite-schutz">Schutz: {SCHUTZ_TEXT[offsite.modus]}</p>
+				{/if}
+				{#if offsite.letzter_lauf}
+					<p>
+						Letzte Übertragung: {zeit(offsite.letzter_lauf.ende ?? offsite.letzter_lauf.beginn)} ·
+						{offsite.letzter_lauf.ergebnis === 'ok'
+							? `${offsite.letzter_lauf.ordner_neu ?? 0} Ordner · ${groesse(offsite.letzter_lauf.bytes_neu)}`
+							: 'gescheitert'}
+					</p>
+					{#if offsite.letzter_lauf.ergebnis !== 'ok' && offsite.letzter_lauf.meldung}
+						<p class="hint warn">{offsite.letzter_lauf.meldung}</p>
+					{/if}
+				{/if}
+				{#if offsite.letzte_erfolgreiche}
+					<p class="hint">Letzte erfolgreiche: {zeit(offsite.letzte_erfolgreiche)}</p>
+				{/if}
+			{/if}
+			<p class="hint" data-testid="offsite-schluessel">
+				Schlüssel (crypt-Passwort und Salt) und <code>rclone.conf</code> liegen nur auf dem Server —
+				getrennt aufbewahren, ohne sie ist die Kopie wertlos.
+			</p>
+		</div>
+	{/if}
+
 	<p class="hint env-hinweis">
 		⚠ Das Backup enthält die <code>.env</code> nicht — sichere sie getrennt.
 	</p>
@@ -164,6 +253,9 @@
 	table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); margin: .5rem 0; }
 	td { padding: .2rem .5rem .2rem 0; }
 	.neutral { color: var(--text-muted); }
+	.offsite { border-top: 1px solid var(--border); margin-top: .75rem; padding-top: .75rem; }
+	.offsite-kopf { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; font-size: var(--text-sm); font-weight: 500; color: var(--text-1); }
+	.badge-ok { background: rgba(60,160,80,.15); color: #4caf68; border: 1px solid rgba(60,160,80,.3); }
 	.env-hinweis { margin-top: .75rem; }
 	.badge { display: inline-block; padding: .15rem .5rem; border-radius: 3px; font-size: var(--text-xs); font-weight: 600; }
 	.kopf-status { margin-right: auto; }

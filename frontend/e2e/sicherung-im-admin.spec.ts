@@ -29,9 +29,34 @@ function stand(extra: Record<string, unknown> = {}) {
 		],
 		ziel: '/opt/convoyplan/backups', aufbewahrung_tage: 14,
 		letzte_erfolgreiche: '2026-12-07T02:30:00Z',
+		offsite: offsite(),
 		...extra,
 	};
 }
+
+function offsite(extra: Record<string, unknown> = {}) {
+	return {
+		zustand: 'nicht_eingerichtet', grund: null, laeuft: false, modus: null,
+		aufbewahrung_tage: null, anbieter: null, letzte_erfolgreiche: null, letzter_lauf: null,
+		...extra,
+	};
+}
+
+function offsiteOk(extra: Record<string, unknown> = {}) {
+	return offsite({
+		zustand: 'ok', modus: 'anbieter', aufbewahrung_tage: 30, anbieter: 's3',
+		letzte_erfolgreiche: '2026-12-07T02:41:00Z',
+		letzter_lauf: {
+			ergebnis: 'ok', beginn: '2026-12-07T02:35:00Z', ende: '2026-12-07T02:41:00Z',
+			ordner_neu: 2, bytes_neu: 1.2 * GB, modus: 'anbieter', aufbewahrung_tage: 30,
+			anbieter: 's3', meldung: null, ausloeser: 'timer', letzte_erfolgreiche: '2026-12-07T02:41:00Z',
+		},
+		...extra,
+	});
+}
+
+const SCHUTZ_ANBIETER = 'Löschen nur durch den Anbieter nach Ablauf der Sperrfrist — schützt auch, wenn der Server übernommen wird.';
+const SCHUTZ_SERVER = 'Der Server räumt selbst auf. Schützt gegen Ausfall und Hoster, nicht gegen einen übernommenen Server.';
 
 async function systemReiter(page: Page, antworten: Record<string, unknown> = {}) {
 	const aufrufe = await mockApi(page, {
@@ -218,4 +243,116 @@ test('kein Element verlinkt eine Sicherung zum Herunterladen', async ({ page }) 
 	const hrefs = await karte.locator('a').evaluateAll((as) => as.map((a) => a.getAttribute('href') ?? ''));
 	for (const h of hrefs) expect(h).not.toMatch(/20261207|\.tar|\.gz|\.sql|backups?\//i);
 	await expect(karte.getByRole('button', { name: /herunterladen|download/i })).toHaveCount(0);
+});
+
+// ── Kopie außer Haus ─────────────────────────────────────────────────────────
+
+function offsiteAbschnitt(karte: ReturnType<Page['locator']>) {
+	return karte.getByTestId('offsite');
+}
+
+test('kopie außer Haus zeigt Schutzstufe anbieter', async ({ page }) => {
+	const { karte } = await systemReiter(page, { 'GET /api/admin/sicherung': stand({ offsite: offsiteOk() }) });
+	const o = offsiteAbschnitt(karte);
+	await expect(o).toContainText('Kopie außer Haus');
+	await expect(o.getByTestId('offsite-schutz')).toContainText(SCHUTZ_ANBIETER);
+	await expect(o).toContainText('s3');
+	await expect(o).toContainText('2 Ordner');
+	await expect(o).toContainText('1,2 GB');
+	await expect(o.getByTestId('offsite-status')).toContainText('ok');
+});
+
+test('kopie außer Haus zeigt Schutzstufe server', async ({ page }) => {
+	const { karte } = await systemReiter(page, {
+		'GET /api/admin/sicherung': stand({ offsite: offsiteOk({ modus: 'server' }) }),
+	});
+	await expect(offsiteAbschnitt(karte).getByTestId('offsite-schutz')).toContainText(SCHUTZ_SERVER);
+	await expect(offsiteAbschnitt(karte).getByTestId('offsite-schutz')).not.toContainText('Anbieter nach Ablauf');
+});
+
+test('nicht eingerichtet ist ein Hinweis, kein Reiter-Hinweis', async ({ page }) => {
+	const { karte } = await systemReiter(page);
+	const o = offsiteAbschnitt(karte);
+	await expect(o).toContainText('Keine Kopie außer Haus eingerichtet');
+	await expect(o.getByRole('link')).toHaveAttribute('href', /github\.com\/RettTechSolutions\/ConvoyPlan\/wiki\//);
+	await expect(o.getByRole('button', { name: 'Jetzt hochladen' })).toBeDisabled();
+	await expect(page.getByTestId('system-hinweis')).toHaveCount(0);
+});
+
+test('schlüsselhinweis immer sichtbar, auch ohne Einrichtung', async ({ page }) => {
+	for (const o of [offsite(), offsiteOk()]) {
+		const { karte } = await systemReiter(page, { 'GET /api/admin/sicherung': stand({ offsite: o }) });
+		const h = offsiteAbschnitt(karte).getByTestId('offsite-schluessel');
+		await expect(h).toContainText('rclone.conf');
+		await expect(h).toContainText('nur auf dem Server');
+		await expect(h).toContainText('getrennt');
+		await page.goto('about:blank');
+	}
+});
+
+test('Jetzt hochladen schickt POST und zeigt läuft (mit Nachfragen)', async ({ page }) => {
+	await page.clock.install();
+	let gets = 0;
+	let laeuftAb = Infinity;
+	const { aufrufe, karte } = await systemReiter(page, {
+		'GET /api/admin/sicherung': () => {
+			gets++;
+			return stand({ offsite: offsiteOk({ laeuft: gets >= laeuftAb }) });
+		},
+		'POST /api/admin/sicherung/hochladen': () => { laeuftAb = gets + 3; return {}; },
+	});
+	const knopf = karte.getByRole('button', { name: 'Jetzt hochladen' });
+	await knopf.click();
+	await expect.poll(() => aufrufe.filter((a) => a.methode === 'POST')).toEqual([
+		{ methode: 'POST', pfad: '/api/admin/sicherung/hochladen', koerper: null },
+	]);
+	await expect(karte.getByRole('button', { name: /Upload startet/ })).toBeDisabled();
+	for (let i = 0; i < 4 && gets < laeuftAb; i++) await page.clock.runFor(3_000);
+	await expect(offsiteAbschnitt(karte).getByTestId('offsite-status')).toContainText('läuft');
+	await expect(karte.getByRole('button', { name: /Upload läuft/ })).toBeDisabled();
+});
+
+test('409 beim Hochladen zeigt den Grund', async ({ page }) => {
+	const { karte } = await systemReiter(page, { 'GET /api/admin/sicherung': stand({ offsite: offsiteOk() }) });
+	await page.route('**/api/admin/sicherung/hochladen', (r) =>
+		r.fulfill({ status: 409, json: { detail: 'Es läuft bereits ein Upload.' } }));
+	await karte.getByRole('button', { name: 'Jetzt hochladen' }).click();
+	await expect(offsiteAbschnitt(karte)).toContainText('Es läuft bereits ein Upload.');
+});
+
+test('fehlgeschlagener Upload setzt system-hinweis', async ({ page }) => {
+	const { karte } = await systemReiter(page, {
+		'GET /api/admin/sicherung': stand({
+			offsite: offsiteOk({
+				zustand: 'fehler', grund: 'Der letzte Upload ist gescheitert.',
+				letzter_lauf: {
+					ergebnis: 'fehler', beginn: '2026-12-07T02:35:00Z', ende: '2026-12-07T02:36:00Z',
+					ordner_neu: 0, bytes_neu: 0, modus: 'anbieter', aufbewahrung_tage: 30, anbieter: 's3',
+					meldung: 'Ziel nicht erreichbar', ausloeser: 'timer', letzte_erfolgreiche: '2026-12-06T02:41:00Z',
+				},
+			}),
+		}),
+	});
+	await expect(page.getByTestId('system-hinweis')).toBeVisible();
+	await expect(offsiteAbschnitt(karte).getByTestId('offsite-status')).toContainText('gescheitert');
+	await expect(offsiteAbschnitt(karte)).toContainText('Ziel nicht erreichbar');
+});
+
+test('veraltete Kopie außer Haus (Warnung) setzt den Hinweis', async ({ page }) => {
+	await systemReiter(page, {
+		'GET /api/admin/sicherung': stand({ offsite: offsiteOk({ zustand: 'warnung', grund: 'Seit über 48 Stunden kein erfolgreicher Upload.' }) }),
+	});
+	await expect(page.getByTestId('system-hinweis')).toBeVisible();
+});
+
+test('kein Bucket, Remote oder Link aufs Ziel', async ({ page }) => {
+	const { karte } = await systemReiter(page, {
+		'GET /api/admin/sicherung': stand({ offsite: offsiteOk() }),
+	});
+	const o = offsiteAbschnitt(karte);
+	const text = (await o.innerText()).toLowerCase();
+	expect(text).not.toMatch(/convoyplan-offsite|convoyplan-ziel|bucket|s3:\/\//);
+	const hrefs = await o.locator('a').evaluateAll((as) => as.map((a) => a.getAttribute('href') ?? ''));
+	for (const h of hrefs) expect(h).toMatch(/^https:\/\/github\.com\/RettTechSolutions\/ConvoyPlan\/wiki\//);
+	await expect(o.locator('a[download]')).toHaveCount(0);
 });

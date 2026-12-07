@@ -2521,6 +2521,34 @@ export interface SicherungLauf {
     ende: string | null;
 }
 
+export interface OffsiteLauf {
+    ergebnis: string;
+    beginn: string | null;
+    ende: string | null;
+    ordner_neu: number | null;
+    bytes_neu: number | null;
+    modus: 'anbieter' | 'server' | null;
+    aufbewahrung_tage: number | null;
+    anbieter: string | null;
+    meldung: string | null;
+    ausloeser: string | null;
+    letzte_erfolgreiche: string | null;
+}
+
+export type OffsiteZustand = 'nicht_eingerichtet' | 'ok' | 'warnung' | 'fehler';
+
+/** Kopie außer Haus: nur der Anbietertyp, nie Remote, Bucket oder Pfad. */
+export interface OffsiteStand {
+    zustand: OffsiteZustand;
+    grund: string | null;
+    laeuft: boolean;
+    modus: 'anbieter' | 'server' | null;
+    aufbewahrung_tage: number | null;
+    anbieter: string | null;
+    letzte_erfolgreiche: string | null;
+    letzter_lauf: OffsiteLauf | null;
+}
+
 export type SicherungZustand = 'nicht_eingebunden' | 'updater_alt' | 'ok' | 'warnung' | 'fehler';
 
 export interface SicherungStand {
@@ -2532,6 +2560,7 @@ export interface SicherungStand {
     ziel: string | null;
     aufbewahrung_tage: number | null;
     letzte_erfolgreiche: string | null;
+    offsite?: OffsiteStand | null;
 }
 
 /** Instanz-Backup (Task 9): nur Anzeige und Anstoßen, nie ein Download. */
@@ -2539,6 +2568,8 @@ export const sicherungApi = {
     status: () => api.get<SicherungStand>('/api/admin/sicherung'),
     /** Wirft mit der Begründung im `detail` bei 409 (läuft schon / nicht eingebunden) und 503. */
     jetzt: () => api.post<unknown>('/api/admin/sicherung/jetzt', undefined),
+    /** Kopie außer Haus anstoßen; 409 mit Grund (läuft, offen, nicht eingerichtet), 503. */
+    hochladen: () => api.post<unknown>('/api/admin/sicherung/hochladen', undefined),
 };
 
 export const proxyTlsApi = {
