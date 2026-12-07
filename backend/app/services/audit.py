@@ -39,6 +39,7 @@ ORG_EXPORTED = "org.exported"
 # (services/wiederherstellung_lauf.py) — und das Anlegen eines Punkts von Hand.
 ORG_WIEDERHERGESTELLT = "org.wiederhergestellt"
 ORG_PUNKT_ANGELEGT = "org.wiederherstellungspunkt_angelegt"
+BACKUP_TRIGGERED = "admin.backup.triggered"
 API_KEY_CREATED = "admin.api_key.created"
 API_KEY_REVOKED = "admin.api_key.revoked"
 LICENSE_ACTIVATED = "license.activated"

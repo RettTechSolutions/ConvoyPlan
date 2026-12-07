@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import os
 import uuid
@@ -38,6 +39,7 @@ from app.schemas.user import AdminUserCreate, AdminUserResponse, AdminUserUpdate
 from app.services import api_key as api_key_svc
 from app.services import audit
 from app.services import org_export
+from app.services import sicherung as sicherung_svc
 from app.services.update_check import (
     VALID_CHANNELS,
     current_license as _current_license,
@@ -1483,6 +1485,54 @@ async def trigger_update(
             "beschreibbar. Der Updater repariert die Rechte automatisch beim "
             "nächsten Lauf — bitte in wenigen Minuten erneut versuchen.",
         ) from exc
+    return {"status": "triggered"}
+
+
+def _sicherung_spiegel() -> dict | None:
+    """Spiegel des Updaters lesen; unlesbar heisst wie fehlend (kein 500)."""
+    try:
+        with open(sicherung_svc.SPIEGEL, encoding="utf-8") as f:
+            daten = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return daten if isinstance(daten, dict) else None
+
+
+@router.get("/sicherung")
+async def sicherung_status(_: User = Depends(require_superadmin)):
+    return sicherung_svc.status(_sicherung_spiegel(), datetime.now(timezone.utc))
+
+
+@router.post("/sicherung/jetzt", status_code=202)
+async def sicherung_jetzt(
+    request: Request,
+    current: User = Depends(require_superadmin),
+    db: AsyncSession = Depends(get_db),
+):
+    st = sicherung_svc.status(_sicherung_spiegel(), datetime.now(timezone.utc))
+    if st["zustand"] in ("nicht_eingebunden", "updater_alt"):
+        raise HTTPException(409, st["grund"] or "Die Sicherung ist nicht verfügbar.")
+    if st["laeuft"] or os.path.exists(sicherung_svc.TRIGGER):
+        raise HTTPException(409, "Eine Sicherung läuft bereits oder ist angefordert.")
+    # Exklusiv ("x"), wie bei trigger-update: zwei gleichzeitige Aufrufe, nur einer gewinnt.
+    try:
+        os.makedirs(os.path.dirname(sicherung_svc.TRIGGER), exist_ok=True)
+        with open(sicherung_svc.TRIGGER, "x") as f:
+            f.write(datetime.now(timezone.utc).isoformat())
+    except FileExistsError as exc:
+        raise HTTPException(409, "Eine Sicherung läuft bereits oder ist angefordert.") from exc
+    except OSError as exc:
+        logger.error("Cannot write backup trigger file %s: %s", sicherung_svc.TRIGGER, exc)
+        raise HTTPException(
+            503,
+            "Die Sicherung konnte nicht angestoßen werden: Das Update-Volume ist nicht "
+            "beschreibbar. Der Updater repariert die Rechte automatisch beim "
+            "nächsten Lauf — bitte in wenigen Minuten erneut versuchen.",
+        ) from exc
+    await audit.record(
+        db, audit.BACKUP_TRIGGERED, request=request, actor_id=current.id,
+        actor_email=current.email, target_type="backup",
+    )
     return {"status": "triggered"}
 
 
