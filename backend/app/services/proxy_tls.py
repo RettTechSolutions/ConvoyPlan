@@ -79,7 +79,9 @@ def modus_aus_caddyfile(text: str) -> str:
     Keine ``tls``-Zeile heißt automatisch (Let's Encrypt), ``tls internal``
     die interne CA, alles andere mit Argument ein eigenes Zertifikat. Eine
     leere ``tls``-Zeile gibt es in Caddy nicht; sie zählt als automatisch."""
-    for m in _TLS_ZEILE.finditer(text):
+    # Nur der Block der Domain: die Blöcke aus ADDITIONAL_HOSTS tragen für
+    # lokale Namen immer `tls internal` und sagten sonst „interne CA".
+    for m in _TLS_ZEILE.finditer(caddy_config.domain_block(text)):
         arg = m.group(1)
         if arg is None:
             continue

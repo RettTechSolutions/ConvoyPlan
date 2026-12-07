@@ -32,7 +32,11 @@ if [ -f "$PERSISTED" ]; then
     # CADDY_TLS_MODE. Widersprechen sich beide, steht hier der Hinweis: Eine
     # Domain, die nur intern auflöst, bekommt ohne `tls internal` kein
     # Zertifikat — gemeldet 2026-12-07, sichtbar erst nach einem Neustart.
-    if [ "${CADDY_TLS_MODE:-}" = "internal" ] && ! grep -Eq '^[[:space:]]+tls[[:space:]]+[^[:space:]]' "$PERSISTED"; then
+    # Nur der erste Site-Block (die Domain): die Blöcke aus ADDITIONAL_HOSTS
+    # tragen für lokale Namen immer `tls internal` und verschwiegen sonst die Warnung.
+    if [ "${CADDY_TLS_MODE:-}" = "internal" ] \
+        && ! awk '/^[^[:space:]#{}][^{]* \{$/ {f=1} f {print} f && /^}$/ {exit}' "$PERSISTED" \
+            | grep -Eq '^[[:space:]]+tls[[:space:]]+[^[:space:]]'; then
         echo "[caddy] WARNING: CADDY_TLS_MODE=internal, but the persisted Caddyfile uses Let's Encrypt — if the domain is not reachable from the internet there will be no certificate. Change it in the admin portal: System → HTTPS-Zertifikat" >&2
     fi
     if ! grep -q "X-Content-Type-Options" "$PERSISTED"; then
@@ -82,23 +86,75 @@ case "$DOMAIN" in
         ;;
 esac
 
+# ── Weitere Namen (ADDITIONAL_HOSTS) ─────────────────────────────────────
+# Caddy ordnet jede Anfrage über Host bzw. SNI einer Site zu; mit nur der Domain
+# lief jede IP, jeder .local-Name und jeder zweite DNS-Eintrag ins Leere (kein
+# Zertifikat, Abbruch im TLS-Handshake). Dieselben Regeln stehen in
+# backend/app/services/caddy_config.py — wer eine ändert, zieht die andere mit.
+ist_ip() {
+    echo "$1" | grep -Eq '^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$'
+}
+host_gueltig() {
+    ist_ip "$1" && return 0
+    # Nur Ziffern und Punkte, aber keine gültige IP (192.168.1.300): kein Name.
+    echo "$1" | grep -Eq '^[0-9.]+$' && return 1
+    [ "${#1}" -le 253 ] || return 1
+    echo "$1" | grep -Eq '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$'
+}
+# Namen, für die keine öffentliche CA ein Zertifikat ausstellt: immer interne CA.
+ist_lokal() {
+    ist_ip "$1" && return 0
+    case "$1" in
+        *.*) ;;
+        *) return 0 ;;
+    esac
+    case "$1" in
+        *.local|*.lan|*.internal|*.intranet|*.home|*.home.arpa|*.localhost|*.corp|*.private) return 0 ;;
+    esac
+    return 1
+}
+
+ZUSATZ=""            # alle gültigen, in Reihenfolge, ohne Doppelte (für die CSP)
+ZUSATZ_LOKAL=""      # Site-Adressen mit tls internal
+ZUSATZ_WEITERE=""    # Site-Adressen mit der TLS-Wahl der Domain
+DEFAULT_SNI=""
+DOMAIN_KLEIN=$(echo "$DOMAIN" | tr 'A-Z' 'a-z')
+for eintrag in $(echo "${ADDITIONAL_HOSTS:-}" | tr ',' ' '); do
+    host=$(echo "$eintrag" | tr 'A-Z' 'a-z' | sed 's/\.$//')
+    [ -n "$host" ] || continue
+    if ! host_gueltig "$host"; then
+        echo "[caddy] WARNING: ADDITIONAL_HOSTS: '$eintrag' ist weder IPv4-Adresse noch Hostname — ignoriert" >&2
+        continue
+    fi
+    case " $ZUSATZ " in *" $host "*) continue ;; esac
+    [ "$host" = "$DOMAIN_KLEIN" ] && continue
+    ZUSATZ="${ZUSATZ:+$ZUSATZ }$host"
+    if ist_lokal "$host"; then
+        ZUSATZ_LOKAL="${ZUSATZ_LOKAL:+$ZUSATZ_LOKAL, }$host"
+    else
+        ZUSATZ_WEITERE="${ZUSATZ_WEITERE:+$ZUSATZ_WEITERE, }$host"
+    fi
+    # Ohne SNI (Browser bei einer IP) sucht Caddy das Zertifikat über die
+    # Zieladresse — hinter Dockers Port-Mapping die des Containers.
+    if [ -z "$DEFAULT_SNI" ] && ist_ip "$host"; then
+        DEFAULT_SNI="$host"
+    fi
+done
+
 # Content-Security-Policy. Report-Only by default (safe); CSP_ENFORCE=true enforces.
 CSP_VALUE="default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://nominatim.openstreetmap.org https://photon.komoot.io ws://$DOMAIN wss://$DOMAIN"
+for host in $ZUSATZ; do
+    CSP_VALUE="$CSP_VALUE ws://$host wss://$host"
+done
 if [ "${CSP_ENFORCE:-false}" = "true" ]; then
     CSP_HEADER="Content-Security-Policy"
 else
     CSP_HEADER="Content-Security-Policy-Report-Only"
 fi
 
-cat > /tmp/Caddyfile << CADDYEOF
-{
-    admin 0.0.0.0:2019
-    email $ACME_EMAIL
-}
-
-$SITE_ADDRESS {
-    $TLS_DIRECTIVE
-
+# Inhalt eines Site-Blocks — für die Domain und jeden Block weiterer Namen gleich.
+site_inhalt() {
+cat << CADDYEOF
     # ── Security headers (ISO 27001 A.8.26) ──────────────────────────────
     # The Content-Security-Policy ships in Report-Only mode by default so it
     # cannot break the map UI; set CSP_ENFORCE=true to enforce it once verified.
@@ -155,8 +211,44 @@ $SITE_ADDRESS {
     handle {
         reverse_proxy frontend:$FRONTEND_PORT
     }
-}
 CADDYEOF
+}
+
+# Zieladressen weiterer Namen, die nicht lokal sind, folgen der TLS-Wahl der
+# Domain; bei einer IP als Domain (reines HTTP) gilt für sie Let's Encrypt.
+TLS_WEITERE="$TLS_DIRECTIVE"
+
+{
+cat << CADDYEOF
+{
+    admin 0.0.0.0:2019
+    email $ACME_EMAIL
+${DEFAULT_SNI:+    default_sni $DEFAULT_SNI
+}}
+
+$SITE_ADDRESS {
+    $TLS_DIRECTIVE
+
+CADDYEOF
+site_inhalt
+echo "}"
+if [ -n "$ZUSATZ" ]; then
+    echo ""
+    echo "# ADDITIONAL_HOSTS: $ZUSATZ"
+fi
+if [ -n "$ZUSATZ_WEITERE" ]; then
+    printf '\n%s {\n    %s\n\n' "$ZUSATZ_WEITERE" "$TLS_WEITERE"
+    site_inhalt
+    echo "}"
+fi
+if [ -n "$ZUSATZ_LOKAL" ]; then
+    printf '\n%s {\n    tls internal\n\n' "$ZUSATZ_LOKAL"
+    site_inhalt
+    echo "}"
+fi
+} > /tmp/Caddyfile
+
+[ -n "$ZUSATZ" ] && echo "[caddy] Weitere Namen: $ZUSATZ"
 
 echo "[caddy] Starting with domain: $DOMAIN (env-var mode)"
 exec caddy run --config /tmp/Caddyfile --adapter caddyfile

@@ -94,6 +94,11 @@ class Settings(BaseSettings):
 
     license_key: str = ""
     app_base_url: str = "https://convoyplan.example.com"
+    # Weitere Namen, unter denen die Instanz erreichbar sein soll (IP, .local,
+    # zweiter DNS-Eintrag), Komma oder Leerzeichen getrennt. Caddy bekommt dafür
+    # eigene Site-Blöcke (services/caddy_config.py), CORS und CSP nehmen sie mit.
+    # Passkeys und Links (QR-Codes, Mails) bleiben bei app_base_url.
+    additional_hosts: str = ""
     # Betriebsart (services/betriebsart.py): "selfhost" für eine Instanz, die
     # eine Organisation für sich betreibt, "hosting" für den Server, der viele
     # Organisationen trägt. Entscheidet über Standards, nicht über Funktionen.

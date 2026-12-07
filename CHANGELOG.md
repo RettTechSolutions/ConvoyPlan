@@ -21,6 +21,19 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Neu
+
+- **Instanz unter weiteren Namen erreichbar (`ADDITIONAL_HOSTS`).** Bisher antwortete Caddy
+  nur auf die Domain; per IP-Adresse, `.local`-Name oder zweitem DNS-Eintrag brach der
+  Browser im TLS-Handshake ab. Weitere Namen bekommen jetzt eigene Site-Blöcke mit
+  denselben Routen und Sicherheitsköpfen: IPs und lokale Namen mit Caddys interner CA,
+  öffentliche wie die Domain. Per IP schickt der Browser kein SNI, deshalb setzt Caddy
+  `default_sni`. CORS und CSP nehmen die Namen auf, eine hinterlegte Proxy-Konfiguration
+  schreibt das Backend beim Start nach. Installer: `--additional-hosts`
+  (`CONVOYPLAN_ADDITIONAL_HOSTS`), auch mit `--update`. Passkeys und Links bleiben bei der
+  Domain. Die Compose-Datei mit der neuen Variable erreicht frische Installationen erst
+  mit dem nächsten Release.
+
 ## [2026.12.8] – 2026-12-07
 
 ### Neu

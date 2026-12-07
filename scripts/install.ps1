@@ -174,7 +174,10 @@ function Invoke-ImagesZiehen {
 #   $env:CONVOYPLAN_EMAIL='it@example.org'; irm https://convoyplan.de/install.ps1 | iex
 # CONVOYPLAN_DIR, _REGION (dach|germany|bayern|berlin|https://…osm.pbf),
 # _TLS (letsencrypt|internal), _LICENSE, _DB_PASSWORD, _REF, _SKIP_PREFLIGHT,
-# _HOSTS (1|0: Domain ohne DNS in die hosts-Datei, nur bei interner CA).
+# _HOSTS (1|0: Domain ohne DNS in die hosts-Datei, nur bei interner CA),
+# _ADDITIONAL_HOSTS (weitere Namen: IP, .local, zweiter DNS-Eintrag; Komma oder
+# Leerzeichen getrennt; '-' entfernt sie — ein leerer Wert loescht unter Windows
+# die Variable selbst).
 $Repo       = 'RettTechSolutions/ConvoyPlan'
 $Unattended = [bool]($env:CONVOYPLAN_YES -match '^(1|true|yes|ja)$')
 
@@ -191,6 +194,26 @@ function Test-Email    { param([string]$E) return ($E -match '^[^@\s"''$]+@[A-Za
 # Steht in DATABASE_URL und ungequotet in der .env: '@', '/', ':', '#', '$' braechen eine der beiden.
 function Test-DbPasswort { param([string]$P) return ($P -cmatch '^[A-Za-z0-9._~-]{12,128}$') }
 function Test-IpAdresse  { param([string]$D) return ($D -match '^[0-9]{1,3}(\.[0-9]{1,3}){3}$') }
+
+# Weitere Namen der Instanz (ADDITIONAL_HOSTS) als "a, b": klein, ohne Doppelte.
+# $null, sobald einer weder IPv4 noch Hostname ist. Dieselbe Regel wie
+# _zusatz_hosts_normalisieren in install.sh, caddy/entrypoint.sh und
+# backend/app/services/caddy_config.py.
+function Get-ZusatzHosts {
+    param([string]$Liste)
+    $ergebnis = New-Object System.Collections.Generic.List[string]
+    foreach ($h in ($Liste.ToLowerInvariant() -split '[\s,]+')) {
+        $h = $h.TrimEnd('.')
+        if (-not $h) { continue }
+        if (Test-IpAdresse $h) {
+            foreach ($o in $h.Split('.')) { if ([int]$o -gt 255) { return $null } }
+        } elseif ($h -match '^[0-9.]+$' -or -not (Test-Domain $h)) {
+            return $null
+        }
+        if (-not $ergebnis.Contains($h)) { $ergebnis.Add($h) }
+    }
+    return ($ergebnis -join ', ')
+}
 
 function New-ZufallsHex {
     param([int]$Bytes)
@@ -300,6 +323,15 @@ function Get-EnvValue {
     $line = Get-Content $File -ErrorAction SilentlyContinue | Where-Object { $_ -match "^${Key}=" } | Select-Object -First 1
     if ($line) { return $line.Substring($Key.Length + 1) }
     return ''
+}
+
+# Ersetzt die Zeile oder haengt sie an; leerer Wert entfernt sie.
+function Set-EnvZeile {
+    param([string]$Key, [string]$Value, [string]$File)
+    $zeilen = @(Get-Content $File -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch "^${Key}=" })
+    if ($Value) { $zeilen += "${Key}=`"${Value}`"" }
+    $Utf8NoBom = New-Object System.Text.UTF8Encoding $false
+    [System.IO.File]::WriteAllText($File, (($zeilen -join "`n") + "`n"), $Utf8NoBom)
 }
 
 function Add-EnvKeyIfMissing {
@@ -453,12 +485,14 @@ $EnvFile = Join-Path $InstallDir '.env'
 $Vorher = @{}
 if (Test-Path $EnvFile) {
     foreach ($k in 'DOMAIN', 'ACME_EMAIL', 'POSTGRES_PASSWORD', 'JWT_SECRET', 'INSTANCE_MODE',
-                   'OSM_DOWNLOAD_URL', 'OSM_FILENAME', 'JAVA_OPTS', 'LICENSE_KEY', 'GITHUB_TOKEN', 'CADDY_TLS_MODE') {
+                   'OSM_DOWNLOAD_URL', 'OSM_FILENAME', 'JAVA_OPTS', 'LICENSE_KEY', 'GITHUB_TOKEN', 'CADDY_TLS_MODE',
+                   'ADDITIONAL_HOSTS') {
         $Vorher[$k] = Get-EnvValue $k $EnvFile
     }
     # JAVA_OPTS steht in Anfuehrungszeichen in der .env — abziehen, sonst kommt bei
     # jeder Neukonfiguration eine Schicht dazu (""-Xmx8g ..."" liest Compose als leer).
     $Vorher['JAVA_OPTS'] = $Vorher['JAVA_OPTS'].Trim('"')
+    $Vorher['ADDITIONAL_HOSTS'] = $Vorher['ADDITIONAL_HOSTS'].Trim('"')
 
     if ($Vorher['POSTGRES_PASSWORD'] -and $Vorher['DOMAIN']) {
         if ($Unattended) {
@@ -485,6 +519,12 @@ if (Test-Path $EnvFile) {
             Add-EnvKeyIfMissing 'REGION_MERGE_IMAGE'    'ghcr.io/retttechsolutions/convoyplan/osmium:latest'      $EnvFile
             Add-EnvKeyIfMissing 'MEDIEN_IMAGE'          'ghcr.io/retttechsolutions/convoyplan/medien:latest'      $EnvFile
             Add-EnvKeyIfMissing 'GITHUB_REPO'           'RettTechSolutions/ConvoyPlan'                          $EnvFile
+            if ($env:CONVOYPLAN_ADDITIONAL_HOSTS) {
+                $zusatz = if ($env:CONVOYPLAN_ADDITIONAL_HOSTS -eq '-') { '' } else { Get-ZusatzHosts $env:CONVOYPLAN_ADDITIONAL_HOSTS }
+                if ($null -eq $zusatz) { Stop-Installer "CONVOYPLAN_ADDITIONAL_HOSTS enthaelt einen ungueltigen Namen." 2 }
+                Set-EnvZeile 'ADDITIONAL_HOSTS' $zusatz $EnvFile
+                Write-Host "  ~ ADDITIONAL_HOSTS=$(if ($zusatz) { $zusatz } else { '(entfernt)' })" -ForegroundColor DarkGray
+            }
 
             Get-StackDateien $InstallDir $Ref
             Invoke-ImagesZiehen $InstallDir
@@ -534,6 +574,15 @@ if (-not $TlsMode) {
 if (Test-IpAdresse $Domain) {
     Write-Host '  WARNUNG: Mit einer IP-Adresse laeuft ConvoyPlan nur ueber HTTP - ohne GPS im' -ForegroundColor Yellow
     Write-Host '           Fahrer-Link, Passkeys und Offline-Karten. Besser: DNS-Name + interne CA.' -ForegroundColor Yellow
+}
+
+# Weitere Namen: ohne Angabe bleibt, was in der .env stand.
+if ($env:CONVOYPLAN_ADDITIONAL_HOSTS) {
+    $ZusatzHosts = if ($env:CONVOYPLAN_ADDITIONAL_HOSTS -eq '-') { '' } else { Get-ZusatzHosts $env:CONVOYPLAN_ADDITIONAL_HOSTS }
+    if ($null -eq $ZusatzHosts) { Stop-Installer "CONVOYPLAN_ADDITIONAL_HOSTS enthaelt einen ungueltigen Namen." 2 }
+} else {
+    $ZusatzHosts = Get-ZusatzHosts (Get-Vorher 'ADDITIONAL_HOSTS')
+    if ($null -eq $ZusatzHosts) { $ZusatzHosts = '' }
 }
 
 $AcmeEmail = Read-Gueltig 'E-Mail fuer Lets Encrypt und Benachrichtigungen' (Get-Vorher 'ACME_EMAIL') 'CONVOYPLAN_EMAIL' `
@@ -672,6 +721,7 @@ COMPOSE_PROJECT_NAME=convoyplan
 if ($TlsMode -eq 'internal') { $EnvContent += "`nCADDY_TLS_MODE=internal" }
 if ($LicenseKey)  { $EnvContent += "`nLICENSE_KEY=$LicenseKey" }
 if ($GithubToken) { $EnvContent += "`nGITHUB_TOKEN=$GithubToken" }
+if ($ZusatzHosts) { $EnvContent += "`n# Weitere Namen der Instanz (IP, .local, zweiter DNS-Eintrag)`nADDITIONAL_HOSTS=`"$ZusatzHosts`"" }
 
 # Write UTF-8 WITHOUT BOM — Windows PowerShell 5.1's `Set-Content -Encoding UTF8`
 # prepends a BOM, which makes Docker Compose read the first line as
