@@ -125,7 +125,7 @@ Ausführung in `wiederherstellung_lauf.py`:
 - **Konvoi** kommt mit Wegpunkten, Route und `convoy_vehicles` zurück. Zuordnungen gibt es nur zu
   Fahrzeugen, die heute existieren **oder** im selben Vorgang mit zurückkommen; die anderen werden
   ausgelassen und in der Antwort genannt. `parent_convoy_id` auf einen fehlenden Konvoi → `NULL`.
-- **Fahrzeug** wird wieder eingeplant, aber **nur in Konvois mit Status `planned`**, die heute
+- **Fahrzeug** wird wieder eingeplant, aber **nur in Konvois mit Status `planning`** (also weder `active`/`running` noch abgeschlossen), die heute
   existieren, und dort **ans Ende** der Marschfolge (nicht an die alte `position`, die inzwischen
   belegt sein kann). In Konvois, die laufen oder abgeschlossen sind, wird es nicht eingeplant. Die
   Vorschau und die Antwort nennen sie („war in: …, nicht wieder eingeplant, Konvoi läuft“).
