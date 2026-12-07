@@ -37,7 +37,7 @@ from app.services import rastplatz_osm_lauf as lauf
 logger = logging.getLogger(__name__)
 
 SCHLUESSEL = "rastplaetze.osm_auftrag"
-FRIST = timedelta(minutes=15)
+FRIST = timedelta(minutes=30)
 ARTEN = ("vorschau", "uebernehmen")
 
 # Laufende Aufgaben, damit der Garbage Collector sie nicht mitten im Lauf einsammelt.

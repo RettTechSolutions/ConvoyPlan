@@ -41,7 +41,13 @@ from app.services.fuel import haversine_m
 
 NAH_M = 150.0
 MINDESTANTEIL = 0.5
-QL_TIMEOUT_S = 120
+# Overpass reserviert nach dem *angesagten* Timeout und weist eine schwere Abfrage
+# unter Last zuerst ab (429/504). Ein ganzes Land mit `timeout:120` kam so im Betrieb
+# nicht durch („HTTPStatusError"). Gefragt wird deshalb in Kacheln von `KACHEL_GRAD`,
+# jede mit kurzem Timeout, nacheinander (`rastplatz_osm_lauf.holen`) — wie Brücken und
+# Sperrungen entlang langer Routen.
+QL_TIMEOUT_S = 60
+KACHEL_GRAD = 3.0
 
 # Länder, die importiert werden können (ISO 3166-1), mit Anzeigename.
 LAENDER: dict[str, str] = {
@@ -50,24 +56,71 @@ LAENDER: dict[str, str] = {
     "PL": "Polen", "CZ": "Tschechien", "IT": "Italien",
 }
 
+# Großzügiger Rahmen um das europäische Staatsgebiet (Süd, West, Nord, Ost). Er teilt
+# nur die Abfrage auf; was zum Land gehört, sagt weiter die Fläche `area.land`.
+# Nebenbei bleiben Überseegebiete draußen (die Relation von FR umfasst sie).
+RAHMEN: dict[str, tuple[float, float, float, float]] = {
+    "DE": (47.2, 5.8, 55.1, 15.1), "AT": (46.3, 9.5, 49.1, 17.2), "CH": (45.8, 5.9, 47.9, 10.5),
+    "NL": (50.7, 3.3, 53.6, 7.3), "BE": (49.4, 2.5, 51.6, 6.5), "LU": (49.4, 5.7, 50.2, 6.6),
+    "FR": (41.3, -5.2, 51.1, 9.6), "DK": (54.5, 8.0, 57.8, 15.2), "PL": (49.0, 14.1, 54.9, 24.2),
+    "CZ": (48.5, 12.0, 51.1, 18.9), "IT": (35.4, 6.6, 47.1, 18.6),
+}
+
 _RANG = {"services": 0, "parking": 1, "rest_area": 2}
 _FALLBACK_NAME = {"autohof": "Autohof", "rastanlage": "Rastanlage", "parkplatz": "Lkw-Parkplatz"}
 
 
-def abfrage(land: str) -> str:
-    """Overpass-QL für ein Land. `out center` liefert Flächen als Mittelpunkt."""
+Kachel = tuple[float, float, float, float]
+
+
+def kacheln(land: str) -> list[Kachel]:
+    """Der Rahmen des Landes in Kacheln von höchstens `KACHEL_GRAD` (Süd, West, Nord, Ost)."""
     if land not in LAENDER:
         raise ValueError(f"Land {land!r} wird nicht unterstützt")
+    s, w, n, o = RAHMEN[land]
+    zeilen = max(1, math.ceil((n - s) / KACHEL_GRAD))
+    spalten = max(1, math.ceil((o - w) / KACHEL_GRAD))
+    dlat, dlon = (n - s) / zeilen, (o - w) / spalten
+    return [
+        (round(s + i * dlat, 4), round(w + j * dlon, 4), round(s + (i + 1) * dlat, 4), round(w + (j + 1) * dlon, 4))
+        for i in range(zeilen) for j in range(spalten)
+    ]
+
+
+def abfrage(land: str, kachel: Kachel | None = None) -> str:
+    """Overpass-QL für ein Land, wahlweise nur eine Kachel davon.
+
+    `out center` liefert Flächen als Mittelpunkt."""
+    if land not in LAENDER:
+        raise ValueError(f"Land {land!r} wird nicht unterstützt")
+    ort = "(area.land)"
+    if kachel is not None:
+        ort += "({},{},{},{})".format(*kachel)
     return (
         f'[out:json][timeout:{QL_TIMEOUT_S}];'
         f'area["ISO3166-1"="{land}"][admin_level=2]->.land;'
         '('
-        'nwr["highway"~"^(services|rest_area)$"](area.land);'
-        'nwr["amenity"="parking"]["hgv"~"^(yes|designated)$"](area.land);'
-        'nwr["amenity"="parking"]["capacity:hgv"](area.land);'
+        f'nwr["highway"~"^(services|rest_area)$"]{ort};'
+        f'nwr["amenity"="parking"]["hgv"~"^(yes|designated)$"]{ort};'
+        f'nwr["amenity"="parking"]["capacity:hgv"]{ort};'
         ');'
         'out center tags;'
     )
+
+
+def zusammenfuehren(antworten: list[dict]) -> dict:
+    """Antworten der Kacheln zu einer, ohne Doppelte: ein Weg über die Kachelgrenze
+    steht in beiden."""
+    gesehen: set[tuple] = set()
+    elemente = []
+    for antwort in antworten:
+        for el in antwort.get("elements") or []:
+            schluessel = (el.get("type"), el.get("id"))
+            if schluessel in gesehen:
+                continue
+            gesehen.add(schluessel)
+            elemente.append(el)
+    return {"elements": elemente}
 
 
 @dataclass

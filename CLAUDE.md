@@ -634,7 +634,11 @@ Antwort unter `MINDESTANTEIL` des Bestands. Fahrtrichtung kennt OSM nicht — vo
 `quelle` geht mit dem Stand hinaus (Namensnennung), `osm_ref`/`osm_land`/`osm_hash` nicht.
 **ODbL**: Einträge aus OSM dürfen die Empfänger unter derselben Lizenz weitergeben; der
 Lizenzschutz des Datenstands hält für sie nur als Zugang, nicht als Ausschluss. Gegen ein echtes
-Overpass ist die Abfrage nur im Betrieb geprüft, nicht in der CI. Ein Land sind über 10 000 Orte: „näher als
+Overpass ist die Abfrage nur im Betrieb geprüft, nicht in der CI. Ein ganzes Land in einer Abfrage (`timeout:120`) wies
+Overpass im Betrieb ab („HTTPStatusError“): gefragt wird deshalb in Kacheln (`RAHMEN` je Land,
+`KACHEL_GRAD`, je `(area.land)(bbox)`, 60 s), nacheinander, je Kachel im Zwischenspeicher, ohne
+Doppelte zusammengeführt (`zusammenfuehren`); scheitert eine, scheitert alles, und die Meldung nennt
+HTTP-Status, Overpass-Fehlertext und Abschnitt (`rastplatz_osm_lauf.fehlertext`). Ein Land sind über 10 000 Orte: „näher als
 `NAH_M`" fragt ein Raster (`_Raster`), nicht jeder gegen jeden (bei 20 000 Orten 158 s, die Vorschau
 endete in einer 502 ohne Text), und Abbilden und Planen laufen per `asyncio.to_thread`, nie in der
 Event-Loop. `test_zusammenfassen_wie_jeder_gegen_jeden` hält das Ergebnis gleich.

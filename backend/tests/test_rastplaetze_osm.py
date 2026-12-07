@@ -21,6 +21,7 @@ import time
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 from sqlalchemy import delete, select
 
@@ -32,6 +33,7 @@ from app.schemas.rastplatz import RastplatzDaten
 from app.services import datensaetze, overpass
 from app.services import rastplatz_osm as osm
 from app.services import rastplatz_osm_auftrag as auftrag
+from app.services import rastplatz_osm_lauf as osm_lauf
 from app.services.fuel import haversine_m
 from tests.aktionsseite_fixtures import client, h, reset_db_engine  # noqa: F401
 from tests.test_datenbezug import chef, hosting  # noqa: F401
@@ -96,6 +98,66 @@ def test_abfrage_nur_bekannte_laender():
         osm.abfrage("XX")
     with pytest.raises(ValueError):
         osm.abfrage('DE"];out;')
+
+
+@pytest.mark.parametrize("land", sorted(osm.LAENDER))
+def test_kacheln_decken_den_rahmen_ab(land):
+    s, w, n, o = osm.RAHMEN[land]
+    k = osm.kacheln(land)
+    assert all(ks < kn and kw < ko for ks, kw, kn, ko in k)
+    assert all(kn - ks <= osm.KACHEL_GRAD + 1e-9 and ko - kw <= osm.KACHEL_GRAD + 1e-9 for ks, kw, kn, ko in k)
+    flaeche = sum((kn - ks) * (ko - kw) for ks, kw, kn, ko in k)
+    assert flaeche == pytest.approx((n - s) * (o - w), rel=1e-3)
+    assert min(x[0] for x in k) == s and max(x[2] for x in k) == n
+    assert min(x[1] for x in k) == w and max(x[3] for x in k) == o
+
+
+def test_kachelabfrage_bleibt_im_land_und_kurz():
+    q = osm.abfrage("DE", (47.2, 5.8, 50.0, 8.9))
+    assert q.count("(area.land)(47.2,5.8,50.0,8.9)") == 3
+    assert f"[timeout:{osm.QL_TIMEOUT_S}]" in q and osm.QL_TIMEOUT_S <= 60
+
+
+def test_zusammenfuehren_ohne_doppelte():
+    a = {"elements": [way(1, 48.0, 11.0, highway="services"), node(2, 48.0, 11.0, highway="rest_area")]}
+    b = {"elements": [way(1, 48.0, 11.0, highway="services"), way(2, 48.1, 11.0, highway="services")]}
+    zusammen = osm.zusammenfuehren([a, {}, b])["elements"]
+    assert [(e["type"], e["id"]) for e in zusammen] == [("way", 1), ("node", 2), ("way", 2)]
+
+
+def _status(code, text=""):
+    anfrage = httpx.Request("POST", "https://overpass.example/api/interpreter")
+    return httpx.HTTPStatusError("x", request=anfrage, response=httpx.Response(code, text=text, request=anfrage))
+
+
+def test_fehlertext_nennt_was_overpass_sagte():
+    assert "ausgelastet (HTTP 429)" in osm_lauf.fehlertext(_status(429))
+    assert "ausgelastet (HTTP 504)" in osm_lauf.fehlertext(_status(504))
+    html = '<p><strong style="color:#FF0000">Error</strong>: line 1: parse error: Unknown   type "x" </p>'
+    assert osm_lauf.fehlertext(_status(400, html)) == (
+        'Overpass hat die Abfrage abgelehnt (HTTP 400: line 1: parse error: Unknown type "x")')
+    assert osm_lauf.fehlertext(_status(500)) == "Overpass hat die Abfrage abgelehnt (HTTP 500)"
+    assert "nicht rechtzeitig" in osm_lauf.fehlertext(httpx.ReadTimeout("x"))
+
+
+async def test_eine_gescheiterte_kachel_laesst_alles_scheitern(client, chef, hosting, overpass_antwort, monkeypatch):
+    echt = overpass._post_overpass
+    abfragen: list[str] = []
+
+    async def dritte_besetzt(query, timeout=40.0, cache_s=0):
+        abfragen.append(query)
+        if len(abfragen) == 3:
+            raise _status(429)
+        return await echt(query, timeout, cache_s)
+
+    monkeypatch.setattr(overpass, "_post_overpass", dritte_besetzt)
+    overpass_antwort["elemente"] = [way(1, 48.0, 11.0, highway="services", name="Rastanlage Nord")]
+    a = await _import(client, chef, "uebernehmen")
+    n = len(osm.kacheln("DE"))
+    assert a["zustand"] == "fehler" and a["ergebnis"] is None
+    assert "HTTP 429" in a["fehler"] and f"Abschnitt 3 von {n}" in a["fehler"]
+    assert len(abfragen) == 3  # nacheinander: nach dem Fehler keine weitere
+    assert await _bestand() == {}
 
 
 # ── Abgleich ─────────────────────────────────────────────────────────────
