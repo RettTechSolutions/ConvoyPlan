@@ -449,3 +449,28 @@ async def test_hochladen_ohne_superadmin_403(off_pfade):
         app.dependency_overrides.clear()
     assert r.status_code == 403
     assert not (off_pfade / "offsite-trigger").exists()
+
+
+def test_offsite_fehler_zeigt_letzte_erfolgreiche_weiter():
+    alt = _z(timedelta(hours=20))
+    r = sicherung.status(_mit_off(status=_off_status(
+        ergebnis="fehler", meldung="Ziel nicht erreichbar", letzte_erfolgreiche=alt)), JETZT)["offsite"]
+    assert r["zustand"] == "fehler" and r["grund"] == "Ziel nicht erreichbar"
+    assert r["letzte_erfolgreiche"] == alt
+
+
+def test_offsite_letzte_erfolgreiche_ueber_48h_ist_warnung():
+    r = sicherung.status(_mit_off(status=_off_status(
+        ergebnis="ok", letzte_erfolgreiche=_z(timedelta(hours=50)))), JETZT)["offsite"]
+    assert r["zustand"] == "warnung"
+    assert r["letzte_erfolgreiche"] == _z(timedelta(hours=50))
+
+
+def test_offsite_ohne_feld_faellt_auf_ende_des_ok_laufs_zurueck():
+    r = sicherung.status(_mit_off(status=_off_status(timedelta(hours=3))), JETZT)["offsite"]
+    assert r["zustand"] == "ok" and r["letzte_erfolgreiche"] == _z(timedelta(hours=3))
+
+
+def test_offsite_fehler_ohne_feld_und_ohne_erfolg_hat_kein_datum():
+    r = sicherung.status(_mit_off(status=_off_status(ergebnis="fehler", meldung="x")), JETZT)["offsite"]
+    assert r["zustand"] == "fehler" and r["letzte_erfolgreiche"] is None

@@ -21,7 +21,10 @@
 #   .offsite-laeuft  {"beginn","ausloeser","pid"}, solange einer läuft
 #   offsite.json     {"ergebnis":"ok"|"fehler"|"nicht_eingerichtet","beginn","ende",
 #                     "ordner_neu","bytes_neu","modus","aufbewahrung_tage","anbieter",
-#                     "meldung","ausloeser"}
+#                     "meldung","ausloeser","letzte_erfolgreiche"}
+#                    letzte_erfolgreiche: bei ok das ende dieses Laufs, sonst der Wert der
+#                    vorigen offsite.json (nur UTC-Zeit, sonst null) — so bleibt die letzte
+#                    gelungene Übertragung nach einem Fehler sichtbar.
 # Kein Remote-Name, Bucket, Pfad, Token oder Passwort im Status: „anbieter“ ist nur
 # der Typ des Ziel-Remotes (s3, onedrive, …), „meldung“ ein fester Text je Schritt.
 # Die Ausgabe von rclone geht nur ins Protokoll (stdout/stderr des Aufrufers).
@@ -165,12 +168,19 @@ _sperren() {
 }
 
 _status() {   # _status <ergebnis> — schreibt offsite.json aus den Laufvariablen
-    local tage
+    local tage ende letzte
     case "$TAGE" in ''|*[!0-9]*) tage=null ;; *) tage="$TAGE" ;; esac
-    printf '{"ergebnis": "%s", "beginn": "%s", "ende": "%s", "ordner_neu": %s, "bytes_neu": %s, "modus": %s, "aufbewahrung_tage": %s, "anbieter": %s, "meldung": %s, "ausloeser": %s}\n' \
-        "$1" "$BEGINN" "$(_jetzt)" "$ORDNER_NEU" "$BYTES_NEU" "$(_json_str_oder_null "$MODUS")" \
+    ende="$(_jetzt)"
+    if [ "$1" = ok ]; then
+        letzte="$ende"
+    else
+        letzte="$(_status_zeit "$BACKUP_DIR/offsite.json" letzte_erfolgreiche)"
+    fi
+    if [ -n "$letzte" ]; then letzte="\"$letzte\""; else letzte=null; fi
+    printf '{"ergebnis": "%s", "beginn": "%s", "ende": "%s", "ordner_neu": %s, "bytes_neu": %s, "modus": %s, "aufbewahrung_tage": %s, "anbieter": %s, "meldung": %s, "ausloeser": %s, "letzte_erfolgreiche": %s}\n' \
+        "$1" "$BEGINN" "$ende" "$ORDNER_NEU" "$BYTES_NEU" "$(_json_str_oder_null "$MODUS")" \
         "$tage" "$(_json_str_oder_null "$ANBIETER")" "$(_json_str_oder_null "$MELDUNG")" \
-        "$(_json_str "$AUSLOESER")" \
+        "$(_json_str "$AUSLOESER")" "$letzte" \
         | _status_schreiben "$BACKUP_DIR/offsite.json"
 }
 

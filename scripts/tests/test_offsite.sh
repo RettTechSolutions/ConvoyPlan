@@ -180,7 +180,7 @@ check "laedt: beginn/ende ISO" \
 check "laedt: Laufmarke entfernt" "$(ja test -e "$TMP/$F/b/.offsite-laeuft")" nein
 check "laedt: Rechte 644" "$(rechte "$TMP/$F/b/offsite.json")" 644
 check "laedt: Felder genau wie vereinbart" "$(feld "$TMP/$F/b/offsite.json" '" ".join(sorted(d))')" \
-    "anbieter aufbewahrung_tage ausloeser beginn bytes_neu ende ergebnis meldung modus ordner_neu"
+    "anbieter aufbewahrung_tage ausloeser beginn bytes_neu ende ergebnis letzte_erfolgreiche meldung modus ordner_neu"
 check "anbieter loescht nie (delete)" "$(anzahl "$TMP/$F/rclone.log" '^delete')" 0
 check "anbieter loescht nie (rmdirs)" "$(anzahl "$TMP/$F/rclone.log" '^rmdirs')" 0
 
@@ -386,6 +386,27 @@ check "nur lesend: Exit 0" "$(lauf $F)" 0
 check "nur lesend: ergebnis ok" "$(feld "$TMP/$F/b/offsite.json" 'd["ergebnis"]')" ok
 check "nur lesend: keine chmod-Meldung" "$(ja grep -q 'Read-only' "$TMP/$F/out.log")" nein
 rm -f "$BIN/chmod"
+
+# ── letzte_erfolgreiche bleibt nach einem Fehler ───────────────────────────
+F=letzte; vorbereiten $F; konfig "$TMP/$F/k" server
+ordner "$TMP/$F/b" 20261205-030000 2
+check "letzte: Exit 0" "$(lauf $F)" 0
+check "letzte: bei ok = ende" "$(feld "$TMP/$F/b/offsite.json" 'd["letzte_erfolgreiche"] == d["ende"] != None')" True
+ERSTE="$(feld "$TMP/$F/b/offsite.json" 'd["letzte_erfolgreiche"]')"
+ordner "$TMP/$F/b" 20261206-030000 2
+lauf $F FAKE_FEHLER_ORDNER=20261206-030000 >/dev/null
+check "letzte: Fehler" "$(feld "$TMP/$F/b/offsite.json" 'd["ergebnis"]')" fehler
+check "letzte: nach Fehler uebernommen" "$(feld "$TMP/$F/b/offsite.json" 'd["letzte_erfolgreiche"]')" "$ERSTE"
+check "letzte: json gueltig" "$(ja json_gueltig "$TMP/$F/b/offsite.json")" ja
+rm -f "$TMP/$F/k/offsite.env"
+lauf $F >/dev/null
+check "letzte: nicht eingerichtet uebernimmt" "$(feld "$TMP/$F/b/offsite.json" 'd["letzte_erfolgreiche"]')" "$ERSTE"
+F=letzte2; vorbereiten $F; konfig "$TMP/$F/k" server
+ordner "$TMP/$F/b" 20261205-030000 2
+echo '{"ergebnis": "ok", "letzte_erfolgreiche": "gestern; rm -rf"}' > "$TMP/$F/b/offsite.json"
+lauf $F FAKE_FEHLER_ORDNER=20261205-030000 >/dev/null
+check "letzte: Muell in alter Datei -> null" "$(feld "$TMP/$F/b/offsite.json" 'd["letzte_erfolgreiche"]')" None
+check "letzte: Muell, json gueltig" "$(ja json_gueltig "$TMP/$F/b/offsite.json")" ja
 
 if [ "$FAILED" -ne 0 ]; then
     echo "test_offsite: FEHLGESCHLAGEN"

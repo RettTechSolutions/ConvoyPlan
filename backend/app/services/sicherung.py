@@ -99,7 +99,13 @@ def _offsite(spiegel: dict, jetzt: datetime) -> dict:
         else:  # auch Beginn in der Zukunft (Uhrenabweichung) gilt als laufend
             laeuft = True
 
-    ende = _zeit(st.get("ende")) if st and st.get("ergebnis") == "ok" else None
+    # offsite.sh traegt die letzte gelungene Uebertragung ueber Fehler hinweg mit
+    # (letzte_erfolgreiche); aeltere Fassungen kennen das Feld nicht: dann nur ein ok-Lauf.
+    ende = None
+    if st:
+        ende = _zeit(st.get("letzte_erfolgreiche"))
+        if ende is None and st.get("ergebnis") == "ok":
+            ende = _zeit(st.get("ende"))
     zustand, grund = "ok", None
     if abgebrochen:
         zustand, grund = "fehler", "Upload abgebrochen (läuft seit über 6 Stunden nicht mehr)."
