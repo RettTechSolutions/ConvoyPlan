@@ -1,6 +1,6 @@
 # Sicherung: Instanz-Backup im Portal, Wiederherstellungspunkte je Organisation
 
-Stand: 2026-12-07 · Status: Entwurf
+Stand: 2026-12-07 · Status: zur Freigabe
 
 ## Worum es geht
 
@@ -125,8 +125,13 @@ Ausführung in `wiederherstellung_lauf.py`:
 - **Konvoi** kommt mit Wegpunkten, Route und `convoy_vehicles` zurück. Zuordnungen gibt es nur zu
   Fahrzeugen, die heute existieren **oder** im selben Vorgang mit zurückkommen; die anderen werden
   ausgelassen und in der Antwort genannt. `parent_convoy_id` auf einen fehlenden Konvoi → `NULL`.
-- **Fahrzeug** kommt mit seinen `convoy_vehicles` in Konvois zurück, die heute existieren.
-  *Meine Entscheidung:* Das geschieht ohne Rückfrage. Die Zuordnung war Teil dessen, was gelöscht wurde.
+- **Fahrzeug** wird wieder eingeplant, aber **nur in Konvois mit Status `planned`**, die heute
+  existieren, und dort **ans Ende** der Marschfolge (nicht an die alte `position`, die inzwischen
+  belegt sein kann). In Konvois, die laufen oder abgeschlossen sind, wird es nicht eingeplant. Die
+  Vorschau und die Antwort nennen sie („war in: …, nicht wieder eingeplant, Konvoi läuft“).
+  Entschieden vom Auftraggeber (Variante b): Ein laufender Einsatz wird nicht nachträglich verändert.
+  Kommt ein Konvoi im selben Vorgang mit zurück, gilt das nicht. Er bringt seine Zuordnungen samt
+  Positionen mit.
 - **Status** des Konvois bleibt wie im Punkt.
 - **Besitzer weg** (`owner_id` zeigt auf einen inzwischen gelöschten Nutzer): Besitzer wird der
   wiederherstellende Admin, die Antwort nennt es. *Meine Entscheidung*, sonst scheiterte der ganze
