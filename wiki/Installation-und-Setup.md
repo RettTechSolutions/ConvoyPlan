@@ -243,6 +243,47 @@ sudo systemctl start convoyplan-backup.service    # jetzt eins anlegen
 > Ziel auf ein anderes Laufwerk oder ein NAS legen (`--backup-dir`) oder den
 > Ordner regelmäßig abholen.
 
+### Deinstallation
+
+`scripts/uninstall.sh` (Linux, macOS) und `scripts/uninstall.ps1` (Windows) sind
+das Gegenstück zum Installer. Ohne Optionen fragen sie nach:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/RettTechSolutions/ConvoyPlan/main/scripts/uninstall.sh | bash
+```
+
+```powershell
+irm https://raw.githubusercontent.com/RettTechSolutions/ConvoyPlan/main/scripts/uninstall.ps1 | iex
+```
+
+Standard ist die zurückhaltende Seite:
+
+| Was | Standard | Option (Umgebung) |
+|---|---|---|
+| Container, Netz, Hilfscontainer des Updaters | entfernt | – |
+| systemd-Units (Watchdog, Backup-Timer) | entfernt, wenn sie zu diesem Verzeichnis gehören | – |
+| hosts-Eintrag des Installers | entfernt (nur die Zeile mit `# ConvoyPlan (Installer)`) | – |
+| ConvoyPlan-Images (`ghcr.io/retttechsolutions/convoyplan/*`) | entfernt | `--keep-images` (`CONVOYPLAN_KEEP_IMAGES=1`) |
+| Datenbank, Uploads, Zertifikate, Routing-Graph, Installationsverzeichnis samt `.env` | **bleiben** | `--delete-data` (`CONVOYPLAN_DELETE_DATA=1`) |
+| Backups | **bleiben**, auch mit `--delete-data` | `--delete-backups` (`CONVOYPLAN_DELETE_BACKUPS=1`) |
+
+Bleiben die Daten, nimmt ein erneuter Lauf des Installers mit demselben
+Verzeichnis sie wieder auf. Wer im Dialog die Daten löschen will, tippt zur
+Bestätigung die Domain der Instanz ein. Ohne Rückfragen:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/RettTechSolutions/ConvoyPlan/main/scripts/uninstall.sh \
+  | bash -s -- --yes --dir /opt/convoyplan --delete-data
+```
+
+Fremde Images (PostGIS, Caddy, Alpine) bleiben liegen, weil andere Anwendungen
+sie nutzen können; `docker image prune -a` räumt sie ab, wenn nichts sie mehr
+braucht. Gehört das Docker-Projekt zu einer Installation in einem anderen
+Verzeichnis als dem angegebenen, bricht das Skript ab und nennt das richtige.
+
+> ⚠️ **Mit `--delete-data` ist auch die `.env` weg.** Wer die Backups später
+> einspielen will, kopiert sie vorher weg — sonst fehlt das `JWT_SECRET`.
+
 ---
 
 ## Setup-Wizard

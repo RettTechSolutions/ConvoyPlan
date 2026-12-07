@@ -47,6 +47,13 @@ Installer muss bis dahin mit der alten Fassung zurechtkommen. Fünf Regeln:
   `GET /api/setup/status` → `vorgabe`). Tests: `scripts/tests/test_caddy_tls_modus.sh`,
   `backend/tests/test_setup_vorgabe_aus_installer.py`, `frontend/e2e/setup-vorgabe-aus-installer.spec.ts`.
 
+**Deinstallation** (`scripts/uninstall.sh`, `uninstall.ps1`, Test `scripts/tests/test_uninstall.sh`)
+räumt ab, was der Installer anlegt — wer dort etwas Neues auf den Host legt (Unit, Datei, Eintrag,
+Container per `docker run`), zieht den Abbau mit. Standard ist zurückhaltend: Daten und `.env` bleiben,
+gelöscht wird nur mit `--delete-data`, Backups nur zusätzlich mit `--delete-backups`. Welche Installation
+ein Docker-Projekt ist, sagt `STACK_FILE_PATH` des Updaters, nicht das Compose-Label `working_dir`
+(nach einem Update steht dort `/stack`). Liegt sie woanders, bricht das Skript ab.
+
 Bei interner CA trägt der Installer eine Domain, die auf dem Server **nicht** auflöst, als
 `127.0.0.1 <domain>` in die hosts-Datei ein (`_hosts_einrichten`, `--hosts`/`--no-hosts`,
 `CONVOYPLAN_HOSTS`; in `install.ps1` `Set-HostsEintrag`) — nie über einen vorhandenen DNS-Eintrag.
