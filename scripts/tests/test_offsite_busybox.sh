@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Prueft scripts/offsite.sh unter busybox, wie im Updater-Container (docker:cli,
+# Alpine: bash dazu, alle anderen Werkzeuge sind busybox-Applets). test_offsite.sh
+# laeuft mit den GNU-Werkzeugen des Hosts und saehe nicht, wenn eine Option nur dort
+# existiert (date -d @…, du -sk, flock -n, stat, sed, awk, grep -Fxq).
+#
+# Aufbau: Der Host legt Faelle an (GNU date fuer die Zeitstempel), der Container
+# bash:5.2 (Alpine, busybox) fuehrt offsite.sh mit der rclone-Attrappe aus
+# test_offsite.sh aus — herausgeschnitten, nicht nachgebaut —, und der Host prueft
+# danach mit python3, was liegt. Ohne Docker-Daemon: uebersprungen.
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+OFFSITE="$(cd "$HERE/.." && pwd)/offsite.sh"
+FAILED=0
+
+if ! docker info >/dev/null 2>&1; then
+    echo "SKIP — Docker-Daemon nicht erreichbar, Test übersprungen."
+    exit 0
+fi
+
+check() {
+    if [ "$2" = "$3" ]; then
+        echo "ok   — $1"
+    else
+        echo "FAIL — $1"
+        echo "       erwartet: $(printf '%q' "$3")"
+        echo "       bekam:    $(printf '%q' "$2")"
+        FAILED=1
+    fi
+}
+ja() { if "$@"; then echo ja; else echo nein; fi; }
+feld() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print($2)" "$1" 2>/dev/null; }
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+# Die Attrappe aus test_offsite.sh (Heredoc ATTRAPPE).
+mkdir -p "$TMP/bin" "$TMP/inst/scripts"
+sed -n "/^cat > \"\$BIN\/rclone-attrappe\" <<'ATTRAPPE'\$/,/^ATTRAPPE\$/p" "$HERE/test_offsite.sh" \
+    | sed '1d;$d' > "$TMP/bin/rclone-attrappe"
+chmod +x "$TMP/bin/rclone-attrappe"
+check "Attrappe aus test_offsite.sh herausgeschnitten" "$(grep -c '^case "${pos\[0\]:-}" in$' "$TMP/bin/rclone-attrappe")" 1
+cp "$OFFSITE" "$TMP/inst/scripts/offsite.sh"
+
+utc_vor_tagen() { date -u -d "@$(( $(date +%s) - $1 * 86400 ))" +%Y-%m-%dT%H:%M:%SZ; }
+ordner() {   # ordner <BACKUP_DIR> <name> <alter in Tagen|unvollstaendig>
+    mkdir -p "$1/$2"
+    head -c 8192 /dev/zero > "$1/$2/database.sql.gz"
+    if [ "$3" != unvollstaendig ]; then
+        printf '{"beginn": "%s", "ende": "%s"}\n' "$(utc_vor_tagen "$3")" "$(utc_vor_tagen "$3")" > "$1/$2/status.json"
+    fi
+}
+fall() {     # fall <name> <modus> — b (Sicherungen), z (Ziel), k (Konfiguration)
+    mkdir -p "$TMP/$1/b" "$TMP/$1/z" "$TMP/$1/k"
+    : > "$TMP/$1/rclone.log"
+    printf '[convoyplan-ziel]\ntype = s3\n\n[convoyplan-offsite]\ntype = crypt\nremote = convoyplan-ziel:bucket/cp\n' > "$TMP/$1/k/rclone.conf"
+    printf 'OFFSITE_LOESCHEN=%s\nOFFSITE_AUFBEWAHRUNG_TAGE=30\n' "$2" > "$TMP/$1/k/offsite.env"
+    ordner "$TMP/$1/b" 20261201-030000 2
+    ordner "$TMP/$1/b" 20261202-030000 1
+    ordner "$TMP/$1/b" 20261203-030000 unvollstaendig
+    ordner "$TMP/$1/b" 20261001-030000 40
+}
+fall server server
+fall anbieter anbieter
+fall sperre server
+
+# Derselbe absolute Pfad im Container, als aufrufender Benutzer (sonst gehoerten die
+# Dateien root, und der Host raeumte sie nicht weg). -i ist zwingend: ohne offenes
+# stdin liest `bash -s` das Here-Document nicht und der Container endet mit 0.
+docker run --rm -i --user "$(id -u):$(id -g)" -v "$TMP:$TMP" -e T="$TMP" bash:5.2 bash -s <<'INNER'
+set -u
+lauf() {   # lauf <fall> — Exit-Code nach <fall>/rc
+    env RCLONE="$T/bin/rclone-attrappe" BACKUP_DIR="$T/$1/b" OFFSITE_KONFIG_DIR="$T/$1/k" \
+        FAKE_ZIEL="$T/$1/z" FAKE_LOG="$T/$1/rclone.log" \
+        bash "$T/inst/scripts/offsite.sh" > "$T/$1/out.log" 2>&1
+    echo $? > "$T/$1/rc"
+}
+# Belegt: dass hier wirklich busybox antwortet und nicht GNU.
+readlink -f "$(command -v date)" > "$T/date-pfad"
+lauf server
+lauf anbieter
+# Sperre gehalten: ein zweiter Lauf endet mit 75 und laesst offsite.json unberuehrt.
+: > "$T/sperre/b/.offsite.lock"
+flock "$T/sperre/b/.offsite.lock" sleep 5 &
+sleep 1
+lauf sperre
+wait
+INNER
+
+check "busybox im Container" "$(cat "$TMP/date-pfad")" /bin/busybox
+
+F="$TMP/server"
+check "server: Exit 0" "$(cat "$F/rc")" 0
+check "server: offsite.json gültiges JSON" "$(feld "$F/b/offsite.json" 'd["ergebnis"]')" ok
+check "server: zwei Ordner geladen (unvollständig und zu alt nicht)" "$(feld "$F/b/offsite.json" 'd["ordner_neu"]')" 2
+check "server: Größe aus du -sk" "$(feld "$F/b/offsite.json" 'd["bytes_neu"] >= 16384')" True
+check "server: Aufbewahrung gelesen" "$(feld "$F/b/offsite.json" 'd["aufbewahrung_tage"]')" 30
+check "server: Anbieter aus rclone.conf (awk)" "$(feld "$F/b/offsite.json" 'd["anbieter"]')" s3
+check "server: letzte_erfolgreiche = ende" "$(feld "$F/b/offsite.json" 'd["letzte_erfolgreiche"] == d["ende"]')" True
+check "server: Fertig-Marke am Ziel" "$(ja test -f "$F/z/20261202-030000/status.json")" ja
+check "server: zu alter Ordner nicht am Ziel (date -d @)" "$(ja test -e "$F/z/20261001-030000")" nein
+check "server: unvollständiger Ordner nicht am Ziel" "$(ja test -e "$F/z/20261203-030000")" nein
+check "server: aufgeräumt mit --min-age" "$(grep -c -- '^delete convoyplan-offsite: --min-age 30d$' "$F/rclone.log")" 1
+check "server: Laufmarke weg" "$(ja test -e "$F/b/.offsite-laeuft")" nein
+check "server: Rechte 644" "$(stat -c %a "$F/b/offsite.json")" 644
+
+F="$TMP/anbieter"
+check "anbieter: Exit 0" "$(cat "$F/rc")" 0
+check "anbieter: kein Löschen" "$(grep -c '^delete\|^rmdirs' "$F/rclone.log")" 0
+
+F="$TMP/sperre"
+check "Sperre (busybox flock -n): Exit 75" "$(cat "$F/rc")" 75
+check "Sperre: kein offsite.json geschrieben" "$(ja test -e "$F/b/offsite.json")" nein
+check "Sperre: kein rclone-Aufruf" "$(wc -l < "$F/rclone.log" | tr -d ' ')" 0
+
+if [ "$FAILED" -ne 0 ]; then
+    echo "── Ausgaben ──"
+    for f in server anbieter sperre; do echo "[$f]"; cat "$TMP/$f/out.log" 2>/dev/null; done
+fi
+exit "$FAILED"

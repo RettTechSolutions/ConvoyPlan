@@ -105,6 +105,22 @@ trap 'rm -rf "$TMP"' EXIT
     check "Unit: ExecStart unveraendert" "$(printf '%s\n' "$unit_text" | grep -c '^ExecStart="/opt/cp/scripts/backup.sh"$')" 1
     check "Unit: Ziel" "$(printf '%s\n' "$unit_text" | grep -c '^Environment="BACKUP_DIR=/srv/b"$')" 1
 
+    # Kopie außer Haus nicht ladbar: im Release noch nicht (HTTP-Fehler, curl 22) ist ein
+    # Hinweis ohne FEHLER-Zeile; ein Netzfehler ist eine WARNUNG mit „erneut ausführen“.
+    mkdir -p "$TMP/dl"
+    curl() { case "$*" in *offsite*) return 22 ;; *) for a; do [ "$p" = -o ] && printf 'x\n' > "$a"; p="$a"; done; return 0 ;; esac; }
+    ausgabe="$(_stack_dateien_holen "$TMP/dl" v1 2>&1)"
+    check "Download: offsite fehlt im Release → Hinweis" "$(printf '%s\n' "$ausgabe" | grep -c 'Hinweis: scripts/offsite.sh gibt es in v1 noch nicht')" 1
+    check "Download: offsite fehlt im Release → keine FEHLER-Zeile" "$(printf '%s\n' "$ausgabe" | grep -c 'FEHLER')" 0
+    curl() { case "$*" in *offsite.sh*) return 6 ;; *offsite*) return 22 ;; *) for a; do [ "$p" = -o ] && printf 'x\n' > "$a"; p="$a"; done; return 0 ;; esac; }
+    ausgabe="$(_stack_dateien_holen "$TMP/dl" v1 2>&1)"
+    check "Download: Netzfehler bei offsite.sh → WARNUNG statt Hinweis" \
+        "$(printf '%s\n' "$ausgabe" | grep -c 'WARNUNG: scripts/offsite.sh konnte nicht geladen werden (Netz?)')" 1
+    check "Download: Netzfehler sagt nicht „noch nicht im Release“" \
+        "$(printf '%s\n' "$ausgabe" | grep -c 'offsite.sh gibt es in')" 0
+    check "Download: backup.sh trotzdem geladen" "$(ja test -x "$TMP/dl/scripts/backup.sh")" ja
+    unset -f curl
+
     # Hinweis auf die Einrichtung der Kopie außer Haus: nur Hinweis, nie eine Frage
     mkdir -p "$TMP/h/scripts"; : > "$TMP/h/scripts/offsite-einrichten.sh"; chmod +x "$TMP/h/scripts/offsite-einrichten.sh"
     check "Hinweis Kopie außer Haus mit Skript" \

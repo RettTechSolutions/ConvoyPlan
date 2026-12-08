@@ -575,6 +575,12 @@ _probe() {
 #   4. danach muss sie noch in der Liste stehen.
 # Bestanden nur bei 3 gescheitert und 4 vorhanden; gelöscht und weg = keine
 # Sperrfrist; alles andere = nicht schlüssig. Nie im Zweifel annehmen.
+# Ein Scheitern in 3 zählt nur, wenn es eine Ablehnung ist: rclone wiederholt
+# Netzfehler zwar selbst, gibt aber nach ein paar Versuchen auf — und ein
+# Zeitüberlauf beim Löschen bei danach erreichbarer Liste sähe sonst aus wie
+# eine Sperre. Meldet rclone einen Netz- oder Serverfehler, ist es nicht schlüssig.
+_LOESCH_NETZFEHLER='timeout|timed out|connection refused|connection reset|no such host|dial tcp|unexpected eof|tls handshake|network is unreachable|internalerror|internal error|serviceunavailable|service unavailable|slowdown|requesttimeout|bad gateway|gateway timeout|status code: 5[0-9][0-9]|http 5[0-9][0-9]'
+_netzfehler() { printf '%s\n' "$1" | grep -qiE -- "$_LOESCH_NETZFEHLER"; }
 _versionen_der_probe() {   # gibt die Namen der Probe mit Versionsendung aus
     local verz="$1" name="$2" basis endung liste
     basis="${name%.*}"; endung="${name##*.}"
@@ -598,7 +604,11 @@ _loeschprobe() {
         _nicht_schluessig "Keine eindeutige Version der Probe gefunden (Bucket ohne Versionierung?)."
         return 1
     fi
-    if _rclone deletefile --s3-versions "$verz/$version"; then
+    local fehlertext rc=0
+    fehlertext="$(_rclone deletefile --s3-versions "$verz/$version" 2>&1 >/dev/null)" || rc=$?
+    # Die Ausgabe von rclone gehört auf den Schirm dessen, der einrichtet.
+    [ -z "$fehlertext" ] || printf '%s\n' "$fehlertext" >&2
+    if [ "$rc" -eq 0 ]; then
         nachher="$(_versionen_der_probe "$verz" "$name")" \
             || { _nicht_schluessig "Die Versionen am Ziel ließen sich nicht auflisten."; return 1; }
         if ! printf '%s\n' "$nachher" | grep -Fxq -- "$version"; then
@@ -609,6 +619,10 @@ _loeschprobe() {
             return 1
         fi
         _nicht_schluessig "Das Löschen meldete Erfolg, die Version steht aber noch da."
+        return 1
+    fi
+    if _netzfehler "$fehlertext"; then
+        _nicht_schluessig "Der Löschversuch scheiterte an einem Netz- oder Serverfehler, nicht an einer Sperre — später erneut versuchen."
         return 1
     fi
     nachher="$(_versionen_der_probe "$verz" "$name")" \

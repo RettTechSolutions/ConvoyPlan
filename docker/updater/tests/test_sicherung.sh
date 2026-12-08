@@ -125,11 +125,45 @@ CONVOYPLAN_DIR="" BACKUP_DIR="" lauf sicherung_spiegeln
 python3 -c "import json,sys; o=json.load(open(sys.argv[1]))['offsite']; assert o['eingerichtet'] is False and 'SICHERUNG_INSTALLATION' in o['grund'], o" "$J"
 check $? "Sicherung nicht eingebunden: deren Grund"
 mkdir -p "$INST/offsite"; echo 'OFFSITE_LOESCHEN=server' > "$INST/offsite/offsite.env"
+# Modus und Aufbewahrung aus offsite.env, schon vor dem ersten Lauf (Vorgabe 30 Tage)
+CONVOYPLAN_DIR="$INST" BACKUP_DIR="$BK" lauf sicherung_spiegeln
+python3 -c "import json,sys; o=json.load(open(sys.argv[1]))['offsite']; assert o['status'] is None and o['modus']=='server' and o['aufbewahrung_tage']==30 and o['verwaist'] is False, o" "$J"
+check $? "vor dem ersten Lauf: Modus und Aufbewahrung aus offsite.env"
+printf 'OFFSITE_LOESCHEN="anbieter"\nOFFSITE_AUFBEWAHRUNG_TAGE=45\n' > "$INST/offsite/offsite.env"
+CONVOYPLAN_DIR="$INST" BACKUP_DIR="$BK" lauf sicherung_spiegeln
+python3 -c "import json,sys; o=json.load(open(sys.argv[1]))['offsite']; assert o['modus']=='anbieter' and o['aufbewahrung_tage']==45, o" "$J"
+check $? "offsite.env mit Anführungszeichen und eigener Aufbewahrung"
+printf 'OFFSITE_LOESCHEN=irgendwas\nOFFSITE_AUFBEWAHRUNG_TAGE=viele\n' > "$INST/offsite/offsite.env"
+CONVOYPLAN_DIR="$INST" BACKUP_DIR="$BK" lauf sicherung_spiegeln
+python3 -c "import json,sys; o=json.load(open(sys.argv[1]))['offsite']; assert o['modus'] is None and o['aufbewahrung_tage'] is None, o" "$J"
+check $? "ungültige Werte in offsite.env: null, Spiegel bleibt gültiges JSON"
+python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['hold_max_s']==7200 and d['offsite']['hold_max_s']==21600, d" "$J"
+check $? "Fristen im Spiegel (hold_max_s)"
+OFFSITE_HOLD_MAX=3600 CONVOYPLAN_DIR="$INST" BACKUP_DIR="$BK" lauf sicherung_spiegeln
+python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['offsite']['hold_max_s']==3600, d" "$J"
+check $? "OFFSITE_HOLD_MAX aus der Umgebung im Spiegel"
+echo 'OFFSITE_LOESCHEN=server' > "$INST/offsite/offsite.env"
 echo '{"ergebnis": "ok", "ordner_neu": 2}' > "$BK/offsite.json"
 echo '{"beginn": "2026-12-07T03:00:00Z", "ausloeser": "timer", "pid": 5}' > "$BK/.offsite-laeuft"
+# Ein laufender Upload haelt die Sperre (flock auf .offsite.lock, wie offsite.sh).
+# flock gibt den Deskriptor an sein Kind (sleep) weiter: beide beenden, sonst haelt
+# das verwaiste sleep die Sperre weiter.
+sperre_an()  { : >> "$BK/.offsite.lock"; flock "$BK/.offsite.lock" sleep 60 & SPERRE_PID=$!; sleep 0.3; }
+sperre_aus() { pkill -P "$SPERRE_PID" 2>/dev/null; kill "$SPERRE_PID" 2>/dev/null; wait "$SPERRE_PID" 2>/dev/null; }
+sperre_an
 CONVOYPLAN_DIR="$INST" BACKUP_DIR="$BK" lauf sicherung_spiegeln
-python3 -c "import json,sys; o=json.load(open(sys.argv[1]))['offsite']; assert o['eingerichtet'] is True and o['grund'] is None and o['status']['ordner_neu']==2 and o['laeuft']['pid']==5, o" "$J"
-check $? "Status und Lauf durchgereicht, eingerichtet"
+python3 -c "import json,sys; o=json.load(open(sys.argv[1]))['offsite']; assert o['eingerichtet'] is True and o['grund'] is None and o['status']['ordner_neu']==2 and o['laeuft']['pid']==5 and o['verwaist'] is False, o" "$J"
+check $? "Status und Lauf durchgereicht, eingerichtet, Sperre gehalten: nicht verwaist"
+sperre_aus
+CONVOYPLAN_DIR="$INST" BACKUP_DIR="$BK" lauf sicherung_spiegeln
+python3 -c "import json,sys; o=json.load(open(sys.argv[1]))['offsite']; assert o['verwaist'] is True and o['laeuft']['pid']==5, o" "$J"
+check $? "Laufmarke ohne gehaltene Sperre: verwaist, Marke bleibt im Spiegel"
+[ -f "$BK/.offsite-laeuft" ]; check $? "verwaiste Marke wird nicht gelöscht"
+mkdir "$BK/.offsite.lock.d"
+CONVOYPLAN_DIR="$INST" BACKUP_DIR="$BK" lauf sicherung_spiegeln
+python3 -c "import json,sys; o=json.load(open(sys.argv[1]))['offsite']; assert o['verwaist'] is False, o" "$J"
+check $? "Verzeichnissperre (Host ohne flock): nicht verwaist — der Updater sieht den Prozess nicht"
+rmdir "$BK/.offsite.lock.d"
 echo 'kaputt' > "$BK/offsite.json"
 CONVOYPLAN_DIR="$INST" BACKUP_DIR="$BK" lauf sicherung_spiegeln
 python3 -c "import json,sys; o=json.load(open(sys.argv[1]))['offsite']; assert o['status'] is None" "$J"
@@ -143,6 +177,19 @@ CONVOYPLAN_DIR="$INST" BACKUP_DIR="$BK" lauf sicherung_trigger_pruefen
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$BK/offsite-aufruf.txt" ] && break; sleep 0.3; done
 grep -q "ausloeser=portal dir=$BK" "$BK/offsite-aufruf.txt"; check $? "offsite.sh mit OFFSITE_AUSLOESER=portal aufgerufen"
 [ -f "$TMP/status/offsite.log" ]; check $? "offsite.log angelegt"
+# Laeuft schon ein Upload: nichts starten, das Protokoll des laufenden bleibt
+rm -f "$BK/offsite-aufruf.txt"
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$TMP/status/offsite.log" ] || [ ! -e "$TMP/status/offsite.log" ] && break; sleep 0.2; done
+echo "protokoll des laufenden" > "$TMP/status/offsite.log"
+sperre_an
+: > "$TMP/status/offsite-trigger"; : > "$LOGF"
+CONVOYPLAN_DIR="$INST" BACKUP_DIR="$BK" lauf sicherung_trigger_pruefen
+sleep 0.5
+grep -q '^protokoll des laufenden$' "$TMP/status/offsite.log"; check $? "läuft schon: offsite.log nicht geleert"
+[ ! -e "$BK/offsite-aufruf.txt" ]; check $? "läuft schon: offsite.sh nicht gestartet"
+grep -q 'es läuft schon einer' "$LOGF"; check $? "läuft schon: im Updater-Log gemeldet"
+[ ! -e "$TMP/status/offsite-trigger" ]; check $? "läuft schon: Trigger entfernt"
+sperre_aus
 # nicht eingerichtet: Fehlerzeile, nichts gestartet
 rm -rf "$INST/offsite" "$BK/offsite-aufruf.txt"
 : > "$TMP/status/offsite-trigger"; : > "$LOGF"; rm -f "$TMP/status/offsite.log"
@@ -155,6 +202,8 @@ sleep 0.5
 rm -f "$BK/.offsite-laeuft"; : > "$LOGF"
 BACKUP_DIR="$BK" lauf offsite_haelt_deploy; [ $? -eq 1 ]; check $? "ohne .offsite-laeuft: nicht halten"
 echo '{}' > "$BK/.offsite-laeuft"
+BACKUP_DIR="$BK" lauf offsite_haelt_deploy; [ $? -eq 1 ]; check $? "frisches .offsite-laeuft ohne gehaltene Sperre (Lauf gestorben): nicht halten"
+sperre_an
 BACKUP_DIR="$BK" lauf offsite_haelt_deploy; check $? "frisches .offsite-laeuft: halten"
 grep -q "Upload außer Haus läuft — Update zurückgestellt" "$LOGF"; check $? "Log-Zeile Upload"
 : > "$LOGF"
@@ -167,7 +216,8 @@ touch -d '1 hour ago' "$BK/.offsite-laeuft"
 BACKUP_DIR="$BK" lauf offsite_haelt_deploy; check $? "1 h alt: halten"
 OFFSITE_HOLD_MAX=60 BACKUP_DIR="$BK" lauf offsite_haelt_deploy; [ $? -eq 1 ]; check $? "OFFSITE_HOLD_MAX respektiert"
 BACKUP_DIR="" lauf offsite_haelt_deploy; [ $? -eq 1 ]; check $? "ohne BACKUP_DIR: nicht halten"
-rm -f "$BK/.offsite-laeuft"
+sperre_aus
+rm -f "$BK/.offsite-laeuft" "$BK/.offsite.lock"
 
 echo "── Fall 5: Verdrahtung ─────────────────────────────────────────────────"
 for f in update.sh update-images.sh; do

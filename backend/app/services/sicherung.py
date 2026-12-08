@@ -10,9 +10,11 @@ Regeln:
 * Kein Spiegel, ein unlesbarer oder einer, dessen ``gespiegelt_at`` älter als
   ``SPIEGEL_ALT_S`` ist: ``updater_alt`` — der Updater spiegelt gerade nicht (läuft nicht,
   ist alt oder arbeitet an einem Update/Regionswechsel), jede andere Aussage wäre geraten.
-* ``.laeuft`` trägt ``beginn`` (UTC). Älter als ``HOLD_MAX_S`` (gleich ``BACKUP_HOLD_MAX``
-  des Updaters, 2 h) oder ohne lesbaren ``beginn``: abgebrochen — ``laeuft`` false,
-  Zustand ``fehler``. Sonst zeigte das Portal „läuft" für immer.
+* ``.laeuft`` trägt ``beginn`` (UTC). Älter als die Frist oder ohne lesbaren ``beginn``:
+  abgebrochen — ``laeuft`` false, Zustand ``fehler``. Sonst zeigte das Portal „läuft" für
+  immer. Die Frist schickt der Updater mit (``hold_max_s``, sein ``BACKUP_HOLD_MAX``),
+  damit beide mit derselben Zahl rechnen; ``HOLD_MAX_S`` gilt nur ohne sie (älterer
+  Updater) oder bei einem unplausiblen Wert.
 * ``letzte_erfolgreiche`` kommt aus ``ende`` (UTC) der vollständigen Einträge und aus
   einem ``letzter_lauf`` mit Ergebnis ok — nie aus Ordnernamen (Ortszeit des Hosts bzw.
   UTC des Updaters). Ordner ohne ``status.json`` (``beginn``/``ende`` null, von vor dem
@@ -20,9 +22,12 @@ Regeln:
   solche, ist es eine Warnung (Alter unbekannt).
 * Kopie außer Haus (``offsite``): ein Block neben der Sicherung, vom Updater unter
   ``spiegel["offsite"]`` gespiegelt. Er trägt nie Ziel, Bucket oder Zugang — ``anbieter``
-  ist nur der Typ aus ``offsite.json``. ``.offsite-laeuft`` älter als ``OFFSITE_HOLD_MAX_S``:
-  abgebrochen (``fehler``). Letzter Lauf ``fehler``: ``fehler``. Keine erfolgreiche
-  Übertragung oder älter als ``WARN_STUNDEN``: ``warnung``. ``nicht_eingerichtet`` ist kein Fehler.
+  ist nur der Typ aus ``offsite.json``. ``.offsite-laeuft`` älter als die Frist (``hold_max_s``
+  im Block, sonst ``OFFSITE_HOLD_MAX_S``) oder vom Updater als ``verwaist`` gemeldet (die
+  Marke liegt, aber kein Upload hält die Sperre — der Lauf ist gestorben): abgebrochen
+  (``fehler``). Letzter Lauf ``fehler``: ``fehler``. Keine erfolgreiche Übertragung oder
+  älter als ``WARN_STUNDEN``: ``warnung``. ``nicht_eingerichtet`` ist kein Fehler. Modus und
+  Aufbewahrung kommen aus dem letzten Lauf, vor dem ersten aus ``offsite.env`` (Updater).
 """
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -31,11 +36,27 @@ SPIEGEL = "/update_status/sicherung.json"
 TRIGGER = "/update_status/backup-trigger"
 WARN_STUNDEN = 48
 SPIEGEL_ALT_S = 600
-HOLD_MAX_S = 7200  # = BACKUP_HOLD_MAX des Updaters (docker/updater/sicherung.sh)
+# Vorgaben, falls der Updater keine Frist mitschickt (aelter als hold_max_s im Spiegel).
+HOLD_MAX_S = 7200  # Vorgabe von BACKUP_HOLD_MAX (docker/updater/sicherung.sh)
 OFFSITE_TRIGGER = "/update_status/offsite-trigger"
-# = OFFSITE_HOLD_MAX in docker/updater/sicherung.sh und docker-compose.yml:
-# wer eine Zahl aendert, aendert die anderen mit.
-OFFSITE_HOLD_MAX_S = 21600
+OFFSITE_HOLD_MAX_S = 21600  # Vorgabe von OFFSITE_HOLD_MAX (sicherung.sh, docker-compose.yml)
+# Was als Frist aus dem Spiegel gilt; darausserhalb ist es ein Tippfehler in der .env.
+_FRIST_MIN_S = 60
+_FRIST_MAX_S = 7 * 86400
+
+
+def _frist(wert: Any, vorgabe: int) -> int:
+    if isinstance(wert, int) and not isinstance(wert, bool) and _FRIST_MIN_S <= wert <= _FRIST_MAX_S:
+        return wert
+    return vorgabe
+
+
+def _dauer(sekunden: int) -> str:
+    if sekunden % 3600 == 0:
+        h = sekunden // 3600
+        return "1 Stunde" if h == 1 else f"{h} Stunden"
+    m = sekunden // 60
+    return "1 Minute" if m == 1 else f"{m} Minuten"
 
 
 def _zeit(wert: Any) -> datetime | None:
@@ -97,10 +118,14 @@ def _offsite(spiegel: dict, jetzt: datetime) -> dict:
         # ist der Stand von vor der Einrichtung — wie "noch kein Lauf".
         st = None
 
-    laeuft = abgebrochen = False
+    frist = _frist(off.get("hold_max_s"), OFFSITE_HOLD_MAX_S)
+    laeuft = abgebrochen = verwaist = False
     if off.get("laeuft") is not None:
         beginn = _zeit(_dict(off["laeuft"]).get("beginn"))
-        if beginn is None or (jetzt - beginn).total_seconds() > OFFSITE_HOLD_MAX_S:
+        if off.get("verwaist") is True:
+            # Marke liegt, Sperre frei: der Lauf ist gestorben (z. B. Updater ersetzt).
+            abgebrochen = verwaist = True
+        elif beginn is None or (jetzt - beginn).total_seconds() > frist:
             abgebrochen = True
         else:  # auch Beginn in der Zukunft (Uhrenabweichung) gilt als laufend
             laeuft = True
@@ -118,8 +143,11 @@ def _offsite(spiegel: dict, jetzt: datetime) -> dict:
                 ende = k
                 break
     zustand, grund = "ok", None
-    if abgebrochen:
-        zustand, grund = "fehler", f"Upload abgebrochen (läuft seit über {OFFSITE_HOLD_MAX_S // 3600} Stunden nicht mehr)."
+    if verwaist:
+        zustand, grund = "fehler", ("Upload abgebrochen (der Vorgang läuft nicht mehr, etwa nach einem "
+                                    "Update des Updaters). Der nächste Upload holt ihn nach.")
+    elif abgebrochen:
+        zustand, grund = "fehler", f"Upload abgebrochen (läuft seit über {_dauer(frist)} nicht mehr)."
     elif st and st.get("ergebnis") == "fehler":
         zustand = "fehler"
         meldung = st.get("meldung")
@@ -130,8 +158,10 @@ def _offsite(spiegel: dict, jetzt: datetime) -> dict:
         zustand = "warnung"
         grund = f"Die letzte erfolgreiche Übertragung außer Haus ist älter als {WARN_STUNDEN} Stunden."
 
-    modus = st.get("modus") if st else None
-    aufb = st.get("aufbewahrung_tage") if st else None
+    # Vor dem ersten Lauf (oder bei einem Stand ohne die Felder) aus offsite.env.
+    modus = st.get("modus") if st and st.get("modus") is not None else off.get("modus")
+    aufb = st.get("aufbewahrung_tage") if st and st.get("aufbewahrung_tage") is not None \
+        else off.get("aufbewahrung_tage")
     anbieter = st.get("anbieter") if st else None
     return _offsite_antwort(
         zustand, grund, laeuft=laeuft,
@@ -173,13 +203,14 @@ def _sicherung_status(spiegel: dict | None, jetzt: datetime) -> dict:
     letzter = spiegel.get("letzter_lauf") if isinstance(spiegel.get("letzter_lauf"), dict) else None
 
     # läuft / abgebrochen
+    frist = _frist(spiegel.get("hold_max_s"), HOLD_MAX_S)
     laeuft = False
     abgebrochen = False
     if spiegel.get("laeuft") is not None:
         beginn = _zeit(_dict(spiegel["laeuft"]).get("beginn"))
-        if beginn is not None and 0 <= (jetzt - beginn).total_seconds() <= HOLD_MAX_S:
+        if beginn is not None and 0 <= (jetzt - beginn).total_seconds() <= frist:
             laeuft = True
-        elif beginn is None or (jetzt - beginn).total_seconds() > HOLD_MAX_S:
+        elif beginn is None or (jetzt - beginn).total_seconds() > frist:
             abgebrochen = True
         else:  # Beginn in der Zukunft (Uhrenabweichung): als laufend behandeln
             laeuft = True
@@ -195,7 +226,7 @@ def _sicherung_status(spiegel: dict | None, jetzt: datetime) -> dict:
 
     zustand, grund = "ok", None
     if abgebrochen:
-        zustand, grund = "fehler", "Die letzte Sicherung wurde abgebrochen (läuft seit über 2 Stunden nicht mehr)."
+        zustand, grund = "fehler", f"Die letzte Sicherung wurde abgebrochen (läuft seit über {_dauer(frist)} nicht mehr)."
     elif letzter and letzter.get("ergebnis") == "fehler":
         zustand = "fehler"
         meldung = letzter.get("meldung")

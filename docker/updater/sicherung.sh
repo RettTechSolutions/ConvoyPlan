@@ -20,8 +20,9 @@
 
 SICHERUNG_STATUS_DIR="${SICHERUNG_STATUS_DIR:-/update_status}"
 SICHERUNG_HOLD_MAX="${BACKUP_HOLD_MAX:-7200}"
-# Upload ausser Haus (scripts/offsite.sh). Dieselbe Zahl steht in
-# services/sicherung.OFFSITE_HOLD_MAX_S im Backend.
+# Upload ausser Haus (scripts/offsite.sh). Beide Fristen gehen im Spiegel als
+# hold_max_s mit; das Backend rechnet mit ihnen und nur ohne sie (aelterer Updater)
+# mit seinen eigenen Vorgaben (services/sicherung.HOLD_MAX_S, OFFSITE_HOLD_MAX_S).
 OFFSITE_HOLD_MAX="${OFFSITE_HOLD_MAX:-21600}"
 
 _sich_json_str() {
@@ -62,6 +63,43 @@ _sich_grund() {
     return 0
 }
 
+# Frist als JSON-Zahl, oder null wenn kein Wert in Sekunden.
+_sich_zahl() {
+    case "$1" in ''|*[!0-9]*|0*) printf 'null' ;; *) printf '%s' "$1" ;; esac
+}
+
+# 0 = die Sperre von offsite.sh ist belegt — oder es laesst sich nicht sagen.
+# flock -n auf .offsite.lock: gelingt es, haelt kein Upload die Sperre. Auf einem
+# Host ohne flock sperrt offsite.sh mit dem Verzeichnis .offsite.lock.d; das liegt
+# dann da, und ob sein Prozess lebt, sieht der Updater nicht (anderer PID-Raum).
+_offsite_sperre_belegt() {
+    local lock="${BACKUP_DIR}/.offsite.lock"
+    [ ! -d "${BACKUP_DIR}/.offsite.lock.d" ] || return 0
+    command -v flock >/dev/null 2>&1 || return 0
+    [ -f "${lock}" ] || return 1
+    flock -n "${lock}" true 2>/dev/null && return 1
+    return 0
+}
+
+# 0 = .offsite-laeuft liegt, aber kein Upload haelt die Sperre: Der Lauf ist
+# gestorben, ohne aufzuraeumen — typisch ein Upload aus dem Portal, dessen
+# Updater-Container ein Update ersetzt hat. Sonst hielte die Marke automatische
+# Deploys und den Knopf bis OFFSITE_HOLD_MAX (6 h) fest. Die Marke bleibt liegen,
+# damit das Portal den Abbruch zeigt; der naechste Lauf ersetzt sie.
+# Geprueft wird nur, wenn die Marke liegt: Das kurze flock -n koennte sonst einem
+# gerade startenden Lauf die Sperre wegschnappen (der endete mit 75).
+_offsite_verwaist() {
+    [ -f "${BACKUP_DIR}/.offsite-laeuft" ] || return 1
+    _offsite_sperre_belegt && return 1
+    return 0
+}
+
+# Wert aus offsite.env, ohne die Datei auszufuehren (wie offsite.sh). Nur
+# OFFSITE_LOESCHEN und OFFSITE_AUFBEWAHRUNG_TAGE — dort stehen keine Zugangsdaten.
+_offsite_env_wert() {
+    sed -n "s/^$1=//p" "${CONVOYPLAN_DIR}/offsite/offsite.env" 2>/dev/null | tail -n 1 | tr -d "\"'\r"
+}
+
 # Leer = Upload einrichtbar/eingerichtet; sonst der Grund. Geprueft wird nur,
 # dass offsite.env da ist — die Zugangsdaten liest der Updater nie.
 _offsite_grund() {
@@ -78,11 +116,16 @@ _offsite_grund() {
 }
 
 # Der Block "offsite" der Spiegeldatei.
+# Neben dem Stand des letzten Laufs: Modus und Aufbewahrung aus offsite.env (die
+# Karte zeigt sie so schon vor dem ersten Lauf), verwaist (siehe _offsite_verwaist)
+# und hold_max_s (OFFSITE_HOLD_MAX, damit das Backend mit derselben Frist rechnet).
 _offsite_json() {
-    local grund status laeuft
+    local grund status laeuft modus tage verwaist=false hold
+    hold="$(_sich_zahl "${OFFSITE_HOLD_MAX}")"
     grund="$(_offsite_grund)"
     if [ -n "${grund}" ]; then
-        printf '{"eingerichtet": false, "grund": %s, "status": null, "laeuft": null}' "$(_sich_json_str "${grund}")"
+        printf '{"eingerichtet": false, "grund": %s, "status": null, "laeuft": null, "hold_max_s": %s}' \
+            "$(_sich_json_str "${grund}")" "${hold}"
         return 0
     fi
     status="$(_sich_roh "${BACKUP_DIR}/offsite.json")"
@@ -91,7 +134,13 @@ _offsite_json() {
     # es kein python/jq): nur ein einzeiliges Objekt wird roh eingebettet.
     case "${status}" in null|"{"*"}") ;; *) status=null ;; esac
     case "${laeuft}" in null|"{"*"}") ;; *) laeuft=null ;; esac
-    printf '{"eingerichtet": true, "grund": null, "status": %s, "laeuft": %s}' "${status}" "${laeuft}"
+    modus="$(_offsite_env_wert OFFSITE_LOESCHEN)"
+    case "${modus}" in anbieter|server) modus="\"${modus}\"" ;; *) modus=null ;; esac
+    tage="$(_offsite_env_wert OFFSITE_AUFBEWAHRUNG_TAGE)"
+    tage="$(_sich_zahl "${tage:-30}")"
+    if _offsite_verwaist; then verwaist=true; fi
+    printf '{"eingerichtet": true, "grund": null, "status": %s, "laeuft": %s, "verwaist": %s, "modus": %s, "aufbewahrung_tage": %s, "hold_max_s": %s}' \
+        "${status}" "${laeuft}" "${verwaist}" "${modus}" "${tage}" "${hold}"
     return 0
 }
 
@@ -102,14 +151,14 @@ sicherung_spiegeln() {
     ziel="${SICHERUNG_STATUS_DIR}/sicherung.json"
     tmp="${ziel}.tmp.$$"
     if [ -n "${grund}" ]; then
-        printf '{"eingebunden": false, "grund": %s, "index": null, "letzter_lauf": null, "laeuft": null, "offsite": %s, "gespiegelt_at": "%s"}\n' \
-            "$(_sich_json_str "${grund}")" "${offsite}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${tmp}" 2>/dev/null || { rm -f "${tmp}"; return 0; }
+        printf '{"eingebunden": false, "grund": %s, "index": null, "letzter_lauf": null, "laeuft": null, "hold_max_s": %s, "offsite": %s, "gespiegelt_at": "%s"}\n' \
+            "$(_sich_json_str "${grund}")" "$(_sich_zahl "${SICHERUNG_HOLD_MAX}")" "${offsite}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${tmp}" 2>/dev/null || { rm -f "${tmp}"; return 0; }
     else
         index="$(_sich_roh "${BACKUP_DIR}/sicherungen.json")"
         letzter="$(_sich_roh "${BACKUP_DIR}/letzter-lauf.json")"
         laeuft="$(_sich_roh "${BACKUP_DIR}/.laeuft")"
-        printf '{"eingebunden": true, "grund": null, "index": %s, "letzter_lauf": %s, "laeuft": %s, "offsite": %s, "gespiegelt_at": "%s"}\n' \
-            "${index}" "${letzter}" "${laeuft}" "${offsite}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${tmp}" 2>/dev/null || { rm -f "${tmp}"; return 0; }
+        printf '{"eingebunden": true, "grund": null, "index": %s, "letzter_lauf": %s, "laeuft": %s, "hold_max_s": %s, "offsite": %s, "gespiegelt_at": "%s"}\n' \
+            "${index}" "${letzter}" "${laeuft}" "$(_sich_zahl "${SICHERUNG_HOLD_MAX}")" "${offsite}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${tmp}" 2>/dev/null || { rm -f "${tmp}"; return 0; }
     fi
     mv -f "${tmp}" "${ziel}" 2>/dev/null || rm -f "${tmp}"
     return 0
@@ -141,6 +190,16 @@ _offsite_trigger_pruefen() {
     if [ -n "${grund}" ]; then
         log "Upload außer Haus angefordert, aber nicht möglich: ${grund}"
         printf '%s Upload nicht gestartet: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${grund}" > "${logd}" 2>/dev/null || true
+        sicherung_spiegeln
+        return 0
+    fi
+    # Laeuft schon einer (Knopf zweimal, oder der Upload nach dem Backup), endete
+    # offsite.sh mit 75 — aber erst, nachdem `>` das Protokoll des laufenden geleert
+    # haette. Nur die flock-Sperre zaehlt hier; die Verzeichnissperre eines Hosts ohne
+    # flock prueft offsite.sh selbst (samt verwaister).
+    if command -v flock >/dev/null 2>&1 && [ -f "${BACKUP_DIR}/.offsite.lock" ] \
+        && ! flock -n "${BACKUP_DIR}/.offsite.lock" true 2>/dev/null; then
+        log "Upload außer Haus angefordert, aber es läuft schon einer — nichts gestartet"
         sicherung_spiegeln
         return 0
     fi
@@ -188,6 +247,8 @@ offsite_haelt_deploy() {
     mtime="$(stat -c %Y "${f}" 2>/dev/null || echo 0)"
     jetzt="$(date +%s)"
     [ $((jetzt - mtime)) -lt "${OFFSITE_HOLD_MAX}" ] || return 1
+    # Gestorbener Lauf (Updater ersetzt): nichts mehr abzuwarten.
+    _offsite_verwaist && return 1
     if [ "${_OFFSITE_GEMELDET}" != "${mtime}" ]; then
         log "Upload außer Haus läuft — Update zurückgestellt bis zu seinem Ende"
         _OFFSITE_GEMELDET="${mtime}"
