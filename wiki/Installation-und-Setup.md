@@ -307,8 +307,8 @@ sudo systemctl start convoyplan-backup.service    # jetzt eins anlegen
 > Getrennt und sicher aufbewahren.
 
 > ⚠️ **Ein Backup auf derselben Platte schützt nicht vor deren Ausfall.** Das
-> Ziel auf ein anderes Laufwerk oder ein NAS legen (`--backup-dir`) oder den
-> Ordner regelmäßig abholen.
+> Ziel auf ein anderes Laufwerk oder ein NAS legen (`--backup-dir`), den
+> Ordner regelmäßig abholen oder eine [Kopie außer Haus](#kopie-außer-haus) einrichten.
 
 #### Sicherung im Admin-Portal
 
@@ -358,6 +358,234 @@ nächsten Lauf des Installers.
 > (Aktualisieren genügt). Er trägt `SICHERUNG_INSTALLATION`, `SICHERUNG_ZIEL` und `BACKUP_RETENTION_DAYS` in die
 > `.env` ein, bringt das aktuelle `backup.sh` mit und schreibt die Backup-Unit neu. Ohne diesen Lauf bleibt
 > das tägliche Backup unverändert in Betrieb — nur das Portal sieht es nicht, und Updates warten nicht darauf.
+
+#### Kopie außer Haus
+
+Die Sicherungen liegen auf demselben Server wie die Instanz. Fällt der Server aus, kündigt der Hoster oder
+verschlüsselt Schadsoftware die Platte, sind sie mit weg. Die **Kopie außer Haus** lädt jede fertige Sicherung
+verschlüsselt an ein Ziel außerhalb des Servers: einen S3-kompatiblen Speicher (etwa IONOS, Hetzner, Backblaze B2,
+Wasabi) oder ein anderes Ziel, das [rclone](https://rclone.org) kennt (OneDrive, Google Drive, SFTP …). Verschlüsselt
+wird auf dem Server mit rclone crypt, Datei- und Ordnernamen eingeschlossen; der Anbieter sieht nur Zeichensalat.
+
+Ohne Einrichtung passiert nichts, und es scheitert auch nichts: Das Portal sagt dann nur „Keine Kopie außer Haus
+eingerichtet“.
+
+**Wer löscht alte Kopien?** Das legt die Einrichtung fest, und davon hängt ab, wovor die Kopie schützt. Das Portal
+nennt die Stufe wörtlich:
+
+| Stufe | Ziel | Was das Portal sagt |
+|---|---|---|
+| `anbieter` (empfohlen) | nur S3 mit Object Lock | „Löschen nur durch den Anbieter nach Ablauf der Sperrfrist — schützt auch, wenn der Server übernommen wird.“ |
+| `server` | jedes Ziel | „Der Server räumt selbst auf. Schützt gegen Ausfall und Hoster, nicht gegen einen übernommenen Server.“ |
+
+Bei `anbieter` löscht der Server nie. Jede Datei ist am Bucket für die Sperrfrist gesperrt; selbst wer den Server
+samt seinen Zugangsdaten übernimmt, kann sie vorher nicht löschen. Danach räumt eine Lifecycle-Regel des Buckets auf.
+Bei `server` löscht der Server auf dem Ziel, was älter als die Aufbewahrung ist — dasselbe könnte ein Angreifer mit
+seinen Zugangsdaten tun. Ob der Anbieter dann noch einen Papierkorb oder alte Versionen hat, ist seine Sache.
+
+##### Bucket mit Object Lock anlegen (für `anbieter`)
+
+Die Begriffe heißen in der Konsole jedes Anbieters etwas anders; gemeint ist überall dasselbe S3-Merkmal.
+
+1. **Bucket mit Object Lock anlegen.** Bei den meisten Anbietern lässt sich Object Lock nur beim Anlegen
+   einschalten. **Versionierung** gehört dazu und muss an sein.
+2. **Standard-Sperrfrist** (Default Retention) setzen: Modus **COMPLIANCE**, Dauer in Tagen = die Aufbewahrung, die
+   Sie bei der Einrichtung angeben (Vorgabe 30). **Nicht GOVERNANCE**: Dort darf ein Zugang mit dem Recht
+   `BypassGovernanceRetention` die Sperre umgehen und löschen — hätte der Schlüssel auf dem Server dieses Recht,
+   schützte die Sperrfrist nicht vor dem Server. COMPLIANCE kann vor Fristablauf niemand aufheben, auch nicht der
+   Kontoinhaber.
+3. **Lifecycle-Regel** zum Löschen: Objekte nach Ablauf der Sperrfrist ablaufen lassen (etwa Tage + 1), ältere
+   Versionen und übrig gebliebene Löschmarker danach endgültig entfernen. Ohne die Regel wächst der Bucket — der
+   Server löscht in dieser Stufe nie.
+4. **Zugangsschlüssel** nur für diesen Bucket anlegen: auflisten (auch Versionen), lesen, schreiben, löschen. Das
+   Löschen schadet nicht — es setzt nur einen Löschmarker, die gesperrte Version bleibt —, und die Löschprobe
+   braucht es. Bucket-Verwaltung braucht er nicht, und erst recht kein Recht, die Sperre zu umgehen.
+
+Ob die Sperre greift, prüft die Einrichtung selbst (Löschprobe, siehe unten). Das Skript setzt die Sperrfrist nicht,
+es prüft sie nur.
+
+##### Einrichten auf dem Server
+
+Der Installer legt `scripts/offsite-einrichten.sh` und `scripts/offsite.sh` ins Installationsverzeichnis und nennt
+das Einrichten am Ende. Eingerichtet wird einmal, auf dem Server, mit Zugriff auf Docker (rclone läuft als
+Wegwerf-Container, auf dem Host wird nichts installiert):
+
+```bash
+/opt/convoyplan/scripts/offsite-einrichten.sh
+```
+
+Ohne Optionen fragt es nach dem, was fehlt. Jede Frage gibt es als Option und als Umgebungsvariable (die Option
+gewinnt); `--help` zeigt alle:
+
+| Option | Umgebung | Bedeutung |
+|---|---|---|
+| `-y`, `--yes` | `OFFSITE_YES=1` | keine Rückfragen; fehlt ein Pflichtwert, bricht es ab |
+| `--dir PFAD` | `CONVOYPLAN_DIR` | Installationsverzeichnis (Standard: das über dem Skript) |
+| `--art s3\|rclone` | `OFFSITE_ART` | `s3` = S3-kompatibel (Standard), `rclone` = anderes rclone-Ziel |
+| `--loeschen anbieter\|server` | `OFFSITE_LOESCHEN` | wer alte Kopien löscht; `anbieter` nur mit S3 (Standard dort) |
+| `--tage N` | `OFFSITE_AUFBEWAHRUNG_TAGE` | Aufbewahrung in Tagen, bei `anbieter` = Sperrfrist des Buckets (Standard 30) |
+| `--s3-endpoint URL` | `OFFSITE_S3_ENDPOINT` | Endpoint des Anbieters (leer = AWS) |
+| `--s3-bucket NAME` | `OFFSITE_S3_BUCKET` | Bucket, optional mit Präfix: `bucket/präfix` |
+| `--s3-region REGION` | `OFFSITE_S3_REGION` | optional |
+| – | `OFFSITE_S3_ACCESS_KEY`, `OFFSITE_S3_SECRET_KEY` | Zugangsschlüssel, **nur** über die Umgebung (eine Option stünde in der Prozessliste) |
+| `--remote-konfig DATEI` | `OFFSITE_REMOTE_KONFIG` | fertige rclone-Konfiguration mit genau einem Remote (für `--art rclone`) |
+| – | `OFFSITE_CRYPT_PASSWORT`, `OFFSITE_CRYPT_SALT` | Passwort und Salt wiederverwenden (mindestens 16 Zeichen, ohne Leerzeichen) |
+
+`--art rclone` zusammen mit `--loeschen anbieter` lehnt das Skript ab: Object Lock gibt es nur bei S3.
+
+Ohne Rückfragen, etwa für S3 mit Object Lock:
+
+```bash
+read -rs OFFSITE_S3_SECRET_KEY && export OFFSITE_S3_SECRET_KEY
+export OFFSITE_S3_ACCESS_KEY=…
+/opt/convoyplan/scripts/offsite-einrichten.sh --yes \
+  --s3-endpoint https://s3.example.com --s3-bucket convoyplan-kopie --tage 30
+```
+
+Was das Skript tut, in dieser Reihenfolge:
+
+1. Es erzeugt **Passwort und Salt** für die Verschlüsselung (32 Zeichen), wenn keine mitgegeben wurden.
+2. Es prüft das Ziel: Liegt unter `<bucket[/präfix]>/sicherungen` schon etwas (frühere Einrichtung), bricht es ab — mit neuen
+   Schlüsseln wäre die alte Kopie nicht mehr lesbar. Dann einen anderen Bucket oder Präfix wählen, oder Passwort und
+   Salt der alten Einrichtung über `OFFSITE_CRYPT_PASSWORT` und `OFFSITE_CRYPT_SALT` mitgeben.
+3. **Probe**: Eine kleine Datei geht hoch und wieder herunter, der Inhalt muss gleich sein. Sie liegt unter
+   `<bucket[/präfix]>/.probe/`, neben den Sicherungen, nicht darin.
+4. Bei `anbieter` die **Löschprobe**: Es versucht, genau die hochgeladene Version der Probe endgültig zu löschen. Das
+   muss der Anbieter ablehnen, und die Version muss danach noch da sein. Lässt sie sich löschen, fehlt am Bucket die
+   Standard-Sperrfrist — dann bricht das Skript ab und speichert nichts („Sperrfrist am Bucket einstellen … oder mit
+   `--loeschen server` einrichten“). Ist das Ergebnis nicht eindeutig (etwa ein Bucket ohne Versionierung), ebenso.
+   Die Probe bleibt bis zum Ende der Sperrfrist liegen; die Lifecycle-Regel räumt sie danach mit ab. Bei `server`
+   wird sie gleich wieder gelöscht.
+5. Es zeigt **Passwort und Salt einmal** an, dazu den Abschnitt `[convoyplan-offsite]` der `rclone.conf` zum
+   Aufheben, und verlangt zur Bestätigung die letzten vier Zeichen des Passworts. Mit `--yes` gibt es beide nur aus.
+6. Erst dann schreibt es `<Installation>/offsite/rclone.conf` und `<Installation>/offsite/offsite.env` (Rechte 600,
+   Verzeichnis 700). Scheitert vorher etwas, bleibt nichts zurück.
+
+Ist schon eine Kopie eingerichtet, ändert das Skript nichts. Zum Neueinrichten das Verzeichnis `offsite/` beiseite
+legen (umbenennen, nicht löschen).
+
+**Passwort und Salt getrennt vom Server aufbewahren** (Passwortmanager, Tresor), am besten auch die `rclone.conf`.
+Ohne Passwort und Salt ist die Kopie wertlos — gerade dann, wenn der Server weg ist. Die Konfiguration liegt nur
+auf dem Server und **nicht** in der Sicherung, nicht im Portal und nicht in der API.
+
+##### OneDrive und andere rclone-Ziele
+
+Mit `--art rclone` startet das Skript `rclone config` im Container. Dort genau ein Remote anlegen (`n`, Name
+beliebig, Typ z. B. `onedrive`) und mit `q` beenden. Hat der Server keinen Browser: bei „Use web browser to
+automatically authenticate?“ mit `n` antworten, auf einem Rechner mit Browser und rclone
+
+```bash
+rclone authorize "onedrive"
+```
+
+ausführen und das ausgegebene Token im Server-Terminal einfügen. Wer das Remote schon anderswo angelegt hat, gibt
+die Datei mit `--remote-konfig` mit (genau ein Abschnitt; er wird als `convoyplan-ziel` übernommen). Die Kopie liegt
+dann im Ordner `convoyplan/sicherungen` des Ziels. Solche Ziele können nur `server`. rclone erneuert den
+Anmelde-Token selbst und schreibt ihn in die `rclone.conf` zurück.
+
+##### Was hochgeladen wird und wann
+
+Nach jeder erfolgreichen Sicherung lädt `backup.sh` hoch (`scripts/offsite.sh`), erst wenn die Sicherung selbst
+fertig ist; im Portal startet „Jetzt hochladen“ denselben Lauf. Hochgeladen werden alle **vollständigen** Ordner,
+die jünger als die Aufbewahrung sind und auf dem Ziel noch fehlen — ein ausgefallener Upload wird beim nächsten Mal
+nachgeholt. Das `status.json` eines Ordners geht als letzte Datei hinaus; ein abgebrochener Ordner gilt deshalb als
+fehlend. Bei `server` löscht der Lauf danach auf dem Ziel, was älter als die Aufbewahrung ist.
+
+Ein Fehler beim Upload ändert nichts an der lokalen Sicherung, er steht aber im Portal. Der erste Upload kann über
+eine langsame Leitung Stunden dauern. Der Server (bzw. der Updater-Container für „Jetzt hochladen“) braucht Zugang
+nach außen zum Ziel.
+
+**Automatische Updates warten auf einen laufenden Upload**, höchstens sechs Stunden (`OFFSITE_HOLD_MAX`, 21600
+Sekunden). Ein von Hand ausgelöstes Update wartet **nicht** — anders als beim Backup; es kann einen laufenden Upload
+abbrechen, und der nächste Lauf holt den Ordner nach.
+
+##### Im Portal
+
+Die Karte **Admin → System → Sicherung** hat einen Abschnitt „Kopie außer Haus“: Art des Ziels (z. B. S3,
+OneDrive — nie Bucket, Pfad oder Zugang), Aufbewahrung, die Schutzstufe im Wortlaut oben, die letzte Übertragung und
+die letzte erfolgreiche.
+
+| Anzeige | Bedeutung |
+|---|---|
+| „Keine Kopie außer Haus eingerichtet“ | Kein Ziel eingerichtet, `scripts/offsite.sh` fehlt (Installer erneut ausführen) oder die Sicherung ist nicht eingebunden. Ein Hinweis, keine Warnung. |
+| ● ok | Letzte erfolgreiche Übertragung jünger als 48 Stunden |
+| läuft | Ein Upload läuft gerade |
+| veraltet | Noch keine erfolgreiche Übertragung, oder die letzte ist älter als 48 Stunden |
+| gescheitert | Der letzte Upload ist fehlgeschlagen (die Meldung nennt den Schritt), oder ein Upload läuft seit über sechs Stunden nicht mehr |
+
+„veraltet“ und „gescheitert“ setzen den Hinweis am Reiter System. Die Schutzstufe ist eine Aussage der Einrichtung:
+Das Portal prüft Object Lock nicht erneut, denn jede Probe bliebe für die Dauer der Sperrfrist liegen. Was beim
+Upload genau passiert ist, steht im Protokoll: nach dem Backup des Timers in `journalctl -u convoyplan-backup.service`,
+nach „Jetzt sichern“ in `/update_status/backup.log` und nach „Jetzt hochladen“ in `/update_status/offsite.log` im
+Updater (`docker compose exec updater cat /update_status/offsite.log`).
+
+##### Wiederherstellen aus der Kopie
+
+Bewusst nicht im Portal, wie beim Backup. Gebraucht werden **Passwort und Salt** und ein Zugang zum Ziel — den gibt
+es notfalls neu beim Anbieter; die alte `rclone.conf` ist nicht zwingend nötig. Auf einem neuen Server zuerst
+ConvoyPlan installieren und die aufbewahrte `.env` zurücklegen, dann:
+
+```bash
+# Arbeitsverzeichnis nur für root
+sudo install -d -m 700 /root/offsite-zurueck
+# rclone wie in scripts/offsite.sh (dort steht RCLONE_IMAGE, dieselbe Fassung nehmen)
+IMG=rclone/rclone:1.76.0
+rc() { sudo docker run --rm -i -v /root/offsite-zurueck:/config/rclone \
+  -v /opt/convoyplan/backups:/data -e RCLONE_CONFIG=/config/rclone/rclone.conf "$IMG" "$@"; }
+
+# Passwort und Salt in die Form bringen, die rclone.conf erwartet (je einmal)
+printf '%s\n' 'PASSWORT' | sudo docker run --rm -i "$IMG" obscure -
+printf '%s\n' 'SALT'     | sudo docker run --rm -i "$IMG" obscure -
+```
+
+Dann `/root/offsite-zurueck/rclone.conf` anlegen (oder die aufbewahrte dorthin kopieren). Für S3, mit neuem oder
+altem Zugang:
+
+```ini
+[convoyplan-ziel]
+type = s3
+provider = Other
+env_auth = false
+access_key_id = …
+secret_access_key = …
+endpoint = https://s3.example.com
+no_check_bucket = true
+
+[convoyplan-offsite]
+type = crypt
+remote = convoyplan-ziel:convoyplan-kopie/sicherungen
+filename_encryption = standard
+directory_name_encryption = true
+password = <Ausgabe von obscure für das Passwort>
+password2 = <Ausgabe von obscure für das Salt>
+```
+
+`remote` ist `convoyplan-ziel:<bucket[/präfix]>/sicherungen`, bei OneDrive und anderen rclone-Zielen
+`convoyplan-ziel:convoyplan/sicherungen`; den Abschnitt `[convoyplan-ziel]` legt dann `rclone config` an (wie oben,
+mit `RCLONE_CONFIG` auf diese Datei). Der Abschnitt `[convoyplan-offsite]`, den die Einrichtung zum Aufheben
+ausgegeben hat, passt unverändert. Danach:
+
+```bash
+rc lsf convoyplan-offsite:                                       # Ordner mit Klarnamen
+rc copy convoyplan-offsite:20261202-031500 /data/20261202-031500 # einen Ordner holen
+sudo /opt/convoyplan/scripts/restore.sh /opt/convoyplan/backups/20261202-031500
+```
+
+Zeigt `lsf` nichts, obwohl am Ziel Dateien liegen, passen Passwort oder Salt nicht: crypt überspringt Namen, die es
+nicht entschlüsseln kann, ohne Fehler.
+
+Hat jemand bei `anbieter` die Dateien „gelöscht“, liegen über ihnen nur Löschmarker; die gesperrten Versionen sind
+noch da. rclone liest mit `--s3-version-at` den Stand eines früheren Zeitpunkts, etwa
+`rc lsf --s3-version-at "2026-12-01 00:00:00" convoyplan-offsite:` und ebenso bei `copy`.
+
+##### Gut zu wissen
+
+- **Windows**: Der Installer für Windows richtet weder den Backup-Timer noch die Kopie außer Haus ein.
+- **rclone-Fassung**: Das Image steht in `scripts/offsite.sh` fest, mit Tag und Digest. Es wird nicht automatisch
+  aktualisiert, sondern mit einem Release von ConvoyPlan (der Installer bringt das neue `offsite.sh` mit).
+- **Deinstallation** mit `--delete-data` löscht auch `offsite/` samt `rclone.conf`; die Kopie am Ziel bleibt.
+- **Höhere Ansprüche**: Am besten schützt eine Kopie, die ein **zweiter Rechner** abholt (etwa per `rsync` über SSH),
+  ohne dass der Server einen Zugang zu ihm hat. Das gehört nicht zu ConvoyPlan, und das Portal sieht es nicht.
 
 ### Deinstallation
 
