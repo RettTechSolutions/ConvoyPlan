@@ -43,10 +43,10 @@ ConvoyPlan ist eine selbst gehostete Web-Anwendung, die Einsatzorganisationen (B
 - 🚒 **Fahrzeug- und Verbandsverwaltung** mit Wegpunkten, Kontrollpunkten, technischen Halten und automatischer Zeitplanung; zu jedem empfohlenen Halt schlägt die Planung passende **Rastplätze für Großfahrzeuge** vor dem fälligen Punkt vor.
 - 📄 **Marschbefehl-PDF nach FwDV 100, Anlage 4** (oder aus eigener Word-Vorlage), **Roadbook (Karte + Navigationsanweisungen) sowie GPX- und JSON-Export** für Weitergabe und Nachbearbeitung.
 - 📡 **Live-Tracking per WebSocket** mit Fahrzeugstatus, Mannschaftsstärke, Betriebsstofflage (inkl. Reichweite für Verbrenner und E-Fahrzeuge), Projektion auf die Route und Wegpunkt-/Kanalwechsel-Meldungen.
-- 📞 **Leitstellen und Kanalwechsel** – global gepflegt, je Organisation anpassbar mit Vorschlag an den Betreiber; selbst gehostete Instanzen mit gültiger Lizenz gleichen den Bestand mit dem zentralen Katalog ab (signierte, geprüfte Stände).
+- 📞 **Leitstellen und Kanalwechsel** – global gepflegt, je Organisation anpassbar mit Vorschlag an den Betreiber; selbst gehostete Instanzen gleichen den Bestand mit dem zentralen Katalog ab (signierte, geprüfte Stände; Lizenz mit dem Datenmodul `daten-leitstellen` bzw. `daten-rastplaetze`).
 - 🌤️ **Wetter- und Verkehrsdaten** über Open-Meteo, Overpass, Autobahn-API, offene Feeds und optional HERE/TomTom.
 - 🏢 **Multi-Tenancy** mit Org-Code-Slug, org-spezifischem Branding, Rollenmodell, vollständiger Datenisolation und freischaltbarem Kartengebiet je Organisation.
-- 🔒 **Sicherheit & Datenschutz** – MFA/TOTP, Passkeys (WebAuthn), Security-Härtung, Audit-Log, DSGVO-Werkzeuge, Backup/Restore.
+- 🔒 **Sicherheit & Datenschutz** – MFA/TOTP, Passkeys (WebAuthn), Security-Härtung, Audit-Log, DSGVO-Werkzeuge, Backup/Restore mit Sicherungsstand und „Jetzt sichern“ im Admin-Portal sowie nächtlichen **Wiederherstellungspunkten je Organisation** für versehentlich gelöschte Konvois und Fahrzeuge.
 - 🔄 **Auto-Updater** mit Kanälen (Stable/Beta/Nightly, LTS mit Wartungsvertrag), Demo-Modus und Lizenzaktivierung über die Admin-UI.
 - 📱 **PWA & Capacitor** für installierbare Web-App und native App-Wrapper.
 - 🤖 **MCP-Server für KI-Programme** – Konvois, Fahrzeuge, Wegpunkte, Routen und Status über einen Model-Context-Protocol-Server anbinden; standardmäßig aus, Zugriff nur nach Zustimmung eines Benutzers und gedeckelt durch dessen Rolle, ohne jede Löschmöglichkeit.
@@ -74,7 +74,9 @@ curl -sSL https://convoyplan.de/install.sh | bash
 irm https://convoyplan.de/install.ps1 | iex
 ```
 
-Der Installer prüft Voraussetzungen (Docker, Docker Compose), fragt interaktiv nach Domain, E-Mail, Datenbankpasswort und OSM-Region, generiert einen `JWT_SECRET` automatisch und startet den Stack. Nach Abschluss öffnet sich der Setup-Wizard unter `https://<DOMAIN>/setup`.
+Der Installer prüft Voraussetzungen (Docker, Docker Compose), fragt interaktiv nach Domain, E-Mail, Datenbankpasswort und OSM-Region, generiert einen `JWT_SECRET` automatisch und startet den Stack. Nach Abschluss öffnet sich der Setup-Wizard unter `https://<DOMAIN>/setup`. Weitere Namen der Instanz (IP, `.local`, zweite Domain) nimmt der Installer per `--additional-hosts` auf; der TLS-Modus (Let's Encrypt oder interne CA) lässt sich später im Admin-Portal unter *System → HTTPS-Zertifikat* ändern.
+
+**Deinstallation:** `curl -fsSL https://convoyplan.de/uninstall.sh | bash` bzw. `irm https://convoyplan.de/uninstall.ps1 | iex`. Daten, `.env` und Backups bleiben standardmäßig erhalten; gelöscht wird nur mit `--delete-data` (und `--delete-backups`).
 
 > 📖 **Voraussetzungen, manuelle Installation, Portainer und alle Umgebungsvariablen:**
 > **[Installation und Setup](https://github.com/RettTechSolutions/ConvoyPlan/wiki/Installation-und-Setup)** im Wiki.
