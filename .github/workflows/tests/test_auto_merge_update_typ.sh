@@ -56,6 +56,25 @@ else
     bad "Bedingung fuer Fork-PRs fehlt im Job"
 fi
 
+# Gestapelte PRs (Basis != main) haben keine Queue; Auto-Merge scheitert dort
+# rot (#864). Der Job laeuft nur gegen den Standard-Branch und zieht nach, wenn
+# GitHub den PR nach dem Merge des unteren auf main umhaengt (edited + changes.base).
+if grep -q 'github.event.pull_request.base.ref == github.event.repository.default_branch' "$YML"; then
+    ok "nur PRs gegen den Standard-Branch"
+else
+    bad "Bedingung base.ref == default_branch fehlt im Job"
+fi
+typen_zeile="$(grep -E '^    types:' "$YML")"
+if printf '%s' "$typen_zeile" | grep -qw edited; then
+    if grep -qF "(github.event.action != 'edited' || github.event.changes.base.ref.from != '')" "$YML"; then
+        ok "edited loest nur bei geaenderter Basis aus"
+    else
+        bad "edited ist Ausloeser, aber ohne Einschraenkung auf changes.base (jede Titelaenderung liefe)"
+    fi
+else
+    bad "edited fehlt in types — ein umgehaengter Stapel-PR wuerde nie eingereiht"
+fi
+
 # gh-Attrappe: gibt die Nachricht aus $NACHRICHT_DATEI zurueck, wie
 # `gh api … --jq '.[0].commit.message'` es taete, und prueft die Adresse.
 mkdir -p "$WORK/bin"

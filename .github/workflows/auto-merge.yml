@@ -38,6 +38,15 @@ name: Auto-merge
 # Bei `pull_request` gilt der Workflow aus dem PR-Branch. Wer ihn dort ändern
 # kann, hat ohnehin Push-Rechte. Es wird weiterhin kein PR-Code ausgeführt.
 #
+# Nur PRs gegen den Standard-Branch: Ein gestapelter PR (Basis = Branch eines
+# anderen PRs) hat dort keine Branch-Protection und keine Queue; GitHub lehnt
+# Auto-Merge ab ("Protected branch rules not configured for this branch"), der
+# Lauf war rot (#864, 2026-12-08). Er wird jetzt übersprungen. Wird der untere
+# PR gemergt und sein Branch gelöscht, hängt GitHub den oberen auf main um —
+# das ist `edited` mit `changes.base`, und darauf läuft der Job erneut, ohne
+# dass jemand das Label neu setzen muss. Andere Bearbeitungen (Titel, Text)
+# lösen nichts aus.
+#
 # WICHTIG (Merge Queue!): Der eingebaute GITHUB_TOKEN kann Auto-Merge zwar
 # *aktivieren*, aber GitHub lässt ihn einen PR NICHT in eine Merge Queue
 # einreihen ("the built-in GITHUB_TOKEN cannot add pull requests to the
@@ -52,7 +61,7 @@ name: Auto-merge
 
 on:
   pull_request:
-    types: [opened, reopened, ready_for_review, labeled, synchronize]
+    types: [opened, reopened, ready_for_review, labeled, synchronize, edited]
 
 permissions:
   contents: write
@@ -69,6 +78,8 @@ jobs:
     if: >-
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch &&
+      (github.event.action != 'edited' || github.event.changes.base.ref.from != '') &&
       (contains(github.event.pull_request.labels.*.name, 'auto-merge') ||
        github.actor == 'dependabot[bot]')
     steps:
