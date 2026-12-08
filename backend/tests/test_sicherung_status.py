@@ -348,9 +348,18 @@ def test_offsite_nicht_eingerichtet():
 
 
 def test_offsite_ergebnis_nicht_eingerichtet_ist_kein_fehler():
-    r = sicherung.status(_mit_off(status=_off_status(
+    # Der Updater sieht kein Ziel: der Stand sagt dasselbe, ohne Fehler.
+    r = sicherung.status(_mit_off(eingerichtet=False, grund="nicht eingerichtet", status=_off_status(
         ergebnis="nicht_eingerichtet", meldung="Kein Ziel")), JETZT)["offsite"]
     assert r["zustand"] == "nicht_eingerichtet"
+
+
+def test_offsite_frisch_eingerichtet_trotz_altem_stand_nicht_eingerichtet():
+    # offsite-einrichten.sh lief nach dem letzten Backup: offsite.json ist noch von vorher.
+    r = sicherung.status(_mit_off(status=_off_status(
+        ergebnis="nicht_eingerichtet", meldung="Kein Ziel")), JETZT)["offsite"]
+    assert r["zustand"] == "warnung"
+    assert "noch keine erfolgreiche" in r["grund"]
 
 
 def test_offsite_alter_updater_ohne_block():

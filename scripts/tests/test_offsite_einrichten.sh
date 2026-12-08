@@ -49,6 +49,8 @@ cp "$EINRICHTEN" "$SKRIPTE/offsite.sh" "$INST/scripts/"
 # FAKE_LSF_FEHLER=1: lsf --s3-versions scheitert.
 # FAKE_WEG_TROTZ_FEHLER=1: endgültiges Löschen entfernt und meldet trotzdem Fehler.
 # FAKE_CAT_ANDERS=1: der Download liefert anderen Inhalt.
+# FAKE_ALT_PW/FAKE_ALT_SALT: das crypt-Remote listet ein belegtes Ziel nur mit genau diesen Werten
+# (sonst leer, wie rclone mit unlesbaren Namen).
 # Jeder Aufruf steht in FAKE_LOG, dazu, ob die Konfiguration schon da war.
 BIN="$TMP/bin"
 mkdir -p "$BIN"
@@ -102,6 +104,15 @@ case "${pos[0]:-}" in
         fi
         marker "$p" ;;
     lsf)
+        if [ "${pos[1]}" = "convoyplan-offsite:" ] && [ -n "${FAKE_ALT_PW:-}" ]; then
+            # crypt: nur mit dem Passwort und Salt der alten Einrichtung lesbar
+            alt="$FAKE_ZIEL/convoyplan-ziel/convoy-sicherung/sicherungen"
+            pw="obs-$(printf '%s\n' "$FAKE_ALT_PW" | base64 -w0)"; salz="obs-$(printf '%s\n' "$FAKE_ALT_SALT" | base64 -w0)"
+            if [ -d "$alt" ] && grep -qx "password = $pw" "$RCLONE_CONFIG" && grep -qx "password2 = $salz" "$RCLONE_CONFIG"; then
+                echo "Sicherung-lesbar/"; exit 0
+            fi
+            [ -d "$alt" ] && exit 0
+        fi
         p="$(pfad "${pos[1]}")"
         if [ -n "$versionen" ]; then
             [ -z "${FAKE_LSF_FEHLER:-}" ] || exit 1
@@ -245,10 +256,30 @@ check "Ziel belegt, neues Passwort: Abbruch" "$R" 1
 check "Ziel belegt: Meldung nennt OFFSITE_CRYPT_PASSWORT" "$(ja grep -q 'OFFSITE_CRYPT_PASSWORT' "$TMP/$F/out.log")" ja
 check "Ziel belegt: kein offsite.env" "$(ja test -e "$TMP/$F/k/offsite.env")" nein
 check "Ziel belegt: keine Probe hochgeladen" "$(anzahl "$TMP/$F/rclone.log" '^rcat')" 0
-F=belegt-alt; vorbereiten $F
-mkdir -p "$TMP/$F/z/convoyplan-ziel/convoy-sicherung/sicherungen/ALTVERSCHLUESSELT"
-check "Ziel belegt, altes Passwort mitgegeben: Exit 0" \
-    "$(lauf $F "${S3_ENV[@]}" FAKE_SPERRE=1 OFFSITE_CRYPT_PASSWORT=MeinLangesPasswort4711 OFFSITE_CRYPT_SALT=MeinLangesSalz47110815 -- --yes)" 0
+ALT=(FAKE_ALT_PW=MeinLangesPasswort4711 FAKE_ALT_SALT=MeinLangesSalz47110815)
+belegt_fall() {   # belegt_fall <fall> <erwarteter Exit> <Beschreibung> <Umgebung…>
+    local f="$1" erwartet="$2" text="$3"; shift 3
+    vorbereiten "$f"
+    mkdir -p "$TMP/$f/z/convoyplan-ziel/convoy-sicherung/sicherungen/ALTVERSCHLUESSELT"
+    check "$text: Exit" "$(lauf "$f" "${S3_ENV[@]}" FAKE_SPERRE=1 "${ALT[@]}" "$@" -- --yes)" "$erwartet"
+}
+belegt_fall belegt-alt 0 "Ziel belegt, altes Passwort und Salt" \
+    OFFSITE_CRYPT_PASSWORT=MeinLangesPasswort4711 OFFSITE_CRYPT_SALT=MeinLangesSalz47110815
+check "Ziel belegt, passend: offsite.env geschrieben" "$(ja test -f "$TMP/belegt-alt/k/offsite.env")" ja
+belegt_fall belegt-nur-pw 1 "Ziel belegt, nur Passwort" OFFSITE_CRYPT_PASSWORT=MeinLangesPasswort4711
+check "Ziel belegt, nur Passwort: nennt den Salt" "$(ja grep -q 'OFFSITE_CRYPT_SALT' "$TMP/belegt-nur-pw/out.log")" ja
+check "Ziel belegt, nur Passwort: nichts geschrieben" \
+    "$(ja test -e "$TMP/belegt-nur-pw/k/offsite.env" -o -e "$TMP/belegt-nur-pw/k/rclone.conf")" nein
+check "Ziel belegt, nur Passwort: keine Probe" "$(anzahl "$TMP/belegt-nur-pw/rclone.log" '^rcat')" 0
+belegt_fall belegt-falsch 1 "Ziel belegt, falscher Salt" \
+    OFFSITE_CRYPT_PASSWORT=MeinLangesPasswort4711 OFFSITE_CRYPT_SALT=FalscherSalzWert12345
+check "Ziel belegt, falscher Salt: Meldung nennt das Wiki" \
+    "$(ja grep -q 'Kopie außer Haus' "$TMP/belegt-falsch/out.log")" ja
+check "Ziel belegt, falscher Salt: nichts geschrieben" \
+    "$(ja test -e "$TMP/belegt-falsch/k/offsite.env" -o -e "$TMP/belegt-falsch/k/rclone.conf")" nein
+check "Ziel belegt, falscher Salt: keine Probe" "$(anzahl "$TMP/belegt-falsch/rclone.log" '^rcat')" 0
+belegt_fall belegt-falsches-pw 1 "Ziel belegt, falsches Passwort" \
+    OFFSITE_CRYPT_PASSWORT=FalschesPasswort12345 OFFSITE_CRYPT_SALT=MeinLangesSalz47110815
 
 # Standard bei S3 ist anbieter
 F=standard; vorbereiten $F

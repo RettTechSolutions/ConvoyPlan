@@ -429,7 +429,7 @@ gewinnt); `--help` zeigt alle:
 | `--s3-region REGION` | `OFFSITE_S3_REGION` | optional |
 | – | `OFFSITE_S3_ACCESS_KEY`, `OFFSITE_S3_SECRET_KEY` | Zugangsschlüssel, **nur** über die Umgebung (eine Option stünde in der Prozessliste) |
 | `--remote-konfig DATEI` | `OFFSITE_REMOTE_KONFIG` | fertige rclone-Konfiguration mit genau einem Remote (für `--art rclone`) |
-| – | `OFFSITE_CRYPT_PASSWORT`, `OFFSITE_CRYPT_SALT` | Passwort und Salt wiederverwenden (mindestens 16 Zeichen, ohne Leerzeichen) |
+| – | `OFFSITE_CRYPT_PASSWORT`, `OFFSITE_CRYPT_SALT` | Passwort und Salt wiederverwenden (mindestens 16 Zeichen, ohne Leerzeichen); liegt am Ziel schon eine Kopie, sind beide Pflicht |
 
 `--art rclone` zusammen mit `--loeschen anbieter` lehnt das Skript ab: Object Lock gibt es nur bei S3.
 
@@ -446,8 +446,10 @@ Was das Skript tut, in dieser Reihenfolge:
 
 1. Es erzeugt **Passwort und Salt** für die Verschlüsselung (32 Zeichen), wenn keine mitgegeben wurden.
 2. Es prüft das Ziel: Liegt unter `<bucket[/präfix]>/sicherungen` schon etwas (frühere Einrichtung), bricht es ab — mit neuen
-   Schlüsseln wäre die alte Kopie nicht mehr lesbar. Dann einen anderen Bucket oder Präfix wählen, oder Passwort und
-   Salt der alten Einrichtung über `OFFSITE_CRYPT_PASSWORT` und `OFFSITE_CRYPT_SALT` mitgeben.
+   Schlüsseln wäre die alte Kopie nicht mehr lesbar. Dann einen anderen Bucket oder Präfix wählen, oder **Passwort und
+   Salt** der alten Einrichtung über `OFFSITE_CRYPT_PASSWORT` und `OFFSITE_CRYPT_SALT` mitgeben — beide, denn mit nur
+   einem würde der andere neu erzeugt. Das Skript prüft außerdem, dass sich die vorhandenen Namen damit entschlüsseln
+   lassen; ein Tippfehler in einem der Werte bricht ab, bevor etwas gespeichert wird.
 3. **Probe**: Eine kleine Datei geht hoch und wieder herunter, der Inhalt muss gleich sein. Sie liegt unter
    `<bucket[/präfix]>/.probe/`, neben den Sicherungen, nicht darin.
 4. Bei `anbieter` die **Löschprobe**: Es versucht, genau die hochgeladene Version der Probe endgültig zu löschen. Das

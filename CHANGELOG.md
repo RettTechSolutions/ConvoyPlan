@@ -21,6 +21,17 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Neu
+
+- **Kopie außer Haus für die Instanz-Sicherung.** Jede fertige Sicherung geht verschlüsselt (rclone crypt)
+  an einen S3-Bucket oder ein anderes rclone-Ziel; die Karte „Sicherung" im Portal zeigt Zustand und Schutzstufe
+  und startet den Upload auf Knopfdruck („Jetzt hochladen"). Eingerichtet wird auf dem Server mit
+  `scripts/offsite-einrichten.sh` (Probe-Upload, Löschprobe bei Object Lock, Schlüssel nur auf dem Server);
+  `scripts/offsite.sh` lädt hoch. Ein automatisches Update wartet auf einen laufenden Upload. Die systemd-Unit
+  des Backups hat dafür `TimeoutStartSec=infinity` (Installer erneut ausführen). Der Installer legt beide Skripte
+  auf den Host, sobald sie in einem Release stehen — **auf frischen Installationen also erst mit dem nächsten
+  Release**; bis dahin meldet er einen Hinweis. Anleitung: Wiki, „Kopie außer Haus".
+
 ### Behoben
 
 - **Ein von Hand ausgelöstes Update wartet auf ein laufendes Backup.** Bisher hielt nur das automatische

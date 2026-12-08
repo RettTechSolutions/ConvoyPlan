@@ -93,9 +93,9 @@ def _offsite(spiegel: dict, jetzt: datetime) -> dict:
                                 grund if isinstance(grund, str) and grund else "Nicht eingerichtet.")
     st = off.get("status") if isinstance(off.get("status"), dict) else None
     if st is not None and st.get("ergebnis") == "nicht_eingerichtet":
-        meldung = st.get("meldung")
-        return _offsite_antwort("nicht_eingerichtet",
-                                meldung if isinstance(meldung, str) and meldung else "Nicht eingerichtet.")
+        # offsite.sh schreibt das nur ohne offsite.env; sagt der Updater jetzt "eingerichtet",
+        # ist der Stand von vor der Einrichtung — wie "noch kein Lauf".
+        st = None
 
     laeuft = abgebrochen = False
     if off.get("laeuft") is not None:

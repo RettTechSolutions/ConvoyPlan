@@ -279,6 +279,19 @@ test('nicht eingerichtet ist ein Hinweis, kein Reiter-Hinweis', async ({ page })
 	await expect(page.getByTestId('system-hinweis')).toHaveCount(0);
 });
 
+test('nicht eingerichtet nennt den Grund des Updaters', async ({ page }) => {
+	const grund = 'scripts/offsite.sh fehlt — Installer erneut ausführen';
+	const { karte } = await systemReiter(page, {
+		'GET /api/admin/sicherung': stand({ offsite: offsite({ grund }) }),
+	});
+	await expect(offsiteAbschnitt(karte).getByTestId('offsite-grund')).toContainText(grund);
+	// der Standardtext wiederholt nur, was die Karte ohnehin sagt
+	const { karte: k2 } = await systemReiter(page, {
+		'GET /api/admin/sicherung': stand({ offsite: offsite({ grund: 'Nicht eingerichtet.' }) }),
+	});
+	await expect(offsiteAbschnitt(k2).getByTestId('offsite-grund')).toHaveCount(0);
+});
+
 test('schlüsselhinweis immer sichtbar, auch ohne Einrichtung', async ({ page }) => {
 	for (const o of [offsite(), offsiteOk()]) {
 		const { karte } = await systemReiter(page, { 'GET /api/admin/sicherung': stand({ offsite: o }) });

@@ -830,7 +830,14 @@ _stack_dateien_holen() {
     if _herunterladen "$ref" "scripts/$s" "$dir/scripts/$s"; then
       chmod +x "$dir/scripts/$s"
     else
-      echo "  WARNUNG: scripts/$s fehlt — Backup von Hand einrichten (Wiki: Installation und Setup)."
+      case "$s" in
+        offsite*)
+          # Neu seit der Kopie außer Haus: im letzten Release (_release_ref) noch nicht enthalten.
+          echo "  Hinweis: scripts/$s gibt es in ${ref} noch nicht — die Kopie außer Haus kommt mit dem"
+          echo "  nächsten Release; Installer dann erneut ausführen. Das Backup selbst ist nicht betroffen." ;;
+        *)
+          echo "  WARNUNG: scripts/$s fehlt — Backup von Hand einrichten (Wiki: Installation und Setup)." ;;
+      esac
     fi
   done
 }

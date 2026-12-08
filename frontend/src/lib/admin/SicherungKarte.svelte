@@ -205,6 +205,9 @@
 					Keine Kopie außer Haus eingerichtet.
 					<a href={WIKI_OFFSITE} target="_blank" rel="noopener">Einrichtung im Wiki</a>.
 				</p>
+				{#if offsite?.grund && !/^nicht eingerichtet\.?$/i.test(offsite.grund)}
+					<p class="hint warn" data-testid="offsite-grund">{offsite.grund}</p>
+				{/if}
 			{:else if offsite}
 				{#if offsite.grund && offsite.zustand !== 'ok'}<p class="hint warn">{offsite.grund}</p>{/if}
 				<p class="hint">Ziel: {anbieterName(offsite.anbieter)} · verschlüsselt (rclone crypt)

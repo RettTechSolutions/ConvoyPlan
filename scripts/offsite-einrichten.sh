@@ -71,7 +71,8 @@ Jede Frage gibt es als Option und als Umgebungsvariable (die Option gewinnt).
   Verschlüsselung (rclone crypt):
       Passwort und Salt erzeugt das Skript; zum Wiederverwenden (neuer Server,
       dieselbe Kopie) über die Umgebung: OFFSITE_CRYPT_PASSWORT, OFFSITE_CRYPT_SALT
-      (mindestens 16 Zeichen, ohne Leerzeichen).
+      (mindestens 16 Zeichen, ohne Leerzeichen). Liegt am Ziel schon eine Kopie,
+      sind beide Pflicht und müssen deren Namen entschlüsseln — sonst Abbruch.
       Interaktiv zeigt es beide einmal und verlangt die letzten vier Zeichen des
       Passworts. Mit --yes werden sie nur ausgegeben und nicht bestätigt.
 
@@ -103,6 +104,7 @@ OPT_REMOTE_KONFIG_GESETZT="${OFFSITE_REMOTE_KONFIG+1}"
 CRYPT_PASSWORT="${OFFSITE_CRYPT_PASSWORT:-}"
 CRYPT_PASSWORT_GEGEBEN="${OFFSITE_CRYPT_PASSWORT:+1}"
 CRYPT_SALT="${OFFSITE_CRYPT_SALT:-}"
+CRYPT_SALT_GEGEBEN="${OFFSITE_CRYPT_SALT:+1}"
 
 _fehler() { echo "FEHLER: $*" >&2; }
 
@@ -501,18 +503,31 @@ PROBE_INHALT=""
 # Ist der Ordner der Sicherungen am Ziel schon belegt (frühere Einrichtung),
 # passt ein neu erzeugtes Passwort nicht zu dem, was dort liegt: crypt
 # überspränge die fremden Namen still, und neue und alte Kopie lägen unlesbar
-# nebeneinander. Dann nur mit dem alten Passwort (OFFSITE_CRYPT_PASSWORT).
+# nebeneinander. Dann nur mit Passwort UND Salt der alten Einrichtung
+# (OFFSITE_CRYPT_PASSWORT, OFFSITE_CRYPT_SALT), und die Namen müssen sich damit
+# entschlüsseln lassen: das crypt-Remote muss etwas listen. Ein Tippfehler in
+# einem der beiden Werte zeigt sich so hier und nicht erst nach dem Upload.
 _ziel_belegt_pruefen() {
-    local rc=0 inhalt
+    local rc=0 inhalt klar
     inhalt="$(_rclone lsf --max-depth 1 "$ZIEL_REMOTE:$ZIEL_BASIS/sicherungen")" || rc=$?
     case "$rc" in
         0|3) ;;
         *) _fehler "Das Ziel ist nicht lesbar (Zugang, Bucket, Netz?)."; return 1 ;;
     esac
-    if [ -n "$inhalt" ] && [ -z "$CRYPT_PASSWORT_GEGEBEN" ]; then
+    [ -n "$inhalt" ] || return 0
+    if [ -z "$CRYPT_PASSWORT_GEGEBEN" ] || [ -z "$CRYPT_SALT_GEGEBEN" ]; then
         _fehler "Am Ziel liegt unter $ZIEL_BASIS/sicherungen schon etwas (frühere Einrichtung?)."
-        _fehler "Entweder einen anderen Bucket/Präfix wählen, oder Passwort und Salt der alten"
+        _fehler "Entweder einen anderen Bucket/Präfix wählen, oder Passwort UND Salt der alten"
         _fehler "Einrichtung über OFFSITE_CRYPT_PASSWORT und OFFSITE_CRYPT_SALT mitgeben."
+        _fehler "Siehe Wiki, Installation und Setup, „Kopie außer Haus“."
+        return 1
+    fi
+    rc=0
+    klar="$(_rclone lsf --max-depth 1 "$CRYPT_REMOTE:")" || rc=$?
+    if [ "$rc" -ne 0 ] || [ -z "$klar" ]; then
+        _fehler "Passwort oder Salt passen nicht zur vorhandenen Kopie am Ziel: die Namen lassen"
+        _fehler "sich damit nicht entschlüsseln. Es wurde nichts eingerichtet. Werte prüfen oder"
+        _fehler "einen anderen Bucket/Präfix wählen — Siehe Wiki, Installation und Setup, „Kopie außer Haus“."
         return 1
     fi
 }
