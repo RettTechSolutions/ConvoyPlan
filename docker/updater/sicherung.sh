@@ -12,12 +12,17 @@
 #
 #   sicherung_spiegeln          schreibt sicherung.json (atomar)
 #   sicherung_trigger_pruefen   backup-trigger -> backup.sh im Hintergrund
+#   offsite_haelt_deploy        0 = AUTOMATISCHES Deploy zurueckstellen (.offsite-laeuft frisch);
+#                               nur in den automatischen Pfaden, nie vor dem manuellen Trigger
 #   sicherung_runde             beides, in jeder Trigger-Runde
 #   sicherung_haelt_deploy      0 = Deploy zurueckstellen (.laeuft ist frisch) — auch
 #                               ein manueller Trigger wartet, statt pg_dump abzuschiessen
 
 SICHERUNG_STATUS_DIR="${SICHERUNG_STATUS_DIR:-/update_status}"
 SICHERUNG_HOLD_MAX="${BACKUP_HOLD_MAX:-7200}"
+# Upload ausser Haus (scripts/offsite.sh). Dieselbe Zahl steht in
+# services/sicherung.OFFSITE_HOLD_MAX_S im Backend.
+OFFSITE_HOLD_MAX="${OFFSITE_HOLD_MAX:-21600}"
 
 _sich_json_str() {
     local s="$1"
@@ -57,20 +62,54 @@ _sich_grund() {
     return 0
 }
 
+# Leer = Upload einrichtbar/eingerichtet; sonst der Grund. Geprueft wird nur,
+# dass offsite.env da ist — die Zugangsdaten liest der Updater nie.
+_offsite_grund() {
+    local g
+    g="$(_sich_grund)"
+    if [ -n "${g}" ]; then
+        echo "${g}"
+    elif [ ! -f "${CONVOYPLAN_DIR}/scripts/offsite.sh" ]; then
+        echo "scripts/offsite.sh fehlt — Installer erneut ausführen"
+    elif [ ! -f "${CONVOYPLAN_DIR}/offsite/offsite.env" ]; then
+        echo "nicht eingerichtet"
+    fi
+    return 0
+}
+
+# Der Block "offsite" der Spiegeldatei.
+_offsite_json() {
+    local grund status laeuft
+    grund="$(_offsite_grund)"
+    if [ -n "${grund}" ]; then
+        printf '{"eingerichtet": false, "grund": %s, "status": null, "laeuft": null}' "$(_sich_json_str "${grund}")"
+        return 0
+    fi
+    status="$(_sich_roh "${BACKUP_DIR}/offsite.json")"
+    laeuft="$(_sich_roh "${BACKUP_DIR}/.offsite-laeuft")"
+    # Eine kaputte Datei darf den Spiegel nicht ungueltig machen (im Updater gibt
+    # es kein python/jq): nur ein einzeiliges Objekt wird roh eingebettet.
+    case "${status}" in null|"{"*"}") ;; *) status=null ;; esac
+    case "${laeuft}" in null|"{"*"}") ;; *) laeuft=null ;; esac
+    printf '{"eingerichtet": true, "grund": null, "status": %s, "laeuft": %s}' "${status}" "${laeuft}"
+    return 0
+}
+
 sicherung_spiegeln() {
-    local grund ziel tmp index letzter laeuft
+    local grund ziel tmp index letzter laeuft offsite
     grund="$(_sich_grund)"
+    offsite="$(_offsite_json)"
     ziel="${SICHERUNG_STATUS_DIR}/sicherung.json"
     tmp="${ziel}.tmp.$$"
     if [ -n "${grund}" ]; then
-        printf '{"eingebunden": false, "grund": %s, "index": null, "letzter_lauf": null, "laeuft": null, "gespiegelt_at": "%s"}\n' \
-            "$(_sich_json_str "${grund}")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${tmp}" 2>/dev/null || { rm -f "${tmp}"; return 0; }
+        printf '{"eingebunden": false, "grund": %s, "index": null, "letzter_lauf": null, "laeuft": null, "offsite": %s, "gespiegelt_at": "%s"}\n' \
+            "$(_sich_json_str "${grund}")" "${offsite}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${tmp}" 2>/dev/null || { rm -f "${tmp}"; return 0; }
     else
         index="$(_sich_roh "${BACKUP_DIR}/sicherungen.json")"
         letzter="$(_sich_roh "${BACKUP_DIR}/letzter-lauf.json")"
         laeuft="$(_sich_roh "${BACKUP_DIR}/.laeuft")"
-        printf '{"eingebunden": true, "grund": null, "index": %s, "letzter_lauf": %s, "laeuft": %s, "gespiegelt_at": "%s"}\n' \
-            "${index}" "${letzter}" "${laeuft}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${tmp}" 2>/dev/null || { rm -f "${tmp}"; return 0; }
+        printf '{"eingebunden": true, "grund": null, "index": %s, "letzter_lauf": %s, "laeuft": %s, "offsite": %s, "gespiegelt_at": "%s"}\n' \
+            "${index}" "${letzter}" "${laeuft}" "${offsite}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${tmp}" 2>/dev/null || { rm -f "${tmp}"; return 0; }
     fi
     mv -f "${tmp}" "${ziel}" 2>/dev/null || rm -f "${tmp}"
     return 0
@@ -78,6 +117,7 @@ sicherung_spiegeln() {
 
 sicherung_trigger_pruefen() {
     local trigger="${SICHERUNG_STATUS_DIR}/backup-trigger" grund
+    _offsite_trigger_pruefen
     [ -f "${trigger}" ] || return 0
     rm -f "${trigger}"
     grund="$(_sich_grund)"
@@ -89,6 +129,24 @@ sicherung_trigger_pruefen() {
     log "Backup aus dem Portal angefordert — starte ${CONVOYPLAN_DIR}/scripts/backup.sh"
     BACKUP_AUSLOESER=portal BACKUP_DIR="${BACKUP_DIR}" \
         bash "${CONVOYPLAN_DIR}/scripts/backup.sh" > "${SICHERUNG_STATUS_DIR}/backup.log" 2>&1 &
+    sicherung_spiegeln
+    return 0
+}
+
+_offsite_trigger_pruefen() {
+    local trigger="${SICHERUNG_STATUS_DIR}/offsite-trigger" grund logd="${SICHERUNG_STATUS_DIR}/offsite.log"
+    [ -f "${trigger}" ] || return 0
+    rm -f "${trigger}"
+    grund="$(_offsite_grund)"
+    if [ -n "${grund}" ]; then
+        log "Upload außer Haus angefordert, aber nicht möglich: ${grund}"
+        printf '%s Upload nicht gestartet: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${grund}" > "${logd}" 2>/dev/null || true
+        sicherung_spiegeln
+        return 0
+    fi
+    log "Upload außer Haus aus dem Portal angefordert — starte ${CONVOYPLAN_DIR}/scripts/offsite.sh"
+    OFFSITE_AUSLOESER=portal BACKUP_DIR="${BACKUP_DIR}" \
+        bash "${CONVOYPLAN_DIR}/scripts/offsite.sh" > "${logd}" 2>&1 &
     sicherung_spiegeln
     return 0
 }
@@ -114,6 +172,25 @@ sicherung_haelt_deploy() {
     if [ "${_SICHERUNG_GEMELDET}" != "${mtime}" ]; then
         log "Backup läuft — Update zurückgestellt bis zu seinem Ende"
         _SICHERUNG_GEMELDET="${mtime}"
+    fi
+    return 0
+}
+
+# Wie sicherung_haelt_deploy, aber fuer den Upload — und NUR in den automatischen
+# Deploy-Pfaden aufgerufen (der manuelle Trigger wartet nicht auf einen Upload,
+# der bis zu Stunden dauert; Ruling 8).
+_OFFSITE_GEMELDET=""
+offsite_haelt_deploy() {
+    local f mtime jetzt
+    [ -n "${BACKUP_DIR:-}" ] || return 1
+    f="${BACKUP_DIR}/.offsite-laeuft"
+    [ -f "${f}" ] || return 1
+    mtime="$(stat -c %Y "${f}" 2>/dev/null || echo 0)"
+    jetzt="$(date +%s)"
+    [ $((jetzt - mtime)) -lt "${OFFSITE_HOLD_MAX}" ] || return 1
+    if [ "${_OFFSITE_GEMELDET}" != "${mtime}" ]; then
+        log "Upload außer Haus läuft — Update zurückgestellt bis zu seinem Ende"
+        _OFFSITE_GEMELDET="${mtime}"
     fi
     return 0
 }

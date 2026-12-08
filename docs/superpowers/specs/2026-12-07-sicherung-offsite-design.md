@@ -1,6 +1,6 @@
 # Sicherung außer Haus: verschlüsselte Kopie in S3 oder OneDrive
 
-Status: freigegeben (2026-12-07)
+Status: umgesetzt (2026-12-08); freigegeben 2026-12-07
 Baut auf: `2026-12-07-sicherung-design.md` (Instanz-Backup im Portal)
 
 ## Warum
@@ -184,6 +184,28 @@ hält ohnehin die Zugangsdaten zum Ziel.
     (wie Wiederherstellungscodes) und gibt einen fertigen Ausschnitt der `rclone.conf` zum
     Aufheben aus. Mit `--yes` kommen beide aus Umgebungsvariablen oder werden erzeugt und auf
     stdout ausgegeben. Bestätigt wird dann nicht; das sagt die Hilfe.
+
+## Abweichungen bei der Umsetzung
+
+- **Namen in `rclone.conf`**: Das Ziel-Remote heißt `convoyplan-ziel`. `offsite.sh` ermittelt den Anbietertyp
+  trotzdem über `remote = <name>:` von `[convoyplan-offsite]` und dessen `type` — robust gegen eine von Hand
+  eingesetzte Konfiguration mit anderem Namen.
+- **Fertig-Marke am Ziel** ist `<ordner>/status.json`, als letzte Datei hochgeladen, nicht das bloße Vorhandensein
+  des Ordners: ein abgebrochener Upload wird sonst nie nachgeholt.
+- **Konfig-Verzeichnis beschreibbar** im rclone-Container (erneuerte OAuth-Token, OneDrive), `BACKUP_DIR` nur lesend.
+- **Kein Upload-Hold in `sicherung_haelt_deploy`**: Seit dort auch der manuelle Trigger wartet, steht der Hold in
+  einer eigenen Funktion `offsite_haelt_deploy`, die nur die automatischen Deploys fragen (Entscheidung 6 bleibt
+  damit erhalten: manuelle Updates warten nicht auf einen Upload).
+- **Löschprobe**: besteht nur, wenn das endgültige Löschen der Probe-Version scheitert **und** die Version danach
+  noch gelistet ist; jedes andere Ergebnis bricht ab (Anbieter ohne Versionslisting bekommen kein `anbieter`).
+- **`offsite.json` trägt zusätzlich `letzte_erfolgreiche`** (bei Fehler aus der vorigen Datei übernommen), damit die
+  letzte gelungene Übertragung auch nach einem Fehler sichtbar bleibt; das Backend nimmt sie vorrangig.
+- **`install.ps1`** bleibt ohne Kopie außer Haus (der Windows-Installer hat auch keinen Backup-Timer).
+- **rclone-Image** wird nicht von Dependabot erfasst; Tag und Digest in `offsite.sh` werden von Hand gehoben.
+- **Einrichtung**: `rclone.conf` und `offsite.env` entstehen erst nach bestandener Probe und bestätigtem Schlüssel
+  (vorher nur eine Arbeitsdatei, die bei Abbruch verschwindet); eine vorhandene Einrichtung wird nie überschrieben;
+  die Probe liegt unter `<basis>/.probe/`, außerhalb des crypt-Ordners; `--art rclone` mit `--loeschen anbieter`
+  ist ein Fehler.
 
 ## Skizze im Portal (Karte „Sicherung“, neuer Abschnitt)
 

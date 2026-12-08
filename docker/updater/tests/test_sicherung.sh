@@ -107,6 +107,68 @@ BACKUP_DIR="$BK" lauf sicherung_haelt_deploy; [ $? -eq 1 ]; check $? "aelter als
 HOLD_MAX=60 BACKUP_DIR="$BK" lauf sicherung_haelt_deploy; [ $? -eq 1 ]; check $? "BACKUP_HOLD_MAX respektiert"
 BACKUP_DIR="" lauf sicherung_haelt_deploy; [ $? -eq 1 ]; check $? "ohne BACKUP_DIR: nicht halten"
 
+echo "── Fall 4b: Upload außer Haus ──────────────────────────────────────────"
+# Sicherung eingebunden (backup.sh kennt das Protokoll), offsite.sh fehlt noch.
+rm -rf "$INST/offsite" "$INST/scripts/offsite.sh" "$TMP/status/offsite-trigger" "$TMP/status/offsite.log" "$BK/offsite.json" "$BK/.offsite-laeuft"
+CONVOYPLAN_DIR="$INST" BACKUP_DIR="$BK" lauf sicherung_spiegeln
+python3 -c "import json,sys; d=json.load(open(sys.argv[1])); o=d['offsite']; assert o['eingerichtet'] is False and o['status'] is None and o['laeuft'] is None; assert 'scripts/offsite.sh fehlt — Installer erneut ausführen' == o['grund']" "$J"
+check $? "offsite.sh fehlt: nicht eingerichtet, Grund genannt"
+cat > "$INST/scripts/offsite.sh" <<'B'
+#!/bin/bash
+echo "ausloeser=${OFFSITE_AUSLOESER:-} dir=${BACKUP_DIR:-}" > "$BACKUP_DIR/offsite-aufruf.txt"
+B
+CONVOYPLAN_DIR="$INST" BACKUP_DIR="$BK" lauf sicherung_spiegeln
+python3 -c "import json,sys; o=json.load(open(sys.argv[1]))['offsite']; assert o['eingerichtet'] is False and o['grund']=='nicht eingerichtet', o" "$J"
+check $? "kein offsite.env: nicht eingerichtet"
+# Ohne eingebundene Sicherung: deren Grund.
+CONVOYPLAN_DIR="" BACKUP_DIR="" lauf sicherung_spiegeln
+python3 -c "import json,sys; o=json.load(open(sys.argv[1]))['offsite']; assert o['eingerichtet'] is False and 'SICHERUNG_INSTALLATION' in o['grund'], o" "$J"
+check $? "Sicherung nicht eingebunden: deren Grund"
+mkdir -p "$INST/offsite"; echo 'OFFSITE_LOESCHEN=server' > "$INST/offsite/offsite.env"
+echo '{"ergebnis": "ok", "ordner_neu": 2}' > "$BK/offsite.json"
+echo '{"beginn": "2026-12-07T03:00:00Z", "ausloeser": "timer", "pid": 5}' > "$BK/.offsite-laeuft"
+CONVOYPLAN_DIR="$INST" BACKUP_DIR="$BK" lauf sicherung_spiegeln
+python3 -c "import json,sys; o=json.load(open(sys.argv[1]))['offsite']; assert o['eingerichtet'] is True and o['grund'] is None and o['status']['ordner_neu']==2 and o['laeuft']['pid']==5, o" "$J"
+check $? "Status und Lauf durchgereicht, eingerichtet"
+echo 'kaputt' > "$BK/offsite.json"
+CONVOYPLAN_DIR="$INST" BACKUP_DIR="$BK" lauf sicherung_spiegeln
+python3 -c "import json,sys; o=json.load(open(sys.argv[1]))['offsite']; assert o['status'] is None" "$J"
+check $? "ungueltiges offsite.json: null, Spiegel bleibt gueltiges JSON"
+rm -f "$BK/offsite.json" "$BK/.offsite-laeuft"
+grep -q 'rclone.conf' "$UPDATER_DIR/sicherung.sh"; [ $? -ne 0 ]; check $? "Updater nennt/liest rclone.conf nie"
+# Trigger
+: > "$TMP/status/offsite-trigger"; : > "$LOGF"
+CONVOYPLAN_DIR="$INST" BACKUP_DIR="$BK" lauf sicherung_trigger_pruefen
+[ ! -e "$TMP/status/offsite-trigger" ]; check $? "offsite-trigger entfernt"
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$BK/offsite-aufruf.txt" ] && break; sleep 0.3; done
+grep -q "ausloeser=portal dir=$BK" "$BK/offsite-aufruf.txt"; check $? "offsite.sh mit OFFSITE_AUSLOESER=portal aufgerufen"
+[ -f "$TMP/status/offsite.log" ]; check $? "offsite.log angelegt"
+# nicht eingerichtet: Fehlerzeile, nichts gestartet
+rm -rf "$INST/offsite" "$BK/offsite-aufruf.txt"
+: > "$TMP/status/offsite-trigger"; : > "$LOGF"; rm -f "$TMP/status/offsite.log"
+CONVOYPLAN_DIR="$INST" BACKUP_DIR="$BK" lauf sicherung_trigger_pruefen
+sleep 0.5
+[ ! -e "$TMP/status/offsite-trigger" ]; check $? "nicht eingerichtet: Trigger trotzdem entfernt"
+[ -s "$TMP/status/offsite.log" ] && grep -q 'nicht eingerichtet' "$TMP/status/offsite.log"; check $? "nicht eingerichtet: Fehlerzeile in offsite.log"
+[ ! -e "$BK/offsite-aufruf.txt" ]; check $? "nicht eingerichtet: offsite.sh nicht gestartet"
+# Hold
+rm -f "$BK/.offsite-laeuft"; : > "$LOGF"
+BACKUP_DIR="$BK" lauf offsite_haelt_deploy; [ $? -eq 1 ]; check $? "ohne .offsite-laeuft: nicht halten"
+echo '{}' > "$BK/.offsite-laeuft"
+BACKUP_DIR="$BK" lauf offsite_haelt_deploy; check $? "frisches .offsite-laeuft: halten"
+grep -q "Upload außer Haus läuft — Update zurückgestellt" "$LOGF"; check $? "Log-Zeile Upload"
+: > "$LOGF"
+BACKUP_DIR="$BK" lauf bash -c 'source "'"$UPDATER_DIR"'/sicherung.sh"; log() { echo "$*" >> "'"$LOGF"'"; }; offsite_haelt_deploy; offsite_haelt_deploy; offsite_haelt_deploy'
+[ "$(grep -c "Upload außer Haus läuft" "$LOGF")" = 1 ]; check $? "Upload-Hold: einmal je Lauf gemeldet"
+BACKUP_DIR="$BK" lauf sicherung_haelt_deploy; [ $? -eq 1 ]; check $? "sicherung_haelt_deploy ignoriert den Upload (manueller Trigger wartet nicht)"
+touch -d '7 hours ago' "$BK/.offsite-laeuft"
+BACKUP_DIR="$BK" lauf offsite_haelt_deploy; [ $? -eq 1 ]; check $? "aelter als 6 h: nicht halten"
+touch -d '1 hour ago' "$BK/.offsite-laeuft"
+BACKUP_DIR="$BK" lauf offsite_haelt_deploy; check $? "1 h alt: halten"
+OFFSITE_HOLD_MAX=60 BACKUP_DIR="$BK" lauf offsite_haelt_deploy; [ $? -eq 1 ]; check $? "OFFSITE_HOLD_MAX respektiert"
+BACKUP_DIR="" lauf offsite_haelt_deploy; [ $? -eq 1 ]; check $? "ohne BACKUP_DIR: nicht halten"
+rm -f "$BK/.offsite-laeuft"
+
 echo "── Fall 5: Verdrahtung ─────────────────────────────────────────────────"
 for f in update.sh update-images.sh; do
     grep -q '^source /sicherung.sh' "$UPDATER_DIR/$f"; check $? "$f sourct /sicherung.sh"
@@ -131,6 +193,35 @@ if fehler:
     sys.exit(1)
 PY
 check $? "manueller Trigger wartet auf ein laufendes Backup (beide Updater)"
+# Der Upload haelt nur AUTOMATISCHE Deploys (Ruling 8): in beiden Updatern, aber
+# nicht vor dem Konsumieren des manuellen Triggers.
+for f in update.sh update-images.sh; do
+    grep -q 'offsite_haelt_deploy' "$UPDATER_DIR/$f"; check $? "$f ruft offsite_haelt_deploy (automatisch)"
+done
+python3 - "$UPDATER_DIR" <<'PY'
+import sys
+from pathlib import Path
+d = Path(sys.argv[1])
+fehler = []
+for name in ("update.sh", "update-images.sh"):
+    text = (d / name).read_text()
+    rm = text.index('rm -f "${TRIGGER_FILE}"')
+    davor = text[text.rindex("while true; do", 0, rm):rm]
+    if "offsite_haelt_deploy" in davor:
+        fehler.append(name)
+if fehler:
+    print("  manueller Trigger wartet auf den Upload:", ", ".join(fehler))
+    sys.exit(1)
+PY
+check $? "manueller Trigger wartet NICHT auf den Upload (beide Updater)"
+python3 - "$UPDATER_DIR/../../docker-compose.yml" <<'PY'
+import sys, yaml
+env = yaml.safe_load(open(sys.argv[1]))["services"]["updater"]["environment"]
+if isinstance(env, list):
+    env = dict(e.split("=", 1) for e in env)
+sys.exit(0 if "OFFSITE_HOLD_MAX" in env and "21600" in str(env["OFFSITE_HOLD_MAX"]) else 1)
+PY
+check $? "Updater-environment enthaelt OFFSITE_HOLD_MAX (Restart-Helper)"
 grep -q 'SICHERUNG_ZIEL:-sicherung_leer' "$UPDATER_DIR/../../docker-compose.yml"; check $? "Compose nutzt SICHERUNG_ZIEL"
 # Der Restart-Helper (_spawn_restart_helper) baut den Updater nur aus dessen
 # eigener Umgebung neu: jede ${VAR} aus den Volumes muss dort als Schluessel stehen.

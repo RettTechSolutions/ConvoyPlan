@@ -1536,6 +1536,39 @@ async def sicherung_jetzt(
     return {"status": "triggered"}
 
 
+@router.post("/sicherung/hochladen", status_code=202)
+async def sicherung_hochladen(
+    request: Request,
+    current: User = Depends(require_superadmin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Kopie außer Haus von Hand anstoßen (der Updater startet offsite.sh des Hosts)."""
+    st = sicherung_svc.status(_sicherung_spiegel(), datetime.now(timezone.utc))["offsite"]
+    if st["zustand"] == "nicht_eingerichtet":
+        raise HTTPException(409, st["grund"] or "Die Kopie außer Haus ist nicht eingerichtet.")
+    if st["laeuft"] or os.path.exists(sicherung_svc.OFFSITE_TRIGGER):
+        raise HTTPException(409, "Ein Upload läuft bereits oder ist angefordert.")
+    try:
+        os.makedirs(os.path.dirname(sicherung_svc.OFFSITE_TRIGGER), exist_ok=True)
+        with open(sicherung_svc.OFFSITE_TRIGGER, "x") as f:
+            f.write(datetime.now(timezone.utc).isoformat())
+    except FileExistsError as exc:
+        raise HTTPException(409, "Ein Upload läuft bereits oder ist angefordert.") from exc
+    except OSError as exc:
+        logger.error("Cannot write offsite trigger file %s: %s", sicherung_svc.OFFSITE_TRIGGER, exc)
+        raise HTTPException(
+            503,
+            "Der Upload konnte nicht angestoßen werden: Das Update-Volume ist nicht "
+            "beschreibbar. Der Updater repariert die Rechte automatisch beim "
+            "nächsten Lauf — bitte in wenigen Minuten erneut versuchen.",
+        ) from exc
+    await audit.record(
+        db, audit.OFFSITE_TRIGGERED, request=request, actor_id=current.id,
+        actor_email=current.email, target_type="backup",
+    )
+    return {"status": "triggered"}
+
+
 @router.get("/update-log")
 async def stream_update_log(
     token: str = Query(...),

@@ -98,6 +98,18 @@ trap 'rm -rf "$TMP"' EXIT
     check "Backup-Unit: Ziel liest das Update wieder" "$(grep '^SICHERUNG_ZIEL=' "$UT/i/.env")" SICHERUNG_ZIEL=/srv/sich
     rm -rf "$UT"; unset CONVOYPLAN_UNIT_DATEI
 
+    # Backup-Unit: ein Lauf samt Kopie außer Haus darf nicht von systemd abgebrochen werden
+    BACKUP_AUFBEWAHRUNG_TAGE=14
+    unit_text="$(_backup_unit /opt/cp /srv/b)"
+    check "Unit: TimeoutStartSec=infinity" "$(printf '%s\n' "$unit_text" | grep -c '^TimeoutStartSec=infinity$')" 1
+    check "Unit: ExecStart unveraendert" "$(printf '%s\n' "$unit_text" | grep -c '^ExecStart="/opt/cp/scripts/backup.sh"$')" 1
+    check "Unit: Ziel" "$(printf '%s\n' "$unit_text" | grep -c '^Environment="BACKUP_DIR=/srv/b"$')" 1
+
+    # Hinweis auf die Einrichtung der Kopie außer Haus: nur Hinweis, nie eine Frage
+    mkdir -p "$TMP/h/scripts"; : > "$TMP/h/scripts/offsite-einrichten.sh"; chmod +x "$TMP/h/scripts/offsite-einrichten.sh"
+    check "Hinweis Kopie außer Haus mit Skript" \
+        "$(_hinweis_offsite "$TMP/h" </dev/null)" "  Kopie außer Haus einrichten: $TMP/h/scripts/offsite-einrichten.sh"
+
     # Optionen
     _optionen_lesen --yes --domain convoy.example.org --email it@example.org \
         --region bayern --tls internal --no-backup --https-port 8443
@@ -356,6 +368,11 @@ check "Installation: Caddy-Entrypoint vom Release" \
     "$(grep -c 'v2026.12.1/caddy/entrypoint.sh' "$ZIEL/caddy/entrypoint.sh")" 1
 check "Installation: backup.sh liegt auf dem Host" "$(ja test -x "$ZIEL/scripts/backup.sh")" ja
 check "Installation: restore.sh liegt auf dem Host" "$(ja test -x "$ZIEL/scripts/restore.sh")" ja
+check "Installation: offsite.sh liegt auf dem Host" "$(ja test -x "$ZIEL/scripts/offsite.sh")" ja
+check "Installation: offsite-einrichten.sh liegt auf dem Host" "$(ja test -x "$ZIEL/scripts/offsite-einrichten.sh")" ja
+check "Installation: offsite.sh vom Release" "$(grep -c 'v2026.12.1/scripts/offsite.sh' "$ZIEL/scripts/offsite.sh")" 1
+check "Installation: Hinweis Kopie außer Haus" \
+    "$(grep -cF "Kopie außer Haus einrichten: $ZIEL/scripts/offsite-einrichten.sh" "$TMP/ausgabe")" 1
 check "Installation: nichts von main geladen" "$(grep -c '/main/' "$PROTO")" 0
 check "Installation: Hinweis auf die Wurzel der internen CA" \
     "$(grep -c 'pki/authorities/local/root.crt' "$TMP/ausgabe")" 1

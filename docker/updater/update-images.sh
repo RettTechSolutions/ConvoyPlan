@@ -843,6 +843,10 @@ check_target_and_update() {
     if sicherung_haelt_deploy; then
         return 0
     fi
+    # Ebenso ein Upload ausser Haus (nur automatisch; der manuelle Trigger wartet nicht).
+    if offsite_haelt_deploy; then
+        return 0
+    fi
 
     log "Neues Update-Ziel: ${target} (zuletzt deployt: ${last:-unbekannt}) — starte automatisches Update"
     if do_update; then

@@ -826,11 +826,18 @@ _stack_dateien_holen() {
   # Klon des Repos — vorher stand im Wiki `scripts/backup.sh`, und auf einer
   # installierten Instanz gab es das Verzeichnis gar nicht.
   local s
-  for s in backup.sh restore.sh; do
+  for s in backup.sh restore.sh offsite.sh offsite-einrichten.sh; do
     if _herunterladen "$ref" "scripts/$s" "$dir/scripts/$s"; then
       chmod +x "$dir/scripts/$s"
     else
-      echo "  WARNUNG: scripts/$s fehlt — Backup von Hand einrichten (Wiki: Installation und Setup)."
+      case "$s" in
+        offsite*)
+          # Neu seit der Kopie außer Haus: im letzten Release (_release_ref) noch nicht enthalten.
+          echo "  Hinweis: scripts/$s gibt es in ${ref} noch nicht — die Kopie außer Haus kommt mit dem"
+          echo "  nächsten Release; Installer dann erneut ausführen. Das Backup selbst ist nicht betroffen." ;;
+        *)
+          echo "  WARNUNG: scripts/$s fehlt — Backup von Hand einrichten (Wiki: Installation und Setup)." ;;
+      esac
     fi
   done
 }
@@ -931,6 +938,9 @@ _backup_pfade_bei_update() {
 # Exit 75 heißt bei backup.sh „läuft schon" (etwa aus dem Portal gestartet): keine
 # Sicherung verloren, nur keine zweite. Ohne SuccessExitStatus stünde die Unit
 # danach als „failed" in systemctl --failed und im Monitoring.
+# Nach der Sicherung lädt backup.sh die Kopie außer Haus hoch, und das kann Stunden
+# dauern; TimeoutStartSec=infinity macht die unbegrenzte Laufzeit ausdrücklich (bei
+# Type=oneshot gilt ohnehin keine Startfrist).
 _backup_unit() {
   cat <<UNIT
 [Unit]
@@ -941,6 +951,7 @@ Requires=docker.service
 [Service]
 Type=oneshot
 SuccessExitStatus=75
+TimeoutStartSec=infinity
 Environment="BACKUP_DIR=${2}"
 Environment="BACKUP_RETENTION_DAYS=${BACKUP_AUFBEWAHRUNG_TAGE}"
 ExecStart="${1}/scripts/backup.sh"
@@ -1062,6 +1073,13 @@ _hinweis_backup() {
   echo "  Die .env (JWT_SECRET!) ist nicht im Backup — getrennt und sicher aufbewahren."
 }
 
+# Nur ein Hinweis, nie eine Frage: das Ziel (Konto, Schlüssel) gibt es nicht per
+# Option, und mit --yes wird ohnehin nichts gelesen.
+_hinweis_offsite() {
+  [[ -x "$1/scripts/offsite-einrichten.sh" ]] || return 0
+  echo "  Kopie außer Haus einrichten: $1/scripts/offsite-einrichten.sh"
+}
+
 _hinweis_deinstallation() {
   # Gegenstück nennen; Daten bleiben dort ohne --delete-data.
   echo "  Deinstallieren (Daten bleiben, außer mit --delete-data):"
@@ -1129,6 +1147,7 @@ _aktualisieren() {
   echo "╚══════════════════════════════════════════════════════════╝"
   [[ "$(_ev CADDY_TLS_MODE)" == internal ]] && _hinweis_interne_ca "$INSTALL_DIR"
   _hinweis_backup "$INSTALL_DIR"
+  _hinweis_offsite "$INSTALL_DIR"
   echo ""
   exit 0
 }
@@ -1471,6 +1490,7 @@ main() {
   echo "    docker compose --project-directory \"$INSTALL_DIR\" logs -f graphhopper"
   [[ "$TLS_MODE" == internal ]] && _hinweis_interne_ca "$INSTALL_DIR"
   _hinweis_backup "$INSTALL_DIR"
+  _hinweis_offsite "$INSTALL_DIR"
   _hinweis_deinstallation "$INSTALL_DIR"
   echo ""
 }

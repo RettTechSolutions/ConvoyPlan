@@ -286,11 +286,55 @@ systemd-Timer des Installers.
   „Installer-Scripts“) — bis dahin sagt das Portal „nicht eingebunden“ mit Verweis aufs Wiki.
 - Die `.env` ist **nicht** im Backup; die Karte sagt es.
 
+**Kopie außer Haus** (Spec `docs/superpowers/specs/2026-12-07-sicherung-offsite-design.md`): jede fertige Sicherung
+verschlüsselt (rclone crypt) an S3 oder ein anderes rclone-Ziel. rclone läuft als Wegwerf-Container, das Image steht
+**einmal** mit Tag und Digest in `scripts/offsite.sh` (`RCLONE_IMAGE`, `offsite-einrichten.sh` liest es dort) —
+Dependabot erfasst es nicht, gehoben wird von Hand, Tag und Digest zusammen.
+
+- **Konfiguration nur auf dem Server**, nie in `BACKUP_DIR`, Portal oder API: `<Installation>/offsite/rclone.conf`
+  (600, Verzeichnis 700; Ziel-Remote `convoyplan-ziel`, crypt-Remote `convoyplan-offsite`, über das allein
+  hochgeladen wird) und `offsite/offsite.env` (`OFFSITE_LOESCHEN=anbieter|server`, `OFFSITE_AUFBEWAHRUNG_TAGE`,
+  30). Ohne `offsite.env` ist nichts eingerichtet: `nicht_eingerichtet`, Exit 0 — nichts darf ohne Ziel scheitern.
+  Das Konfig-Verzeichnis geht **beschreibbar** in den Container (rclone schreibt erneuerte OAuth-Token zurück,
+  sonst verfiele OneDrive), `BACKUP_DIR` nur lesend.
+- **`scripts/offsite-einrichten.sh`** (Bibliothek mit `OFFSITE_EINRICHTEN_LIB=1`, ohne Rückfragen gleichwertig wie
+  der Installer) schreibt `rclone.conf` und `offsite.env` erst nach Probe-Upload/-Download und bestätigtem
+  Schlüssel, und nie über eine vorhandene Einrichtung. Liegt am Ziel schon etwas, nur mit dem alten Passwort. Die
+  Probe liegt unter `<basis>/.probe/`, außerhalb des crypt-Ordners. **Löschprobe** (nur `anbieter`, nur S3): erst
+  Löschmarker, dann genau die Version endgültig löschen (`--s3-versions`, sonst schickt rclone keine Version-ID) —
+  bestanden nur, wenn das scheitert **und** die Version danach noch gelistet ist; alles andere bricht ab. Ein
+  rclone-Ziel kann nur `server` (`--art rclone` + `anbieter` ist ein Fehler). Abbruchtexte verweisen auf das Wiki,
+  „Kopie außer Haus“ — wer die Überschrift umbenennt, zieht Skript und `WIKI_OFFSITE` in der Karte mit.
+- **`scripts/offsite.sh`** lädt vollständige Ordner (mit `status.json`), deren `beginn` jünger als die Aufbewahrung
+  ist und die am Ziel fehlen. **Fertig-Marke am Ziel ist `<ordner>/status.json`**, zuletzt hochgeladen — ein
+  abgebrochener Ordner wird so nachgeholt. `server`: danach `delete --min-age` und `rmdirs`; `anbieter`: der Server
+  löscht nie. Status an der Wurzel von `BACKUP_DIR` (644): `.offsite.lock` (eigene Sperre, Exit 75),
+  `.offsite-laeuft`, `offsite.json` mit `letzte_erfolgreiche` (bei Fehler aus der vorigen Datei übernommen).
+  `anbieter` darin ist nur der Typ des Ziel-Remotes, `meldung` ein fester Text — nie Remote-Name, Bucket, Pfad,
+  Token; die rclone-Ausgabe geht nur ins Protokoll. Läuft auf dem Host und im Updater (busybox): Optionen wie in
+  `backup.sh`.
+- **`backup.sh` ruft es am Ende**, nach endgültigem Status, entferntem `.laeuft` und geschlossener Sperre (fd 9),
+  nur nach Erfolg; der Upload ändert `letzter-lauf.json` nie. Die Unit hat dafür `TimeoutStartSec=infinity`.
+- **Updater** (`sicherung.sh` wächst, keine neue Datei): Trigger `/update_status/offsite-trigger`, Log
+  `/update_status/offsite.log`, Spiegel unter `offsite` in `sicherung.json`. `offsite_haelt_deploy` hält **nur
+  automatische** Deploys (beide Varianten), solange `.offsite-laeuft` jünger als `OFFSITE_HOLD_MAX` (21600 s) ist —
+  nicht in `sicherung_haelt_deploy`, denn ein manuelles Update soll nicht Stunden warten; ein abgebrochener Upload
+  wird nachgeholt. `OFFSITE_HOLD_MAX` steht im `environment` des Updaters (Restart-Helper). **Dieselbe Zahl ist
+  `services/sicherung.OFFSITE_HOLD_MAX_S`**, darüber gilt der Upload als abgebrochen.
+- **Backend/Portal**: `services/sicherung.py` → Block `offsite` (`nicht_eingerichtet`/`ok`/`warnung` nach 48 h ohne
+  Erfolg/`fehler`), Felder aus `offsite.json` nur über die Positivliste `_OFFSITE_FELDER`.
+  `POST /api/admin/sicherung/hochladen` (202, 409, 503; Audit `admin.offsite.triggered`). Die Schutzstufe steht
+  wörtlich in `SCHUTZ_TEXT` (`$lib/admin/sicherung.ts`); „nicht eingerichtet“ ist ein Hinweis, nie am Reiter. Kein
+  Download, kein Wiederherstellen im Portal.
+- Gegen einen echten Anbieter (Object Lock, OneDrive) nur im Betrieb geprüft, nicht in der CI. `install.ps1` hat
+  keine Kopie außer Haus (auch keinen Backup-Timer).
+
 Tests: `backend/tests/test_wiederherstellung.py` (Regeln, dann durch die App), `test_wiederherstellung_api.py`,
 `test_sicherung_status.py`, `scripts/tests/test_backup_status.sh`, `scripts/tests/test_install.sh`,
+`scripts/tests/test_offsite.sh`, `scripts/tests/test_offsite_einrichten.sh` (rclone-Attrappe, ohne Docker),
 `docker/updater/tests/test_sicherung.sh`, `frontend/e2e/wiederherstellung.spec.ts`,
 `frontend/e2e/sicherung-im-admin.spec.ts`. Anwenderdoku: `wiki/Installation-und-Setup.md`,
-„Backup und Wiederherstellung“.
+„Backup und Wiederherstellung“ und „Kopie außer Haus“.
 
 ### Der Routing-Graph und der Deploy
 

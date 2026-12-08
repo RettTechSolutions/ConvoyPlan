@@ -214,6 +214,92 @@ rm -f "$INST/.env"
 check "Fall 6: ohne beides 30" "$(ohne_ret "$B"; feld "$B/sicherungen.json" 'd["aufbewahrung_tage"]')" "0
 30"
 
+# ── Fall 7: Kopie außer Haus nach der Sicherung ─────────────────────────────
+# offsite.sh laeuft erst, wenn der Status endgueltig ist: .laeuft weg, Sperre
+# frei, letzter-lauf.json ok. Ein Fehler dort aendert den Backup-Exit nicht.
+attrappe_offsite() {   # attrappe_offsite <exitcode>
+    cat > "$INST/scripts/offsite.sh" <<ATTRAPPE
+#!/usr/bin/env bash
+{
+  echo "aufgerufen=ja"
+  echo "ausloeser=\${OFFSITE_AUSLOESER:-}"
+  echo "backup_dir=\${BACKUP_DIR:-}"
+  if [ -e "\$BACKUP_DIR/.laeuft" ]; then echo "laeuft=ja"; else echo "laeuft=nein"; fi
+  if [ -d "\$BACKUP_DIR/.lock.d" ]; then echo "sperre=belegt"
+  elif ! command -v flock >/dev/null 2>&1; then echo "sperre=frei"
+  elif ( exec 8>>"\$BACKUP_DIR/.lock"; flock -n 8 ) 2>/dev/null; then echo "sperre=frei"
+  else echo "sperre=belegt"; fi
+  python3 -c "import json,sys; print('ergebnis=' + json.load(open(sys.argv[1]))['ergebnis'])" "\$BACKUP_DIR/letzter-lauf.json"
+} > "$TMP/offsite.proto"
+echo "offsite-ausgabe"
+exit $1
+ATTRAPPE
+    chmod +x "$INST/scripts/offsite.sh"
+    rm -f "$TMP/offsite.proto"
+}
+B="$TMP/b7"
+attrappe_offsite 0
+check "Fall 7: Exit 0" "$(lauf "$B" BACKUP_AUSLOESER=portal)" 0
+proto() { grep "^$1=" "$TMP/offsite.proto" 2>/dev/null | cut -d= -f2-; }
+check "Fall 7: offsite.sh aufgerufen" "$(proto aufgerufen)" ja
+check "Fall 7: Ausloeser durchgereicht" "$(proto ausloeser)" portal
+check "Fall 7: BACKUP_DIR durchgereicht" "$(proto backup_dir)" "$B"
+check "Fall 7: .laeuft schon weg" "$(proto laeuft)" nein
+check "Fall 7: Sperre schon frei" "$(proto sperre)" frei
+check "Fall 7: letzter-lauf.json schon ok" "$(proto ergebnis)" ok
+check "Fall 7: Ausgabe im Protokoll" "$(grep -c offsite-ausgabe "$TMP/out.log")" 1
+
+# Fall 7b: ohne flock (mkdir-Sperre) ist das Sperrverzeichnis vorher weg
+B="$TMP/b7b"
+attrappe_offsite 0
+SCHLANK="$TMP/bin-ohne-flock"; mkdir -p "$SCHLANK"
+for t in bash env python3 cat chmod mv rm mkdir date du cut tail sort find gzip sed tr grep sha256sum mktemp dirname basename head stat kill printf; do
+    p="/usr/bin/$t"
+    [ -x "$p" ] || p="/bin/$t"
+    [ -x "$p" ] || { echo "FAIL — Werkzeug fehlt fuer Fall 7b: $t"; FAILED=1; continue; }
+    ln -sf "$p" "$SCHLANK/$t"
+done
+ln -sf "$BIN/docker" "$SCHLANK/docker"
+check "Fall 7b: Exit 0 ohne flock" \
+    "$(env PATH="$SCHLANK" BACKUP_DIR="$B" BACKUP_RETENTION_DAYS=30 "$SCHLANK/bash" "$INST/scripts/backup.sh" >"$TMP/out.log" 2>&1; echo $?)" 0
+check "Fall 7b: offsite.sh aufgerufen" "$(proto aufgerufen)" ja
+check "Fall 7b: Sperrverzeichnis schon weg" "$(proto sperre)" frei
+
+# Fall 8: offsite.sh scheitert — Backup bleibt ok
+B="$TMP/b8"
+attrappe_offsite 1
+check "Fall 8: Backup-Exit bleibt 0" "$(lauf "$B")" 0
+check "Fall 8: offsite.sh lief" "$(proto aufgerufen)" ja
+check "Fall 8: letzter-lauf.json ok" "$(feld "$B/letzter-lauf.json" 'd["ergebnis"]')" ok
+attrappe_offsite 75
+attrappe_offsite 1
+sed -i 's|^echo "offsite-ausgabe"|echo "offsite-stderr-marke" >\&2|' "$INST/scripts/offsite.sh"
+check "Fall 8: Backup-Exit 0 mit stderr der Attrappe" "$(lauf "$TMP/b8c")" 0
+check "Fall 8: stderr von offsite.sh im Protokoll" "$(grep -c offsite-stderr-marke "$TMP/out.log")" 1
+check "Fall 8: Exit-Meldung im Protokoll" "$(grep -c 'Kopie außer Haus endete mit Exit 1' "$TMP/out.log")" 1
+attrappe_offsite 75
+check "Fall 8: auch Exit 75 von offsite.sh aendert nichts" "$(lauf "$TMP/b8b")" 0
+
+# Fall 9: Backup scheitert — kein Aufruf
+B="$TMP/b9"
+attrappe_offsite 0
+check "Fall 9: Exit 1 bei Dump-Fehler" "$(lauf "$B" FAKE_DUMP_FEHLER=kaputt)" 1
+check "Fall 9: offsite.sh nicht aufgerufen" "$(proto aufgerufen)" ""
+# ... und bei gehaltener Sperre (Exit 75) ebenfalls nicht
+B="$TMP/b9b"; mkdir -p "$B"
+attrappe_offsite 0
+( exec 9>>"$B/.lock"; flock -n 9; lauf "$B" >/dev/null; sleep 0 ) 
+check "Fall 9: bei gehaltener Sperre nicht aufgerufen" "$(proto aufgerufen)" ""
+
+# Fall 10: offsite.sh fehlt oder ist nicht ausfuehrbar — kein Fehler
+B="$TMP/b10"
+rm -f "$INST/scripts/offsite.sh"
+check "Fall 10: ohne offsite.sh Exit 0" "$(lauf "$B")" 0
+attrappe_offsite 0; chmod -x "$INST/scripts/offsite.sh"
+check "Fall 10: nicht ausfuehrbar: Exit 0" "$(lauf "$TMP/b10b")" 0
+check "Fall 10: nicht ausfuehrbar: nicht aufgerufen" "$(proto aufgerufen)" ""
+rm -f "$INST/scripts/offsite.sh"
+
 if [ "$FAILED" -ne 0 ]; then
     echo "test_backup_status: FEHLGESCHLAGEN"
     exit 1

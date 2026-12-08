@@ -451,6 +451,9 @@ services:
       # Selbst-Update auf die Platzhalter (wie STACK_FILE_PATH und *_IMAGE).
       SICHERUNG_INSTALLATION: ${SICHERUNG_INSTALLATION:-}
       SICHERUNG_ZIEL: ${SICHERUNG_ZIEL:-}
+      # Haelt automatische Deploys waehrend eines Uploads ausser Haus (Sekunden);
+      # Restart-Helper: nur aus dieser Umgebung. Gleiche Zahl wie im Backend.
+      OFFSITE_HOLD_MAX: "${OFFSITE_HOLD_MAX:-21600}"
     entrypoint: ["/bin/bash", "/update-images.sh"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock

@@ -377,6 +377,10 @@ while true; do
     # Ein Backup laeuft (pg_dump): den DB-Container jetzt nicht tauschen.
     :
   elif [ -n "${DEPLOYED}" ] && [ "${DEPLOYED}" != "${REMOTE}" ] && \
+       offsite_haelt_deploy; then
+    # Ein Upload ausser Haus laeuft: automatisch zurueckstellen (manuell nicht).
+    :
+  elif [ -n "${DEPLOYED}" ] && [ "${DEPLOYED}" != "${REMOTE}" ] && \
        update_zurueckhalten "${CHANNEL} ${REMOTE}"; then
     # Angemeldete Nutzer: nicht automatisch deployen. Der manuelle Trigger
     # leert DEPLOYED und kommt deshalb hier nicht hinein.
