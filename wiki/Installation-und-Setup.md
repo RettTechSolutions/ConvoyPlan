@@ -455,7 +455,8 @@ Was das Skript tut, in dieser Reihenfolge:
 4. Bei `anbieter` die **Löschprobe**: Es versucht, genau die hochgeladene Version der Probe endgültig zu löschen. Das
    muss der Anbieter ablehnen, und die Version muss danach noch da sein. Lässt sie sich löschen, fehlt am Bucket die
    Standard-Sperrfrist — dann bricht das Skript ab und speichert nichts („Sperrfrist am Bucket einstellen … oder mit
-   `--loeschen server` einrichten“). Ist das Ergebnis nicht eindeutig (etwa ein Bucket ohne Versionierung), ebenso.
+   `--loeschen server` einrichten“). Ist das Ergebnis nicht eindeutig (etwa ein Bucket ohne Versionierung, oder der
+   Löschversuch scheiterte an einem Netz- oder Serverfehler statt an der Sperre), ebenso — dann später erneut versuchen.
    Die Probe bleibt bis zum Ende der Sperrfrist liegen; die Lifecycle-Regel räumt sie danach mit ab. Bei `server`
    wird sie gleich wieder gelöscht.
 5. Es zeigt **Passwort und Salt einmal** an, dazu den Abschnitt `[convoyplan-offsite]` der `rclone.conf` zum
@@ -498,8 +499,9 @@ eine langsame Leitung Stunden dauern. Der Server (bzw. der Updater-Container fü
 nach außen zum Ziel.
 
 **Automatische Updates warten auf einen laufenden Upload**, höchstens sechs Stunden (`OFFSITE_HOLD_MAX`, 21600
-Sekunden). Ein von Hand ausgelöstes Update wartet **nicht** — anders als beim Backup; es kann einen laufenden Upload
-abbrechen, und der nächste Lauf holt den Ordner nach.
+Sekunden; das Portal rechnet mit demselben Wert). Ein von Hand ausgelöstes Update wartet **nicht** — anders als beim
+Backup; es kann einen laufenden Upload abbrechen, und der nächste Lauf holt den Ordner nach. Ein so abgebrochener
+Upload steht im Portal sofort als „abgebrochen“, nicht erst nach sechs Stunden, und hält danach nichts mehr auf.
 
 ##### Im Portal
 

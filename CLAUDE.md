@@ -251,9 +251,9 @@ systemd-Timer des Installers.
   `anwesenheit.sh`; anders als dort: ein manueller Trigger bleibt liegen und greift nach dem Backup, statt
   `pg_dump` abzuschießen). Sonst tauschte ein Update den DB-Container mitten im Dump. Gemeldet wird einmal
   je Lauf, nicht je Runde (`_SICHERUNG_GEMELDET`). Gedeckelt
-  durch das Alter von `.laeuft`: `BACKUP_HOLD_MAX` (7200 s). **Dieselbe Zahl steht in
-  `services/sicherung.HOLD_MAX_S`**, die ein älteres `.laeuft` als „abgebrochen“ zeigt — wer eine ändert,
-  zieht die andere mit.
+  durch das Alter von `.laeuft`: `BACKUP_HOLD_MAX` (7200 s). Der Updater schickt die Frist im Spiegel mit
+  (`hold_max_s`), das Backend zeigt ein älteres `.laeuft` danach als „abgebrochen“; `services/sicherung.HOLD_MAX_S`
+  ist nur die Vorgabe für einen Updater ohne das Feld (wie unplausible Werte, `_frist`).
 - **Zustand** (`services/sicherung.py`, rein): `ok`, `warnung` (letzte erfolgreiche Sicherung älter als 48 h
   oder keine), `fehler` (letzter Lauf gescheitert oder abgebrochen), `nicht_eingebunden`, `updater_alt`
   (Spiegel älter als 600 s oder fehlt — Updater läuft nicht, ist alt oder steckt in einem langen Update bzw.
@@ -319,8 +319,15 @@ Dependabot erfasst es nicht, gehoben wird von Hand, Tag und Digest zusammen.
   `/update_status/offsite.log`, Spiegel unter `offsite` in `sicherung.json`. `offsite_haelt_deploy` hält **nur
   automatische** Deploys (beide Varianten), solange `.offsite-laeuft` jünger als `OFFSITE_HOLD_MAX` (21600 s) ist —
   nicht in `sicherung_haelt_deploy`, denn ein manuelles Update soll nicht Stunden warten; ein abgebrochener Upload
-  wird nachgeholt. `OFFSITE_HOLD_MAX` steht im `environment` des Updaters (Restart-Helper). **Dieselbe Zahl ist
-  `services/sicherung.OFFSITE_HOLD_MAX_S`**, darüber gilt der Upload als abgebrochen.
+  wird nachgeholt. `OFFSITE_HOLD_MAX` steht im `environment` des Updaters (Restart-Helper) und geht als
+  `offsite.hold_max_s` in den Spiegel; darüber gilt der Upload als abgebrochen (`services/sicherung.OFFSITE_HOLD_MAX_S`
+  nur als Vorgabe). **Verwaist**: Liegt `.offsite-laeuft`, aber `flock -n .offsite.lock` gelingt, ist der Lauf
+  gestorben (typisch: Upload aus dem Portal, dessen Updater-Container ein Update ersetzt hat) — der Spiegel meldet
+  `verwaist`, das Backend „abgebrochen“, und weder Deploy noch Knopf warten. Die Marke bleibt liegen, der nächste
+  Lauf ersetzt sie. Geprüft wird nur bei liegender Marke (das kurze `flock -n` schnappte sonst einem startenden Lauf
+  die Sperre weg); eine Verzeichnissperre (`.offsite.lock.d`, Host ohne flock) gilt immer als belegt. Ein Trigger
+  bei belegter Sperre startet nichts und lässt `offsite.log` des laufenden stehen. `modus`/`aufbewahrung_tage`
+  liest der Updater aus `offsite.env` (keine Zugangsdaten), damit die Karte sie vor dem ersten Lauf zeigt.
 - **Backend/Portal**: `services/sicherung.py` → Block `offsite` (`nicht_eingerichtet`/`ok`/`warnung` nach 48 h ohne
   Erfolg/`fehler`), Felder aus `offsite.json` nur über die Positivliste `_OFFSITE_FELDER`.
   `POST /api/admin/sicherung/hochladen` (202, 409, 503; Audit `admin.offsite.triggered`). Die Schutzstufe steht
@@ -332,6 +339,7 @@ Dependabot erfasst es nicht, gehoben wird von Hand, Tag und Digest zusammen.
 Tests: `backend/tests/test_wiederherstellung.py` (Regeln, dann durch die App), `test_wiederherstellung_api.py`,
 `test_sicherung_status.py`, `scripts/tests/test_backup_status.sh`, `scripts/tests/test_install.sh`,
 `scripts/tests/test_offsite.sh`, `scripts/tests/test_offsite_einrichten.sh` (rclone-Attrappe, ohne Docker),
+`scripts/tests/test_offsite_busybox.sh` (`offsite.sh` in `bash:5.2`, also mit busybox-Werkzeugen wie im Updater),
 `docker/updater/tests/test_sicherung.sh`, `frontend/e2e/wiederherstellung.spec.ts`,
 `frontend/e2e/sicherung-im-admin.spec.ts`. Anwenderdoku: `wiki/Installation-und-Setup.md`,
 „Backup und Wiederherstellung“ und „Kopie außer Haus“.

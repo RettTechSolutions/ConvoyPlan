@@ -34,6 +34,13 @@ ursprünglichen SemVer-Nummern.
 
 ### Behoben
 
+- **Kopie außer Haus: abgebrochener Upload hält nichts mehr auf.** Ersetzt ein Update den Updater mitten in einem
+  Upload aus dem Portal, blockierte die liegengebliebene Laufmarke automatische Updates und „Jetzt hochladen“ bis zu
+  sechs Stunden; jetzt erkennt der Updater den gestorbenen Lauf an der freien Sperre, und das Portal zeigt ihn als
+  abgebrochen. Ein zweiter Klick während eines Uploads leert dessen Protokoll nicht mehr. Die Löschprobe der
+  Einrichtung wertet einen Netz- oder Serverfehler nicht mehr als Sperre. Das Portal zeigt Modus und Aufbewahrung
+  schon vor dem ersten Upload und rechnet mit den Fristen (`BACKUP_HOLD_MAX`, `OFFSITE_HOLD_MAX`) aus der `.env`
+  statt mit festen Werten. Der Installer unterscheidet „im Release noch nicht enthalten“ von einem Netzfehler.
 - **Ein von Hand ausgelöstes Update wartet auf ein laufendes Backup.** Bisher hielt nur das automatische
   Update an; ein Klick auf „Jetzt aktualisieren" während der Sicherung startete die Datenbank mitten im
   `pg_dump` neu. Der Auftrag bleibt jetzt liegen und läuft nach dem Backup (höchstens zwei Stunden).

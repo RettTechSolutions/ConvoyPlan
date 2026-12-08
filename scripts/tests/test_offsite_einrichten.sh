@@ -97,6 +97,9 @@ case "${pos[0]:-}" in
             v="$(dirname "$p")/.v/$(basename "$p")"
             [ -f "$v" ] || exit 3
             if [ -n "${FAKE_WEG_TROTZ_FEHLER:-}" ]; then rm -f "$v"; echo "Fehler" >&2; exit 1; fi
+            if [ -n "${FAKE_LOESCH_NETZ:-}" ]; then
+                echo "ERROR : Failed to delete: $FAKE_LOESCH_NETZ" >&2; exit 1
+            fi
             if [ "${FAKE_SPERRE:-}" = 1 ]; then
                 echo "AccessDenied: object is WORM protected" >&2; exit 1
             fi
@@ -511,6 +514,18 @@ check "rclone config: interaktiv im Container, eigene Datei, eigener Benutzer" \
 check "rclone config: Hinweis auf rclone authorize" "$(ja grep -q 'rclone authorize' "$TMP/$F/out.log")" ja
 check "rclone config: ohne angelegtes Remote Abbruch, nichts bleibt" \
     "$(ls -A "$TMP/$F/k" 2>/dev/null | grep -v '^$' | wc -l | tr -d ' ')" 0
+
+# ── test_s3_loeschprobe_netzfehler_ist_nicht_schluessig ───────────────────
+# Ein Zeitüberlauf beim endgültigen Löschen ist keine Sperre, auch wenn die Version
+# danach noch gelistet wird; ebenso ein 503 des Anbieters.
+for netz in "dial tcp 10.0.0.1:443: i/o timeout" "SlowDown: Please reduce your request rate. status code: 503"; do
+    F=netz; rm -rf "$TMP/$F"; vorbereiten $F
+    check "Löschprobe Netzfehler ($netz): Abbruch" \
+        "$(lauf $F "${S3_ENV[@]}" FAKE_SPERRE=1 FAKE_LOESCH_NETZ="$netz" -- --yes --art s3 --loeschen anbieter)" 1
+    check "Löschprobe Netzfehler: nichts gespeichert" "$(ls -A "$TMP/$F/k" | tr '\n' ' ')" ""
+    check "Löschprobe Netzfehler: nicht als Sperre gemeldet" "$(ja grep -q 'lehnt das endgültige Löschen' "$TMP/$F/out.log")" nein
+    check "Löschprobe Netzfehler: Grund genannt" "$(ja grep -q 'Netz- oder Serverfehler, nicht an einer Sperre' "$TMP/$F/out.log")" ja
+done
 
 if [ "$FAILED" -ne 0 ]; then
     echo "test_offsite_einrichten: FEHLGESCHLAGEN"

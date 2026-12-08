@@ -466,12 +466,21 @@ _release_ref() {
   fi
 }
 
-# _herunterladen REF PFAD_IM_REPO ZIEL
+# _herunterladen REF PFAD ZIEL [optional] — 0 geladen; 2 vom Server abgelehnt
+# (curl -f: HTTP-Fehler, meist 404 = gibt es in REF nicht); 1 sonst (Netz, leer).
+# Mit „optional“ ist eine Ablehnung kein Fehler: dann ohne FEHLER-Zeile, der
+# Aufrufer sagt es selbst.
 _herunterladen() {
-  local ref="$1" pfad="$2" ziel="$3" tmp
+  local ref="$1" pfad="$2" ziel="$3" optional="${4:-}" tmp rc=0
   tmp="${ziel}.neu"
-  if ! curl -sSfL --max-time 60 "${REPO_RAW_BASE}/${ref}/${pfad}" -o "$tmp" || [[ ! -s "$tmp" ]]; then
+  curl -sSfL --max-time 60 "${REPO_RAW_BASE}/${ref}/${pfad}" -o "$tmp" || rc=$?
+  if [[ "$rc" -eq 0 && ! -s "$tmp" ]]; then rc=1; fi
+  if [[ "$rc" -ne 0 ]]; then
     rm -f "$tmp"
+    if [[ "$rc" -eq 22 ]]; then
+      [[ -n "$optional" ]] || _fehler "${pfad} (${ref}) konnte nicht heruntergeladen werden (vom Server abgelehnt)."
+      return 2
+    fi
     _fehler "${pfad} (${ref}) konnte nicht heruntergeladen werden."
     return 1
   fi
@@ -825,20 +834,28 @@ _stack_dateien_holen() {
   # Backup und Wiederherstellung gehören auf jeden Host, nicht nur in einen
   # Klon des Repos — vorher stand im Wiki `scripts/backup.sh`, und auf einer
   # installierten Instanz gab es das Verzeichnis gar nicht.
-  local s
+  local s rc
   for s in backup.sh restore.sh offsite.sh offsite-einrichten.sh; do
-    if _herunterladen "$ref" "scripts/$s" "$dir/scripts/$s"; then
+    rc=0
+    case "$s" in
+      offsite*) _herunterladen "$ref" "scripts/$s" "$dir/scripts/$s" optional || rc=$? ;;
+      *) _herunterladen "$ref" "scripts/$s" "$dir/scripts/$s" || rc=$? ;;
+    esac
+    if [[ "$rc" -eq 0 ]]; then
       chmod +x "$dir/scripts/$s"
-    else
-      case "$s" in
-        offsite*)
-          # Neu seit der Kopie außer Haus: im letzten Release (_release_ref) noch nicht enthalten.
-          echo "  Hinweis: scripts/$s gibt es in ${ref} noch nicht — die Kopie außer Haus kommt mit dem"
-          echo "  nächsten Release; Installer dann erneut ausführen. Das Backup selbst ist nicht betroffen." ;;
-        *)
-          echo "  WARNUNG: scripts/$s fehlt — Backup von Hand einrichten (Wiki: Installation und Setup)." ;;
-      esac
+      continue
     fi
+    case "$s:$rc" in
+      offsite*:2)
+        # Neu seit der Kopie außer Haus: im letzten Release (_release_ref) noch nicht enthalten.
+        echo "  Hinweis: scripts/$s gibt es in ${ref} noch nicht — die Kopie außer Haus kommt mit dem"
+        echo "  nächsten Release; Installer dann erneut ausführen. Das Backup selbst ist nicht betroffen." ;;
+      offsite*)
+        echo "  WARNUNG: scripts/$s konnte nicht geladen werden (Netz?) — Installer erneut ausführen," \
+             "sonst fehlt die Kopie außer Haus. Das Backup selbst ist nicht betroffen." ;;
+      *)
+        echo "  WARNUNG: scripts/$s fehlt — Backup von Hand einrichten (Wiki: Installation und Setup)." ;;
+    esac
   done
 }
 

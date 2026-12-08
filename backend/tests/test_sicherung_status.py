@@ -388,6 +388,53 @@ def test_offsite_veraltetes_laeuft():
     assert "Upload abgebrochen" in r["grund"]
 
 
+def test_offsite_verwaister_lauf_ist_abgebrochen_und_haelt_nichts():
+    # Der Updater meldet die Marke als verwaist (Sperre frei): frisch oder nicht, abgebrochen.
+    r = sicherung.status(_mit_off(status=_off_status(), verwaist=True, laeuft={
+        "beginn": _z(timedelta(minutes=5)), "ausloeser": "portal", "pid": 3}), JETZT)["offsite"]
+    assert r["laeuft"] is False and r["zustand"] == "fehler"
+    assert "Upload abgebrochen" in r["grund"] and "nächste Upload" in r["grund"]
+
+
+def test_offsite_verwaist_ohne_laufmarke_aendert_nichts():
+    r = sicherung.status(_mit_off(status=_off_status(), verwaist=True), JETZT)["offsite"]
+    assert r["zustand"] == "ok" and r["laeuft"] is False
+
+
+def test_offsite_frist_aus_dem_spiegel():
+    # OFFSITE_HOLD_MAX=3600 in der .env: nach 90 min gilt der Lauf als abgebrochen,
+    # nicht erst nach den 6 h der Vorgabe.
+    laeuft = {"beginn": _z(timedelta(minutes=90)), "ausloeser": "portal", "pid": 3}
+    r = sicherung.status(_mit_off(status=_off_status(), laeuft=laeuft, hold_max_s=3600), JETZT)["offsite"]
+    assert r["zustand"] == "fehler" and "seit über 1 Stunde" in r["grund"]
+    r = sicherung.status(_mit_off(status=_off_status(), laeuft=laeuft), JETZT)["offsite"]
+    assert r["laeuft"] is True
+
+
+def test_unplausible_frist_gilt_nicht():
+    laeuft = {"beginn": _z(timedelta(minutes=90)), "ausloeser": "portal", "pid": 3}
+    for wert in (0, 5, True, "3600", 10 * 86400, None):
+        r = sicherung.status(_mit_off(status=_off_status(), laeuft=laeuft, hold_max_s=wert), JETZT)["offsite"]
+        assert r["laeuft"] is True, wert
+
+
+def test_backup_frist_aus_dem_spiegel():
+    laeuft = {"beginn": _z(timedelta(minutes=45)), "ausloeser": "portal"}
+    r = sicherung.status(_spiegel(laeuft=laeuft, hold_max_s=1800), JETZT)
+    assert r["laeuft"] is False and r["zustand"] == "fehler" and "seit über 30 Minuten" in r["grund"]
+    assert sicherung.status(_spiegel(laeuft=laeuft), JETZT)["laeuft"] is True
+
+
+def test_offsite_modus_und_aufbewahrung_vor_dem_ersten_lauf():
+    r = sicherung.status(_mit_off(status=None, modus="server", aufbewahrung_tage=45), JETZT)["offsite"]
+    assert r["modus"] == "server" and r["aufbewahrung_tage"] == 45 and r["zustand"] == "warnung"
+    # Der letzte Lauf geht vor; Unsinn aus dem Spiegel wird verworfen.
+    r = sicherung.status(_mit_off(status=_off_status(), modus="server", aufbewahrung_tage=45), JETZT)["offsite"]
+    assert r["modus"] == "anbieter" and r["aufbewahrung_tage"] == 30
+    r = sicherung.status(_mit_off(status=None, modus="alles", aufbewahrung_tage="viel"), JETZT)["offsite"]
+    assert r["modus"] is None and r["aufbewahrung_tage"] is None
+
+
 def test_offsite_letzter_lauf_fehler():
     r = sicherung.status(_mit_off(status=_off_status(
         ergebnis="fehler", meldung="Ziel nicht erreichbar")), JETZT)["offsite"]
