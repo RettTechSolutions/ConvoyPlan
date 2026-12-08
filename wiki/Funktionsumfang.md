@@ -87,6 +87,11 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | Demo-Modus | Ohne Lizenzschlüssel: Lesezugriff uneingeschränkt, Schreibzugriff gesperrt (HTTP 402) | ✅ |
 | Lizenzaktivierung | Schlüsseleingabe und Instanz-UUID im Admin-Bereich „System"; Cache-Reset ohne Neustart | ✅ |
 | Backup / Restore | `scripts/backup.sh` und `scripts/restore.sh` für DB-Dump und Volumes inkl. Prüfsummen und Retention | ✅ |
+| Sicherung im Portal | Karte „Sicherung“ unter Admin → System: letzter Lauf, Zustand und „Jetzt sichern“; ein Update wartet, bis ein laufendes Backup fertig ist. Kein Download und keine Wiederherstellung im Portal — das bleibt `restore.sh` auf dem Host ([Details](Installation-und-Setup)) | ✅ |
+| Wiederherstellungspunkte | Nächtlicher Stand je Organisation (Konvois, Wegpunkte, Routen, Fahrzeuge, 14 Tage); Org-Admins holen im Reiter *Wiederherstellung* gelöschte Konvois und Fahrzeuge zurück, ohne Bestehendes anzufassen ([Details](Benutzerhandbuch)) | ✅ |
+| HTTPS-Zertifikat | TLS-Modus (Let's Encrypt oder interne CA) im Portal unter Admin → System änderbar; die Karte zeigt das tatsächlich ausgelieferte Zertifikat | ✅ |
+| Weitere Namen | Instanz zusätzlich unter IP, `.local`-Namen oder zweiter Domain erreichbar (`ADDITIONAL_HOSTS`, `--additional-hosts`) | ✅ |
+| Deinstallation | `uninstall.sh` / `uninstall.ps1` räumen ab, was der Installer anlegt; Daten und Backups bleiben ohne ausdrückliche Option | ✅ |
 | Host-Watchdog | systemd-Timer räumt verwaiste Updater-Container auf und startet abgestürzte Updater neu | ✅ |
 | Systemübersicht | Admin-Reiter mit Hardware-, Container-, Platten- und Portalnutzungskennzahlen sowie offenen Live-Verbindungen, live und im Verlauf; jede Stichprobe trägt die Kennung des Servers (`NODE_ID`) | ✅ |
 | System-API-Keys | Nicht ablaufende, nur lesende API-Keys für eigenes Monitoring (Admin → API-Keys, Geltungsbereich *System*) | ✅ |
