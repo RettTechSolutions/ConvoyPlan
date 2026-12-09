@@ -341,7 +341,7 @@ async def test_mail_ohne_zugangsdaten(konten, pfade, post):
         text = m["betreff"] + m["html"]
         for geheim in (GEHEIM, ACCESS, CRYPT["crypt_passwort"], CRYPT["crypt_salt"], "convoy-backup", "instanz"):
             assert geheim not in text, geheim
-        assert "S3" in text and "Büro-S3" in text and "s3.eu-central-1.example.net" in text
+        assert "S3" in text and "Büro-S3" in text and re.search(r"\bs3\.eu-central-1\.example\.net\b", text)
         assert konten["admin"].email in text
 
 
@@ -380,7 +380,7 @@ async def test_aendern_zugang_wartet(konten, pfade, post):
     assert f["name"] == "Büro-S3" and f["loeschen"] == "server" and f["aufbewahrung_tage"] == "30"
     assert "crypt_passwort" not in f
     assert len(_an(post, konten["admin"], konten["anderer"])) == 2
-    assert any("cloud.example.org" in m["html"] for m in post.gesendet)
+    assert any(re.search(r"\bcloud\.example\.org\b", m["html"]) for m in post.gesendet)
 
 
 async def test_aendern_aufbewahrung_hoeher_sofort(konten, pfade, post):
