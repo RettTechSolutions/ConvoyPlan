@@ -503,6 +503,8 @@ _auftrag_text() {
         env) echo "Die .env konnte nicht angepasst werden." ;;
         eingabe) echo "Uhrzeit oder Aufbewahrung sind ungültig." ;;
         nicht_moeglich) echo "Das ist mit dieser Installation nicht möglich." ;;
+        ziel_belegt) echo "Im neuen Verzeichnis liegen schon Sicherungen." ;;
+        mitnahme) echo "Die vorhandenen Sicherungen konnten nicht übernommen werden." ;;
         intern) echo "Interner Fehler beim Ausführen des Auftrags." ;;
         *) echo "Der Auftrag ist fehlgeschlagen." ;;
     esac
@@ -658,6 +660,18 @@ printf "%s" "$cur"' sh "$1" </dev/null 2>/dev/null
 }
 
 
+# Naechster vorhandener Vorfahr eines (noch nicht angelegten) Ziels, so wie Docker
+# ihn mounten kann (--mount scheitert bei fehlendem Pfad). Ausgabe: der Pfad, "/"
+# wenn nur die Wurzel bleibt.
+_sich_vorfahr() {
+    local p
+    p="$(dirname "$1")"
+    while [ "${p}" != "/" ] && ! docker run --rm --mount "type=bind,src=${p},dst=${p}" "${SICHERUNG_HELFER_IMAGE}" true >/dev/null 2>&1; do
+        p="$(dirname "${p}")"
+    done
+    printf '%s' "${p}"
+}
+
 _auftrag_einbinden() {
     local datei="$1" uuid="${_AUFTRAG_UUID}" art="${_AUFTRAG_ART}"
     local inst ziel grund repo dl env_alt env_neu s rc p aufgeloest
@@ -727,10 +741,7 @@ _auftrag_einbinden() {
             # Vorhandener Vorfahr, unter gleichem Pfad rw gemountet (--mount scheitert
             # bei fehlendem Pfad). Direkt unter / gibt es keinen: dort geht nur der
             # Wurzel-Mount, und nur fuer genau dieses eine mkdir des geprueften Pfads.
-            p="$(dirname "${ziel}")"
-            while [ "${p}" != "/" ] && ! docker run --rm --mount "type=bind,src=${p},dst=${p}" "${SICHERUNG_HELFER_IMAGE}" true >/dev/null 2>&1; do
-                p="$(dirname "${p}")"
-            done
+            p="$(_sich_vorfahr "${ziel}")"
             if [ "${p}" = "/" ] && [ "$(dirname "${ziel}")" != "/" ]; then
                 _auftrag_log "einbinden: kein vorhandenes Elternverzeichnis für das Ziel"
                 rm -rf "${dl}"
@@ -797,6 +808,200 @@ rmdir "$t"' "${inst}" >/dev/null 2>&1; then
     export SICHERUNG_INSTALLATION="${inst}" SICHERUNG_ZIEL="${ziel}"
     sicherung_ermitteln
     _spawn_restart_helper || _auftrag_log "einbinden: Restart-Helper nicht gestartet"
+    return 0
+}
+
+
+# ── Auftrag verzeichnis ──────────────────────────────────────────────────────
+# Lokales Sicherungsverzeichnis wechseln, auf Wunsch samt vorhandener Sicherungen.
+# Welche Namen mitgehen: die 20*-Ordner und die Statusdateien, nichts sonst — Sperren
+# (.lock, .offsite.lock) und Unbekanntes bleiben im alten Verzeichnis. Der Helfer
+# laeuft in einem Wegwerf-Container (busybox ash); gemountet sind nur Installation,
+# altes Verzeichnis und der vorhandene Vorfahr des neuen. Modi (Argument 4):
+#   anlegen   neu anlegen (700), erneut gegen die Pfadregel pruefen, bei Mitnahme
+#             (Argument 5 = 1) kopieren; scheitert das Kopieren, ist alles Kopierte weg
+#   zurueck   Kopie wieder entfernen (nach Fehler an der .env), neu nur bei Argument 6 = 1
+#   loeschen  Originale entfernen, aber nur, was in neu angekommen ist
+# Exit: 3 Pfadregel, 4 Anlegen, 6 Ziel belegt, 7 Mitnahme; Ausgabe "angelegt", wenn
+# das Verzeichnis neu entstand. Argument 7 = host: neu liegt unter /host (Wurzel-Mount,
+# nur fuer ein Ziel direkt unter /).
+_VERZEICHNIS_SKRIPT='inst="$1"; alt="$2"; neu="$3"; modus="$4"; mit="$5"; angelegt="$6"
+pre=""
+[ "$7" != host ] || pre=/host
+nn="$pre$neu"
+liste="$(mktemp)" || exit 9
+trap "rm -f $liste" EXIT
+namen() {
+    for p in "$1"/20*; do
+        if [ -d "$p" ] && [ ! -L "$p" ]; then printf "%s\n" "${p##*/}"; fi
+    done
+    for p in "$1"/sicherungen.json "$1"/letzter-lauf.json "$1"/offsite.json "$1"/offsite-*.json; do
+        if [ -f "$p" ] && [ ! -L "$p" ]; then printf "%s\n" "${p##*/}"; fi
+    done
+    return 0
+}
+case "$modus" in
+anlegen)
+    [ -d "$alt" ] || exit 4
+    ex=0; [ -d "$nn" ] || ex=1
+    fort() { [ "$ex" != 1 ] || rmdir "$nn" 2>/dev/null; return 0; }
+    mkdir -p "$nn" || exit 4
+    rz="$(realpath "$nn")" || { fort; exit 4; }
+    [ "$rz" = "$nn" ] || { fort; exit 3; }
+    _sich_pfad_pruefen "${rz#"$pre"}" "$inst" >/dev/null || { fort; exit 3; }
+    for p in "$nn"/20* "$nn"/sicherungen.json "$nn"/letzter-lauf.json "$nn"/offsite.json "$nn"/offsite-*.json; do
+        [ ! -e "$p" ] || exit 6
+    done
+    chmod 700 "$nn" || { fort; exit 4; }
+    if [ "$mit" = 1 ]; then
+        namen "$alt" > "$liste"
+        while IFS= read -r n; do
+            if ! cp -a "$alt/$n" "$nn/"; then
+                while IFS= read -r m; do rm -rf "${nn:?}/$m"; done < "$liste"
+                fort; exit 7
+            fi
+        done < "$liste"
+    fi
+    [ "$ex" != 1 ] || echo angelegt
+    ;;
+zurueck)
+    if [ "$mit" = 1 ]; then
+        namen "$alt" > "$liste"
+        while IFS= read -r n; do rm -rf "${nn:?}/$n"; done < "$liste"
+    fi
+    [ "$angelegt" != 1 ] || rmdir "$nn" 2>/dev/null
+    ;;
+loeschen)
+    namen "$alt" > "$liste"
+    while IFS= read -r n; do
+        [ ! -e "$nn/$n" ] || rm -rf "${alt:?}/$n"
+    done < "$liste"
+    ;;
+*) exit 9 ;;
+esac
+exit 0'
+
+# <inst> <alt> <neu> <vorfahr> <modus> <mitnehmen> <angelegt>; Ausgabe des Helfers auf stdout.
+_verzeichnis_lauf() {
+    local inst="$1" alt="$2" neu="$3" p="$4" skript x=""
+    skript="$(declare -f _sich_pfad_pruefen)
+${_VERZEICHNIS_SKRIPT}"
+    if [ "${p}" = "/" ]; then
+        docker run --rm -i -v "${inst}:${inst}" --mount "type=bind,src=${alt},dst=${alt}" -v /:/host \
+            "${SICHERUNG_HELFER_IMAGE}" sh -c "${skript}" sh "${inst}" "${alt}" "${neu}" "$5" "$6" "$7" host </dev/null 2>/dev/null
+        return $?
+    fi
+    [ "${alt}" = "${inst}" ] || x="${alt}"
+    case "${p}" in ""|"${inst}"|"${alt}") ;; *) x="${x} ${p}" ;; esac
+    SICH_HELFER_EXTRA="${x}" _sich_helfer "${inst}" "${skript}" "${inst}" "${alt}" "${neu}" "$5" "$6" "$7" "" </dev/null 2>/dev/null
+    local rc=$?
+    SICH_HELFER_EXTRA=""
+    return ${rc}
+}
+
+_auftrag_verzeichnis() {
+    local datei="$1" uuid="${_AUFTRAG_UUID}" art="${_AUFTRAG_ART}"
+    local inst alt ziel mit grund rc aufgeloest alt_real p out a angelegt=0 env_alt env_neu
+    grund="$(_einbinden_stack_grund)"
+    [ -n "${grund}" ] || grund="$(_sich_grund)"
+    if [ -n "${grund}" ]; then
+        _auftrag_log "verzeichnis nicht möglich: ${grund}"
+        _auftrag_ergebnis "${uuid}" "${art}" false nicht_moeglich
+        return 0
+    fi
+    inst="$(dirname "${STACK_FILE_PATH}")"
+    alt="${BACKUP_DIR}"
+    ziel="$(_auftrag_wert "${datei}" ziel)"
+    mit="$(_auftrag_wert "${datei}" mitnehmen)"
+    case "${mit}" in 1|0) ;; *) _auftrag_ergebnis "${uuid}" "${art}" false eingabe; return 0 ;; esac
+    case "${inst}${alt}" in *[!A-Za-z0-9._/@+-]*)
+        _auftrag_log "verzeichnis: Installations- oder Sicherungspfad enthält unerlaubte Zeichen"
+        _auftrag_ergebnis "${uuid}" "${art}" false pfad
+        return 0 ;;
+    esac
+    if ! _sich_pfad_pruefen "${ziel}" "${inst}" >/dev/null; then
+        _auftrag_log "verzeichnis: Ziel verletzt die Pfadregel"
+        _auftrag_ergebnis "${uuid}" "${art}" false pfad
+        return 0
+    fi
+
+    # Beide Pfade auf dem Host aufloesen (nur lesend), dann pruefen; erst danach wird
+    # etwas schreibend gemountet.
+    rc=0
+    aufgeloest="$(_sich_aufloesen "${ziel}")" || rc=$?
+    if [ "${rc}" = 0 ]; then alt_real="$(_sich_aufloesen "${alt}")" || rc=$?; fi
+    if [ "${rc}" != 0 ] && [ "${rc}" != 5 ]; then
+        _auftrag_log "verzeichnis: Auflösung fehlgeschlagen (Code ${rc})"
+        _auftrag_ergebnis "${uuid}" "${art}" false intern
+        return 0
+    fi
+    if [ "${rc}" = 5 ] || ! _sich_pfad_pruefen "${aufgeloest}" "${inst}" >/dev/null; then
+        _auftrag_log "verzeichnis: Ziel nach Auflösung unerlaubt oder Schleife"
+        _auftrag_ergebnis "${uuid}" "${art}" false pfad
+        return 0
+    fi
+    ziel="${aufgeloest}"
+    for a in "${alt}" "${alt_real}"; do
+        case "${ziel}" in "${a}"|"${a}"/*) rc=1 ;; esac
+        case "${a}" in "${ziel}"/*) rc=1 ;; esac
+    done
+    if [ "${rc}" != 0 ]; then
+        _auftrag_log "verzeichnis: neues und altes Verzeichnis gleich oder ineinander"
+        _auftrag_ergebnis "${uuid}" "${art}" false pfad
+        return 0
+    fi
+    p=""
+    case "${ziel}" in
+        "${inst}"/*) ;;
+        *)
+            p="$(_sich_vorfahr "${ziel}")"
+            if [ "${p}" = "/" ] && [ "$(dirname "${ziel}")" != "/" ]; then
+                _auftrag_log "verzeichnis: kein vorhandenes Elternverzeichnis für das Ziel"
+                _auftrag_ergebnis "${uuid}" "${art}" false pfad
+                return 0
+            fi
+            ;;
+    esac
+
+    # Anlegen und kopieren.
+    rc=0
+    out="$(_verzeichnis_lauf "${inst}" "${alt}" "${ziel}" "${p}" anlegen "${mit}" 0)" || rc=$?
+    [ "${out}" != angelegt ] || angelegt=1
+    if [ "${rc}" != 0 ]; then
+        _auftrag_log "verzeichnis: Anlegen oder Mitnahme gescheitert (Code ${rc})"
+        case "${rc}" in
+            3) rc=pfad ;; 4) rc=anlegen ;; 6) rc=ziel_belegt ;; 7) rc=mitnahme ;; *) rc=intern ;;
+        esac
+        _auftrag_ergebnis "${uuid}" "${art}" false "${rc}"
+        return 0
+    fi
+
+    # .env: nur SICHERUNG_ZIEL, atomar. Scheitert es, geht die Kopie wieder weg.
+    env_alt="$(mktemp /tmp/verzeichnis-env.XXXXXX)"; env_neu="$(mktemp /tmp/verzeichnis-env.XXXXXX)"
+    if _sich_helfer "${inst}" '[ -f "$1/.env" ] && cat "$1/.env"' "${inst}" </dev/null > "${env_alt}" 2>/dev/null \
+        && _sich_env_ergaenzen "SICHERUNG_ZIEL=${ziel}" < "${env_alt}" > "${env_neu}" \
+        && grep -q "^SICHERUNG_ZIEL=${ziel}\$" "${env_neu}" \
+        && _sich_helfer "${inst}" "${_ENV_TAUSCHEN}" "${inst}" < "${env_neu}" >/dev/null 2>&1; then
+        rm -f "${env_alt}" "${env_neu}"
+    else
+        rm -f "${env_alt}" "${env_neu}"
+        _auftrag_log "verzeichnis: .env nicht angepasst"
+        _verzeichnis_lauf "${inst}" "${alt}" "${ziel}" "${p}" zurueck "${mit}" "${angelegt}" >/dev/null \
+            || _auftrag_log "verzeichnis: Kopie nach .env-Fehler nicht entfernt"
+        _auftrag_ergebnis "${uuid}" "${art}" false env
+        return 0
+    fi
+
+    # Originale nur nach Namen und nur, was angekommen ist; ein Rest ist kein Fehler.
+    if [ "${mit}" = 1 ]; then
+        _verzeichnis_lauf "${inst}" "${alt}" "${ziel}" "${p}" loeschen 1 0 >/dev/null \
+            || _auftrag_log "verzeichnis: Originale nicht vollständig entfernt"
+    fi
+    _auftrag_ergebnis "${uuid}" "${art}" true ok
+    _auftrag_log "verzeichnis: fertig"
+    export SICHERUNG_ZIEL="${ziel}"
+    sicherung_ermitteln
+    _spawn_restart_helper || _auftrag_log "verzeichnis: Restart-Helper nicht gestartet"
     return 0
 }
 

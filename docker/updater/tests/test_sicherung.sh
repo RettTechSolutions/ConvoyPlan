@@ -591,6 +591,139 @@ rm -f "$TMP/hooks.sh"
 printf 'A=1\nB=2\r\nC=3' | lauf _sich_env_ergaenzen A=9 'D?=4' 'B?=x' E=5 > "$TMP/env.out"
 [ "$(cat "$TMP/env.out")" = "$(printf 'A=9\nB=2\r\nC=3\nD=4\nE=5')" ]; check $? "_sich_env_ergaenzen: setzen, nur-falls-fehlt, Rest unveraendert"
 
+echo "── Fall 4h2: Auftrag verzeichnis ───────────────────────────────────────"
+ALT="$E/alt"; NEU="$E/neu"
+verz_aufbau() {
+    einbinden_aufbau; einbinden_env
+    printf '#!/bin/bash\n# letzter-lauf.json\n' > "$EI/scripts/backup.sh"
+    mkdir -p "$ALT/20261201-010000" "$ALT/20261202-010000"
+    echo a > "$ALT/20261201-010000/dump.sql"; echo b > "$ALT/20261202-010000/dump.sql"
+    echo '{}' > "$ALT/sicherungen.json"; echo '{}' > "$ALT/letzter-lauf.json"; echo '{}' > "$ALT/offsite.json"
+    echo '{}' > "$ALT/offsite-a.json"; : > "$ALT/.lock"; : > "$ALT/.offsite.lock"; echo x > "$ALT/unbekannt.txt"
+    cp -p "$EI/.env" "$E/env.vorher"
+}
+verz_schreiben() { # ziel mitnehmen
+    local z="" m=""; [ -z "${1:-}" ] || z=",\"ziel\":\"$(b64 "$1")\""; [ -z "${2:-}" ] || m=",\"mitnehmen\":\"$(b64 "$2")\""
+    printf '{"art":"%s","von":"%s"%s%s}\n' "$(b64 verzeichnis)" "$(b64 admin)" "$z" "$m" > "$AUF/$UUID.json"; chmod 600 "$AUF/$UUID.json"
+}
+verz_los() { CONVOYPLAN_DIR="$EI" BACKUP_DIR="$ALT" lauf auftraege_runde; }
+verz_code() { jq_py "$ERG" "assert d['ok'] is $2 and d['code']=='$1' and d['meldung'], d"; }
+alt_stand() { (cd "$ALT" && find . | sort); }
+
+verz_aufbau; alt_stand > "$E/alt.vorher"
+verz_schreiben "$NEU" 1; verz_los
+verz_code ok True; check $? "Verzeichnis mit Mitnahme: ok"
+[ -f "$NEU/20261201-010000/dump.sql" ] && [ -f "$NEU/20261202-010000/dump.sql" ] && [ -f "$NEU/sicherungen.json" ] \
+    && [ -f "$NEU/letzter-lauf.json" ] && [ -f "$NEU/offsite.json" ] && [ -f "$NEU/offsite-a.json" ]; check $? "Mitnahme: Ordner und Statusdateien in neu"
+ls -d "$ALT"/20* "$ALT/sicherungen.json" "$ALT/letzter-lauf.json" "$ALT/offsite.json" "$ALT/offsite-a.json" >/dev/null 2>&1; [ $? -ne 0 ]; check $? "Mitnahme: Originale weg"
+[ -f "$ALT/.lock" ] && [ -f "$ALT/.offsite.lock" ] && [ -f "$ALT/unbekannt.txt" ]; check $? "Mitnahme: Sperren und Unbekanntes bleiben im alten Verzeichnis"
+[ ! -e "$NEU/.lock" ] && [ ! -e "$NEU/unbekannt.txt" ]; check $? "Mitnahme: Sperren und Unbekanntes nicht kopiert"
+[ "$(stat -c %a "$NEU")" = 700 ]; check $? "neues Verzeichnis 700"
+[ "$(grep -c '^SICHERUNG_ZIEL=' "$EI/.env")" = 1 ] && grep -q "^SICHERUNG_ZIEL=$NEU\$" "$EI/.env" && grep -q '^FOO=bar$' "$EI/.env" && [ "$(stat -c %a "$EI/.env")" = 600 ]; check $? ".env: SICHERUNG_ZIEL neu, Rest und Rechte unveraendert"
+grep -q "^SICHERUNG_ZIEL=$NEU\$" "$TMP/spawn.env"; check $? "Restart-Helper sieht SICHERUNG_ZIEL"
+jq_py "$TMP/status/einbinden-ermittelt.json" "assert d['installation']=='$EI'"; check $? "danach neu ermittelt"
+grep -q -- "--mount type=bind,src=$ALT,dst=$ALT" "$DOCKER_PROTO" && grep -q -- "--mount type=bind,src=$E,dst=$E" "$DOCKER_PROTO"; check $? "Hilfscontainer mountet altes Verzeichnis und Vorfahr des neuen"
+grep -Eq -- '-v /:/host( |$)' "$DOCKER_PROTO"; [ $? -ne 0 ]; check $? "kein schreibender Wurzel-Mount"
+ls "$EI" | grep -q 'env.einbinden.tmp'; [ $? -ne 0 ]; check $? "keine .env-Reste"
+
+verz_aufbau; alt_stand > "$E/alt.vorher"
+verz_schreiben "$NEU" 0; verz_los
+verz_code ok True; check $? "Verzeichnis ohne Mitnahme: ok"
+alt_stand | cmp -s - "$E/alt.vorher"; check $? "ohne Mitnahme: altes Verzeichnis unveraendert"
+[ -d "$NEU" ] && [ -z "$(ls -A "$NEU")" ] && grep -q "^SICHERUNG_ZIEL=$NEU\$" "$EI/.env"; check $? "ohne Mitnahme: neu leer, .env umgestellt"
+
+verz_aufbau
+for w in 2 x ""; do
+    rm -f "$ERG"; verz_schreiben "$NEU" "$w"; verz_los
+    verz_code eingabe False && [ ! -e "$NEU" ] && cmp -s "$EI/.env" "$E/env.vorher"; check $? "mitnehmen '$w': code eingabe, nichts angelegt"
+done
+rm -f "$ERG"; verz_schreiben "$NEU"; verz_los
+verz_code eingabe False; check $? "mitnehmen fehlt: code eingabe"
+
+echo "── Fall 4h3: Mitnahme scheitert, Ziel belegt, .env-Fehler ──────────────"
+verz_aufbau; alt_stand > "$E/alt.vorher"
+mkdir -p "$TMP/fakecp"
+cat > "$TMP/fakecp/cp" <<F
+#!/bin/bash
+n=\$(( \$(cat "$TMP/cp.zaehler" 2>/dev/null || echo 0) + 1 )); echo \$n > "$TMP/cp.zaehler"
+if [ \$n -ge 2 ]; then mkdir -p "\${@: -1}/\$(basename "\${@: -2:1}")"; echo halb > "\${@: -1}/\$(basename "\${@: -2:1}")/halb"; exit 1; fi
+exec /bin/cp "\$@"
+F
+chmod +x "$TMP/fakecp/cp"; rm -f "$TMP/cp.zaehler"
+verz_schreiben "$NEU" 1
+PATH="$TMP/fakecp:$PATH" verz_los
+verz_code mitnahme False; check $? "cp scheitert beim zweiten Ordner: code mitnahme"
+alt_stand | cmp -s - "$E/alt.vorher"; check $? "Mitnahme scheitert: altes Verzeichnis vollstaendig"
+ls -d "$NEU"/20* "$NEU"/*.json >/dev/null 2>&1; [ $? -ne 0 ]; check $? "Mitnahme scheitert: nichts Kopiertes in neu (auch der halbe Ordner nicht)"
+cmp -s "$EI/.env" "$E/env.vorher" && [ ! -e "$TMP/spawn.env" ]; check $? "Mitnahme scheitert: .env alt, kein Restart"
+
+verz_aufbau; mkdir -p "$NEU/20250101-000000"; echo mein > "$NEU/20250101-000000/f"
+verz_schreiben "$NEU" 1; verz_los
+verz_code ziel_belegt False; check $? "neu enthaelt einen 20*-Ordner: code ziel_belegt"
+[ "$(cat "$NEU/20250101-000000/f")" = mein ] && [ -d "$ALT/20261201-010000" ] && cmp -s "$EI/.env" "$E/env.vorher"; check $? "ziel_belegt: nichts veraendert"
+rm -rf "$NEU"; mkdir -p "$NEU"; echo '{}' > "$NEU/sicherungen.json"; rm -f "$ERG"
+verz_schreiben "$NEU" 0; verz_los
+verz_code ziel_belegt False; check $? "neu enthaelt eine Statusdatei: code ziel_belegt (auch ohne Mitnahme)"
+
+verz_aufbau; alt_stand > "$E/alt.vorher"
+verz_schreiben "$NEU" 1
+PATH="$TMP/fakecat:$PATH" verz_los
+verz_code env False; check $? ".env-Schreibfehler nach der Kopie: code env"
+cmp -s "$EI/.env" "$E/env.vorher" && [ "$(stat -c %a "$EI/.env")" = 600 ] && [ ! -e "$EI/.env.einbinden.tmp" ]; check $? ".env-Fehler: .env byteidentisch"
+alt_stand | cmp -s - "$E/alt.vorher"; check $? ".env-Fehler: Originale da"
+[ ! -e "$NEU" ] && [ ! -e "$TMP/spawn.env" ]; check $? ".env-Fehler: Kopie zurueckgenommen (neu, von uns angelegt, entfernt), kein Restart"
+verz_aufbau; mkdir -p "$NEU"
+verz_schreiben "$NEU" 1
+PATH="$TMP/fakecat:$PATH" verz_los
+[ -d "$NEU" ] && [ -z "$(ls -A "$NEU")" ]; check $? ".env-Fehler: vorhandenes neu bleibt, ohne Kopie"
+
+echo "── Fall 4h4: Pfade, Links, Aufloesung ──────────────────────────────────"
+verz_aufbau; ln -s /etc "$E/link"; ln -s /proc "$E/plink"
+verz_schreiben "$E/link/sich" 1; verz_los
+verz_code pfad False; check $? "Elternteil -> /etc: code pfad"
+[ ! -e /etc/sich ] && alt_stand | grep -q 20261201 && cmp -s "$EI/.env" "$E/env.vorher"; check $? "Elternteil -> /etc: nichts angelegt"
+rm -f "$ERG"; verz_schreiben "$E/plink/a/sich" 1; verz_los
+verz_code pfad False; check $? "Link hoeher im Pfad (-> /proc, fehlende Ebene): code pfad"
+grep -q -- '--mount' "$DOCKER_PROTO"; [ $? -ne 0 ]; check $? "Link-Ziele: kein schreibender Mount"
+verz_aufbau
+for z in "$ALT" "$ALT/unter" "$E"; do
+    rm -f "$ERG"; verz_schreiben "$z" 1; verz_los
+    verz_code pfad False; check $? "Ziel $z gleich, in oder ueber dem alten Verzeichnis: pfad"
+done
+rm -f "$ERG"; verz_schreiben "/etc/x" 1; verz_los
+verz_code pfad False; check $? "Ziel unter /etc: pfad"
+verz_aufbau; ln -s "$ALT" "$E/altlink"
+verz_schreiben "$E/altlink/neu" 1; verz_los
+verz_code pfad False && [ ! -e "$ALT/neu" ]; check $? "Ziel ueber Link im alten Verzeichnis: pfad"
+verz_aufbau; verz_schreiben "$NEU" 1
+FAKE_DOCKER_FAIL_AUFLOESEN=1 verz_los
+verz_code intern False && [ ! -e "$NEU" ]; check $? "Aufloesung scheitert technisch: code intern, nichts angelegt"
+verz_aufbau; verz_schreiben "/gibtsnichtxyz/b" 1; verz_los
+verz_code pfad False; check $? "kein vorhandener Vorfahr: pfad"
+verz_aufbau; verz_schreiben "$NEU" 1
+CONVOYPLAN_DIR="" BACKUP_DIR="" lauf auftraege_runde
+verz_code nicht_moeglich False; check $? "nicht eingebunden: nicht_moeglich"
+verz_aufbau; verz_schreiben "$NEU" 1
+printf 'services: {}\n' > "$E/compose-neu.yml"; verz_los
+verz_code nicht_moeglich False; check $? "Compose zu alt: nicht_moeglich"
+
+echo "── Fall 4h5: Ziel direkt unter / und Warten ────────────────────────────"
+verz_aufbau; FR="$TMP/root3"; rm -rf "$FR"; mkdir -p "$FR"
+verz_schreiben "/y" 1; FAKE_ROOT="$FR" verz_los
+verz_code ok True && [ -d "$FR/y/20261201-010000" ] && [ "$(stat -c %a "$FR/y")" = 700 ] && grep -q '^SICHERUNG_ZIEL=/y$' "$EI/.env"; check $? "Ziel /y direkt unter /: angelegt, 700, Mitnahme, .env"
+[ ! -e "$ALT/20261201-010000" ]; check $? "Ziel /y: Originale entfernt"
+
+verz_aufbau; verz_schreiben "$NEU" 1
+echo '{}' > "$ALT/.offsite-laeuft"; BK="$ALT" sperre_an
+verz_los
+[ -f "$AUF/$UUID.json" ] && [ ! -e "$ERG" ] && [ ! -e "$NEU" ]; check $? "Upload laeuft: Auftrag bleibt liegen"
+BK="$ALT" sperre_aus; rm -f "$ALT/.offsite-laeuft"
+echo '{}' > "$ALT/.laeuft"; verz_los
+[ -f "$AUF/$UUID.json" ] && [ ! -e "$ERG" ]; check $? "Backup laeuft: Auftrag bleibt liegen"
+rm -f "$ALT/.laeuft"; verz_los
+verz_code ok True; check $? "nichts mehr beschaeftigt: Auftrag laeuft"
+rm -f "$TMP/hooks.sh"
+
 echo "── Fall 4i: täglicher Zeitplan ─────────────────────────────────────────"
 ZI="$TMP/zi"; ZB="$TMP/zb"
 zeitplan_aufbau() { # [env-Zeilen]
