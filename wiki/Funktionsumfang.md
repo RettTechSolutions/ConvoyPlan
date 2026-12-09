@@ -91,6 +91,7 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | Wiederherstellungspunkte | Nächtlicher Stand je Organisation (Konvois, Wegpunkte, Routen, Fahrzeuge, 14 Tage); Org-Admins holen im Reiter *Wiederherstellung* gelöschte Konvois und Fahrzeuge zurück, ohne Bestehendes anzufassen ([Details](Benutzerhandbuch)) | ✅ |
 | HTTPS-Zertifikat | TLS-Modus (Let's Encrypt oder interne CA) im Portal unter Admin → System änderbar; die Karte zeigt das tatsächlich ausgelieferte Zertifikat | ✅ |
 | Weitere Namen | Instanz zusätzlich unter IP, `.local`-Namen oder zweiter Domain erreichbar (`ADDITIONAL_HOSTS`, `--additional-hosts`) | ✅ |
+| Kopie außer Haus | Jede fertige Sicherung verschlüsselt (rclone crypt) an S3 — mit Object Lock unlöschbar für die Sperrfrist — oder an ein anderes rclone-Ziel wie OneDrive; eingerichtet mit `scripts/offsite-einrichten.sh` auf dem Server, Stand und „Jetzt hochladen“ in der Karte „Sicherung“. Zugangsdaten bleiben auf dem Server ([Details](Installation-und-Setup#kopie-außer-haus)) | ✅ |
 | Deinstallation | `uninstall.sh` / `uninstall.ps1` räumen ab, was der Installer anlegt; Daten und Backups bleiben ohne ausdrückliche Option | ✅ |
 | Host-Watchdog | systemd-Timer räumt verwaiste Updater-Container auf und startet abgestürzte Updater neu | ✅ |
 | Systemübersicht | Admin-Reiter mit Hardware-, Container-, Platten- und Portalnutzungskennzahlen sowie offenen Live-Verbindungen, live und im Verlauf; jede Stichprobe trägt die Kennung des Servers (`NODE_ID`) | ✅ |

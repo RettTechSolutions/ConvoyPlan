@@ -515,7 +515,7 @@ die letzte erfolgreiche.
 | ● ok | Letzte erfolgreiche Übertragung jünger als 48 Stunden |
 | läuft | Ein Upload läuft gerade |
 | veraltet | Noch keine erfolgreiche Übertragung, oder die letzte ist älter als 48 Stunden |
-| gescheitert | Der letzte Upload ist fehlgeschlagen (die Meldung nennt den Schritt), oder ein Upload läuft seit über sechs Stunden nicht mehr |
+| gescheitert | Der letzte Upload ist fehlgeschlagen (die Meldung nennt den Schritt) oder abgebrochen: Er läuft seit über sechs Stunden (`OFFSITE_HOLD_MAX`), oder der Vorgang ist gestorben, etwa weil ein Update den Updater ersetzt hat — dann sofort, und der nächste Lauf holt nach |
 
 „veraltet“ und „gescheitert“ setzen den Hinweis am Reiter System. Die Schutzstufe ist eine Aussage der Einrichtung:
 Das Portal prüft Object Lock nicht erneut, denn jede Probe bliebe für die Dauer der Sperrfrist liegen. Was beim
