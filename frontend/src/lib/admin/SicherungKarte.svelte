@@ -7,7 +7,8 @@
 	import { onDestroy } from 'svelte';
 	import { sicherungApi, type SicherungEintrag, type SicherungStand } from '$lib/api';
 	import { klappbar } from '$lib/klappbar/klappbar';
-	import { groesse, sicherungKopfStatus, SCHUTZ_TEXT, anbieterName } from './sicherung';
+	import { groesse, sicherungKopfStatus, SCHUTZ_TEXT, anbieterName, ausloeserName } from './sicherung';
+	import SicherungEinbindenAssistent from './SicherungEinbinden.svelte';
 	import { nachfrager } from './nachfragen';
 
 	let { stand, neuLaden }: { stand: SicherungStand | null; neuLaden: () => Promise<void> } = $props();
@@ -28,6 +29,17 @@
 	let offsiteFehler = $state('');
 	let offsiteVorherBeginn: string | null = null;
 	const offsiteNachfrager = nachfrager(() => neuLaden(), () => { offsiteWartet = false; });
+
+	let assistentOffen = $state(false);
+	let kopiert = $state(false);
+	const einbinden = $derived(stand?.einbinden ?? null);
+	const nichtEingebunden = $derived(stand?.zustand === 'nicht_eingebunden');
+	// Der systemd-Timer des Hosts ist noch der alte, ohne Auslöser: nur der Installer erneuert die Unit.
+	const unitVeraltet = $derived(!nichtEingebunden && !!einbinden?.timer_gefunden && !!einbinden?.unit_ohne_ausloeser);
+
+	async function befehlKopieren(befehl: string) {
+		try { await navigator.clipboard.writeText(befehl); kopiert = true; setTimeout(() => (kopiert = false), 2000); } catch { /* Markieren geht trotzdem */ }
+	}
 
 	const kopf = $derived(sicherungKopfStatus(stand));
 	const nichtDa = $derived(stand?.zustand === 'nicht_eingebunden' || stand?.zustand === 'updater_alt');
@@ -155,12 +167,40 @@
 			Ob ein Backup läuft, kann das Portal hier deshalb nicht sehen — das heißt nicht, dass es keines gibt.
 			Einrichtung: <a href={WIKI} target="_blank" rel="noopener">Backup und Wiederherstellung</a>.
 		</p>
+		{#if nichtEingebunden}
+			{#if einbinden?.befehl}
+				<div data-testid="einbinden-befehl">
+					<p class="hint">Auf dem Host mit dem Installer einrichten:</p>
+					<p><code>{einbinden.befehl}</code>
+						<button class="btn-small" onclick={() => befehlKopieren(einbinden!.befehl!)}>{kopiert ? 'Kopiert' : 'Kopieren'}</button></p>
+					<p class="hint">Nur der Installer erneuert die systemd-Unit.</p>
+				</div>
+			{/if}
+			{#if einbinden?.moeglich}
+				{#if assistentOffen}
+					<SicherungEinbindenAssistent {stand} {neuLaden} schliessen={() => (assistentOffen = false)} />
+				{:else}
+					<button class="btn-small" onclick={() => (assistentOffen = true)}>Sicherung einbinden</button>
+				{/if}
+			{:else if einbinden?.grund}
+				<p class="hint warn" data-testid="einbinden-grund">{einbinden.grund}</p>
+			{/if}
+		{/if}
 	{:else}
 		{#if stand.grund && stand.zustand !== 'ok'}<p class="hint warn">{stand.grund}</p>{/if}
+		{#if unitVeraltet && einbinden?.befehl}
+			<div class="hint warn" data-testid="einbinden-unit-hinweis">
+				<p>Der Timer des Hosts nutzt noch die alte systemd-Unit; der Zeitplan lässt sich so nicht aus dem Portal ändern.
+					Nur der Installer erneuert sie:</p>
+				<p><code>{einbinden.befehl}</code>
+					<button class="btn-small" onclick={() => befehlKopieren(einbinden!.befehl!)}>{kopiert ? 'Kopiert' : 'Kopieren'}</button></p>
+			</div>
+		{/if}
 		{#if stand.letzter_lauf}
 			<p>
 				Letzte: {zeit(stand.letzter_lauf.ende ?? stand.letzter_lauf.beginn)} ·
 				{stand.letzter_lauf.ergebnis === 'ok' ? 'ok' : 'gescheitert'}
+				{#if ausloeserName(stand.letzter_lauf.ausloeser)} · {ausloeserName(stand.letzter_lauf.ausloeser)}{/if}
 				{#if stand.sicherungen[0]?.pruefsummen_ok} · Prüfsummen ✓{/if}
 			</p>
 			{#if stand.letzter_lauf.ergebnis !== 'ok' && stand.letzter_lauf.meldung}

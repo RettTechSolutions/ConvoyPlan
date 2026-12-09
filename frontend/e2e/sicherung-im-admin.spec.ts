@@ -30,6 +30,8 @@ function stand(extra: Record<string, unknown> = {}) {
 		ziel: '/opt/convoyplan/backups', aufbewahrung_tage: 14,
 		letzte_erfolgreiche: '2026-12-07T02:30:00Z',
 		offsite: offsite(),
+		einbinden: null, zeitplan: { art: 'updater', uhrzeit: '03:15', aufbewahrung_tage: 14, tz: 'Europe/Berlin' },
+		mailversand: true, onedrive_verfuegbar: false,
 		...extra,
 	};
 }
@@ -37,7 +39,7 @@ function stand(extra: Record<string, unknown> = {}) {
 function offsite(extra: Record<string, unknown> = {}) {
 	return {
 		zustand: 'nicht_eingerichtet', grund: null, laeuft: false, modus: null,
-		aufbewahrung_tage: null, anbieter: null, letzte_erfolgreiche: null, letzter_lauf: null,
+		aufbewahrung_tage: null, anbieter: null, letzte_erfolgreiche: null, letzter_lauf: null, ziele: [],
 		...extra,
 	};
 }

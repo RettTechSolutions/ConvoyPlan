@@ -1,4 +1,4 @@
-import type { SicherungStand } from '$lib/api';
+import { sicherungApi, type AuftragStand, type SicherungStand } from '$lib/api';
 
 /** Nur was jetzt ansteht: gescheitert oder veraltet. Nicht eingebunden ist kein Fehler. */
 export function sicherungOffen(stand: SicherungStand | null): boolean {
@@ -48,4 +48,76 @@ const ANBIETER_NAMEN: Record<string, string> = {
 export function anbieterName(typ: string | null | undefined): string {
 	if (!typ) return '—';
 	return ANBIETER_NAMEN[typ.toLowerCase()] ?? typ;
+}
+
+const AUSLOESER_NAMEN: Record<string, string> = {
+	timer: 'Host-Timer', zeitplan: 'Zeitplan', portal: 'Portal',
+};
+
+/** Wer eine Sicherung oder Übertragung angestoßen hat; Unbekanntes bleibt, wie es gemeldet wurde. */
+export function ausloeserName(wert: string | null | undefined): string | null {
+	if (!wert) return null;
+	return AUSLOESER_NAMEN[wert.toLowerCase()] ?? wert;
+}
+
+/**
+ * Text eines Fehlers der Sicherungs-API. `detail` ist dort teils ein String, teils
+ * ein Objekt `{grund, meldung, fehler?}`; der Client legt beides in `message`. Mit `fehler`
+ * (422 der Ziel-Routen) werden die Feldmeldungen angehängt.
+ */
+export function fehlerText(e: unknown, vorgabe: string): string {
+	if (!(e instanceof Error)) return vorgabe;
+	const liste = fehlerFelder(e);
+	const basis = e.message || vorgabe;
+	return liste.length ? `${basis} ${liste.map((f) => (f.feld ? `${f.feld}: ${f.meldung}` : f.meldung)).join(' · ')}` : basis;
+}
+
+/** `grund` aus einem Objekt-`detail` (z. B. `bestaetigung_noetig`, `kein_mailversand`); sonst `null`. */
+export function fehlerGrund(e: unknown): string | null {
+	const data = (e as { data?: Record<string, unknown> | null } | null)?.data;
+	return typeof data?.grund === 'string' ? data.grund : null;
+}
+
+/** Die Feldfehler einer 422 der Ziel-Routen (`fehler: [{feld, meldung}]`). */
+export function fehlerFelder(e: unknown): { feld: string; meldung: string }[] {
+	const data = (e as { data?: Record<string, unknown> | null } | null)?.data;
+	const roh = data?.fehler;
+	if (!Array.isArray(roh)) return [];
+	return roh
+		.filter((f): f is { feld?: unknown; meldung: string } => !!f && typeof (f as { meldung?: unknown }).meldung === 'string')
+		.map((f) => ({ feld: typeof f.feld === 'string' ? f.feld : '', meldung: f.meldung }));
+}
+
+const schlafen = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * Wartet auf das Ergebnis eines Auftrags, indem sie alle `intervallMs` fragt, höchstens
+ * `hoechstensMs` lang. Endet mit
+ * - dem Stand, sobald der Auftrag `ok: false` meldet oder verfallen ist;
+ * - einem `fertig`-Stand, sobald `fertig()` wahr ist (die Wirkung ist sichtbar, etwa weil
+ *   die Karte nicht mehr „nicht eingebunden“ zeigt) — ein bloßes `ok: true` genügt nicht,
+ *   solange der Updater noch neu startet und der Status nachzieht;
+ * - `'zeitueberschreitung'`.
+ * `fertig` wird je Runde vor dem Fragen aufgerufen; ein kurzer Netzfehler (der Updater
+ * startet neu) beendet das Warten nicht.
+ */
+export async function auftragAbwarten(
+	id: string,
+	opts: { intervallMs: number; hoechstensMs: number; fertig?: () => boolean },
+): Promise<AuftragStand | 'zeitueberschreitung'> {
+	let vergangen = 0;
+	let letzter: AuftragStand | null = null;
+	while (vergangen < opts.hoechstensMs) {
+		await schlafen(opts.intervallMs);
+		vergangen += opts.intervallMs;
+		if (opts.fertig?.()) return letzter ?? { status: 'fertig', ok: true };
+		try {
+			const a = await sicherungApi.auftrag(id);
+			letzter = a;
+			if (a.status === 'verfallen' || (a.status === 'fertig' && a.ok === false)) return a;
+		} catch {
+			/* Backend oder Updater startet gerade neu: nächste Runde */
+		}
+	}
+	return 'zeitueberschreitung';
 }
