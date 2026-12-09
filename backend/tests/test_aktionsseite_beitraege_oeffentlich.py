@@ -8,6 +8,7 @@ Ein Bild gibt es nur, solange sein Beitrag in dieser Antwort steht — wer die
 Kennung kennt, bekommt es vorher trotzdem nicht.
 """
 import json
+import re
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -142,7 +143,8 @@ async def test_nur_freigegeben_und_sichtbar_mit_position_aus_dem_verlauf(aktion,
 async def test_nichts_aus_telegram_geht_hinaus(aktion, client, lage):
     text_ = (await _abruf(client, lage["seite"])).text
     for geheim in ("Jonas", "A3 bei Würzburg", "4711", str(lage["sichtbar"][0].id), str(GRUPPE)):
-        assert geheim not in text_, geheim
+        # Ziffern nur als eigene Zahl: „4711“ steckt sonst zufällig in den Mikrosekunden eines Zeitstempels.
+        assert not re.search(rf"(?<![0-9]){re.escape(geheim)}(?![0-9])", text_), geheim
 
 
 async def test_bild_nur_solange_sein_beitrag_in_der_antwort_steht(aktion, client, lage):
