@@ -603,13 +603,12 @@ async def test_zugang_passt_zur_art(konten, pfade, post):
     assert _auftraege(pfade) == []
 
 
-async def test_onedrive_bis_auf_weiteres_422(konten, pfade, post):
+async def test_onedrive_ohne_client_id_404(konten, pfade, post):
     _spiegel(pfade)
     login = _login(konten["admin"])
     r = await _anlegen(login, await _bestaetigung(login), _anlegen_koerper(
         art="onedrive", loeschen="server", s3=None, onedrive={"paket": "abc"}))
-    assert r.status_code == 422
-    assert r.json()["detail"]["meldung"] == "OneDrive nicht verfügbar."
+    assert r.status_code == 404
     assert post.gesendet == [] and _auftraege(pfade) == []
 
 

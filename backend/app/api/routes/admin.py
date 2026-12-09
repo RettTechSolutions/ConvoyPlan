@@ -38,6 +38,7 @@ from app.models.vehicle import Vehicle
 from app.schemas.user import AdminUserCreate, AdminUserResponse, AdminUserUpdate, AdminUserOrgInfo
 from app.services import api_key as api_key_svc
 from app.services import audit
+from app.services import onedrive
 from app.services import org_export
 from app.services import sicherung as sicherung_svc
 from app.services import sicherung_mail
@@ -1507,8 +1508,8 @@ async def sicherung_status(
     st = sicherung_svc.status(_sicherung_spiegel(), datetime.now(timezone.utc))
     # Ohne Mailversand nimmt das Backend nichts mit Wartezeit an (Ziele anlegen, Zugang ändern).
     st["mailversand"] = await sicherung_mail.mailversand_moeglich(db)
-    # OneDrive kommt mit dem Gerätecode (services/onedrive.py) — bis dahin nicht angeboten.
-    st["onedrive_verfuegbar"] = False
+    # OneDrive per Gerätecode nur mit eingetragener Client-ID (services/onedrive.py).
+    st["onedrive_verfuegbar"] = bool(onedrive.ONEDRIVE_CLIENT_ID)
     return st
 
 

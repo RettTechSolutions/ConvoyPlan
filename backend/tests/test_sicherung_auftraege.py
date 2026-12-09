@@ -307,7 +307,7 @@ def test_alle_routen_verlangen_superadmin():
             yield d.call
             yield from aufrufe(d)
 
-    assert len(sicherung_verwaltung.router.routes) == 13
+    assert len(sicherung_verwaltung.router.routes) == 15
     for route in sicherung_verwaltung.router.routes:
         assert require_superadmin in list(aufrufe(route.dependant)), route.path
 

@@ -34,6 +34,7 @@ from app.models.user import User
 from app.schemas.sicherung import (
     BestaetigenAnfrage,
     EinbindenAnfrage,
+    OnedriveZugang,
     VerzeichnisAnfrage,
     ZeitplanAnfrage,
     ZielAendern,
@@ -43,6 +44,7 @@ from app.schemas.sicherung import (
 from app.services import (
     audit,
     offsite_ziele,
+    onedrive,
     region_switch,
     sicherung_auftrag,
     sicherung_bestaetigung,
@@ -51,7 +53,7 @@ from app.services import (
 )
 from app.services import passkey as pk
 from app.services import sicherung as sicherung_svc
-from app.services.crypto import decrypt_secret
+from app.services.crypto import UngueltigesPaket, decrypt_secret
 from app.services.rate_limit import rate_limit, register_failure
 
 logger = logging.getLogger(__name__)
@@ -381,14 +383,28 @@ def _ziel(st: dict, ziel_id: str) -> dict:
     raise HTTPException(404, "Ziel nicht gefunden.")
 
 
-def _zugang_felder(daten: ZielAnlegen | ZielAendern) -> tuple[str | None, dict[str, str]]:
+_ONEDRIVE_PAKET_UNGUELTIG = {
+    "grund": "onedrive_paket",
+    "meldung": "Die OneDrive-Anmeldung ist abgelaufen oder gehört nicht zu dieser Sitzung — bitte neu anmelden.",
+}
+
+
+def _onedrive_angeboten() -> None:
+    if not onedrive.ONEDRIVE_CLIENT_ID:
+        raise HTTPException(404, "OneDrive wird auf dieser Instanz nicht angeboten.")
+
+
+def _zugang_felder(daten: ZielAnlegen | ZielAendern, user_id: str) -> tuple[str | None, dict[str, str]]:
     """Art und Auftragsfelder des Zugangs (Namen wie in ``sicherung.sh``, ``_ZIEL_FELDER_ZUGANG``)."""
     art = daten.zugang_art()
-    if art == "onedrive":
-        # Kommt mit dem Gerätecode (onedrive.zugang_aus_paket).
-        raise HTTPException(422, {"grund": "onedrive_nicht_verfuegbar", "meldung": "OneDrive nicht verfügbar."})
     f: dict[str, str] = {}
-    if daten.s3 is not None:
+    if daten.onedrive is not None:
+        _onedrive_angeboten()
+        try:
+            f = onedrive.zugang_aus_paket(daten.onedrive.paket, user_id)
+        except UngueltigesPaket:
+            raise HTTPException(422, _ONEDRIVE_PAKET_UNGUELTIG) from None
+    elif daten.s3 is not None:
         z = daten.s3
         f = {"s3_endpoint": z.endpoint or "", "s3_bucket": z.bucket, "s3_region": z.region or "",
              "s3_access_key": z.access_key, "s3_secret_key": z.secret_key}
@@ -452,6 +468,33 @@ async def offsite_geheimnis(response: Response, _: User = Depends(require_supera
     return {"crypt_passwort": secrets.token_urlsafe(24), "crypt_salt": secrets.token_urlsafe(24)}
 
 
+_PAKET_SCHEMA = {"requestBody": {"required": True, "content": {
+    "application/json": {"schema": OnedriveZugang.model_json_schema()}}}}
+
+
+@router.post("/offsite/onedrive/start")
+async def onedrive_start(response: Response, current: User = Depends(require_superadmin)):
+    """Gerätecode für OneDrive. ``device_code`` geht nur verschlüsselt im Paket hinaus."""
+    _onedrive_angeboten()
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return await onedrive.starten(str(current.id))
+    except onedrive.OnedriveFehler as exc:
+        raise HTTPException(502, {"grund": "onedrive", "meldung": str(exc)}) from None
+
+
+@router.post("/offsite/onedrive/pruefen", openapi_extra=_PAKET_SCHEMA)
+async def onedrive_pruefen(request: Request, response: Response, current: User = Depends(require_superadmin)):
+    """Nachfragen, ob der Code bestätigt ist. Fertig: Token und Laufwerk im Paket, nie im Klartext."""
+    _onedrive_angeboten()
+    daten: OnedriveZugang = await _koerper(request, OnedriveZugang)
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return await onedrive.pruefen(daten.paket, str(current.id))
+    except UngueltigesPaket:
+        raise HTTPException(422, _ONEDRIVE_PAKET_UNGUELTIG) from None
+
+
 @router.post(
     "/offsite/ziele", status_code=202,
     openapi_extra={"requestBody": {"required": True, "content": {
@@ -466,7 +509,7 @@ async def ziel_anlegen(
     daten: ZielAnlegen = await _koerper(request, ZielAnlegen)
     st = await _status()
     _verfuegbar(st)
-    art, zugang = _zugang_felder(daten)
+    art, zugang = _zugang_felder(daten, str(current.id))
     vorhanden = {z.get("id") for z in _ziele(st)}
     ziel_id = offsite_ziele.ziel_id_neu()
     while ziel_id in vorhanden:
@@ -510,7 +553,7 @@ async def ziel_aendern(
     if alt.get("aenderung_ab") is not None:
         raise HTTPException(409, {"grund": "aenderung_wartet",
                                   "meldung": "Für dieses Ziel wartet schon eine Änderung — erst abbrechen."})
-    zugang_art, zugang = _zugang_felder(daten)
+    zugang_art, zugang = _zugang_felder(daten, str(current.id))
     art = zugang_art or alt.get("art")
     if (daten.loeschen or alt.get("modus")) == "anbieter" and art != "s3":
         raise HTTPException(422, {"grund": "eingabe", "meldung": "Löschen durch den Anbieter gibt es nur bei S3."})
