@@ -14,7 +14,10 @@
 #   sicherung_trigger_pruefen   backup-trigger -> backup.sh im Hintergrund
 #   offsite_haelt_deploy        0 = AUTOMATISCHES Deploy zurueckstellen (.offsite-laeuft frisch);
 #                               nur in den automatischen Pfaden, nie vor dem manuellen Trigger
-#   sicherung_runde             beides, in jeder Trigger-Runde
+#   sicherung_runde             alles davon plus auftraege_runde, in jeder Trigger-Runde
+#   sicherung_ermitteln         Einbinden moeglich? -> einbinden-ermittelt.json (Start, nach einbinden)
+#   auftraege_runde             Auftragsdateien des Backends (auftraege/<uuid>.json) ausfuehren
+#   _sich_pfad_pruefen          Pfadregel fuer lokale Sicherungsverzeichnisse (Einbinden, Verzeichnis)
 #   sicherung_haelt_deploy      0 = Deploy zurueckstellen (.laeuft ist frisch) — auch
 #                               ein manueller Trigger wartet, statt pg_dump abzuschiessen
 
@@ -145,20 +148,24 @@ _offsite_json() {
 }
 
 sicherung_spiegeln() {
-    local grund ziel tmp index letzter laeuft offsite
+    local grund ziel tmp index letzter laeuft offsite einbinden bziel
     grund="$(_sich_grund)"
     offsite="$(_offsite_json)"
+    einbinden="$(_sich_roh "${SICHERUNG_STATUS_DIR}/einbinden-ermittelt.json")"
+    case "${einbinden}" in null|"{"*"}") ;; *) einbinden=null ;; esac
+    bziel=null
+    [ -z "${BACKUP_DIR:-}" ] || bziel="$(_sich_json_str "${BACKUP_DIR}")"
     ziel="${SICHERUNG_STATUS_DIR}/sicherung.json"
     tmp="${ziel}.tmp.$$"
     if [ -n "${grund}" ]; then
-        printf '{"eingebunden": false, "grund": %s, "index": null, "letzter_lauf": null, "laeuft": null, "hold_max_s": %s, "offsite": %s, "gespiegelt_at": "%s"}\n' \
-            "$(_sich_json_str "${grund}")" "$(_sich_zahl "${SICHERUNG_HOLD_MAX}")" "${offsite}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${tmp}" 2>/dev/null || { rm -f "${tmp}"; return 0; }
+        printf '{"eingebunden": false, "grund": %s, "index": null, "letzter_lauf": null, "laeuft": null, "hold_max_s": %s, "offsite": %s, "einbinden": %s, "ziel": %s, "gespiegelt_at": "%s"}\n' \
+            "$(_sich_json_str "${grund}")" "$(_sich_zahl "${SICHERUNG_HOLD_MAX}")" "${offsite}" "${einbinden}" "${bziel}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${tmp}" 2>/dev/null || { rm -f "${tmp}"; return 0; }
     else
         index="$(_sich_roh "${BACKUP_DIR}/sicherungen.json")"
         letzter="$(_sich_roh "${BACKUP_DIR}/letzter-lauf.json")"
         laeuft="$(_sich_roh "${BACKUP_DIR}/.laeuft")"
-        printf '{"eingebunden": true, "grund": null, "index": %s, "letzter_lauf": %s, "laeuft": %s, "hold_max_s": %s, "offsite": %s, "gespiegelt_at": "%s"}\n' \
-            "${index}" "${letzter}" "${laeuft}" "$(_sich_zahl "${SICHERUNG_HOLD_MAX}")" "${offsite}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${tmp}" 2>/dev/null || { rm -f "${tmp}"; return 0; }
+        printf '{"eingebunden": true, "grund": null, "index": %s, "letzter_lauf": %s, "laeuft": %s, "hold_max_s": %s, "offsite": %s, "einbinden": %s, "ziel": %s, "gespiegelt_at": "%s"}\n' \
+            "${index}" "${letzter}" "${laeuft}" "$(_sich_zahl "${SICHERUNG_HOLD_MAX}")" "${offsite}" "${einbinden}" "${bziel}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${tmp}" 2>/dev/null || { rm -f "${tmp}"; return 0; }
     fi
     mv -f "${tmp}" "${ziel}" 2>/dev/null || rm -f "${tmp}"
     return 0
@@ -212,6 +219,7 @@ _offsite_trigger_pruefen() {
 
 sicherung_runde() {
     sicherung_trigger_pruefen
+    auftraege_runde
     sicherung_spiegeln
 }
 
@@ -253,5 +261,401 @@ offsite_haelt_deploy() {
         log "Upload außer Haus läuft — Update zurückgestellt bis zu seinem Ende"
         _OFFSITE_GEMELDET="${mtime}"
     fi
+    return 0
+}
+
+# ── Pfadregel ────────────────────────────────────────────────────────────────
+# Fuer lokale Sicherungsverzeichnisse (Einbinden-Ziel, spaeter "Verzeichnis
+# aendern"). Absolut, nur [A-Za-z0-9._/@+-], keine Segmente . und .., kein //,
+# kein Schlusszeichen /, nicht /, nicht die Installation; innerhalb der
+# Installation nur <inst>/backups und darunter; nicht unter /proc /sys /dev /etc
+# /usr /bin /sbin /lib /boot /run /var/lib/docker. Steht dreimal (Backend, hier,
+# Installer-Zeichensatz); der Backend-Test vergleicht mit dieser Funktion.
+# POSIX-sh, weil sie per `declare -f` in Hilfscontainer (busybox ash) mitgegeben wird.
+# Gueltig: Exit 0 ohne Ausgabe. Sonst Exit 1 und der Grund auf stdout.
+_sich_pfad_pruefen() {
+    _sp="$1"
+    _si="$2"
+    case "${_sp}" in
+        "") echo "Kein Verzeichnis angegeben."; return 1 ;;
+        /*) ;;
+        *) echo "Der Pfad muss absolut sein (mit / beginnen)."; return 1 ;;
+    esac
+    case "${_sp}" in
+        *[!A-Za-z0-9._/@+-]*)
+            echo "Der Pfad enthält Zeichen außerhalb von A–Z a–z 0–9 . _ / @ + -."; return 1 ;;
+    esac
+    case "${_sp}" in
+        /) echo "Das Wurzelverzeichnis ist nicht erlaubt."; return 1 ;;
+        *//*|*/) echo "Der Pfad enthält leere Segmente (// oder / am Ende)."; return 1 ;;
+        */./*|*/.|*/../*|*/..) echo "Der Pfad darf kein . oder .. enthalten."; return 1 ;;
+    esac
+    for _sv in /proc /sys /dev /etc /usr /bin /sbin /lib /boot /run /var/lib/docker; do
+        case "${_sp}" in
+            "${_sv}"|"${_sv}"/*) echo "Unter ${_sv} darf keine Sicherung liegen."; return 1 ;;
+        esac
+    done
+    if [ -n "${_si}" ]; then
+        case "${_sp}" in
+            "${_si}") echo "Die Sicherung darf nicht im Installationsverzeichnis selbst liegen."; return 1 ;;
+            "${_si}"/backups|"${_si}"/backups/*) ;;
+            "${_si}"/*) echo "Innerhalb der Installation ist nur ${_si}/backups erlaubt."; return 1 ;;
+        esac
+    fi
+    return 0
+}
+
+# ── Hilfscontainer ───────────────────────────────────────────────────────────
+# Das Installationsverzeichnis ist im Updater nur lesend gemountet; jeder
+# Schreibzugriff auf den Host geht ueber einen Wegwerf-Container, der es unter
+# demselben absoluten Pfad rw bekommt. SICH_HELFER_EXTRA (Leerzeichen-getrennte,
+# absolute, schon geprueft sichere Pfade) haengt weitere Mounts gleichen Pfads an;
+# --mount statt -v, damit ein fehlender Pfad scheitert, statt dass Docker ihn
+# als root 755 anlegt. stdin geht durch.
+SICHERUNG_HELFER_IMAGE="${SICHERUNG_HELFER_IMAGE:-alpine}"
+SICH_HELFER_EXTRA=""
+_sich_helfer() {
+    local inst="$1" skript="$2" m
+    local -a extra=()
+    shift 2
+    for m in ${SICH_HELFER_EXTRA}; do
+        extra+=(--mount "type=bind,src=${m},dst=${m}")
+    done
+    docker run --rm -i -v "${inst}:${inst}" "${extra[@]}" "${SICHERUNG_HELFER_IMAGE}" sh -c "${skript}" sh "$@"
+}
+
+# ── Einbinden: was geht hier? ────────────────────────────────────────────────
+# Gibt es keinen Grund dagegen auf Ebene des Stacks (nicht des Ziels), bleibt die
+# Ausgabe leer. Der Compose-Pfad ist fuer Tests ueberschreibbar.
+SICHERUNG_COMPOSE_FILE="${SICHERUNG_COMPOSE_FILE:-/stack/docker-compose.yml}"
+_einbinden_stack_grund() {
+    if [ -z "${STACK_FILE_PATH:-}" ] || [ "${STACK_FILE_PATH}" = "/dev/null" ]; then
+        echo "Der Ort der Installation ist nicht bekannt (STACK_FILE_PATH fehlt)."
+    elif ! grep -q 'SICHERUNG_INSTALLATION' "${SICHERUNG_COMPOSE_FILE}" 2>/dev/null; then
+        echo "Compose-Datei zu alt — erst das nächste Update einspielen."
+    elif ! declare -F _spawn_restart_helper >/dev/null 2>&1; then
+        echo "Nur mit dem Image-Updater möglich."
+    fi
+    return 0
+}
+
+_sich_bool() { if [ "$1" = 1 ]; then printf 'true'; else printf 'false'; fi; }
+_sich_json_opt() { if [ -n "$1" ]; then _sich_json_str "$1"; else printf 'null'; fi; }
+
+# Schreibt einbinden-ermittelt.json (siehe Plan, Task 6). Die Unit wird ueber das
+# VERZEICHNIS /etc/systemd/system gelesen (nur diese Datei), nie als Datei-Mount.
+sicherung_ermitteln() {
+    local inst="" unit="" ziel="" quelle="" grund="" moeglich=0 veraltet=0 timer=0 ohne=0 befehl=""
+    local out="${SICHERUNG_STATUS_DIR}/einbinden-ermittelt.json" tmp
+    tmp="${out}.tmp.$$"
+    if [ -n "${STACK_FILE_PATH:-}" ] && [ "${STACK_FILE_PATH}" != "/dev/null" ]; then
+        inst="$(dirname "${STACK_FILE_PATH}")"
+        unit="$(docker run --rm -v /etc/systemd/system:/sd:ro "${SICHERUNG_HELFER_IMAGE}" sh -c \
+            'cat /sd/convoyplan-backup.service 2>/dev/null; if [ -e /sd/convoyplan-backup.timer ]; then echo "#TIMER-GEFUNDEN"; fi; true' 2>/dev/null)" || unit=""
+        case "${unit}" in *"#TIMER-GEFUNDEN"*) timer=1 ;; esac
+        unit="$(printf '%s\n' "${unit}" | grep -v '^#TIMER-GEFUNDEN$' || true)"
+        if [ -n "${unit//[[:space:]]/}" ]; then
+            printf '%s\n' "${unit}" | grep -q 'BACKUP_AUSLOESER=' || ohne=1
+            ziel="$(printf '%s\n' "${unit}" | sed -n 's/^Environment="\{0,1\}BACKUP_DIR=\([^"]*\)"\{0,1\}[[:space:]]*$/\1/p' | tail -n 1)"
+        fi
+        if [ -n "${ziel}" ]; then
+            quelle=unit
+        elif [ -d "${inst}/backups" ]; then
+            ziel="${inst}/backups"; quelle=verzeichnis
+        else
+            ziel="${inst}/backups"; quelle=vorschlag
+        fi
+        if [ ! -f "${inst}/scripts/backup.sh" ] || ! grep -q 'BACKUP_ZEITPLAN' "${inst}/scripts/backup.sh" 2>/dev/null \
+            || ! grep -q 'offsite/ziele' "${inst}/scripts/offsite.sh" 2>/dev/null; then
+            veraltet=1
+        fi
+        # Der Befehl wird kopiert und in einer Shell ausgefuehrt: nur bei sicherem Pfad nennen.
+        case "${inst}" in
+            /*) case "${inst}" in *[!A-Za-z0-9._/@+-]*) ;; *)
+                befehl="curl -sSL https://convoyplan.de/install.sh | bash -s -- --update --yes --dir ${inst}" ;; esac ;;
+        esac
+    fi
+    grund="$(_einbinden_stack_grund)"
+    if [ -z "${grund}" ] && [ -n "${ziel}" ]; then
+        grund="$(_sich_pfad_pruefen "${ziel}" "${inst}")" || true
+    fi
+    [ -n "${grund}" ] || moeglich=1
+    printf '{"moeglich": %s, "grund": %s, "installation": %s, "ziel": %s, "ziel_quelle": %s, "skripte_veraltet": %s, "timer_gefunden": %s, "unit_ohne_ausloeser": %s, "befehl": %s}\n' \
+        "$(_sich_bool "${moeglich}")" "$(_sich_json_opt "${grund}")" "$(_sich_json_opt "${inst}")" \
+        "$(_sich_json_opt "${ziel}")" "$(_sich_json_opt "${quelle}")" "$(_sich_bool "${veraltet}")" \
+        "$(_sich_bool "${timer}")" "$(_sich_bool "${ohne}")" "$(_sich_json_opt "${befehl}")" \
+        > "${tmp}" 2>/dev/null || { rm -f "${tmp}"; return 0; }
+    mv -f "${tmp}" "${out}" 2>/dev/null || rm -f "${tmp}"
+    return 0
+}
+
+# ── Auftraege des Backends ───────────────────────────────────────────────────
+# /update_status/auftraege/<uuid>.json: eine Zeile JSON, Werte base64 (nur
+# [A-Za-z0-9+/=]), 600, vom Backend; das Verzeichnis legt nur das Backend an. Der
+# Updater loescht die Datei VOR der Ausfuehrung und schreibt <uuid>.ergebnis.json
+# (fester Text, keine Werte). Details nur in auftraege.log, ohne Werte.
+AUFTRAEGE_DIR="${SICHERUNG_STATUS_DIR}/auftraege"
+# Arten, die der Updater kennt, und davon die, die den Stack anfassen und deshalb
+# warten (Deploy, Backup, Upload, Regionswechsel). Eine Art braucht zusaetzlich
+# eine Funktion _auftrag_<art>.
+AUFTRAEGE_ARTEN="einbinden verzeichnis"
+AUFTRAEGE_STACK_ARTEN="einbinden verzeichnis"
+_AUFTRAG_UUID=""
+_AUFTRAG_ART=""
+
+_auftrag_log() {
+    printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >> "${SICHERUNG_STATUS_DIR}/auftraege.log" 2>/dev/null || true
+}
+
+# Ausgabe fremder Werkzeuge (rclone) fuers Protokoll: Zeilen, die nach
+# Zugangsdaten aussehen, entfallen.
+_log_filtern() {
+    grep -viE 'pass|secret|token|key|password' || true
+}
+
+# Wert eines Schluessels aus der einzeiligen JSON-Datei, base64-dekodiert. Nur
+# [A-Za-z0-9+/=] zaehlt; alles andere oder ein fehlender Schluessel ergibt leer.
+_auftrag_wert() {
+    local roh
+    roh="$(sed -n 's|.*"'"$2"'"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9+/=]*\)".*|\1|p' "$1" 2>/dev/null | head -n 1)"
+    [ -n "${roh}" ] || return 0
+    printf '%s' "${roh}" | base64 -d 2>/dev/null || true
+    return 0
+}
+
+_auftrag_text() {
+    case "$1" in
+        ok) echo "Erledigt." ;;
+        art) echo "Unbekannter Auftrag." ;;
+        pfad) echo "Das Verzeichnis ist nicht erlaubt." ;;
+        download) echo "Die Skripte konnten nicht vollständig geladen werden." ;;
+        anlegen) echo "Das Verzeichnis konnte nicht angelegt werden." ;;
+        env) echo "Die .env konnte nicht angepasst werden." ;;
+        nicht_moeglich) echo "Das ist mit dieser Installation nicht möglich." ;;
+        *) echo "Der Auftrag ist fehlgeschlagen." ;;
+    esac
+}
+
+# <uuid> <art> <true|false> <code> [json-zusatz, z. B. "aktiv_ab": "..."]
+_auftrag_ergebnis() {
+    local datei="${AUFTRAEGE_DIR}/$1.ergebnis.json" tmp zusatz=""
+    tmp="${datei}.tmp.$$"
+    [ -z "${5:-}" ] || zusatz=", $5"
+    printf '{"auftrag": %s, "art": %s, "ok": %s, "code": %s, "meldung": %s, "ende": "%s"%s}\n' \
+        "$(_sich_json_str "$1")" "$(_sich_json_str "$2")" "$3" "$(_sich_json_str "$4")" \
+        "$(_sich_json_str "$(_auftrag_text "$4")")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${zusatz}" \
+        > "${tmp}" 2>/dev/null && chmod 644 "${tmp}" 2>/dev/null && mv -f "${tmp}" "${datei}" 2>/dev/null \
+        || { rm -f "${tmp}"; _auftrag_log "Ergebnis für $2 konnte nicht geschrieben werden"; }
+    return 0
+}
+
+# 0 = der Stack ist beschaeftigt, ein Auftrag dazu wartet.
+_stack_beschaeftigt() {
+    sicherung_haelt_deploy && return 0
+    offsite_haelt_deploy && return 0
+    if declare -F region_switch_blocked >/dev/null 2>&1 && region_switch_blocked; then return 0; fi
+    [ -z "${TRIGGER_FILE:-}" ] || [ ! -f "${TRIGGER_FILE}" ] || return 0
+    return 1
+}
+
+# Aelteste ausfuehrbare Auftragsdatei: eine je Runde.
+auftraege_runde() {
+    local name uuid art f tmp
+    [ -d "${AUFTRAEGE_DIR}" ] || return 0
+    # ls -tr: aelteste zuerst. Namen mit Zeilenumbruch gibt es nicht (Backend legt sie an).
+    while IFS= read -r name; do
+        case "${name}" in *.json) ;; *) continue ;; esac
+        case "${name}" in *.ergebnis.json) continue ;; esac
+        f="${AUFTRAEGE_DIR}/${name}"
+        if ! printf '%s' "${name}" | grep -Eq '^[0-9a-f-]{36}\.json$' || [ -L "${f}" ] || [ ! -f "${f}" ]; then
+            rm -f "${f}" 2>/dev/null || true
+            _auftrag_log "Datei mit ungültigem Namen oder Typ verworfen"
+            continue
+        fi
+        uuid="${name%.json}"
+        art="$(_auftrag_wert "${f}" art)"
+        case " ${AUFTRAEGE_ARTEN} " in
+            *" ${art} "*) [ -n "${art}" ] && declare -F "_auftrag_${art}" >/dev/null 2>&1 || art="" ;;
+            *) art="" ;;
+        esac
+        if [ -z "${art}" ]; then
+            rm -f "${f}" 2>/dev/null || true
+            _auftrag_ergebnis "${uuid}" "unbekannt" false art
+            _auftrag_log "Auftrag ${uuid}: unbekannte Art"
+            return 0
+        fi
+        case " ${AUFTRAEGE_STACK_ARTEN} " in
+            *" ${art} "*) if _stack_beschaeftigt; then continue; fi ;;
+        esac
+        tmp="/tmp/auftrag.$$"
+        if ! ( umask 077; cp "${f}" "${tmp}" ) 2>/dev/null; then
+            _auftrag_log "Auftrag ${uuid}: nicht lesbar"
+            rm -f "${f}" "${tmp}" 2>/dev/null || true
+            _auftrag_ergebnis "${uuid}" "${art}" false intern
+            return 0
+        fi
+        rm -f "${f}" 2>/dev/null || true
+        _AUFTRAG_UUID="${uuid}"; _AUFTRAG_ART="${art}"
+        _auftrag_log "Auftrag ${uuid} (${art}) beginnt"
+        "_auftrag_${art}" "${tmp}" || true
+        [ -f "${AUFTRAEGE_DIR}/${uuid}.ergebnis.json" ] || _auftrag_ergebnis "${uuid}" "${art}" false intern
+        rm -f "${tmp}" 2>/dev/null || true
+        return 0
+    done < <(ls -1tr "${AUFTRAEGE_DIR}" 2>/dev/null)
+    return 0
+}
+
+# ── Auftrag einbinden ────────────────────────────────────────────────────────
+# stdin -> stdout. Argumente: KEY=VAL setzt (ersetzt jede Zeile KEY=…),
+# KEY?=VAL nur, falls KEY fehlt. Alles andere bleibt Zeile fuer Zeile unveraendert;
+# fehlende Schluessel kommen am Ende dazu.
+_sich_env_ergaenzen() {
+    awk '
+    BEGIN {
+        for (i = 1; i < ARGC; i++) {
+            a = ARGV[i]; ARGV[i] = ""
+            p = index(a, "=")
+            k = substr(a, 1, p - 1); v = substr(a, p + 1)
+            nf = 0
+            if (substr(k, length(k)) == "?") { nf = 1; k = substr(k, 1, length(k) - 1) }
+            n++; key[n] = k; val[n] = v; nurfehlt[n] = nf; da[n] = 0
+        }
+    }
+    {
+        for (j = 1; j <= n; j++) {
+            if (index($0, key[j] "=") == 1) {
+                da[j] = 1
+                if (!nurfehlt[j]) { print key[j] "=" val[j]; next }
+            }
+        }
+        print
+    }
+    END { for (j = 1; j <= n; j++) if (!da[j]) print key[j] "=" val[j] }
+    ' "$@"
+}
+
+_einbinden_skripte="backup.sh offsite.sh offsite-einrichten.sh restore.sh"
+
+_auftrag_einbinden() {
+    local datei="$1" uuid="${_AUFTRAG_UUID}" art="${_AUFTRAG_ART}"
+    local inst ziel grund repo dl env_alt env_neu s rc extra="" p g
+    grund="$(_einbinden_stack_grund)"
+    if [ -n "${grund}" ]; then
+        _auftrag_log "einbinden nicht möglich: ${grund}"
+        _auftrag_ergebnis "${uuid}" "${art}" false nicht_moeglich
+        return 0
+    fi
+    inst="$(dirname "${STACK_FILE_PATH}")"
+    ziel="$(_auftrag_wert "${datei}" ziel)"
+    if [ -z "${ziel}" ]; then
+        sicherung_ermitteln
+        ziel="$(sed -n 's/.*"ziel": "\([^"]*\)", "ziel_quelle".*/\1/p' "${SICHERUNG_STATUS_DIR}/einbinden-ermittelt.json" 2>/dev/null | head -n 1)"
+    fi
+    if ! _sich_pfad_pruefen "${ziel}" "${inst}" >/dev/null; then
+        _auftrag_log "einbinden: Ziel verletzt die Pfadregel"
+        _auftrag_ergebnis "${uuid}" "${art}" false pfad
+        return 0
+    fi
+    case "${inst}" in *[!A-Za-z0-9._/@+-]*)
+        _auftrag_log "einbinden: Installationspfad enthält unerlaubte Zeichen"
+        _auftrag_ergebnis "${uuid}" "${art}" false pfad
+        return 0 ;;
+    esac
+
+    # 1. Skripte vom letzten Release laden — alle oder keines.
+    _release_ref_kanal "Skripte nicht geladen" >/dev/null || {
+        _auftrag_ergebnis "${uuid}" "${art}" false download; return 0; }
+    repo="${GITHUB_REPO:-RettTechSolutions/ConvoyPlan}"
+    dl="$(mktemp -d /tmp/einbinden.XXXXXX)" || { _auftrag_ergebnis "${uuid}" "${art}" false intern; return 0; }
+    for s in ${_einbinden_skripte}; do
+        if ! curl -sf --max-time 30 "https://raw.githubusercontent.com/${repo}/${RELEASE_REF}/scripts/${s}" -o "${dl}/${s}" \
+            || [ ! -s "${dl}/${s}" ] || [ "$(head -c 2 "${dl}/${s}")" != "#!" ]; then
+            _auftrag_log "einbinden: ${s} nicht geladen (${RELEASE_REF})"
+            rm -rf "${dl}"
+            _auftrag_ergebnis "${uuid}" "${art}" false download
+            return 0
+        fi
+    done
+
+    # 2. Ziel anlegen (700). Ausserhalb der Installation ist es im Updater nicht
+    # sichtbar: der Hilfscontainer bekommt den vorhandenen Elternteil unter
+    # gleichem Pfad (--mount scheitert bei fehlendem Pfad) samt dessen Elternteil,
+    # damit realpath einen Symlink auf dem Weg (z. B. /srv/link -> /etc) sieht.
+    p=""
+    case "${ziel}" in
+        "${inst}"/*) ;;
+        *)
+            p="$(dirname "${ziel}")"
+            while [ "${p}" != "/" ] && ! docker run --rm --mount "type=bind,src=${p},dst=${p}" "${SICHERUNG_HELFER_IMAGE}" true >/dev/null 2>&1; do
+                p="$(dirname "${p}")"
+            done
+            if [ "${p}" = "/" ]; then
+                _auftrag_log "einbinden: kein vorhandenes Elternverzeichnis für das Ziel"
+                rm -rf "${dl}"
+                _auftrag_ergebnis "${uuid}" "${art}" false pfad
+                return 0
+            fi
+            g="$(dirname "${p}")"
+            [ "${g}" = "/" ] || extra="${g} "
+            extra="${extra}${p}"
+            ;;
+    esac
+    rc=0
+    SICH_HELFER_EXTRA="${extra}" _sich_helfer "${inst}" "$(declare -f _sich_pfad_pruefen)
+set -e
+if [ -n \"\$3\" ]; then
+    r=\"\$(realpath \"\$3\")\" || exit 4
+    _sich_pfad_pruefen \"\$r\" \"\$1\" >/dev/null || exit 3
+fi
+mkdir -p \"\$2\" || exit 4
+rz=\"\$(realpath \"\$2\")\" || exit 4
+_sich_pfad_pruefen \"\$rz\" \"\$1\" >/dev/null || exit 3
+chmod 700 \"\$2\" || exit 4" "${inst}" "${ziel}" "${p}" </dev/null >/dev/null 2>&1 || rc=$?
+    SICH_HELFER_EXTRA=""
+    if [ "${rc}" != 0 ]; then
+        _auftrag_log "einbinden: Ziel nicht angelegt (Code ${rc})"
+        rm -rf "${dl}"
+        if [ "${rc}" = 3 ]; then _auftrag_ergebnis "${uuid}" "${art}" false pfad
+        else _auftrag_ergebnis "${uuid}" "${art}" false anlegen; fi
+        return 0
+    fi
+
+    # 3. Skripte auf den Host (755).
+    if ! tar -c -C "${dl}" ${_einbinden_skripte} | _sich_helfer "${inst}" '
+set -e
+d="$1/scripts"; mkdir -p "$d"
+t="$d/.einbinden.$$"; mkdir "$t"
+tar -x -C "$t"
+for f in backup.sh offsite.sh offsite-einrichten.sh restore.sh; do
+    chmod 755 "$t/$f"; mv -f "$t/$f" "$d/$f"
+done
+rmdir "$t"' "${inst}" >/dev/null 2>&1; then
+        _auftrag_log "einbinden: Skripte nicht geschrieben"
+        rm -rf "${dl}"
+        _auftrag_ergebnis "${uuid}" "${art}" false intern
+        return 0
+    fi
+    rm -rf "${dl}"
+
+    # 4. .env: lesen, ergaenzen, mit cat > in die bestehende Datei (Rechte bleiben).
+    env_alt="$(mktemp /tmp/einbinden-env.XXXXXX)"; env_neu="$(mktemp /tmp/einbinden-env.XXXXXX)"
+    if _sich_helfer "${inst}" '[ -f "$1/.env" ] && cat "$1/.env"' "${inst}" </dev/null > "${env_alt}" 2>/dev/null \
+        && _sich_env_ergaenzen "SICHERUNG_INSTALLATION=${inst}" "SICHERUNG_ZIEL=${ziel}" "BACKUP_ZEITPLAN=updater" \
+            "BACKUP_RETENTION_DAYS?=14" "BACKUP_UHRZEIT?=03:15" < "${env_alt}" > "${env_neu}" \
+        && grep -q "^SICHERUNG_ZIEL=${ziel}\$" "${env_neu}" \
+        && _sich_helfer "${inst}" 'cat > "$1/.env"' "${inst}" < "${env_neu}" >/dev/null 2>&1; then
+        rm -f "${env_alt}" "${env_neu}"
+    else
+        rm -f "${env_alt}" "${env_neu}"
+        _auftrag_log "einbinden: .env nicht angepasst"
+        _auftrag_ergebnis "${uuid}" "${art}" false env
+        return 0
+    fi
+
+    _auftrag_ergebnis "${uuid}" "${art}" true ok
+    _auftrag_log "einbinden: fertig"
+    export SICHERUNG_INSTALLATION="${inst}" SICHERUNG_ZIEL="${ziel}"
+    sicherung_ermitteln
+    _spawn_restart_helper || _auftrag_log "einbinden: Restart-Helper nicht gestartet"
     return 0
 }

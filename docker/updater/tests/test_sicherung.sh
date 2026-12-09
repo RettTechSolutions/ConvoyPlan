@@ -24,6 +24,8 @@ lauf() {
         mkdir -p "$SICHERUNG_STATUS_DIR"
         log() { echo "$*" >> "$LOGF"; }
         # shellcheck source=/dev/null
+        [ ! -f "$TMP/hooks.sh" ] || source "$TMP/hooks.sh"
+        # shellcheck source=/dev/null
         source "$UPDATER_DIR/sicherung.sh"
         "$@"
     )
@@ -219,6 +221,294 @@ BACKUP_DIR="" lauf offsite_haelt_deploy; [ $? -eq 1 ]; check $? "ohne BACKUP_DIR
 sperre_aus
 rm -f "$BK/.offsite-laeuft" "$BK/.offsite.lock"
 
+
+echo "── Attrappen: docker und curl ──────────────────────────────────────────"
+# docker: fuehrt `run … IMAGE sh -c SKRIPT sh args…` lokal aus. Das geht, weil der
+# Updater Pfade unter demselben absoluten Pfad mountet; abweichende Mounts
+# (/sd) werden im Skript auf die lokale Quelle umgeschrieben. --mount scheitert wie
+# bei Docker, wenn die Quelle fehlt (-v legte sie an).
+mkdir -p "$TMP/bin"
+cat > "$TMP/bin/docker" <<'D'
+#!/bin/bash
+echo "$*" >> "$DOCKER_PROTO"
+[ "$1" = run ] || exit 0
+shift
+maps=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --rm|-i) shift ;;
+        -v) v="$2"; shift 2
+            src="${v%%:*}"; rest="${v#*:}"; dst="${rest%%:*}"
+            [ "$src" != /etc/systemd/system ] || src="$FAKE_SYSTEMD_DIR"
+            maps+=("$dst=$src") ;;
+        --mount) m="$2"; shift 2
+            src="${m#*src=}"; src="${src%%,*}"
+            [ -d "$src" ] || { echo "bind source path does not exist: $src" >&2; exit 125; } ;;
+        *) break ;;
+    esac
+done
+shift   # Image
+if [ "$1" = sh ] && [ "$2" = -c ]; then
+    skript="$3"; shift 3
+    for m in "${maps[@]}"; do
+        dst="${m%%=*}"; src="${m#*=}"
+        [ "$dst" = "$src" ] || skript="${skript//$dst/$src}"
+    done
+    exec sh -c "$skript" "$@"
+fi
+exec "$@"
+D
+cat > "$TMP/bin/curl" <<'C'
+#!/bin/bash
+url=""; out=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -o) out="$2"; shift 2 ;;
+        https://*) url="$1"; shift ;;
+        *) shift ;;
+    esac
+done
+echo "$url" >> "$DOCKER_PROTO"
+f="$RELEASE_DIR/$(basename "$url")"
+[ -f "$f" ] || exit 22
+cp "$f" "$out"
+C
+chmod +x "$TMP/bin/docker" "$TMP/bin/curl"
+export PATH="$TMP/bin:$PATH" DOCKER_PROTO="$TMP/docker.proto" FAKE_SYSTEMD_DIR="$TMP/sd" RELEASE_DIR="$TMP/release"
+: > "$DOCKER_PROTO"; mkdir -p "$FAKE_SYSTEMD_DIR" "$RELEASE_DIR"
+
+echo "── Fall 4c: Pfadregel ──────────────────────────────────────────────────"
+PI="$TMP/pi"
+pfad_ok()  { lauf _sich_pfad_pruefen "$1" "$PI" >"$TMP/pfad.out"; r=$?; [ $r = 0 ] && [ ! -s "$TMP/pfad.out" ]; check $? "Pfadregel gueltig: $1"; }
+pfad_bad() { lauf _sich_pfad_pruefen "$1" "$PI" >"$TMP/pfad.out"; r=$?; [ $r = 1 ] && [ -s "$TMP/pfad.out" ]; check $? "Pfadregel ungueltig: $1"; }
+for p in /srv/sich /etc2/x "$PI/backups" "$PI/backups/alt" /var/lib/dockerx/v /var/lib/x; do pfad_ok "$p"; done
+for p in / relativ /srv/../etc /srv/./x /srv//x /srv/x/ /etc /etc/x /usr/local/b /var/lib/docker /var/lib/docker/v /proc/1 /run/x /boot/x \
+         "$PI" "$PI/daten" "$PI/backups2" "$PI/scripts/x" "/srv/a b" '/srv/$x' '/srv/a;b' ''; do pfad_bad "$p"; done
+lauf _sich_pfad_pruefen /srv/b "" ; check $? "ohne Installation: nur die uebrigen Regeln"
+
+# Test-Aufbau fuer Einbinden
+E="$TMP/e"; EI="$E/inst"; AUF="$TMP/status/auftraege"
+UUID=11111111-2222-3333-4444-555555555555
+b64() { printf '%s' "$1" | base64 -w0; }
+einbinden_aufbau() {
+    rm -rf "$E" "$TMP/status/auftraege" "$TMP/status/einbinden-ermittelt.json" "$TMP/spawn.env" "$TMP/sd"
+    mkdir -p "$EI/scripts" "$AUF" "$TMP/sd" "$RELEASE_DIR"
+    chmod 700 "$AUF"
+    cp "$UPDATER_DIR/../../docker-compose.yml" "$EI/docker-compose.yml"
+    printf 'FOO=bar\n# kommentar\nBACKUP_RETENTION_DAYS=60\nSICHERUNG_ZIEL=/alt\nMFA=a=b=c\n' > "$EI/.env"; chmod 600 "$EI/.env"
+    printf 'SICHERUNG_INSTALLATION: x\n' > "$E/compose-neu.yml"
+    for s in backup.sh offsite.sh offsite-einrichten.sh restore.sh; do printf '#!/bin/bash\n# %s\n' "$s" > "$RELEASE_DIR/$s"; done
+    cat > "$TMP/hooks.sh" <<H
+_spawn_restart_helper() { env | grep '^SICHERUNG_' > "$TMP/spawn.env"; }
+_release_ref_kanal() { RELEASE_REF=v9.9.9; }
+H
+    : > "$DOCKER_PROTO"
+}
+einbinden_env() { export STACK_FILE_PATH="$EI/docker-compose.yml" SICHERUNG_COMPOSE_FILE="$E/compose-neu.yml"; }
+auftrag_schreiben() { # art [ziel]
+    local z=""; [ -z "${2:-}" ] || z=",\"ziel\":\"$(b64 "$2")\""
+    printf '{"art":"%s","von":"%s"%s}\n' "$(b64 "$1")" "$(b64 admin)" "$z" > "$AUF/$UUID.json"; chmod 600 "$AUF/$UUID.json"
+}
+jq_py() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); $2" "$1"; }
+
+echo "── Fall 4d: Ermitteln ──────────────────────────────────────────────────"
+einbinden_aufbau; einbinden_env
+ER="$TMP/status/einbinden-ermittelt.json"
+cat > "$TMP/sd/convoyplan-backup.service" <<'U'
+[Service]
+Environment="BACKUP_DIR=/srv/b"
+Environment="BACKUP_RETENTION_DAYS=14"
+ExecStart=/x/scripts/backup.sh
+U
+: > "$TMP/sd/convoyplan-backup.timer"
+lauf sicherung_ermitteln
+jq_py "$ER" "assert d['moeglich'] is True and d['grund'] is None and d['ziel']=='/srv/b' and d['ziel_quelle']=='unit' and d['unit_ohne_ausloeser'] is True and d['timer_gefunden'] is True and d['installation']=='$EI', d"
+check $? "Unit mit BACKUP_DIR: Ziel aus der Unit, ohne Ausloeser, Timer gefunden"
+grep -q 'run --rm -v /etc/systemd/system:/sd:ro' "$DOCKER_PROTO"; check $? "Unit ueber Verzeichnis-Mount /etc/systemd/system:/sd:ro gelesen"
+grep -E 'convoyplan-backup\.(service|timer):' "$DOCKER_PROTO" >/dev/null; [ $? -ne 0 ]; check $? "nie ein Datei-Mount der Unit"
+jq_py "$ER" "assert d['skripte_veraltet'] is True and d['befehl']=='curl -sSL https://convoyplan.de/install.sh | bash -s -- --update --yes --dir $EI', d"
+check $? "Skripte fehlen: veraltet; Befehl mit --dir"
+printf '#!/bin/bash\n# BACKUP_ZEITPLAN\n' > "$EI/scripts/backup.sh"; printf '#!/bin/bash\n# offsite/ziele\n' > "$EI/scripts/offsite.sh"
+lauf sicherung_ermitteln
+jq_py "$ER" "assert d['skripte_veraltet'] is False, d"; check $? "Skripte mit den Marken: nicht veraltet"
+printf '#!/bin/bash\n# BACKUP_ZEITPLAN\n' > "$EI/scripts/offsite.sh"
+lauf sicherung_ermitteln
+jq_py "$ER" "assert d['skripte_veraltet'] is True, d"; check $? "offsite.sh ohne offsite/ziele: veraltet"
+sed -i 's|^Environment="BACKUP_DIR=/srv/b"|&\nEnvironment="BACKUP_AUSLOESER=timer"|' "$TMP/sd/convoyplan-backup.service"
+lauf sicherung_ermitteln
+jq_py "$ER" "assert d['unit_ohne_ausloeser'] is False, d"; check $? "Unit mit BACKUP_AUSLOESER: nicht ohne Ausloeser"
+sed -i 's|BACKUP_DIR=/srv/b|BACKUP_DIR=/etc/b|' "$TMP/sd/convoyplan-backup.service"
+lauf sicherung_ermitteln
+jq_py "$ER" "assert d['moeglich'] is False and d['ziel']=='/etc/b' and '/etc' in d['grund'], d"; check $? "Ziel der Unit verletzt die Pfadregel: nicht moeglich"
+rm -rf "$TMP/sd"; mkdir "$TMP/sd"
+lauf sicherung_ermitteln
+jq_py "$ER" "assert d['ziel']=='$EI/backups' and d['ziel_quelle']=='vorschlag' and d['timer_gefunden'] is False and d['unit_ohne_ausloeser'] is False and '--dir $EI' in d['befehl'], d"
+check $? "keine Unit, kein backups: Vorschlag <inst>/backups, Befehl mit --dir"
+mkdir "$EI/backups"
+lauf sicherung_ermitteln
+jq_py "$ER" "assert d['ziel_quelle']=='verzeichnis' and d['moeglich'] is True, d"; check $? "vorhandenes <inst>/backups: ziel_quelle verzeichnis"
+printf 'services: {}\n' > "$E/compose-neu.yml"
+lauf sicherung_ermitteln
+jq_py "$ER" "assert d['moeglich'] is False and 'Update' in d['grund'], d"; check $? "Compose ohne SICHERUNG_INSTALLATION: nicht moeglich, Grund nennt das Update"
+einbinden_env; rm -f "$TMP/hooks.sh"; printf 'SICHERUNG_INSTALLATION: x\n' > "$E/compose-neu.yml"
+lauf sicherung_ermitteln
+jq_py "$ER" "assert d['moeglich'] is False and 'Image-Updater' in d['grund'], d"; check $? "ohne _spawn_restart_helper (update.sh): nicht moeglich"
+STACK_FILE_PATH=/dev/null lauf sicherung_ermitteln
+jq_py "$ER" "assert d['moeglich'] is False and d['installation'] is None and d['ziel'] is None and d['befehl'] is None, d"; check $? "STACK_FILE_PATH /dev/null: nicht moeglich, nichts geraten"
+python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$ER"; check $? "gueltiges JSON"
+ls "$TMP/status" | grep -q 'einbinden-ermittelt.json.tmp'; [ $? -ne 0 ]; check $? "keine tmp-Reste"
+# Spiegel traegt es
+einbinden_aufbau; einbinden_env
+CONVOYPLAN_DIR="$EI" BACKUP_DIR="" lauf sicherung_ermitteln
+CONVOYPLAN_DIR="" BACKUP_DIR="" lauf sicherung_spiegeln
+jq_py "$J" "assert d['einbinden']['moeglich'] is True and d['ziel'] is None, d"; check $? "Spiegel: einbinden eingebettet, ziel null ohne BACKUP_DIR"
+CONVOYPLAN_DIR="$EI" BACKUP_DIR="$BK" lauf sicherung_spiegeln
+jq_py "$J" "assert d['ziel']=='$BK', d"; check $? "Spiegel: ziel = BACKUP_DIR"
+
+echo "── Fall 4e: Auftrag einbinden ──────────────────────────────────────────"
+einbinden_aufbau; einbinden_env
+cp "$EI/.env" "$E/env.vorher"
+auftrag_schreiben einbinden
+lauf auftraege_runde
+ERG="$AUF/$UUID.ergebnis.json"
+[ ! -e "$AUF/$UUID.json" ]; check $? "Auftragsdatei geloescht"
+jq_py "$ERG" "assert d['ok'] is True and d['code']=='ok' and d['art']=='einbinden' and d['auftrag']=='$UUID' and d['meldung'] and d['ende'], d"; check $? "Ergebnis ok"
+[ "$(stat -c %a "$ERG")" = 644 ]; check $? "Ergebnisdatei 644"
+for s in backup.sh offsite.sh offsite-einrichten.sh restore.sh; do
+    [ -f "$EI/scripts/$s" ] && [ "$(stat -c %a "$EI/scripts/$s")" = 755 ] && grep -q "# $s" "$EI/scripts/$s"
+    check $? "scripts/$s vom Release, 755"
+done
+ls -A "$EI/scripts" | grep -q '^\.einbinden'; [ $? -ne 0 ]; check $? "keine Reste im scripts-Verzeichnis"
+[ "$(stat -c %a "$EI/.env")" = 600 ]; check $? ".env bleibt 600"
+grep -q '^FOO=bar$' "$EI/.env" && grep -q '^# kommentar$' "$EI/.env" && grep -q '^MFA=a=b=c$' "$EI/.env"; check $? ".env behaelt Fremdzeilen"
+[ "$(grep -c '^BACKUP_RETENTION_DAYS=' "$EI/.env")" = 1 ] && grep -q '^BACKUP_RETENTION_DAYS=60$' "$EI/.env"; check $? "vorhandenes BACKUP_RETENTION_DAYS=60 bleibt"
+grep -q "^SICHERUNG_INSTALLATION=$EI\$" "$EI/.env" && grep -q "^SICHERUNG_ZIEL=$EI/backups\$" "$EI/.env" \
+    && grep -q '^BACKUP_ZEITPLAN=updater$' "$EI/.env" && grep -q '^BACKUP_UHRZEIT=03:15$' "$EI/.env"; check $? ".env hat die Schluessel"
+[ "$(grep -c '^SICHERUNG_ZIEL=' "$EI/.env")" = 1 ]; check $? "vorhandenes SICHERUNG_ZIEL ersetzt, nicht doppelt"
+[ -d "$EI/backups" ] && [ "$(stat -c %a "$EI/backups")" = 700 ]; check $? "Ziel angelegt, 700"
+grep -q "^SICHERUNG_ZIEL=$EI/backups\$" "$TMP/spawn.env" && grep -q "^SICHERUNG_INSTALLATION=$EI\$" "$TMP/spawn.env"; check $? "Restart-Helper sieht SICHERUNG_ZIEL und SICHERUNG_INSTALLATION"
+grep -q 'raw.githubusercontent.com/.*/v9.9.9/scripts/restore.sh' "$DOCKER_PROTO"; check $? "Skripte vom Ref des Kanals"
+[ -s "$TMP/status/auftraege.log" ]; check $? "auftraege.log geschrieben"
+grep -q "$EI" "$TMP/status/auftraege.log" 2>/dev/null; [ $? -ne 0 ]; check $? "auftraege.log ohne Werte (Pfade)"
+grep -q '/etc/systemd/system' "$ERG"; [ $? -ne 0 ]; check $? "Ergebnis ohne Details"
+jq_py "$TMP/status/einbinden-ermittelt.json" "assert d['ziel']=='$EI/backups'"; check $? "nach dem Einbinden neu ermittelt"
+
+echo "── Fall 4f: Einbinden mit Ziel ausserhalb ──────────────────────────────"
+einbinden_aufbau; einbinden_env
+mkdir -p "$E/srv"
+auftrag_schreiben einbinden "$E/srv/b"
+lauf auftraege_runde
+jq_py "$ERG" "assert d['ok'] is True, d"; check $? "Ziel ausserhalb der Installation: ok"
+[ -d "$E/srv/b" ] && [ "$(stat -c %a "$E/srv/b")" = 700 ]; check $? "Ziel ausserhalb angelegt, 700"
+grep -q -- "--mount type=bind,src=$E/srv,dst=$E/srv" "$DOCKER_PROTO"; check $? "Hilfscontainer mountet den vorhandenen Elternteil unter gleichem Pfad"
+grep -q "^SICHERUNG_ZIEL=$E/srv/b\$" "$EI/.env"; check $? ".env nennt das Ziel"
+# Mehrere fehlende Ebenen: naechster vorhandener Elternteil
+einbinden_aufbau; einbinden_env; mkdir -p "$E/srv"
+auftrag_schreiben einbinden "$E/srv/tief/b"
+lauf auftraege_runde
+[ -d "$E/srv/tief/b" ] && [ "$(stat -c %a "$E/srv/tief/b")" = 700 ]; check $? "mehrere fehlende Ebenen: mkdir -p"
+# Kein vorhandener Elternteil unterhalb der Wurzel
+einbinden_aufbau; einbinden_env
+auftrag_schreiben einbinden "/gibtsnichtxyz/b"
+lauf auftraege_runde
+jq_py "$ERG" "assert d['ok'] is False and d['code']=='pfad', d"; check $? "kein Elternverzeichnis: Code pfad"
+cmp -s "$EI/.env" "$E/env.vorher" 2>/dev/null || [ ! -e "$E/env.vorher" ]; check $? "kein Elternverzeichnis: .env unveraendert"
+# Symlink im Elternteil auf ein verbotenes Gebiet (realpath im Hilfscontainer)
+einbinden_aufbau; einbinden_env; mkdir -p "$E/srv"; ln -s /proc "$E/srv/link"
+cp "$EI/.env" "$E/env.vorher"
+auftrag_schreiben einbinden "$E/srv/link/neu"
+lauf auftraege_runde
+jq_py "$ERG" "assert d['ok'] is False and d['code']=='pfad', d"; check $? "Symlink /srv/link -> /proc: abgelehnt (pfad)"
+[ ! -e "$E/srv/neu" ] && [ ! -e "$EI/scripts/backup.sh" ] && cmp -s "$EI/.env" "$E/env.vorher"; check $? "Symlink-Ziel: nichts angelegt, nichts geschrieben"
+tail -n 3 "$TMP/status/auftraege.log" | grep -q 'Ziel nicht angelegt (Code 3)'; check $? "Symlink-Fall: vom realpath-Check im Hilfscontainer abgelehnt (Exit 3), nicht von der Vorabpruefung"
+grep -q -- "--mount type=bind,src=$E/srv,dst=$E/srv" "$DOCKER_PROTO"; check $? "Symlink-Fall: Grosselternteil gemountet, damit realpath den Link sieht"
+
+echo "── Fall 4g: Einbinden, Fehlerfaelle ────────────────────────────────────"
+einbinden_aufbau; einbinden_env
+rm "$RELEASE_DIR/restore.sh"; cp "$EI/.env" "$E/env.vorher"
+auftrag_schreiben einbinden
+lauf auftraege_runde
+jq_py "$ERG" "assert d['ok'] is False and d['code']=='download', d"; check $? "restore.sh fehlt im Release: code download"
+[ -z "$(ls -A "$EI/scripts")" ]; check $? "download teilweise: kein Skript geschrieben"
+cmp -s "$EI/.env" "$E/env.vorher"; check $? "download teilweise: .env unveraendert"
+[ ! -e "$EI/backups" ]; check $? "download teilweise: Ziel nicht angelegt"
+einbinden_aufbau; einbinden_env
+: > "$RELEASE_DIR/offsite.sh"
+auftrag_schreiben einbinden
+lauf auftraege_runde
+jq_py "$ERG" "assert d['code']=='download', d"; check $? "leere Datei im Release: code download"
+einbinden_aufbau; einbinden_env
+printf 'kein shebang\n' > "$RELEASE_DIR/backup.sh"
+auftrag_schreiben einbinden
+lauf auftraege_runde
+jq_py "$ERG" "assert d['code']=='download', d"; check $? "Datei ohne #! in Zeile 1: code download"
+einbinden_aufbau; einbinden_env
+auftrag_schreiben einbinden "/etc/x"
+lauf auftraege_runde
+jq_py "$ERG" "assert d['code']=='pfad', d"; check $? "Ziel aus dem Auftrag verletzt die Pfadregel: code pfad"
+einbinden_aufbau; einbinden_env; printf 'services: {}\n' > "$E/compose-neu.yml"
+auftrag_schreiben einbinden
+lauf auftraege_runde
+jq_py "$ERG" "assert d['code']=='nicht_moeglich', d"; check $? "Compose zu alt: code nicht_moeglich"
+einbinden_aufbau; einbinden_env; rm -f "$TMP/hooks.sh"
+auftrag_schreiben einbinden
+lauf auftraege_runde
+jq_py "$ERG" "assert d['code']=='nicht_moeglich', d"; check $? "update.sh-Variante: code nicht_moeglich"
+
+echo "── Fall 4h: Auftraege warten, unbekannte und fremde Dateien ────────────"
+einbinden_aufbau; einbinden_env
+auftrag_schreiben einbinden
+echo '{}' > "$BK/.laeuft"
+BACKUP_DIR="$BK" lauf auftraege_runde
+[ -f "$AUF/$UUID.json" ] && [ ! -e "$ERG" ]; check $? "Backup laeuft: Auftrag bleibt liegen, kein Ergebnis"
+rm -f "$BK/.laeuft"
+: > "$TMP/status/trigger"
+TRIGGER_FILE="$TMP/status/trigger" lauf auftraege_runde
+[ -f "$AUF/$UUID.json" ] && [ ! -e "$ERG" ]; check $? "manueller Update-Trigger liegt: Auftrag wartet"
+rm -f "$TMP/status/trigger"
+mkdir -p "$TMP/region"; : > "$TMP/region/lock"
+echo 'region_switch_blocked() { [ -f "'"$TMP"'/region/lock" ]; }' >> "$TMP/hooks.sh"
+lauf auftraege_runde
+[ -f "$AUF/$UUID.json" ] && [ ! -e "$ERG" ]; check $? "Regionswechsel laeuft: Auftrag wartet"
+rm -f "$TMP/region/lock"
+echo '{}' > "$BK/.offsite-laeuft"; sperre_an
+BACKUP_DIR="$BK" lauf auftraege_runde
+[ -f "$AUF/$UUID.json" ] && [ ! -e "$ERG" ]; check $? "Upload laeuft: Auftrag wartet"
+sperre_aus; rm -f "$BK/.offsite-laeuft" "$BK/.offsite.lock"
+BACKUP_DIR="$BK" lauf auftraege_runde
+[ ! -e "$AUF/$UUID.json" ] && [ -f "$ERG" ]; check $? "nichts beschaeftigt: Auftrag wird ausgefuehrt"
+# unbekannte Art
+einbinden_aufbau; einbinden_env
+auftrag_schreiben rm_rf
+lauf auftraege_runde
+[ ! -e "$AUF/$UUID.json" ]; check $? "unbekannte Art: Datei geloescht"
+jq_py "$ERG" "assert d['ok'] is False and d['code']=='art', d"; check $? "unbekannte Art: Ergebnis code art"
+[ ! -e "$EI/scripts/backup.sh" ]; check $? "unbekannte Art: nichts ausgefuehrt"
+# Dateinamen
+einbinden_aufbau; einbinden_env
+printf '{"art":"%s"}\n' "$(b64 einbinden)" > "$TMP/status/x.json"
+printf '{"art":"%s"}\n' "$(b64 einbinden)" > "$AUF/zu-kurz.json"
+printf '{"art":"%s"}\n' "$(b64 einbinden)" > "$AUF/AAAAAAAA-2222-3333-4444-555555555555.json"
+ln -s /etc/passwd "$AUF/22222222-2222-3333-4444-555555555555.json"
+lauf auftraege_runde
+[ -f "$TMP/status/x.json" ]; check $? "Datei ausserhalb des Verzeichnisses (../x.json) nie angefasst"
+[ ! -e "$AUF/zu-kurz.json" ] && [ ! -e "$AUF/AAAAAAAA-2222-3333-4444-555555555555.json" ] && [ ! -L "$AUF/22222222-2222-3333-4444-555555555555.json" ]; check $? "ungueltige Namen und Symlinks geloescht"
+[ -z "$(ls "$AUF" | grep ergebnis)" ] && [ ! -e "$EI/scripts/backup.sh" ]; check $? "ungueltige Namen: nichts ausgefuehrt, kein Ergebnis"
+# ohne Verzeichnis: nichts
+rm -rf "$AUF"
+lauf auftraege_runde; [ ! -e "$AUF" ]; check $? "ohne auftraege/: Updater legt es nie an"
+# der Wert-Leser
+printf '{"art":"%s","ziel":"%s"}\n' "$(b64 einbinden)" 'ungueltig!!' > "$TMP/w.json"
+[ "$(lauf _auftrag_wert "$TMP/w.json" art)" = einbinden ]; check $? "_auftrag_wert liest base64"
+[ -z "$(lauf _auftrag_wert "$TMP/w.json" ziel)" ] && [ -z "$(lauf _auftrag_wert "$TMP/w.json" fehlt)" ]; check $? "_auftrag_wert: ungueltige Zeichen oder fehlend = leer"
+# _log_filtern
+printf 'ok zeile\nmy password=x\nSecretKey\nnoch ok\n' | lauf _log_filtern > "$TMP/lf.out"
+[ "$(cat "$TMP/lf.out")" = "$(printf 'ok zeile\nnoch ok')" ]; check $? "_log_filtern verwirft Zeilen mit pass/secret/token/key/password"
+rm -f "$TMP/hooks.sh"
+# _sich_env_ergaenzen
+printf 'A=1\nB=2\r\nC=3' | lauf _sich_env_ergaenzen A=9 'D?=4' 'B?=x' E=5 > "$TMP/env.out"
+[ "$(cat "$TMP/env.out")" = "$(printf 'A=9\nB=2\r\nC=3\nD=4\nE=5')" ]; check $? "_sich_env_ergaenzen: setzen, nur-falls-fehlt, Rest unveraendert"
+
 echo "── Fall 5: Verdrahtung ─────────────────────────────────────────────────"
 for f in update.sh update-images.sh; do
     grep -q '^source /sicherung.sh' "$UPDATER_DIR/$f"; check $? "$f sourct /sicherung.sh"
@@ -286,6 +576,10 @@ if fehlt:
     sys.exit(1)
 PY
 check $? "jede Volume-Variable des Updaters steht in seinem environment (Restart-Helper)"
+grep -q 'sicherung_ermitteln' "$UPDATER_DIR/update.sh"; check $? "update.sh ruft sicherung_ermitteln vor der Schleife"
+grep -q 'sicherung_ermitteln' "$UPDATER_DIR/update-images.sh"; check $? "update-images.sh ruft sicherung_ermitteln vor der Schleife"
+sed -n '/^sicherung_runde() {/,/^}/p' "$UPDATER_DIR/sicherung.sh" | grep -q auftraege_runde; check $? "sicherung_runde enthaelt auftraege_runde"
+sed -n '/^_update_stack_file() {/,/^}/p' "$UPDATER_DIR/update-images.sh" | grep -q '_release_ref_kanal'; check $? "_update_stack_file ruft _release_ref_kanal"
 grep -q 'COPY sicherung.sh /sicherung.sh' "$UPDATER_DIR/Dockerfile"; check $? "Dockerfile kopiert sicherung.sh"
 grep -q 'chmod +x.*/sicherung.sh' "$UPDATER_DIR/Dockerfile"; check $? "Dockerfile chmod"
 for t in test_update_lock_precedence.sh test_image_signatures.sh test_graphhopper_import_deploy.sh; do
