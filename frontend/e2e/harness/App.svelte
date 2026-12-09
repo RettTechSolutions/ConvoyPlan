@@ -13,6 +13,7 @@
 	import AktionsseitenVerwaltung from '$lib/components/AktionsseitenVerwaltung.svelte';
 	import TrackerVerwaltung from '$lib/components/TrackerVerwaltung.svelte';
 	import PasskeyVerwaltung from '$lib/components/PasskeyVerwaltung.svelte';
+	import TotpEinrichtung from '$lib/components/TotpEinrichtung.svelte';
 	import DurchfahrtsHoehen from '$lib/components/DurchfahrtsHoehen.svelte';
 	import GewichtsGrenzen from '$lib/components/GewichtsGrenzen.svelte';
 	import RouteHinweisMarke from '$lib/components/RouteHinweisMarke.svelte';
@@ -48,6 +49,10 @@
 		spacing_motorway_m: 100,
 	});
 	let konvoiOffen = $state(true);
+
+	/** TOTP-Einrichtung: `?k=totp`, `&nur=1` wie im Dialog „Konto absichern“. */
+	const totpNur = new URLSearchParams(location.search).get('nur') === '1';
+	let totpAktiviert = $state(0);
 
 	/** Kontextmenü: `?k=kontextmenue` — eine Liste wie die Wegpunkte der Planung. */
 	let punkte = $state(['Abmarsch', 'Rastplatz Irschenberg', 'Ziel']);
@@ -187,6 +192,11 @@
 	<div class="admin-flaeche"><TrackerVerwaltung /></div>
 {:else if welche === 'passkey'}
 	<div class="admin-flaeche"><PasskeyVerwaltung /></div>
+{:else if welche === 'totp'}
+	<div class="admin-flaeche">
+		<TotpEinrichtung nurEinrichten={totpNur} onAktiviert={() => totpAktiviert++} />
+		<span data-testid="totp-aktiviert-gemeldet">{totpAktiviert}</span>
+	</div>
 {:else if welche === 'feedback'}
 	<FeedbackModal />
 {:else if welche === 'vermerk'}

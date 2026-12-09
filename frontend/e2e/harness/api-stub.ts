@@ -753,3 +753,34 @@ export const usersApi = {
 		return strom as unknown as EventSource;
 	},
 };
+
+// ── TOTP-Einrichtung (`?k=totp`, `TotpEinrichtung.svelte`) ──────────────────
+// `&aktiv=1` meldet MFA als schon aktiv. Aufrufe landen in `window.__mfaAufrufe`.
+
+function mfaAufruf(name: string, body: unknown) {
+	const w = window as unknown as { __mfaAufrufe?: { name: string; body: unknown }[] };
+	(w.__mfaAufrufe ??= []).push({ name, body });
+}
+
+let mfaAktiv = new URLSearchParams(location.search).get('aktiv') === '1';
+
+export const mfaApi = {
+	status: async () => ({ mfa_enabled: mfaAktiv }),
+	setup: async () => {
+		mfaAufruf('setup', {});
+		return {
+			secret: 'JBSWY3DPEHPK3PXP',
+			provisioning_uri: 'otpauth://totp/ConvoyPlan:planer@example.org?secret=JBSWY3DPEHPK3PXP&issuer=ConvoyPlan',
+		};
+	},
+	confirm: async (code: string) => {
+		mfaAufruf('confirm', { code });
+		mfaAktiv = true;
+		return { status: 'MFA aktiviert' };
+	},
+	disable: async (code: string) => {
+		mfaAufruf('disable', { code });
+		mfaAktiv = false;
+		return { status: 'MFA deaktiviert' };
+	},
+};

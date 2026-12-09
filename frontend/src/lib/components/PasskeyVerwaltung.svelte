@@ -5,10 +5,15 @@
 	 * Steht im Konto-Bereich der Planung und im Adminportal — dieselbe
 	 * Komponente, weil es dasselbe Konto ist. Die Sitzung ergibt sich aus der
 	 * Adresse (`$lib/api/client`), hier muss dafür nichts übergeben werden.
+	 *
+	 * `onEingerichtet` meldet einen neu angelegten Passkey — der Dialog
+	 * „Konto absichern“ (`ZweiterFaktorDialog.svelte`) schließt daraufhin.
 	 */
 	import { onMount } from 'svelte';
 	import { passkeyApi, type PasskeyInfo } from '$lib/api';
 	import { istAbbruch, passkeyErstellen, passkeysVerfuegbar } from '$lib/passkey';
+
+	let { onEingerichtet }: { onEingerichtet?: (p: PasskeyInfo) => void } = $props();
 
 	let verfuegbar = $state(false);
 	let liste = $state<PasskeyInfo[]>([]);
@@ -55,6 +60,7 @@
 			name = '';
 			erfolg = `Passkey „${neu.name}" eingerichtet. Du kannst dich ab jetzt damit anmelden.`;
 			setTimeout(() => { erfolg = ''; }, 5000);
+			onEingerichtet?.(neu);
 		} catch (e) {
 			if (istAbbruch(e)) {
 				fehler = 'Abgebrochen — es wurde kein Passkey angelegt.';
