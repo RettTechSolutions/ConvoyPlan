@@ -92,6 +92,38 @@ test('Host-Timer: kein Zeitplan-Formular, nur ein Hinweis', async ({ page }) => 
 	await expect(karte.getByTestId('zeitplan-uhrzeit')).toHaveCount(0);
 });
 
+test('Timer mit neuem backup.sh: Zeitplan übernehmen, Verzeichnis bis dahin gesperrt', async ({ page }) => {
+	const { aufrufe, karte } = await karteOeffnen(page, {
+		'GET /api/admin/sicherung': stand({
+			zeitplan: { art: 'timer', uhrzeit: '02:30', aufbewahrung_tage: 14, tz: 'UTC', uebernehmbar: true },
+		}),
+	});
+	await expect(karte.getByTestId('zeitplan-uebernehmen-hinweis')).toContainText('systemd-Timer');
+	// Das Verzeichnis zuerst: der Timer sicherte weiter ins alte, deshalb gesperrt mit Grund.
+	await expect(karte.getByTestId('verzeichnis-gesperrt')).toContainText('zuerst den Zeitplan übernehmen');
+	await expect(karte.getByTestId('verzeichnis-ziel')).toBeDisabled();
+	await expect(karte.getByRole('button', { name: 'Verzeichnis ändern' })).toBeDisabled();
+	// Übernehmen geht ohne Änderung und schickt die geltenden Werte.
+	const knopf = karte.getByRole('button', { name: 'Zeitplan übernehmen' });
+	await expect(knopf).toBeEnabled();
+	await knopf.click();
+	await expect.poll(() => gesendet(aufrufe, '/zeitplan').length).toBe(1);
+	expect(gesendet(aufrufe, '/zeitplan')[0]).toMatchObject({ koerper: { uhrzeit: '02:30', aufbewahrung_tage: 14 } });
+	expect(gesendet(aufrufe, '/verzeichnis')).toHaveLength(0);
+});
+
+test('Timer mit altem backup.sh: Hinweis auf den Installer, nichts änderbar', async ({ page }) => {
+	const { karte } = await karteOeffnen(page, {
+		'GET /api/admin/sicherung': stand({
+			zeitplan: { art: 'timer', uhrzeit: '02:30', aufbewahrung_tage: 14, tz: 'UTC', uebernehmbar: false },
+		}),
+	});
+	await expect(karte.getByTestId('zeitplan-host')).toContainText('Installer erneut ausführen');
+	await expect(karte.getByTestId('zeitplan-uhrzeit')).toHaveCount(0);
+	await expect(karte.getByTestId('verzeichnis-gesperrt')).toContainText('systemd-Timer');
+	await expect(karte.getByRole('button', { name: 'Verzeichnis ändern' })).toBeDisabled();
+});
+
 test('Senken zeigt die Zahl wegfallender Sicherungen', async ({ page }) => {
 	const { karte } = await karteOeffnen(page, {
 		'GET /api/admin/sicherung': stand({

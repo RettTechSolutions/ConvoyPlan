@@ -1,7 +1,9 @@
 <!--
 	Uhrzeit, Aufbewahrung und Verzeichnis der Sicherung (Admin → System → Sicherung).
 	Zeitplan und Verzeichnis gehen als Auftrag an den Updater (PUT …/zeitplan, …/verzeichnis);
-	das Verzeichnis verlangt vorher eine erneute Anmeldung (ErneutAnmelden).
+	das Verzeichnis verlangt vorher eine erneute Anmeldung (ErneutAnmelden). Liegt der Zeitplan
+	noch beim systemd-Timer, ist das Verzeichnis gesperrt (der Timer nähme weiter das alte, das
+	Backend antwortet 409 zeitplan_beim_timer): erst den Zeitplan übernehmen.
 -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
@@ -16,6 +18,8 @@
 
 	const plan = $derived(stand.zeitplan ?? null);
 	const imUpdater = $derived(plan?.art === 'updater');
+	/** Beim Timer, aber übernehmbar: dasselbe Formular, der Knopf übernimmt. */
+	const uebernehmbar = $derived(!imUpdater && plan?.uebernehmbar === true);
 
 	let uhrzeit = $state<string | null>(null);
 	let tage = $state<string | null>(null);
@@ -50,7 +54,7 @@
 	/** Fehler aus dem Ergebnis eines Auftrags; `''`, wenn er ohne Fehler endete. */
 	function ergebnisFehler(e: Awaited<ReturnType<typeof auftragAbwarten>>, vorgabe: string): string {
 		if (e === 'zeitueberschreitung') return 'Das dauert länger als erwartet. Lade den Stand später neu.';
-		if (e.status === 'verfallen') return 'Der Updater hat den Auftrag nicht aufgenommen. Läuft er?';
+		if (e.status === 'verfallen') return 'Der Updater hat den Auftrag nicht rechtzeitig aufgenommen und verworfen. Läuft er?';
 		if (e.ok === false) return e.meldung || vorgabe;
 		return '';
 	}
@@ -105,7 +109,13 @@
 <div class="verwaltung" data-testid="sicherung-verwaltung">
 	<div class="block" data-testid="sicherung-zeitplan">
 		<strong>Zeitplan</strong>
-		{#if imUpdater}
+		{#if imUpdater || uebernehmbar}
+			{#if uebernehmbar}
+				<p class="hint" data-testid="zeitplan-uebernehmen-hinweis">
+					Der Zeitplan liegt noch im systemd-Timer des Hosts. Mit „Zeitplan übernehmen“ führt ihn der Updater;
+					danach lassen sich Uhrzeit, Aufbewahrung und Verzeichnis hier ändern.
+				</p>
+			{/if}
 			<div class="zeile">
 				<label class="feld">
 					<span>Uhrzeit{plan?.tz ? ` (${plan.tz})` : ''}</span>
@@ -117,8 +127,8 @@
 						oninput={(e) => (tage = e.currentTarget.value)} data-testid="zeitplan-tage" />
 				</label>
 				<button class="btn-small" onclick={zeitplanSpeichern}
-					disabled={zeitplanLaeuft || !uhrzeitWert || !tageGueltig || !zeitplanGeaendert}>
-					{zeitplanLaeuft ? 'Wird gesetzt …' : 'Zeitplan speichern'}
+					disabled={zeitplanLaeuft || !uhrzeitWert || !tageGueltig || (!zeitplanGeaendert && !uebernehmbar)}>
+					{zeitplanLaeuft ? 'Wird gesetzt …' : uebernehmbar ? 'Zeitplan übernehmen' : 'Zeitplan speichern'}
 				</button>
 			</div>
 			{#if wegfall != null && wegfall > 0}
@@ -132,6 +142,9 @@
 			<p class="hint" data-testid="zeitplan-host">
 				Der Zeitplan liegt im systemd-Timer des Hosts und lässt sich hier nicht ändern.
 				{#if plan?.uhrzeit}Aktuell: {plan.uhrzeit}{plan.tz ? ` (${plan.tz})` : ''}.{/if}
+				{#if plan?.uebernehmbar === false}
+					Das <code>backup.sh</code> auf dem Host ist zu alt, um ihn ans Portal abzugeben — den Installer erneut ausführen.
+				{/if}
 			</p>
 		{/if}
 	</div>
@@ -140,17 +153,24 @@
 		<strong>Verzeichnis</strong>
 		<label class="feld">
 			<span>Ziel der Sicherungen</span>
-			<input type="text" value={ziel ?? stand.ziel ?? ''} oninput={(e) => (ziel = e.currentTarget.value)}
+			<input type="text" value={ziel ?? stand.ziel ?? ''} oninput={(e) => (ziel = e.currentTarget.value)} disabled={!imUpdater}
 				placeholder="/pfad/zum/ziel" autocomplete="off" spellcheck="false" data-testid="verzeichnis-ziel" />
 		</label>
 		<label class="haken">
-			<input type="checkbox" bind:checked={mitnehmen} data-testid="verzeichnis-mitnehmen" />
+			<input type="checkbox" bind:checked={mitnehmen} disabled={!imUpdater} data-testid="verzeichnis-mitnehmen" />
 			<span>vorhandene Sicherungen mitnehmen</span>
 		</label>
 		{#if anmeldung}
 			<ErneutAnmelden onBestaetigt={(token) => verzeichnisSetzen(token)} onAbbrechen={() => (anmeldung = false)} />
 		{:else}
-			<button class="btn-small" onclick={() => (anmeldung = true)} disabled={!zielGeaendert || verzeichnisLaeuft}>
+			{#if !imUpdater}
+				<p class="hint" data-testid="verzeichnis-gesperrt">
+					{uebernehmbar
+						? 'Das Verzeichnis lässt sich erst ändern, wenn der Updater den Zeitplan führt — oben zuerst den Zeitplan übernehmen (Uhrzeit setzen).'
+						: 'Das Verzeichnis lässt sich erst ändern, wenn der Updater den Zeitplan führt. Solange der systemd-Timer ihn hat, sicherte er weiter ins alte Verzeichnis.'}
+				</p>
+			{/if}
+			<button class="btn-small" onclick={() => (anmeldung = true)} disabled={!imUpdater || !zielGeaendert || verzeichnisLaeuft}>
 				{verzeichnisLaeuft ? 'Wird geändert … der Updater startet dabei neu.' : 'Verzeichnis ändern'}
 			</button>
 		{/if}

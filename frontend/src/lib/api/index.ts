@@ -2592,6 +2592,8 @@ export interface SicherungZeitplan {
     uhrzeit: string | null;
     aufbewahrung_tage: number | null;
     tz: string | null;
+    /** Liegt er beim Timer: kann das Portal ihn übernehmen (backup.sh kennt BACKUP_ZEITPLAN)? */
+    uebernehmbar?: boolean | null;
 }
 
 /** Stand eines Auftrags an den Updater (`GET …/auftraege/{id}`). */
