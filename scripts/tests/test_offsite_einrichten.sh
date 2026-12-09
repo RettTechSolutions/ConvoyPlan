@@ -717,6 +717,197 @@ done
 check "Hilfe nennt --ziel, --neu, --crypt-aus-bestand, --meldung-datei" \
     "$(bash "$EINRICHTEN" --help | grep -cE -- '--ziel|--neu|--crypt-aus-bestand|--meldung-datei|--aktiv-ab|--angelegt-von|--name')" 7
 
+# ── WebDAV, SFTP, OneDrive, Löschprobe allein ───────────────────────────────
+# Attrappen für ssh-keyscan und ssh-keygen (Testhaken SSH_KEYSCAN, SSH_KEYGEN): auf dem
+# Prüfrechner gibt es ssh-keygen nicht überall. keyscan schreibt wie das Original auf
+# stdout (Schlüssel) und stderr (Kommentare); FAKE_KEYSCAN_LEER=1 = Server antwortet nicht.
+cat > "$BIN/ssh-keyscan-attrappe" <<'ATTRAPPE'
+#!/usr/bin/env bash
+echo "keyscan $*" >> "$FAKE_LOG"
+echo "# sftp.example.test:22 SSH-2.0-Attrappe" >&2
+[ -z "${FAKE_KEYSCAN_LEER:-}" ] || exit 1
+echo "[sftp.example.test]:2222 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDattrappeRSA"
+echo "[sftp.example.test]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIattrappeED25519"
+echo "böse Zeile ; rm -rf / ssh-rsa AAAA"
+ATTRAPPE
+cat > "$BIN/ssh-keygen-attrappe" <<'ATTRAPPE'
+#!/usr/bin/env bash
+# ssh-keygen -lf DATEI: "<bits> SHA256:<…> <host> (<Typ>)" je Zeile; der Abdruck folgt dem Schlüsseltext.
+[ "$1" = "-lf" ] || exit 2
+while read -r host typ schluessel; do
+    abdruck="$(printf '%s' "$schluessel" | sha256sum | cut -c1-43)"
+    case "$typ" in
+        ssh-rsa) art=RSA ;;
+        ssh-ed25519) art=ED25519 ;;
+        *) art=X ;;
+    esac
+    echo "256 SHA256:$abdruck $host ($art)"
+done < "$2"
+ATTRAPPE
+chmod +x "$BIN/ssh-keyscan-attrappe" "$BIN/ssh-keygen-attrappe"
+SSH_ENV=(SSH_KEYSCAN="$BIN/ssh-keyscan-attrappe" SSH_KEYGEN="$BIN/ssh-keygen-attrappe")
+abschnitt() { awk -v s="[$2]" '$0==s{d=1;next} /^\[/{d=0} d' "$1"; }   # abschnitt DATEI NAME
+
+# test_webdav_konfiguration
+F=webdav; vorbereiten $F; mkdir -p "$TMP/$F/i"
+WPASS='pa ss"wort-GEHEIM'
+check "WebDAV: Exit 0" "$(lauf_inst $F OFFSITE_WEBDAV_URL=https://cloud.example.test/remote.php/dav/files/max \
+    OFFSITE_WEBDAV_PASS="$WPASS" -- --yes --art webdav --ziel dav1 --webdav-vendor nextcloud \
+    --webdav-user "max muster" --tage 20 --meldung-datei "$TMP/$F/meldung")" 0
+Z="$TMP/$F/i/offsite/ziele/dav1"
+check "WebDAV: Dateien" "$(ls -A "$Z" | tr '\n' ' ')" "rclone.conf ziel.env "
+check "WebDAV: Typ, Adresse, vendor, user" "$(abschnitt "$Z/rclone.conf" convoyplan-ziel | grep -E '^(type|url|vendor|user) ')" \
+    "type = webdav
+url = https://cloud.example.test/remote.php/dav/files/max
+vendor = nextcloud
+user = max muster"
+OBS="$(abschnitt "$Z/rclone.conf" convoyplan-ziel | sed -n 's/^pass = obs-//p')"
+check "WebDAV: pass verschleiert, Leerzeichen und \" unverändert über stdin" "$(printf '%s' "$OBS" | base64 -d)" "$WPASS"
+check "WebDAV: Passwort nie im Klartext in der Konfiguration" "$(ja enthaelt "$Z/rclone.conf" "GEHEIM")" nein
+check "WebDAV: Passwort nie in rclone-Argumenten" "$(ja grep -q 'GEHEIM' "$TMP/$F/rclone.log")" nein
+check "WebDAV: Passwort nie in der Ausgabe" "$(ja grep -q 'GEHEIM' "$TMP/$F/out.log")" nein
+check "WebDAV: obscure nur mit - (stdin)" "$(grep -c '^obscure' "$TMP/$F/rclone.log")" 3
+check "WebDAV: obscure ohne weiteres Argument" "$(grep '^obscure' "$TMP/$F/rclone.log" | grep -vc '^obscure - (')" 0
+check "WebDAV: crypt über convoyplan/" "$(abschnitt "$Z/rclone.conf" convoyplan-offsite | grep '^remote ')" "remote = convoyplan-ziel:convoyplan/sicherungen"
+check "WebDAV: Probe unter convoyplan/.probe" "$(anzahl "$TMP/$F/rclone.log" '^rcat convoyplan-ziel:convoyplan/.probe/')" 1
+check "WebDAV: ziel.env Art und Löschen" "$(grep -E '^OFFSITE_(ART|LOESCHEN)=' "$Z/ziel.env")" "OFFSITE_ART=webdav
+OFFSITE_LOESCHEN=server"
+check "WebDAV: kein Host-Key" "$(ja grep -q '^OFFSITE_HOSTKEY=' "$Z/ziel.env")" nein
+check "WebDAV: Code ok" "$(meldung $F)" ok
+F=webdav-ungueltig; vorbereiten $F; mkdir -p "$TMP/$F/i"
+check "WebDAV: http:// abgelehnt (Exit 2)" "$(lauf_inst $F OFFSITE_WEBDAV_URL=http://cloud.example.test OFFSITE_WEBDAV_PASS=x -- --yes --art webdav --webdav-user u)" 2
+check "WebDAV: Anbieter ungültig (Exit 2)" "$(lauf_inst $F OFFSITE_WEBDAV_URL=https://cloud.example.test OFFSITE_WEBDAV_PASS=x -- --yes --art webdav --webdav-user u --webdav-vendor sharepoint)" 2
+check "WebDAV: ohne Passwort mit --yes (Exit 1)" "$(lauf_inst $F OFFSITE_WEBDAV_URL=https://cloud.example.test -- --yes --art webdav --webdav-user u)" 1
+
+# test_sftp_mit_schluessel_und_hostkey
+PEM=$'-----BEGIN OPENSSH PRIVATE KEY-----\nQUJDREZHSElKS0xNTk9QUVJTVFVWV1hZWg==\n-----END OPENSSH PRIVATE KEY-----\n'
+KEY_B64="$(printf '%s' "$PEM" | base64 -w0)"
+F=sftp-key; vorbereiten $F; mkdir -p "$TMP/$F/i"
+check "SFTP mit Schlüssel: Exit 0" "$(lauf_inst $F "${SSH_ENV[@]}" OFFSITE_SFTP_KEY_B64="$KEY_B64" -- --yes --art sftp --ziel s1 \
+    --sftp-host sftp.example.test --sftp-port 2222 --sftp-user backup --sftp-pfad /srv/convoyplan --meldung-datei "$TMP/$F/meldung")" 0
+Z="$TMP/$F/i/offsite/ziele/s1"
+check "SFTP: Dateien" "$(ls -A "$Z" | tr '\n' ' ')" "known_hosts rclone.conf ziel.env "
+check "SFTP: known_hosts 600" "$(rechte "$Z/known_hosts")" 600
+check "SFTP: nur gültige Schlüsselzeilen in known_hosts" "$(wc -l < "$Z/known_hosts" | tr -d ' ')" 2
+check "SFTP: keyscan mit Port und Host" "$(grep -c '^keyscan .*-p 2222 sftp.example.test$' "$TMP/$F/rclone.log")" 1
+check "SFTP: Abschnitt" "$(abschnitt "$Z/rclone.conf" convoyplan-ziel | grep -vE '^(key_pem|pass) ')" "type = sftp
+host = sftp.example.test
+port = 2222
+user = backup
+known_hosts_file = /config/rclone/known_hosts"
+KP="$(abschnitt "$Z/rclone.conf" convoyplan-ziel | grep '^key_pem = ')"
+check "SFTP: key_pem einzeilig mit \\n-Escapes" "$KP" 'key_pem = -----BEGIN OPENSSH PRIVATE KEY-----\nQUJDREZHSElKS0xNTk9QUVJTVFVWV1hZWg==\n-----END OPENSSH PRIVATE KEY-----\n'
+check "SFTP: Schlüsseltext nicht zeilenweise in der Konfiguration" "$(grep -cx 'QUJDREZHSElKS0xNTk9QUVJTVFVWV1hZWg==' "$Z/rclone.conf")" 0
+check "SFTP: ohne Passwort kein pass" "$(abschnitt "$Z/rclone.conf" convoyplan-ziel | grep -c '^pass ')" 0
+check "SFTP: Schlüssel nie auf stdout/stderr" "$(ja grep -qE 'QUJDREZH|PRIVATE KEY|'"$KEY_B64" "$TMP/$F/out.log")" nein
+check "SFTP: Schlüssel nie in rclone-Argumenten" "$(ja grep -qE 'QUJDREZH|'"$KEY_B64" "$TMP/$F/rclone.log")" nein
+HK="$(sed -n 's/^OFFSITE_HOSTKEY=//p' "$Z/ziel.env")"
+check "SFTP: ziel.env hat OFFSITE_HOSTKEY=SHA256:…" "$(printf '%s\n' "$HK" | grep -cE '^SHA256:[A-Za-z0-9+/]{43}$')" 1
+check "SFTP: Fingerabdruck ist der des ed25519-Schlüssels" "$HK" "SHA256:$(printf '%s' AAAAC3NzaC1lZDI1NTE5AAAAIattrappeED25519 | sha256sum | cut -c1-43)"
+check "SFTP: stdout nennt Host-Key" "$(grep -c "^Host-Key: $HK\$" "$TMP/$F/out.log")" 1
+check "SFTP: ziel.env Art" "$(grep '^OFFSITE_ART=' "$Z/ziel.env")" "OFFSITE_ART=sftp"
+check "SFTP: crypt über den Pfad" "$(abschnitt "$Z/rclone.conf" convoyplan-offsite | grep '^remote ')" "remote = convoyplan-ziel:/srv/convoyplan/sicherungen"
+check "SFTP: Code ok" "$(meldung $F)" ok
+# Vorgaben und Passwort
+F=sftp-pass; vorbereiten $F; mkdir -p "$TMP/$F/i"
+check "SFTP mit Passwort: Exit 0" "$(lauf_inst $F "${SSH_ENV[@]}" OFFSITE_SFTP_PASS='ss h"pw GEHEIM' -- --yes --art sftp --ziel s2 \
+    --sftp-host sftp.example.test --sftp-user backup)" 0
+Z="$TMP/$F/i/offsite/ziele/s2"
+check "SFTP: Vorgabe Port 22 und Pfad convoyplan" "$(abschnitt "$Z/rclone.conf" convoyplan-ziel | grep -E '^port ')|$(abschnitt "$Z/rclone.conf" convoyplan-offsite | grep '^remote ')" \
+    "port = 22|remote = convoyplan-ziel:convoyplan/sicherungen"
+check "SFTP: Passwort verschleiert, unverändert" "$(abschnitt "$Z/rclone.conf" convoyplan-ziel | sed -n 's/^pass = obs-//p' | base64 -d)" 'ss h"pw GEHEIM'
+check "SFTP: ohne Schlüssel kein key_pem" "$(abschnitt "$Z/rclone.conf" convoyplan-ziel | grep -c '^key_pem')" 0
+check "SFTP: Passwort nie in Ausgabe und Argumenten" "$(ja grep -q 'GEHEIM' "$TMP/$F/out.log" "$TMP/$F/rclone.log")" nein
+# Eingaben
+F=sftp-eingabe; vorbereiten $F; mkdir -p "$TMP/$F/i"
+check "SFTP: Host mit - am Anfang (Exit 2)" "$(lauf_inst $F "${SSH_ENV[@]}" OFFSITE_SFTP_PASS=x -- --yes --art sftp --sftp-host -oProxyCommand=x --sftp-user u)" 2
+check "SFTP: Port 70000 (Exit 2)" "$(lauf_inst $F "${SSH_ENV[@]}" OFFSITE_SFTP_PASS=x -- --yes --art sftp --sftp-host h.example.test --sftp-port 70000 --sftp-user u)" 2
+check "SFTP: Pfad mit .. (Exit 2)" "$(lauf_inst $F "${SSH_ENV[@]}" OFFSITE_SFTP_PASS=x -- --yes --art sftp --sftp-host h.example.test --sftp-user u --sftp-pfad ../x)" 2
+check "SFTP: Passwort und Schlüssel zugleich (Exit 2)" "$(lauf_inst $F "${SSH_ENV[@]}" OFFSITE_SFTP_PASS=x OFFSITE_SFTP_KEY_B64="$KEY_B64" -- --yes --art sftp --sftp-host h.example.test --sftp-user u)" 2
+check "SFTP: Schlüssel ohne PEM (Exit 2)" "$(lauf_inst $F "${SSH_ENV[@]}" OFFSITE_SFTP_KEY_B64="$(printf 'kein schluessel' | base64 -w0)" -- --yes --art sftp --sftp-host h.example.test --sftp-user u)" 2
+check "SFTP: Schlüssel mit Fremdzeile (Exit 2)" "$(lauf_inst $F "${SSH_ENV[@]}" OFFSITE_SFTP_KEY_B64="$(printf '%s' "$PEM"$'host = evil\n' | base64 -w0)" -- --yes --art sftp --sftp-host h.example.test --sftp-user u)" 2
+check "SFTP: weder Passwort noch Schlüssel mit --yes (Exit 1)" "$(lauf_inst $F "${SSH_ENV[@]}" -- --yes --art sftp --sftp-host h.example.test --sftp-user u)" 1
+# --neu: known_hosts neben der wartenden rclone.conf, nicht beim laufenden Ziel
+F=sftp-neu; vorbereiten $F; mkdir -p "$TMP/$F/i"
+lauf_inst $F "${S3_ENV[@]}" FAKE_SPERRE=1 -- --yes --ziel n1 >/dev/null
+check "SFTP --neu: Exit 0" "$(lauf_inst $F "${SSH_ENV[@]}" OFFSITE_SFTP_PASS=x -- --yes --neu --crypt-aus-bestand --ziel n1 --art sftp \
+    --sftp-host sftp.example.test --sftp-user u)" 0
+check "SFTP --neu: known_hosts in neu/" "$(ls -A "$TMP/$F/i/offsite/ziele/n1/neu" | tr '\n' ' ')" "known_hosts rclone.conf ziel.env "
+check "SFTP --neu: Ziel selbst ohne known_hosts" "$(ls -A "$TMP/$F/i/offsite/ziele/n1" | tr '\n' ' ')" "neu rclone.conf ziel.env "
+# kein Host-Key: Code hostkey, nichts bleibt liegen
+F=sftp-ohne-hostkey; vorbereiten $F; mkdir -p "$TMP/$F/i"
+check "SFTP ohne Host-Key: Exit 1" "$(lauf_inst $F "${SSH_ENV[@]}" FAKE_KEYSCAN_LEER=1 OFFSITE_SFTP_PASS=x -- --yes --art sftp --ziel s3x \
+    --sftp-host sftp.example.test --sftp-user u --meldung-datei "$TMP/$F/meldung")" 1
+check "SFTP ohne Host-Key: Code hostkey" "$(meldung $F)" hostkey
+check "SFTP ohne Host-Key: nichts angelegt" "$(ja test -e "$TMP/$F/i/offsite/ziele/s3x")" nein
+check "SFTP ohne Host-Key: nicht hochgeladen" "$(anzahl "$TMP/$F/rclone.log" '^rcat')" 0
+
+# test_onedrive_konfiguration
+OD_TOKEN='{"access_token":"AT-GEHEIM","token_type":"Bearer","refresh_token":"RT-GEHEIM","expiry":"2026-12-09T10:00:00Z"}'
+F=onedrive; vorbereiten $F; mkdir -p "$TMP/$F/i"
+check "OneDrive: Exit 0" "$(lauf_inst $F OFFSITE_ONEDRIVE_TOKEN="$OD_TOKEN" -- --yes --art onedrive --ziel od1 \
+    --onedrive-client-id 11111111-2222-3333-4444-555555555555 --onedrive-drive-id 'b!AbC-def_123' \
+    --onedrive-drive-type personal --meldung-datei "$TMP/$F/meldung")" 0
+Z="$TMP/$F/i/offsite/ziele/od1"
+check "OneDrive: Abschnitt" "$(abschnitt "$Z/rclone.conf" convoyplan-ziel)" "type = onedrive
+client_id = 11111111-2222-3333-4444-555555555555
+client_secret =
+token = $OD_TOKEN
+drive_id = b!AbC-def_123
+drive_type = personal"
+check "OneDrive: client_secret leer" "$(grep -cx 'client_secret =' "$Z/rclone.conf")" 1
+check "OneDrive: token einzeilig" "$(grep -c '^token = {.*}$' "$Z/rclone.conf")" 1
+check "OneDrive: Token nie in Ausgabe und Argumenten" "$(ja grep -q 'GEHEIM' "$TMP/$F/out.log" "$TMP/$F/rclone.log")" nein
+check "OneDrive: ziel.env Art und Löschen" "$(grep -E '^OFFSITE_(ART|LOESCHEN)=' "$Z/ziel.env")" "OFFSITE_ART=onedrive
+OFFSITE_LOESCHEN=server"
+check "OneDrive: crypt über convoyplan/" "$(abschnitt "$Z/rclone.conf" convoyplan-offsite | grep '^remote ')" "remote = convoyplan-ziel:convoyplan/sicherungen"
+F=onedrive-ungueltig; vorbereiten $F; mkdir -p "$TMP/$F/i"
+check "OneDrive: Token ohne refresh_token (Exit 2)" "$(lauf_inst $F OFFSITE_ONEDRIVE_TOKEN='{"access_token":"a","expiry":"x"}' -- --yes --art onedrive \
+    --onedrive-client-id abc --onedrive-drive-id d1 --onedrive-drive-type personal)" 2
+check "OneDrive: Laufwerkstyp ungültig (Exit 2)" "$(lauf_inst $F OFFSITE_ONEDRIVE_TOKEN="$OD_TOKEN" -- --yes --art onedrive \
+    --onedrive-client-id abc --onedrive-drive-id d1 --onedrive-drive-type team)" 2
+check "OneDrive: Token mit Zeilenumbruch (Exit 2)" "$(lauf_inst $F OFFSITE_ONEDRIVE_TOKEN=$'{"access_token":"a",\n"refresh_token":"r","expiry":"x"}' -- --yes --art onedrive \
+    --onedrive-client-id abc --onedrive-drive-id d1 --onedrive-drive-type personal)" 2
+
+# test_anbieter_nur_bei_s3
+F=anbieter-s3; vorbereiten $F; mkdir -p "$TMP/$F/i"
+for art in webdav sftp onedrive rclone; do
+    check "--art $art --loeschen anbieter: Exit 2" "$(lauf_inst $F OFFSITE_WEBDAV_URL=https://c.example.test OFFSITE_WEBDAV_PASS=x -- --yes --art $art --loeschen anbieter \
+        --meldung-datei "$TMP/$F/meldung")" 2
+    check "--art $art --loeschen anbieter: Code eingabe" "$(meldung $F)" eingabe
+done
+check "--art unbekannt: Exit 2" "$(lauf_inst $F -- --yes --art ftp)" 2
+check "Hilfe nennt die fünf Arten" "$(bash "$EINRICHTEN" --help | grep -c -- '--art s3|rclone|webdav|sftp|onedrive')" 1
+
+# test_nur_loeschprobe_schreibt_nichts
+F=nur-probe; vorbereiten $F; mkdir -p "$TMP/$F/i"
+lauf_inst $F "${S3_ENV[@]}" FAKE_SPERRE=1 -- --yes --ziel np >/dev/null
+I="$TMP/$F/i"
+stand() { ( cd "$I" && find . -print0 | sort -z | xargs -0 stat -c '%n %a %s %Y' ; find . -type f -exec sha256sum {} + | sort -k2 ) | sha256sum; }
+VOR="$(stand)"
+: > "$TMP/$F/rclone.log"
+check "Nur Löschprobe (Sperre): Exit 0" "$(lauf_inst $F "${S3_ENV[@]}" FAKE_SPERRE=1 -- --nur-loeschprobe --ziel np --meldung-datei "$TMP/$F/meldung")" 0
+check "Nur Löschprobe (Sperre): Code ok" "$(meldung $F)" ok
+check "Nur Löschprobe (Sperre): Dateiliste, Rechte und Inhalt unverändert" "$(stand)" "$VOR"
+check "Nur Löschprobe: nichts hochgeladen außer der Probe, nichts gelöscht außer ihr" "$(anzahl "$TMP/$F/rclone.log" '^rcat')" 1
+check "Nur Löschprobe: auch die Umgebung gilt (OFFSITE_NUR_LOESCHPROBE=1)" "$(lauf_inst $F FAKE_SPERRE=1 OFFSITE_NUR_LOESCHPROBE=1 -- --ziel np --meldung-datei "$TMP/$F/meldung")" 0
+check "Nur Löschprobe (ohne Sperre): Exit 1" "$(lauf_inst $F -- --nur-loeschprobe --ziel np --meldung-datei "$TMP/$F/meldung")" 1
+check "Nur Löschprobe (ohne Sperre): Code loeschprobe_keine_sperre" "$(meldung $F)" loeschprobe_keine_sperre
+check "Nur Löschprobe (ohne Sperre): rclone.conf bleibt, nichts sonst verändert" "$(stand)" "$VOR"
+check "Nur Löschprobe (Netzfehler): Code loeschprobe_unschluessig" \
+    "$(lauf_inst $F FAKE_SPERRE=1 FAKE_LOESCH_NETZ="connection reset by peer" -- --nur-loeschprobe --ziel np --meldung-datei "$TMP/$F/meldung")" 1
+check "Nur Löschprobe (Netzfehler): Code" "$(meldung $F)" loeschprobe_unschluessig
+check "Nur Löschprobe (Netzfehler): unverändert" "$(stand)" "$VOR"
+F=nur-probe-fehlt; vorbereiten $F; mkdir -p "$TMP/$F/i"
+check "Nur Löschprobe ohne Ziel: Exit 2" "$(lauf_inst $F -- --nur-loeschprobe --ziel gibtsnicht --meldung-datei "$TMP/$F/meldung")" 2
+check "Nur Löschprobe ohne Ziel: Code eingabe" "$(meldung $F)" eingabe
+check "Nur Löschprobe ohne Ziel: nichts angelegt" "$(ja test -e "$TMP/$F/i/offsite")" nein
+F=nur-probe-webdav; vorbereiten $F; mkdir -p "$TMP/$F/i"
+lauf_inst $F OFFSITE_WEBDAV_URL=https://c.example.test OFFSITE_WEBDAV_PASS=x -- --yes --art webdav --webdav-user u --ziel wd >/dev/null
+check "Nur Löschprobe bei WebDAV: Exit 2 (nur S3)" "$(lauf_inst $F -- --nur-loeschprobe --ziel wd --meldung-datei "$TMP/$F/meldung")" 2
+check "Nur Löschprobe bei WebDAV: Code eingabe" "$(meldung $F)" eingabe
+check "Nur Löschprobe bei WebDAV: rclone.conf bleibt" "$(ja test -f "$TMP/$F/i/offsite/ziele/wd/rclone.conf")" ja
+
 if [ "$FAILED" -ne 0 ]; then
     echo "test_offsite_einrichten: FEHLGESCHLAGEN"
     exit 1

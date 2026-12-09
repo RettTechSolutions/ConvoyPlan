@@ -26,7 +26,14 @@
 # Das Skript lässt sich mit OFFSITE_EINRICHTEN_LIB=1 als Bibliothek laden, ohne
 # dass es etwas tut — so prüft scripts/tests/test_offsite_einrichten.sh es.
 # Testhaken: RCLONE (Befehl statt docker run), OFFSITE_TTY (statt des Terminals),
-# OFFSITE_KONFIG_DIR (das Ziel-Verzeichnis selbst statt <Installation>/offsite/ziele/<id>).
+# OFFSITE_KONFIG_DIR (das Ziel-Verzeichnis selbst statt <Installation>/offsite/ziele/<id>),
+# SSH_KEYSCAN und SSH_KEYGEN (Befehle statt ssh-keyscan und ssh-keygen).
+#
+# Arten: s3, rclone (fertige Remote-Konfiguration), webdav, sftp, onedrive. Nur s3 kennt
+# „anbieter“ (Object Lock); alle anderen löschen selbst („server“). Bei sftp liegt der
+# Host-Key neben der rclone.conf (known_hosts, 600) und sein Fingerabdruck steht als
+# OFFSITE_HOSTKEY in ziel.env. --nur-loeschprobe wiederholt nur die Löschprobe gegen ein
+# bestehendes S3-Ziel und schreibt nichts.
 #
 # Meldungsdatei (--meldung-datei): genau ein Code je Lauf, eine Zeile, nie ein Wert:
 #   ok eingabe vorhanden ziel_unlesbar ziel_belegt crypt_passt_nicht probe
@@ -70,16 +77,21 @@ Jede Frage gibt es als Option und als Umgebungsvariable (die Option gewinnt).
                             ziel_belegt, crypt_passt_nicht, probe,
                             loeschprobe_keine_sperre, loeschprobe_unschluessig,
                             hostkey, rclone_image            (OFFSITE_MELDUNG_DATEI)
-      --art s3|rclone       s3 = S3-kompatibel (auch mit Object Lock),
-                            rclone = anderes rclone-Ziel (OneDrive u. a.)
+      --art s3|rclone|webdav|sftp|onedrive
+                            s3 = S3-kompatibel (auch mit Object Lock),
+                            rclone = anderes rclone-Ziel (fertige Konfiguration),
+                            webdav, sftp, onedrive = wie benannt
                             Standard: s3                      (OFFSITE_ART)
+      --nur-loeschprobe     Nur die Löschprobe gegen die bestehende rclone.conf des
+                            Ziels (nur S3); schreibt nichts, meldet ok oder
+                            loeschprobe_*                     (OFFSITE_NUR_LOESCHPROBE=1)
       --loeschen anbieter|server
                             anbieter = der Server löscht nie; die Sperrfrist am
                             Bucket (Object Lock) und eine Lifecycle-Regel räumen
                             auf. Nur mit S3, und nur wenn die Löschprobe zeigt,
                             dass der Anbieter das Löschen ablehnt.
                             server = der Server löscht, was älter ist als die
-                            Aufbewahrung. Ein rclone-Ziel kann nur server.
+                            Aufbewahrung. Jede andere Art kann nur server.
                             Standard: anbieter bei s3        (OFFSITE_LOESCHEN)
       --tage N              Aufbewahrung in Tagen; bei anbieter gleich der
                             Standard-Sperrfrist des Buckets.
@@ -97,6 +109,28 @@ Jede Frage gibt es als Option und als Umgebungsvariable (die Option gewinnt).
                             sie wird als convoyplan-ziel übernommen.
                             Interaktiv ohne Angabe: rclone config im Container.
                                                               (OFFSITE_REMOTE_KONFIG)
+  WebDAV:
+      --webdav-url URL      https://…                         (OFFSITE_WEBDAV_URL)
+      --webdav-vendor ART   nextcloud, owncloud oder other (Standard)
+                                                              (OFFSITE_WEBDAV_VENDOR)
+      --webdav-user NAME                                      (OFFSITE_WEBDAV_USER)
+      Passwort nur über die Umgebung: OFFSITE_WEBDAV_PASS
+  SFTP:
+      --sftp-host NAME      Rechnername                       (OFFSITE_SFTP_HOST)
+      --sftp-port N         Standard: 22                      (OFFSITE_SFTP_PORT)
+      --sftp-user NAME                                        (OFFSITE_SFTP_USER)
+      --sftp-pfad PFAD      Ordner am Server. Standard: convoyplan
+                                                              (OFFSITE_SFTP_PFAD)
+      Anmeldung nur über die Umgebung, eins von beiden: OFFSITE_SFTP_PASS oder
+      OFFSITE_SFTP_KEY_B64 (base64 eines privaten Schlüssels im PEM-Format).
+      Den Host-Key holt das Skript mit ssh-keyscan und zeigt den Fingerabdruck
+      (SHA256) — mit dem Server vergleichen; er wird danach fest vorgegeben.
+  OneDrive:
+      --onedrive-client-id ID                                 (OFFSITE_ONEDRIVE_CLIENT_ID)
+      --onedrive-drive-id ID                                  (OFFSITE_ONEDRIVE_DRIVE_ID)
+      --onedrive-drive-type personal|business|documentLibrary (OFFSITE_ONEDRIVE_DRIVE_TYPE)
+      Token (einzeiliges JSON mit access_token, refresh_token, expiry) nur über
+      die Umgebung: OFFSITE_ONEDRIVE_TOKEN
   Verschlüsselung (rclone crypt):
       Passwort und Salt erzeugt das Skript; zum Wiederverwenden (neuer Server,
       dieselbe Kopie) über die Umgebung: OFFSITE_CRYPT_PASSWORT, OFFSITE_CRYPT_SALT
@@ -137,6 +171,21 @@ OPT_REGION="${OFFSITE_S3_REGION:-}"
 OPT_REGION_GESETZT="${OFFSITE_S3_REGION+1}"
 OPT_ACCESS="${OFFSITE_S3_ACCESS_KEY:-}"
 OPT_SECRET="${OFFSITE_S3_SECRET_KEY:-}"
+OPT_NUR_LOESCHPROBE="${OFFSITE_NUR_LOESCHPROBE:-}"
+OPT_WEBDAV_URL="${OFFSITE_WEBDAV_URL:-}"
+OPT_WEBDAV_VENDOR="${OFFSITE_WEBDAV_VENDOR:-}"
+OPT_WEBDAV_USER="${OFFSITE_WEBDAV_USER:-}"
+OPT_WEBDAV_PASS="${OFFSITE_WEBDAV_PASS:-}"
+OPT_SFTP_HOST="${OFFSITE_SFTP_HOST:-}"
+OPT_SFTP_PORT="${OFFSITE_SFTP_PORT:-}"
+OPT_SFTP_USER="${OFFSITE_SFTP_USER:-}"
+OPT_SFTP_PASS="${OFFSITE_SFTP_PASS:-}"
+OPT_SFTP_KEY_B64="${OFFSITE_SFTP_KEY_B64:-}"
+OPT_SFTP_PFAD="${OFFSITE_SFTP_PFAD:-}"
+OPT_OD_CLIENT_ID="${OFFSITE_ONEDRIVE_CLIENT_ID:-}"
+OPT_OD_TOKEN="${OFFSITE_ONEDRIVE_TOKEN:-}"
+OPT_OD_DRIVE_ID="${OFFSITE_ONEDRIVE_DRIVE_ID:-}"
+OPT_OD_DRIVE_TYPE="${OFFSITE_ONEDRIVE_DRIVE_TYPE:-}"
 OPT_REMOTE_KONFIG="${OFFSITE_REMOTE_KONFIG:-}"
 OPT_REMOTE_KONFIG_GESETZT="${OFFSITE_REMOTE_KONFIG+1}"
 CRYPT_PASSWORT="${OFFSITE_CRYPT_PASSWORT:-}"
@@ -159,8 +208,11 @@ _optionen_lesen() {
             -y|--yes) OPT_YES=1 ;;
             --neu) OPT_NEU=1 ;;
             --crypt-aus-bestand) OPT_CRYPT_AUS_BESTAND=1 ;;
+            --nur-loeschprobe) OPT_NUR_LOESCHPROBE=1 ;;
             --meldung-datei|--ziel|--name|--aktiv-ab|--angelegt-von|\
-            --dir|--art|--loeschen|--tage|--s3-endpoint|--s3-bucket|--s3-region|--remote-konfig)
+            --dir|--art|--loeschen|--tage|--s3-endpoint|--s3-bucket|--s3-region|--remote-konfig|\
+            --webdav-url|--webdav-vendor|--webdav-user|--sftp-host|--sftp-port|--sftp-user|--sftp-pfad|\
+            --onedrive-client-id|--onedrive-drive-id|--onedrive-drive-type)
                 if [ $# -lt 2 ]; then _fehler "$1 braucht einen Wert."; return 2; fi
                 case "$1" in
                     --dir) OPT_DIR="$2" ;;
@@ -176,6 +228,16 @@ _optionen_lesen() {
                     --s3-bucket) OPT_BUCKET="$2" ;;
                     --s3-region) OPT_REGION="$2"; OPT_REGION_GESETZT=1 ;;
                     --remote-konfig) OPT_REMOTE_KONFIG="$2"; OPT_REMOTE_KONFIG_GESETZT=1 ;;
+                    --webdav-url) OPT_WEBDAV_URL="$2" ;;
+                    --webdav-vendor) OPT_WEBDAV_VENDOR="$2" ;;
+                    --webdav-user) OPT_WEBDAV_USER="$2" ;;
+                    --sftp-host) OPT_SFTP_HOST="$2" ;;
+                    --sftp-port) OPT_SFTP_PORT="$2" ;;
+                    --sftp-user) OPT_SFTP_USER="$2" ;;
+                    --sftp-pfad) OPT_SFTP_PFAD="$2" ;;
+                    --onedrive-client-id) OPT_OD_CLIENT_ID="$2" ;;
+                    --onedrive-drive-id) OPT_OD_DRIVE_ID="$2" ;;
+                    --onedrive-drive-type) OPT_OD_DRIVE_TYPE="$2" ;;
                 esac
                 shift ;;
             -h|--help) MELDUNG_UNTERDRUECKEN=1; _hilfe; exit 0 ;;
@@ -198,8 +260,12 @@ _optionen_lesen() {
     if [ -n "$OPT_CRYPT_AUS_BESTAND" ] && { [ -n "$CRYPT_PASSWORT" ] || [ -n "$CRYPT_SALT" ]; }; then
         _fehler "--crypt-aus-bestand und OFFSITE_CRYPT_PASSWORT/OFFSITE_CRYPT_SALT schließen sich aus."; return 2
     fi
-    case "$OPT_ART" in ''|s3|rclone) ;;
-        *) _fehler "--art kennt nur 's3' oder 'rclone' (nicht '$OPT_ART')."; return 2 ;;
+    case "$OPT_NUR_LOESCHPROBE" in 1|true|yes|ja) OPT_NUR_LOESCHPROBE=1 ;; *) OPT_NUR_LOESCHPROBE="" ;; esac
+    if [ -n "$OPT_NUR_LOESCHPROBE" ] && [ -n "$OPT_NEU" ]; then
+        _fehler "--nur-loeschprobe prüft das bestehende Ziel und gibt es nicht zusammen mit der wartenden Änderung."; return 2
+    fi
+    case "$OPT_ART" in ''|s3|rclone|webdav|sftp|onedrive) ;;
+        *) _fehler "--art kennt nur 's3', 'rclone', 'webdav', 'sftp' oder 'onedrive' (nicht '$OPT_ART')."; return 2 ;;
     esac
     case "$OPT_LOESCHEN" in ''|anbieter|server) ;;
         *) _fehler "--loeschen kennt nur 'anbieter' oder 'server' (nicht '$OPT_LOESCHEN')."; return 2 ;;
@@ -225,6 +291,29 @@ _text_gueltig() {   # _text_gueltig WERT MIN
 _zeitpunkt_gueltig() { [[ -z "$1" || "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; }
 _tage_gueltig() { [[ "$1" =~ ^[1-9][0-9]{0,4}$ ]]; }
 _crypt_gueltig() { local LC_ALL=C; [[ "$1" =~ ^[!-~]{16,256}$ ]]; }
+_webdav_url_gueltig() {
+    local re='^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~%/-]*)?$'
+    [[ "$1" =~ $re ]]
+}
+_webdav_vendor_gueltig() { [ "$1" = nextcloud ] || [ "$1" = owncloud ] || [ "$1" = other ]; }
+# Anmeldename und Passwort: druckbares ASCII mit Leerzeichen (wie es rclone obscure per stdin bekommt).
+_name_gueltig() { local LC_ALL=C re='^[ -~]{1,256}$'; [[ "$1" =~ $re ]]; }
+_passwort_gueltig() { local LC_ALL=C re='^[ -~]{1,512}$'; [[ "$1" =~ $re ]]; }
+# Rechnername: nie mit - beginnen (ssh-keyscan läse ihn als Option).
+_sftp_host_gueltig() { [[ "$1" =~ ^[A-Za-z0-9.-]{1,253}$ && "$1" != -* ]]; }
+_sftp_port_gueltig() { [[ "$1" =~ ^[0-9]{1,5}$ ]] && [ "$((10#$1))" -ge 1 ] && [ "$((10#$1))" -le 65535 ]; }
+_sftp_pfad_gueltig() { [[ "$1" =~ ^/?[A-Za-z0-9._/-]{1,256}$ && "$1" != *..* ]]; }
+_od_client_gueltig() { [[ "$1" =~ ^[A-Za-z0-9-]{1,64}$ ]]; }
+_od_drive_id_gueltig() { [[ "$1" =~ ^[A-Za-z0-9!._-]{1,128}$ ]]; }
+_od_drive_type_gueltig() { [ "$1" = personal ] || [ "$1" = business ] || [ "$1" = documentLibrary ]; }
+# Einzeiliges JSON mit den drei Feldern, die rclone braucht; nichts davon wird je ausgegeben.
+_od_token_gueltig() {
+    local LC_ALL=C re='^\{[ -~]{1,8000}\}$'
+    [[ "$1" =~ $re ]] || return 1
+    case "$1" in *'"access_token"'*) ;; *) return 1 ;; esac
+    case "$1" in *'"refresh_token"'*) ;; *) return 1 ;; esac
+    case "$1" in *'"expiry"'*) ;; *) return 1 ;; esac
+}
 
 # 32 Zeichen A–Z a–z 0–9 (rund 190 Bit).
 _geheimnis_erzeugen() {
@@ -527,17 +616,173 @@ TEXT
     OPT_REMOTE_KONFIG="$TEMP_REMOTE"
 }
 
+# ── WebDAV, SFTP, OneDrive ───────────────────────────────────────────────────
+# Zugangsdaten kommen nur über die Umgebung; Passwörter gehen über stdin an
+# rclone obscure (_obscure), nie als Argument. Fehlermeldungen nennen den Namen
+# der Variablen, nie den Wert.
+_webdav_abschnitt() {
+    local pass
+    pass="$(_obscure "$OPT_WEBDAV_PASS")" || { _fehler "rclone obscure gescheitert."; _meldung rclone_image; return 1; }
+    ZIEL_TYP=webdav
+    ZIEL_BASIS=convoyplan
+    ZIEL_ABSCHNITT="type = webdav
+url = $OPT_WEBDAV_URL
+vendor = $OPT_WEBDAV_VENDOR
+user = $OPT_WEBDAV_USER
+pass = $pass"
+}
+_webdav_fragen() {
+    [ -n "$OPT_WEBDAV_URL" ] || _frage OPT_WEBDAV_URL "WebDAV-Adresse (https://…)" "" \
+        "--webdav-url (OFFSITE_WEBDAV_URL)" _webdav_url_gueltig || return
+    _pruefen "$OPT_WEBDAV_URL" _webdav_url_gueltig "OFFSITE_WEBDAV_URL" || return
+    [ -n "$OPT_WEBDAV_VENDOR" ] || _frage OPT_WEBDAV_VENDOR "Server-Art: nextcloud, owncloud oder other" other \
+        "--webdav-vendor nextcloud|owncloud|other" _webdav_vendor_gueltig || return
+    _pruefen "$OPT_WEBDAV_VENDOR" _webdav_vendor_gueltig "OFFSITE_WEBDAV_VENDOR" || return
+    [ -n "$OPT_WEBDAV_USER" ] || _frage OPT_WEBDAV_USER "WebDAV-Benutzer" "" \
+        "--webdav-user (OFFSITE_WEBDAV_USER)" _name_gueltig || return
+    _pruefen "$OPT_WEBDAV_USER" _name_gueltig "OFFSITE_WEBDAV_USER" || return
+    [ -n "$OPT_WEBDAV_PASS" ] || _frage OPT_WEBDAV_PASS "WebDAV-Passwort (ohne Anzeige)" "" \
+        "OFFSITE_WEBDAV_PASS" _passwort_gueltig "" geheim || return
+    _pruefen "$OPT_WEBDAV_PASS" _passwort_gueltig "OFFSITE_WEBDAV_PASS" || return
+    _webdav_abschnitt
+}
+
+# Privater Schlüssel aus base64: nur ein unverschlüsseltes PEM (BEGIN … PRIVATE KEY),
+# als eine Zeile mit \n-Escapes für key_pem. SFTP_KEY_PEM bleibt im Speicher.
+SFTP_KEY_PEM=""
+_sftp_key_lesen() {
+    local roh pem LC_ALL=C re='^[A-Za-z0-9+/=]{1,16384}$'
+    roh="$(printf '%s' "$OPT_SFTP_KEY_B64" | tr -d ' \r\n')"
+    [[ "$roh" =~ $re ]] || return 1
+    pem="$(printf '%s' "$roh" | base64 -d 2>/dev/null)" || return 1
+    printf '%s\n' "$pem" | head -n 1 | grep -qE '^-----BEGIN [A-Z ]*PRIVATE KEY-----$' || return 1
+    printf '%s\n' "$pem" | tail -n 1 | grep -qE '^-----END [A-Z ]*PRIVATE KEY-----$' || return 1
+    printf '%s\n' "$pem" | grep -qiE 'ENCRYPTED|^[A-Za-z-]+:' && return 1
+    # Jede Zeile: Rahmenzeile oder base64 — nichts anderes gelangt in die Konfiguration.
+    if printf '%s\n' "$pem" | grep -qvE '^(-----(BEGIN|END) [A-Z ]*PRIVATE KEY-----|[A-Za-z0-9+/=]+)$'; then return 1; fi
+    SFTP_KEY_PEM="$(printf '%s\n' "$pem" | tr -d '\r' | awk '{ printf "%s\\n", $0 }')"
+    [ "${#SFTP_KEY_PEM}" -le 20000 ]
+}
+_sftp_abschnitt() {
+    local anmeldung
+    if [ -n "$OPT_SFTP_KEY_B64" ]; then
+        anmeldung="key_pem = $SFTP_KEY_PEM"
+    else
+        anmeldung="pass = $(_obscure "$OPT_SFTP_PASS")" || { _fehler "rclone obscure gescheitert."; _meldung rclone_image; return 1; }
+    fi
+    ZIEL_TYP=sftp
+    ZIEL_BASIS="$OPT_SFTP_PFAD"
+    ZIEL_ABSCHNITT="type = sftp
+host = $OPT_SFTP_HOST
+port = $OPT_SFTP_PORT
+user = $OPT_SFTP_USER
+$anmeldung
+known_hosts_file = /config/rclone/known_hosts"
+}
+_sftp_fragen() {
+    [ -n "$OPT_SFTP_HOST" ] || _frage OPT_SFTP_HOST "SFTP-Rechnername" "" \
+        "--sftp-host (OFFSITE_SFTP_HOST)" _sftp_host_gueltig || return
+    _pruefen "$OPT_SFTP_HOST" _sftp_host_gueltig "OFFSITE_SFTP_HOST" || return
+    [ -n "$OPT_SFTP_PORT" ] || _frage OPT_SFTP_PORT "SFTP-Port" 22 "--sftp-port" _sftp_port_gueltig || return
+    _pruefen "$OPT_SFTP_PORT" _sftp_port_gueltig "OFFSITE_SFTP_PORT" || return
+    OPT_SFTP_PORT="$((10#$OPT_SFTP_PORT))"
+    [ -n "$OPT_SFTP_USER" ] || _frage OPT_SFTP_USER "SFTP-Benutzer" "" \
+        "--sftp-user (OFFSITE_SFTP_USER)" _name_gueltig || return
+    _pruefen "$OPT_SFTP_USER" _name_gueltig "OFFSITE_SFTP_USER" || return
+    [ -n "$OPT_SFTP_PFAD" ] || _frage OPT_SFTP_PFAD "Ordner am Server" convoyplan \
+        "--sftp-pfad" _sftp_pfad_gueltig || return
+    _pruefen "$OPT_SFTP_PFAD" _sftp_pfad_gueltig "OFFSITE_SFTP_PFAD" || return
+    if [ -n "$OPT_SFTP_PASS" ] && [ -n "$OPT_SFTP_KEY_B64" ]; then
+        _fehler "OFFSITE_SFTP_PASS und OFFSITE_SFTP_KEY_B64 schließen sich aus — eins von beiden."
+        return 2
+    fi
+    if [ -z "$OPT_SFTP_PASS" ] && [ -z "$OPT_SFTP_KEY_B64" ]; then
+        _frage OPT_SFTP_PASS "SFTP-Passwort (ohne Anzeige; einen Schlüssel gibt es über OFFSITE_SFTP_KEY_B64)" "" \
+            "OFFSITE_SFTP_PASS oder OFFSITE_SFTP_KEY_B64" _passwort_gueltig "" geheim || return
+    fi
+    if [ -n "$OPT_SFTP_KEY_B64" ]; then
+        _sftp_key_lesen || { _fehler "OFFSITE_SFTP_KEY_B64 ist ungültig (base64 eines unverschlüsselten privaten PEM-Schlüssels)."; return 2; }
+    else
+        _pruefen "$OPT_SFTP_PASS" _passwort_gueltig "OFFSITE_SFTP_PASS" || return
+    fi
+    _sftp_abschnitt
+}
+
+# Host-Key des Servers: ssh-keyscan, nur Schlüsselzeilen in known_hosts (600) neben der
+# rclone.conf, der Fingerabdruck (SHA256, ed25519 vor dem Rest) in ziel.env und auf stdout.
+# Ohne Schlüssel kein Ziel: Code hostkey.
+ZIEL_HOSTKEY=""
+_hostkey_holen() {
+    local scan="${SSH_KEYSCAN:-ssh-keyscan}" gen="${SSH_KEYGEN:-ssh-keygen}" roh zeilen datei abdruck
+    local re='^[][A-Za-z0-9.:-]+ (ssh-[a-z0-9-]+|ecdsa-sha2-nistp[0-9]+|sk-[a-z0-9@.-]+) [A-Za-z0-9+/=]+$'
+    datei="$KONFIG_DIR/known_hosts"
+    echo "Hole den Host-Key von $OPT_SFTP_HOST:$OPT_SFTP_PORT…"
+    # shellcheck disable=SC2086  # Testhaken: Befehl samt Argumenten
+    roh="$($scan -T 10 -p "$OPT_SFTP_PORT" "$OPT_SFTP_HOST" 2>/dev/null)" || roh=""
+    zeilen="$(printf '%s\n' "$roh" | grep -E "$re" || true)"
+    if [ -z "$zeilen" ]; then
+        _fehler "Vom Server $OPT_SFTP_HOST:$OPT_SFTP_PORT kam kein Host-Key (erreichbar? SSH-Dienst auf dem Port?)."
+        _meldung hostkey
+        return 1
+    fi
+    _konfig_dir_anlegen || return 1
+    ( umask 077; printf '%s\n' "$zeilen" > "$datei" ) || return 1
+    chmod 600 "$datei" || return 1
+    # shellcheck disable=SC2086
+    abdruck="$($gen -lf "$datei" 2>/dev/null | awk '
+        $1 ~ /^[0-9]+$/ && $2 ~ /^SHA256:/ {
+            if ($NF ~ /ED25519/) { ed = $2; exit }
+            if (erster == "") erster = $2
+        }
+        END { print (ed != "" ? ed : erster) }')" || abdruck=""
+    if [[ ! "$abdruck" =~ ^SHA256:[A-Za-z0-9+/]{20,64}$ ]]; then
+        _fehler "Aus dem Host-Key ließ sich kein Fingerabdruck bilden (ssh-keygen vorhanden?)."
+        rm -f "$datei"
+        _meldung hostkey
+        return 1
+    fi
+    ZIEL_HOSTKEY="$abdruck"
+    echo "Host-Key: $ZIEL_HOSTKEY"
+    echo "  (Mit dem Fingerabdruck des Servers vergleichen — ab jetzt wird nur dieser Schlüssel akzeptiert.)"
+}
+
+_onedrive_abschnitt() {
+    ZIEL_TYP=onedrive
+    ZIEL_BASIS=convoyplan
+    ZIEL_ABSCHNITT="type = onedrive
+client_id = $OPT_OD_CLIENT_ID
+client_secret =
+token = $OPT_OD_TOKEN
+drive_id = $OPT_OD_DRIVE_ID
+drive_type = $OPT_OD_DRIVE_TYPE"
+}
+_onedrive_fragen() {
+    [ -n "$OPT_OD_CLIENT_ID" ] || _frage OPT_OD_CLIENT_ID "OneDrive-Client-ID" "" \
+        "--onedrive-client-id (OFFSITE_ONEDRIVE_CLIENT_ID)" _od_client_gueltig || return
+    _pruefen "$OPT_OD_CLIENT_ID" _od_client_gueltig "OFFSITE_ONEDRIVE_CLIENT_ID" || return
+    [ -n "$OPT_OD_TOKEN" ] || _frage OPT_OD_TOKEN "OneDrive-Token (einzeiliges JSON, ohne Anzeige)" "" \
+        "OFFSITE_ONEDRIVE_TOKEN" _od_token_gueltig "" geheim || return
+    _pruefen "$OPT_OD_TOKEN" _od_token_gueltig "OFFSITE_ONEDRIVE_TOKEN (einzeiliges JSON mit access_token, refresh_token, expiry)" || return
+    [ -n "$OPT_OD_DRIVE_ID" ] || _frage OPT_OD_DRIVE_ID "OneDrive-Laufwerks-ID (drive_id)" "" \
+        "--onedrive-drive-id (OFFSITE_ONEDRIVE_DRIVE_ID)" _od_drive_id_gueltig || return
+    _pruefen "$OPT_OD_DRIVE_ID" _od_drive_id_gueltig "OFFSITE_ONEDRIVE_DRIVE_ID" || return
+    [ -n "$OPT_OD_DRIVE_TYPE" ] || _frage OPT_OD_DRIVE_TYPE "Laufwerkstyp: personal, business oder documentLibrary" "" \
+        "--onedrive-drive-type personal|business|documentLibrary" _od_drive_type_gueltig || return
+    _pruefen "$OPT_OD_DRIVE_TYPE" _od_drive_type_gueltig "OFFSITE_ONEDRIVE_DRIVE_TYPE" || return
+    _onedrive_abschnitt
+}
+
 # ── Fragen ───────────────────────────────────────────────────────────────────
 _art_und_loeschen_pruefen() {
-    if [ "$OPT_ART" = rclone ] && [ "$OPT_LOESCHEN" = anbieter ]; then
-        _fehler "Löschen durch den Anbieter (Object Lock) geht nur mit S3 — ein rclone-Ziel kann nur 'server'."
+    if [ "$OPT_LOESCHEN" = anbieter ] && [ -n "$OPT_ART" ] && [ "$OPT_ART" != s3 ]; then
+        _fehler "Löschen durch den Anbieter (Object Lock) geht nur mit S3 — ein Ziel der Art '$OPT_ART' kann nur 'server'."
         return 2
     fi
 }
 
 _fragen() {
-    [ -n "$OPT_ART" ] || _frage OPT_ART "Art des Ziels: s3 (S3, auch mit Object Lock) oder rclone (OneDrive u. a.)" \
-        s3 "--art s3|rclone" _art_gueltig || return
+    [ -n "$OPT_ART" ] || _frage OPT_ART "Art des Ziels: s3 (S3, auch mit Object Lock), webdav, sftp, onedrive oder rclone (fertige Konfiguration)" \
+        s3 "--art s3|rclone|webdav|sftp|onedrive" _art_gueltig || return
     _art_und_loeschen_pruefen || return
     if [ "$OPT_ART" = s3 ]; then
         if [ -z "$OPT_ENDPOINT_GESETZT" ]; then
@@ -561,6 +806,15 @@ _fragen() {
             "Wer löscht alte Kopien? anbieter (Object Lock, Sperrfrist am Bucket) oder server" \
             anbieter "--loeschen anbieter|server" _loeschen_gueltig || return
         _s3_abschnitt
+    elif [ "$OPT_ART" = webdav ]; then
+        _webdav_fragen || return
+        OPT_LOESCHEN=server
+    elif [ "$OPT_ART" = sftp ]; then
+        _sftp_fragen || return
+        OPT_LOESCHEN=server
+    elif [ "$OPT_ART" = onedrive ]; then
+        _onedrive_fragen || return
+        OPT_LOESCHEN=server
     else
         if [ -z "$OPT_REMOTE_KONFIG_GESETZT" ] && [ -z "$OPT_YES" ]; then
             _frage OPT_REMOTE_KONFIG "Pfad zu einer fertigen Remote-Konfiguration (leer = jetzt mit rclone config anlegen)" \
@@ -584,7 +838,9 @@ _fragen() {
     fi
     _pruefen "$OPT_TAGE" _tage_gueltig "OFFSITE_AUFBEWAHRUNG_TAGE" || return
 }
-_art_gueltig() { [ "$1" = s3 ] || [ "$1" = rclone ]; }
+_art_gueltig() {
+    case "$1" in s3|rclone|webdav|sftp|onedrive) return 0 ;; *) return 1 ;; esac
+}
 _loeschen_gueltig() { [ "$1" = anbieter ] || [ "$1" = server ]; }
 _immer() { return 0; }
 
@@ -853,10 +1109,12 @@ TEXT
 
 # ── Ablauf ───────────────────────────────────────────────────────────────────
 FERTIG=""
+NUR_PROBE=""   # --nur-loeschprobe: die bestehende rclone.conf ist die Arbeitskonfiguration, nichts wird entfernt
 _aufraeumen() {
     [ -z "$KONFIG_DIR" ] && return 0
+    [ -z "$NUR_PROBE" ] || return 0
     if [ -z "$FERTIG" ]; then
-        rm -f "${KONFIG_DIR:?}/$ARBEITSKONFIG" "${KONFIG_DIR:?}/.ziel.env.tmp"
+        rm -f "${KONFIG_DIR:?}/$ARBEITSKONFIG" "${KONFIG_DIR:?}/.ziel.env.tmp" "${KONFIG_DIR:?}/known_hosts"
     fi
     [ -z "$TEMP_REMOTE" ] || rm -f "$TEMP_REMOTE"
     [ -z "$KONFIG_DIR_ANGELEGT" ] || [ -n "$FERTIG" ] || rmdir "$KONFIG_DIR" 2>/dev/null || true
@@ -910,6 +1168,49 @@ _ziel_pruefen() {
     fi
 }
 
+# Wert aus einem Abschnitt einer rclone.conf (nur lesen).
+_konf_wert() {   # _konf_wert ABSCHNITT SCHLÜSSEL DATEI
+    awk -v abschnitt="[$1]" -v schluessel="$2" '
+        /^[ \t]*\[/ { z = $0; gsub(/[ \t\r]/, "", z); drin = (z == abschnitt); next }
+        drin {
+            i = index($0, "="); if (i == 0) next
+            k = substr($0, 1, i - 1); gsub(/^[ \t]+|[ \t]+$/, "", k)
+            if (k != schluessel) next
+            v = substr($0, i + 1); gsub(/^[ \t]+|[ \t\r]+$/, "", v)
+            print v; exit
+        }' "$3" 2>/dev/null || true
+}
+
+# --nur-loeschprobe: Probe und Löschprobe gegen die bestehende rclone.conf eines S3-Ziels.
+# Schreibt nichts (NUR_PROBE hält _aufraeumen davon ab, die Konfiguration anzufassen).
+_nur_loeschprobe() {
+    local conf="$ZIEL_DIR/rclone.conf" remote basis
+    if [ ! -f "$conf" ]; then
+        _fehler "--nur-loeschprobe: das Ziel '$OPT_ZIEL' ist nicht eingerichtet ($ZIEL_DIR)."
+        _meldung eingabe
+        return 2
+    fi
+    if [ "$(_ziel_remote_typ "$conf")" != s3 ]; then
+        _fehler "--nur-loeschprobe gibt es nur für S3-Ziele (Object Lock)."
+        _meldung eingabe
+        return 2
+    fi
+    remote="$(_konf_wert "$CRYPT_REMOTE" remote "$conf")"
+    basis="${remote#"$ZIEL_REMOTE":}"; basis="${basis%/sicherungen}"
+    if [ "$basis" = "$remote" ] || ! _bucket_gueltig "$basis"; then
+        _fehler "--nur-loeschprobe: in $conf steht kein lesbarer Ablageort für [$CRYPT_REMOTE]."
+        _meldung eingabe
+        return 2
+    fi
+    NUR_PROBE=1
+    KONFIG_DIR="$ZIEL_DIR"
+    ARBEITSKONFIG="rclone.conf"
+    ZIEL_BASIS="$basis"
+    echo "Prüfe die Sperre am Ziel '$OPT_ZIEL' (es wird nichts gespeichert)…"
+    _probe || return 1
+    _loeschprobe || return 1
+}
+
 main() {
     trap _beenden EXIT
     trap 'exit 130' INT
@@ -918,6 +1219,11 @@ main() {
     _pfade_bestimmen || exit 2
     _art_und_loeschen_pruefen || exit 2
     [ -n "${RCLONE:-}" ] || _rclone_image >/dev/null || exit 1
+    if [ -n "$OPT_NUR_LOESCHPROBE" ]; then
+        local prc=0
+        _nur_loeschprobe || prc=$?
+        exit "$prc"
+    fi
     # Ablage der Einrichtung von vor den Zielen: wird zum Ziel „standard“.
     if [ -z "${OFFSITE_KONFIG_DIR:-}" ]; then
         _alte_ablage_umziehen "$INSTALL_DIR" || { _fehler "Die alte Ablage ließ sich nicht umziehen."; exit 1; }
@@ -931,6 +1237,7 @@ main() {
     _geheimnisse || exit 2
 
     echo "Richte ein: Ziel '$OPT_ZIEL' vom Typ $ZIEL_TYP, Löschen: $OPT_LOESCHEN, Aufbewahrung $OPT_TAGE Tage."
+    [ "$ZIEL_TYP" != sftp ] || _hostkey_holen || exit 1
     _konfig_schreiben "$KONFIG_DIR" || exit 1
     _ziel_belegt_pruefen || exit 1
     _crypt_pruefen || exit 1
