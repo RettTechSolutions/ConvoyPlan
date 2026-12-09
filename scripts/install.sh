@@ -885,6 +885,48 @@ BACKUP_AUFBEWAHRUNG_TAGE=14
 # Steht ungequotet in der .env und in einem Volume-Eintrag der Compose-Datei.
 _sicherungspfad_gueltig() { [[ "$1" =~ ^/[A-Za-z0-9._/@+-]+$ ]]; }
 
+# _sicherungsziel_grund ZIEL INSTALLATION — die Pfadregel für Sicherungsverzeichnisse,
+# dieselbe wie _sich_pfad_pruefen im Updater (docker/updater/sicherung.sh) und
+# services/sicherung_pfad.py im Backend; backend/tests/test_sicherung_pfad.py vergleicht
+# alle drei. Wer eine ändert, zieht die anderen mit. Gültig: Exit 0 ohne Ausgabe; sonst
+# Exit 1 und der Grund auf stdout. Ein Ziel, das der Updater ablehnt, könnte das Portal
+# nie verschieben — und unter /tmp überlebt es oft keinen Neustart.
+_sicherungsziel_grund() {
+  local p="$1" i="${2:-}" v
+  case "$p" in
+    "") echo "Kein Verzeichnis angegeben."; return 1 ;;
+    /*) ;;
+    *) echo "Der Pfad muss absolut sein (mit / beginnen)."; return 1 ;;
+  esac
+  case "$p" in
+    *[!A-Za-z0-9._/@+-]*) echo "Der Pfad enthält Zeichen außerhalb von A–Z a–z 0–9 . _ / @ + -."; return 1 ;;
+  esac
+  case "$p" in
+    /) echo "Das Wurzelverzeichnis ist nicht erlaubt."; return 1 ;;
+    *//*|*/) echo "Der Pfad enthält leere Segmente (// oder / am Ende)."; return 1 ;;
+    */./*|*/.|*/../*|*/..) echo "Der Pfad darf kein . oder .. enthalten."; return 1 ;;
+  esac
+  for v in /proc /sys /dev /etc /usr /bin /sbin /lib /lib64 /boot /run /tmp /var/tmp /var/run /var/lib/docker; do
+    case "$p" in
+      "$v"|"$v"/*) echo "Unter $v darf keine Sicherung liegen."; return 1 ;;
+    esac
+  done
+  case "$p" in
+    /var) echo "Nicht /var selbst — ein eigenes Unterverzeichnis wählen (etwa /var/backups/convoyplan)."; return 1 ;;
+  esac
+  if [[ -n "$i" ]]; then
+    case "$i" in
+      "$p"/*) echo "Die Sicherung darf nicht das Verzeichnis sein, in dem die Installation liegt."; return 1 ;;
+    esac
+    case "$p" in
+      "$i") echo "Die Sicherung darf nicht im Installationsverzeichnis selbst liegen."; return 1 ;;
+      "$i"/backups|"$i"/backups/*) ;;
+      "$i"/*) echo "Innerhalb der Installation ist nur $i/backups erlaubt."; return 1 ;;
+    esac
+  fi
+  return 0
+}
+
 # _env_setzen DATEI SCHLÜSSEL WERT — ersetzt eine vorhandene Zeile oder hängt an.
 # Auch die auskommentierte Vorlage (# SCHLÜSSEL=) bleibt stehen; es zählt die aktive Zeile.
 _env_setzen() {
@@ -900,8 +942,9 @@ _env_setzen() {
 
 # _backup_pfade_in_env INSTALL_DIR BACKUP_DIR — die Pfade für den Updater
 # (Sicherungsstatus im Portal); beide absolut. Taugt ein Pfad dafür nicht
-# (Zeichen außerhalb von A–Z a–z 0–9 . _ / @ + -, oder Ziel = Installation, was
-# zwei Mounts auf denselben Pfad ergäbe und den Updater nicht starten ließe):
+# (Zeichen außerhalb von A–Z a–z 0–9 . _ / @ + -, Ziel = Installation, was
+# zwei Mounts auf denselben Pfad ergäbe und den Updater nicht starten ließe, oder ein
+# Ziel gegen die Pfadregel, _sicherungsziel_grund):
 # Warnung, nichts schreiben, weiter — das Backup selbst geht trotzdem, das Portal
 # zeigt „nicht eingebunden“. Dazu die Aufbewahrung, falls sie fehlt: der Timer hat
 # sie aus der Unit, ein Lauf aus dem Portal liest sie aus der .env (backup.sh).
@@ -918,6 +961,12 @@ _backup_pfade_in_env() {
     echo "  WARNUNG: SICHERUNG_INSTALLATION/SICHERUNG_ZIEL nicht in die .env geschrieben —" \
       "das Backup-Verzeichnis darf nicht das Installationsverzeichnis selbst sein (${ziel})." \
       "Das Admin-Portal zeigt das Backup nicht an." >&2
+    return 0
+  fi
+  local grund
+  if ! grund="$(_sicherungsziel_grund "$ziel" "$inst")"; then
+    echo "  WARNUNG: SICHERUNG_INSTALLATION/SICHERUNG_ZIEL nicht in die .env geschrieben —" \
+      "${grund} (${ziel}). Das Backup läuft trotzdem; das Admin-Portal zeigt es nicht an." >&2
     return 0
   fi
   _env_setzen "$inst/.env" SICHERUNG_INSTALLATION "$inst"

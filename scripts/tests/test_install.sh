@@ -30,8 +30,12 @@ check() {
 }
 ja()   { if "$@"; then echo ja; else echo nein; fi; }
 
+# Nicht unter /tmp: Die Pfadregel für Sicherungen (_sicherungsziel_grund) lehnt /tmp ab,
+# und die Installationen hier legen ihre Sicherungen unter <Installation>/backups.
+BASIS="$(mktemp -d "${HOME:-$HERE}/.convoyplan-test-install.XXXXXX")"
+export TMPDIR="$BASIS"
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+trap 'rm -rf "$BASIS"' EXIT
 
 # ── Teil 1: Bausteine ───────────────────────────────────────────────────────
 # In einer Subshell, damit die Funktionen nicht in Teil 2 hineinreichen.
@@ -95,6 +99,16 @@ trap 'rm -rf "$TMP"' EXIT
     _backup_pfade_in_env "$UT/i" /srv/b
     check "Zeitplan: vorhandene Uhrzeit bleibt" "$(grep '^BACKUP_UHRZEIT=' "$UT/i/.env")" BACKUP_UHRZEIT=05:00
     check "Zeitplan: Marke wird gesetzt" "$(grep -c '^BACKUP_ZEITPLAN=updater$' "$UT/i/.env")" 1
+    # Pfadregel: Ziel unter /tmp, /var/tmp, /lib64 oder /var selbst wird nicht eingetragen
+    for p in /tmp/sich /var/tmp/sich /lib64/x /var /etc/b "$UT/i/daten"; do
+        : > "$UT/i/.env"
+        aus="$(_backup_pfade_in_env "$UT/i" "$p" 2>&1)"; rc=$?
+        check "Pfadregel $p: kein Abbruch, Warnung" "$rc$(printf '%s' "$aus" | grep -c 'WARNUNG')" 01
+        check "Pfadregel $p: keine Schluessel" "$(grep -c 'SICHERUNG_' "$UT/i/.env")" 0
+    done
+    : > "$UT/i/.env"
+    _backup_pfade_in_env "$UT/i" /var/backups/convoyplan
+    check "Pfadregel: /var/backups/convoyplan erlaubt" "$(grep '^SICHERUNG_ZIEL=' "$UT/i/.env")" SICHERUNG_ZIEL=/var/backups/convoyplan
     rm -rf "$UT"; unset CONVOYPLAN_UNIT_DATEI
 
     # Backup-Unit: Exit 75 (läuft schon, z. B. aus dem Portal) ist kein Fehlschlag
