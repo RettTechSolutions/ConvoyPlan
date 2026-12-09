@@ -9,6 +9,7 @@
 	import { klappbar } from '$lib/klappbar/klappbar';
 	import { groesse, sicherungKopfStatus, SCHUTZ_TEXT, anbieterName, ausloeserName } from './sicherung';
 	import SicherungEinbindenAssistent from './SicherungEinbinden.svelte';
+	import SicherungVerzeichnis from './SicherungVerzeichnis.svelte';
 	import { nachfrager } from './nachfragen';
 
 	let { stand, neuLaden }: { stand: SicherungStand | null; neuLaden: () => Promise<void> } = $props();
@@ -216,6 +217,7 @@
 			Aufbewahrung: {stand.aufbewahrung_tage != null ? `${stand.aufbewahrung_tage} Tage` : '—'}
 			· Ziel: {stand.ziel ?? '—'}
 		</p>
+		<SicherungVerzeichnis {stand} {neuLaden} />
 		{#if stand.sicherungen.length}
 			<table>
 				<tbody>

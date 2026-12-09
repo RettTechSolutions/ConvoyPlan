@@ -1,4 +1,4 @@
-import { sicherungApi, type AuftragStand, type SicherungStand } from '$lib/api';
+import { sicherungApi, type AuftragStand, type SicherungEintrag, type SicherungStand } from '$lib/api';
 
 /** Nur was jetzt ansteht: gescheitert oder veraltet. Nicht eingebunden ist kein Fehler. */
 export function sicherungOffen(stand: SicherungStand | null): boolean {
@@ -120,4 +120,23 @@ export async function auftragAbwarten(
 		}
 	}
 	return 'zeitueberschreitung';
+}
+
+const TAG_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Wie viele vollständige Sicherungen der nächste Lauf wegräumt. Dieselbe Regel wie
+ * `find -mtime +N` in scripts/backup.sh: der Ordner ändert sich zuletzt mit `status.json`
+ * (also bei `ende`, ersatzweise `beginn`), und `-mtime +N` zählt volle Tage — erst ab
+ * N+1 Tagen, genau N Tage alt bleibt stehen. Ein Näherungswert (Ortszeit, Lauf, der
+ * zwischendurch dazukommt), deshalb sagt die Oberfläche „etwa“.
+ */
+export function wegfallendeSicherungen(sicherungen: SicherungEintrag[], tage: number, jetzt: Date): number {
+	if (!Number.isFinite(tage) || tage <= 0) return 0;
+	return sicherungen.filter((e) => {
+		if (!e.vollstaendig) return false;
+		const zeit = Date.parse(e.ende ?? e.beginn ?? '');
+		if (Number.isNaN(zeit)) return false;
+		return Math.floor((jetzt.getTime() - zeit) / TAG_MS) > tage;
+	}).length;
 }
