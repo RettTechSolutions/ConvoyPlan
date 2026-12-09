@@ -245,6 +245,9 @@ while [ $# -gt 0 ]; do
             maps+=("$dst=$src") ;;
         --mount) m="$2"; shift 2
             src="${m#*src=}"; src="${src%%,*}"
+            dst="${m#*dst=}"; dst="${dst%%,*}"
+            # Testwurzel: ein Pfad direkt unter / liegt in FAKE_ROOT
+            if [ ! -d "$src" ] && [ -n "${FAKE_ROOT:-}" ] && [ -d "$FAKE_ROOT$src" ]; then maps+=("$dst=$FAKE_ROOT$src"); continue; fi
             [ -d "$src" ] || { echo "bind source path does not exist: $src" >&2; exit 125; } ;;
         *) break ;;
     esac
@@ -252,6 +255,15 @@ done
 shift   # Image
 if [ "$1" = sh ] && [ "$2" = -c ]; then
     skript="$3"; shift 3
+    args=()
+    for a in "$@"; do
+        for m in "${maps[@]}"; do
+            dst="${m%%=*}"; src="${m#*=}"
+            [ "$dst" = "$src" ] || case "$a" in "$dst"|"$dst"/*) a="$src${a#"$dst"}"; break ;; esac
+        done
+        args+=("$a")
+    done
+    set -- "${args[@]}"
     for m in "${maps[@]}"; do
         dst="${m%%=*}"; src="${m#*=}"
         [ "$dst" = "$src" ] || skript="${skript//$dst/$src}"
@@ -722,6 +734,68 @@ echo '{}' > "$ALT/.laeuft"; verz_los
 [ -f "$AUF/$UUID.json" ] && [ ! -e "$ERG" ]; check $? "Backup laeuft: Auftrag bleibt liegen"
 rm -f "$ALT/.laeuft"; verz_los
 verz_code ok True; check $? "nichts mehr beschaeftigt: Auftrag laeuft"
+rm -f "$TMP/hooks.sh"
+
+echo "── Fall 4h6: Mounts, sync, Fehlschlaege beim Aufraeumen ────────────────"
+mkdir -p "$TMP/fakesync" "$TMP/fakerm"
+cat > "$TMP/fakesync/sync" <<F
+#!/bin/bash
+n=\$(( \$(cat "$TMP/sync.zaehler" 2>/dev/null || echo 0) + 1 )); echo \$n > "$TMP/sync.zaehler"
+echo "sync \$n" >> "$TMP/sync.log"
+[ "\${SYNC_FAIL:-}" != "\$n" ] || exit 1
+[ "\${SYNC_NEUER:-}" != "\$n" ] || echo neuer > "$ALT/letzter-lauf.json"
+exit 0
+F
+cat > "$TMP/fakerm/rm" <<F
+#!/bin/bash
+for a in "\$@"; do case "\$a" in \${RM_FAIL:-/nie/}*) exit 1 ;; esac; done
+exec /bin/rm "\$@"
+F
+chmod +x "$TMP/fakesync/sync" "$TMP/fakerm/rm"
+# Anzahl der docker-Aufrufe im Protokoll (ein Aufruf kann mehrzeilig sein), die Muster 1 und 2 enthalten
+proto_n() { python3 -c "
+import re,sys
+t=open(sys.argv[1]).read()
+print(sum(1 for r in re.split(r'(?m)^(?=run )', t) if re.search(sys.argv[2], r) and (len(sys.argv)<4 or re.search(sys.argv[3], r))))" "$DOCKER_PROTO" "$@"; }
+sync_neu() { rm -f "$TMP/sync.zaehler" "$TMP/sync.log"; }
+
+# Mounts: Wurzel rw nur beim Anlegen; Kopieren und Loeschen mounten neu selbst
+verz_aufbau; sync_neu; FR="$TMP/root4"; rm -rf "$FR"; mkdir -p "$FR"
+verz_schreiben "/y" 1; FAKE_ROOT="$FR" PATH="$TMP/fakesync:$PATH" verz_los
+verz_code ok True; check $? "Ziel /y: ok"
+[ "$(proto_n '-v /:/host ')" = 1 ] && [ "$(proto_n '-v /:/host ' ' anlegen 1 ')" = 1 ]; check $? "Wurzel rw genau einmal, beim Anlegen"
+[ "$(proto_n '--mount type=bind,src=/y,dst=/y' ' kopieren 1 ')" = 1 ] && [ "$(proto_n '--mount type=bind,src=/y,dst=/y' ' loeschen 1 ')" = 1 ]; check $? "Kopieren und Loeschen mounten /y selbst"
+verz_aufbau; sync_neu; verz_schreiben "$E/n1/neu" 1; PATH="$TMP/fakesync:$PATH" verz_los
+verz_code ok True; check $? "Ziel mit fehlender Ebene: ok"
+[ "$(proto_n "--mount type=bind,src=$E,dst=$E" " anlegen 1 ")" = 1 ] && [ "$(proto_n "--mount type=bind,src=$E/n1/neu,dst=$E/n1/neu")" = 2 ]; check $? "Vorfahr nur beim Anlegen gemountet, danach neu selbst"
+[ "$(cat "$TMP/sync.log")" = "$(printf 'sync 1\nsync 2')" ]; check $? "sync nach dem Kopieren und vor dem Loeschen"
+# sync scheitert nach dem Kopieren: Mitnahme, alles zurueck, Originale da
+verz_aufbau; sync_neu; alt_stand > "$E/alt.vorher"; verz_schreiben "$E/n1/n2/neu" 1
+SYNC_FAIL=1 PATH="$TMP/fakesync:$PATH" verz_los
+verz_code mitnahme False && alt_stand | cmp -s - "$E/alt.vorher" && [ ! -e "$E/n1" ] && cmp -s "$EI/.env" "$E/env.vorher"; check $? "sync scheitert: code mitnahme, zwei neue Ebenen weg, Originale und .env da"
+# Zwei fehlende Ebenen, Rollback nach .env-Fehler und nach Kopierfehler; Vorhandenes bleibt
+verz_aufbau; sync_neu; mkdir -p "$E/n1"; verz_schreiben "$E/n1/n2/neu" 1
+PATH="$TMP/fakecat:$TMP/fakesync:$PATH" verz_los
+verz_code env False && [ -d "$E/n1" ] && [ ! -e "$E/n1/n2" ]; check $? ".env-Fehler: nur die selbst angelegten Ebenen entfernt, vorhandene bleibt"
+verz_aufbau; sync_neu; rm -f "$TMP/cp.zaehler"; verz_schreiben "$E/n1/n2/neu" 1
+PATH="$TMP/fakecp:$TMP/fakesync:$PATH" verz_los
+verz_code mitnahme False && [ ! -e "$E/n1" ]; check $? "Kopierfehler: beide neuen Ebenen entfernt"
+# Aufraeumen scheitert: protokolliert, Ergebnis bleibt ok
+verz_aufbau; sync_neu; verz_schreiben "$NEU" 1
+RM_FAIL="$ALT/20" PATH="$TMP/fakerm:$TMP/fakesync:$PATH" verz_los
+verz_code ok True && grep -q 'Originale nicht vollständig entfernt' "$TMP/status/auftraege.log"; check $? "rm der Originale scheitert: Ergebnis ok, Log-Zeile"
+verz_aufbau; sync_neu; verz_schreiben "$NEU" 1
+RM_FAIL="$NEU/20" PATH="$TMP/fakecat:$TMP/fakerm:$TMP/fakesync:$PATH" verz_los
+verz_code env False && grep -q 'Kopie nach .env-Fehler nicht entfernt' "$TMP/status/auftraege.log"; check $? "rm der Kopie scheitert: Log-Zeile"
+# Statusdatei im alten Verzeichnis inzwischen neuer: bleibt
+verz_aufbau; sync_neu; verz_schreiben "$NEU" 1
+SYNC_NEUER=2 PATH="$TMP/fakesync:$PATH" verz_los
+verz_code ok True && [ "$(cat "$ALT/letzter-lauf.json")" = neuer ] && [ ! -e "$ALT/sicherungen.json" ] && [ ! -e "$ALT/20261201-010000" ]; check $? "geaenderte Statusdatei bleibt, identische und Ordner gehen"
+[ "$(grep -c 'inzwischen neuer' "$TMP/status/auftraege.log")" = 1 ]; check $? "dazu genau eine Log-Zeile"
+# Schleife im alten Verzeichnis: eigener Logtext
+verz_aufbau; mkdir -p "$E/ls"; ln -s l2 "$E/ls/l1"; ln -s l1 "$E/ls/l2"; verz_schreiben "$NEU" 1
+CONVOYPLAN_DIR="$EI" BACKUP_DIR="$E/ls/l1" lauf auftraege_runde
+verz_code pfad False && tail -n 1 "$TMP/status/auftraege.log" | grep -q 'altes Verzeichnis nicht auflösbar' ; check $? "Schleife im alten Verzeichnis: pfad, eigener Logtext"
 rm -f "$TMP/hooks.sh"
 
 echo "── Fall 4i: täglicher Zeitplan ─────────────────────────────────────────"

@@ -817,18 +817,26 @@ rmdir "$t"' "${inst}" >/dev/null 2>&1; then
 # Welche Namen mitgehen: die 20*-Ordner und die Statusdateien, nichts sonst — Sperren
 # (.lock, .offsite.lock) und Unbekanntes bleiben im alten Verzeichnis. Der Helfer
 # laeuft in einem Wegwerf-Container (busybox ash); gemountet sind nur Installation,
-# altes Verzeichnis und der vorhandene Vorfahr des neuen. Modi (Argument 4):
-#   anlegen   neu anlegen (700), erneut gegen die Pfadregel pruefen, bei Mitnahme
-#             (Argument 5 = 1) kopieren; scheitert das Kopieren, ist alles Kopierte weg
-#   zurueck   Kopie wieder entfernen (nach Fehler an der .env), neu nur bei Argument 6 = 1
-#   loeschen  Originale entfernen, aber nur, was in neu angekommen ist
-# Exit: 3 Pfadregel, 4 Anlegen, 6 Ziel belegt, 7 Mitnahme; Ausgabe "angelegt", wenn
-# das Verzeichnis neu entstand. Argument 7 = host: neu liegt unter /host (Wurzel-Mount,
-# nur fuer ein Ziel direkt unter /).
-_VERZEICHNIS_SKRIPT='inst="$1"; alt="$2"; neu="$3"; modus="$4"; mit="$5"; angelegt="$6"
+# altes Verzeichnis und je nach Schritt der vorhandene Vorfahr des neuen (nur zum
+# Anlegen und Wieder-Entfernen der neuen Ebenen) bzw. das neue Verzeichnis selbst
+# (Kopieren, Zurueck, Loeschen). Modi (Argument 4):
+#   anlegen    neu anlegen (mkdir -p, 700), erneut gegen die Pfadregel pruefen; Ausgabe
+#              "angelegt <oberste neue Ebene>", wenn Ebenen neu entstanden; bei Fehler
+#              werden genau diese Ebenen wieder entfernt
+#   kopieren   (Argument 5 = 1) Namen nach neu kopieren, sync; scheitert etwas, ist alles
+#              Kopierte weg (Exit 7)
+#   zurueck    Kopie wieder entfernen (nach Fehler an der .env); Exit 1, wenn etwas blieb
+#   entfernen  die in "anlegen" entstandenen, leeren Ebenen entfernen (Argument 6 = oberste)
+#   loeschen   sync, dann Originale entfernen, aber nur, was in neu angekommen ist; eine
+#              Statusdatei, die sich seit dem Kopieren geaendert hat (cmp), bleibt
+#              (Ausgabe "neuer", Exit 1)
+# Exit: 3 Pfadregel, 4 Anlegen, 6 Ziel belegt, 7 Mitnahme. Argument 7 = host: neu liegt
+# unter /host (Wurzel-Mount, nur fuer anlegen/entfernen bei einem Ziel direkt unter /).
+_VERZEICHNIS_SKRIPT='inst="$1"; alt="$2"; neu="$3"; modus="$4"; mit="$5"
 pre=""
 [ "$7" != host ] || pre=/host
 nn="$pre$neu"
+top=""; [ -z "$6" ] || top="$pre$6"
 liste="$(mktemp)" || exit 9
 trap "rm -f $liste" EXIT
 namen() {
@@ -840,68 +848,100 @@ namen() {
     done
     return 0
 }
+entf() {
+    t="$nn"
+    while [ -n "$top" ]; do
+        rmdir "$t" 2>/dev/null || return 0
+        [ "$t" != "$top" ] || return 0
+        t="$(dirname "$t")"
+    done
+    return 0
+}
+weg() { while IFS= read -r m; do rm -rf "${nn:?}/$m"; done < "$liste"; }
 case "$modus" in
 anlegen)
     [ -d "$alt" ] || exit 4
-    ex=0; [ -d "$nn" ] || ex=1
-    fort() { [ "$ex" != 1 ] || rmdir "$nn" 2>/dev/null; return 0; }
-    mkdir -p "$nn" || exit 4
-    rz="$(realpath "$nn")" || { fort; exit 4; }
-    [ "$rz" = "$nn" ] || { fort; exit 3; }
-    _sich_pfad_pruefen "${rz#"$pre"}" "$inst" >/dev/null || { fort; exit 3; }
+    t="$nn"
+    while [ ! -e "$t" ] && [ ! -L "$t" ]; do top="$t"; t="$(dirname "$t")"; done
+    mkdir -p "$nn" || { entf; exit 4; }
+    rz="$(realpath "$nn")" || { entf; exit 4; }
+    [ "$rz" = "$nn" ] || { entf; exit 3; }
+    _sich_pfad_pruefen "${rz#"$pre"}" "$inst" >/dev/null || { entf; exit 3; }
     for p in "$nn"/20* "$nn"/sicherungen.json "$nn"/letzter-lauf.json "$nn"/offsite.json "$nn"/offsite-*.json; do
         [ ! -e "$p" ] || exit 6
     done
-    chmod 700 "$nn" || { fort; exit 4; }
-    if [ "$mit" = 1 ]; then
-        namen "$alt" > "$liste"
-        while IFS= read -r n; do
-            if ! cp -a "$alt/$n" "$nn/"; then
-                while IFS= read -r m; do rm -rf "${nn:?}/$m"; done < "$liste"
-                fort; exit 7
-            fi
-        done < "$liste"
-    fi
-    [ "$ex" != 1 ] || echo angelegt
+    chmod 700 "$nn" || { entf; exit 4; }
+    [ -z "$top" ] || echo "angelegt ${top#"$pre"}"
     ;;
-zurueck)
-    if [ "$mit" = 1 ]; then
-        namen "$alt" > "$liste"
-        while IFS= read -r n; do rm -rf "${nn:?}/$n"; done < "$liste"
-    fi
-    [ "$angelegt" != 1 ] || rmdir "$nn" 2>/dev/null
-    ;;
-loeschen)
+kopieren)
+    [ "$mit" = 1 ] || exit 0
     namen "$alt" > "$liste"
     while IFS= read -r n; do
-        [ ! -e "$nn/$n" ] || rm -rf "${alt:?}/$n"
+        cp -a "$alt/$n" "$nn/" || { weg; exit 7; }
     done < "$liste"
+    sync || { weg; exit 7; }
+    ;;
+zurueck)
+    f=0
+    if [ "$mit" = 1 ]; then
+        namen "$alt" > "$liste"
+        while IFS= read -r n; do rm -rf "${nn:?}/$n" || f=1; done < "$liste"
+    fi
+    exit "$f"
+    ;;
+entfernen)
+    entf
+    ;;
+loeschen)
+    sync || exit 8
+    f=0
+    namen "$alt" > "$liste"
+    while IFS= read -r n; do
+        [ -e "$nn/$n" ] || continue
+        if [ -d "$alt/$n" ]; then
+            rm -rf "${alt:?}/$n" || f=1
+        elif cmp -s "$alt/$n" "$nn/$n"; then
+            rm -f "${alt:?}/$n" || f=1
+        else
+            echo neuer; f=1
+        fi
+    done < "$liste"
+    exit "$f"
     ;;
 *) exit 9 ;;
 esac
 exit 0'
 
-# <inst> <alt> <neu> <vorfahr> <modus> <mitnehmen> <angelegt>; Ausgabe des Helfers auf stdout.
+# <inst> <alt> <neu> <vorfahr> <modus> <mitnehmen> <oberste-neue-ebene>; Ausgabe des Helfers auf stdout.
+# Root rw nur zum Anlegen/Entfernen (mkdir, chmod, rmdir); Kopieren, Zurueck und
+# Loeschen mounten das neue Verzeichnis selbst.
 _verzeichnis_lauf() {
-    local inst="$1" alt="$2" neu="$3" p="$4" skript x=""
+    local inst="$1" alt="$2" neu="$3" p="$4" skript x="" rc
     skript="$(declare -f _sich_pfad_pruefen)
 ${_VERZEICHNIS_SKRIPT}"
-    if [ "${p}" = "/" ]; then
-        docker run --rm -i -v "${inst}:${inst}" --mount "type=bind,src=${alt},dst=${alt}" -v /:/host \
-            "${SICHERUNG_HELFER_IMAGE}" sh -c "${skript}" sh "${inst}" "${alt}" "${neu}" "$5" "$6" "$7" host </dev/null 2>/dev/null
-        return $?
-    fi
-    [ "${alt}" = "${inst}" ] || x="${alt}"
-    case "${p}" in ""|"${inst}"|"${alt}") ;; *) x="${x} ${p}" ;; esac
+    case "$5" in
+        anlegen|entfernen)
+            if [ "${p}" = "/" ]; then
+                docker run --rm -i -v "${inst}:${inst}" --mount "type=bind,src=${alt},dst=${alt}" -v /:/host \
+                    "${SICHERUNG_HELFER_IMAGE}" sh -c "${skript}" sh "${inst}" "${alt}" "${neu}" "$5" "$6" "$7" host </dev/null 2>/dev/null
+                return $?
+            fi
+            case "${p}" in ""|"${inst}"|"${alt}") ;; *) x="${p}" ;; esac
+            ;;
+        *)
+            case "${neu}" in "${inst}"/*|"${alt}") ;; *) x="${neu}" ;; esac
+            ;;
+    esac
+    [ "${alt}" = "${inst}" ] || x="${alt} ${x}"
     SICH_HELFER_EXTRA="${x}" _sich_helfer "${inst}" "${skript}" "${inst}" "${alt}" "${neu}" "$5" "$6" "$7" "" </dev/null 2>/dev/null
-    local rc=$?
+    rc=$?
     SICH_HELFER_EXTRA=""
     return ${rc}
 }
 
 _auftrag_verzeichnis() {
     local datei="$1" uuid="${_AUFTRAG_UUID}" art="${_AUFTRAG_ART}"
-    local inst alt ziel mit grund rc aufgeloest alt_real p out a angelegt=0 env_alt env_neu
+    local inst alt ziel mit grund rc aufgeloest alt_real p out a angelegt="" env_alt env_neu
     grund="$(_einbinden_stack_grund)"
     [ -n "${grund}" ] || grund="$(_sich_grund)"
     if [ -n "${grund}" ]; then
@@ -929,9 +969,8 @@ _auftrag_verzeichnis() {
     # etwas schreibend gemountet.
     rc=0
     aufgeloest="$(_sich_aufloesen "${ziel}")" || rc=$?
-    if [ "${rc}" = 0 ]; then alt_real="$(_sich_aufloesen "${alt}")" || rc=$?; fi
     if [ "${rc}" != 0 ] && [ "${rc}" != 5 ]; then
-        _auftrag_log "verzeichnis: Auflösung fehlgeschlagen (Code ${rc})"
+        _auftrag_log "verzeichnis: Auflösung des Ziels fehlgeschlagen (Code ${rc})"
         _auftrag_ergebnis "${uuid}" "${art}" false intern
         return 0
     fi
@@ -941,6 +980,17 @@ _auftrag_verzeichnis() {
         return 0
     fi
     ziel="${aufgeloest}"
+    alt_real="$(_sich_aufloesen "${alt}")" || rc=$?
+    if [ "${rc}" != 0 ] && [ "${rc}" != 5 ]; then
+        _auftrag_log "verzeichnis: Auflösung des alten Verzeichnisses fehlgeschlagen (Code ${rc})"
+        _auftrag_ergebnis "${uuid}" "${art}" false intern
+        return 0
+    fi
+    if [ "${rc}" = 5 ]; then
+        _auftrag_log "verzeichnis: altes Verzeichnis nicht auflösbar (Schleife oder zu viele Links)"
+        _auftrag_ergebnis "${uuid}" "${art}" false pfad
+        return 0
+    fi
     for a in "${alt}" "${alt_real}"; do
         case "${ziel}" in "${a}"|"${a}"/*) rc=1 ;; esac
         case "${a}" in "${ziel}"/*) rc=1 ;; esac
@@ -963,17 +1013,27 @@ _auftrag_verzeichnis() {
             ;;
     esac
 
-    # Anlegen und kopieren.
+    # Anlegen (Vorfahr rw, bei einem Ziel direkt unter / die Wurzel — nur dafuer).
     rc=0
-    out="$(_verzeichnis_lauf "${inst}" "${alt}" "${ziel}" "${p}" anlegen "${mit}" 0)" || rc=$?
-    [ "${out}" != angelegt ] || angelegt=1
+    out="$(_verzeichnis_lauf "${inst}" "${alt}" "${ziel}" "${p}" anlegen "${mit}" "")" || rc=$?
+    case "${out}" in "angelegt "*) angelegt="${out#angelegt }" ;; esac
     if [ "${rc}" != 0 ]; then
-        _auftrag_log "verzeichnis: Anlegen oder Mitnahme gescheitert (Code ${rc})"
-        case "${rc}" in
-            3) rc=pfad ;; 4) rc=anlegen ;; 6) rc=ziel_belegt ;; 7) rc=mitnahme ;; *) rc=intern ;;
-        esac
+        _auftrag_log "verzeichnis: Anlegen gescheitert (Code ${rc})"
+        case "${rc}" in 3) rc=pfad ;; 4) rc=anlegen ;; 6) rc=ziel_belegt ;; *) rc=intern ;; esac
         _auftrag_ergebnis "${uuid}" "${art}" false "${rc}"
         return 0
+    fi
+    # Kopieren: das neue Verzeichnis selbst gemountet, nicht sein Vorfahr.
+    if [ "${mit}" = 1 ]; then
+        rc=0
+        _verzeichnis_lauf "${inst}" "${alt}" "${ziel}" "${p}" kopieren 1 "" >/dev/null || rc=$?
+        if [ "${rc}" != 0 ]; then
+            _auftrag_log "verzeichnis: Mitnahme gescheitert (Code ${rc})"
+            [ -z "${angelegt}" ] || _verzeichnis_lauf "${inst}" "${alt}" "${ziel}" "${p}" entfernen 0 "${angelegt}" >/dev/null || true
+            if [ "${rc}" = 7 ]; then rc=mitnahme; else rc=intern; fi
+            _auftrag_ergebnis "${uuid}" "${art}" false "${rc}"
+            return 0
+        fi
     fi
 
     # .env: nur SICHERUNG_ZIEL, atomar. Scheitert es, geht die Kopie wieder weg.
@@ -986,16 +1046,23 @@ _auftrag_verzeichnis() {
     else
         rm -f "${env_alt}" "${env_neu}"
         _auftrag_log "verzeichnis: .env nicht angepasst"
-        _verzeichnis_lauf "${inst}" "${alt}" "${ziel}" "${p}" zurueck "${mit}" "${angelegt}" >/dev/null \
+        _verzeichnis_lauf "${inst}" "${alt}" "${ziel}" "${p}" zurueck "${mit}" "" >/dev/null \
             || _auftrag_log "verzeichnis: Kopie nach .env-Fehler nicht entfernt"
+        [ -z "${angelegt}" ] || _verzeichnis_lauf "${inst}" "${alt}" "${ziel}" "${p}" entfernen 0 "${angelegt}" >/dev/null || true
         _auftrag_ergebnis "${uuid}" "${art}" false env
         return 0
     fi
 
     # Originale nur nach Namen und nur, was angekommen ist; ein Rest ist kein Fehler.
     if [ "${mit}" = 1 ]; then
-        _verzeichnis_lauf "${inst}" "${alt}" "${ziel}" "${p}" loeschen 1 0 >/dev/null \
-            || _auftrag_log "verzeichnis: Originale nicht vollständig entfernt"
+        rc=0
+        out="$(_verzeichnis_lauf "${inst}" "${alt}" "${ziel}" "${p}" loeschen 1 "")" || rc=$?
+        if [ "${rc}" != 0 ]; then
+            case "${out}" in
+                *neuer*) _auftrag_log "verzeichnis: Statusdatei im alten Verzeichnis ist inzwischen neuer — nicht entfernt" ;;
+            esac
+            _auftrag_log "verzeichnis: Originale nicht vollständig entfernt"
+        fi
     fi
     _auftrag_ergebnis "${uuid}" "${art}" true ok
     _auftrag_log "verzeichnis: fertig"
