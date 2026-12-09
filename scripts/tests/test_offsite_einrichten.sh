@@ -642,6 +642,31 @@ check "Bestand: neu/ Rechte" "$(rechte "$N") $(rechte "$N/rclone.conf") $(rechte
 check "Bestand: Pause und Name bleiben" "$(grep -E '^OFFSITE_(PAUSIERT|NAME|ANGELEGT_VON)=' "$N/ziel.env" | tr '\n' ' ')" \
     "OFFSITE_NAME=Erstes OFFSITE_PAUSIERT=1 OFFSITE_ANGELEGT_VON=alt@example.test "
 check "Bestand: Meldung ok" "$(meldung $F)" ok
+# Ziel belegt: der geerbte crypt muss die vorhandenen Namen entschlüsseln
+PWA=MeinLangesPasswort4711; SALZA=MeinLangesSalz47110815
+bestand_belegt() {   # bestand_belegt <fall> <FAKE_ALT_PW> <FAKE_ALT_SALT> — Exit-Code des --neu-Laufs
+    local f="$1"; vorbereiten "$f"; mkdir -p "$TMP/$f/i"
+    lauf_inst "$f" "${S3_ENV[@]}" FAKE_SPERRE=1 OFFSITE_CRYPT_PASSWORT=$PWA OFFSITE_CRYPT_SALT=$SALZA \
+        -- --yes --ziel z1 >/dev/null
+    mkdir -p "$TMP/$f/z/convoyplan-ziel/convoy-sicherung/sicherungen/ALT"
+    cp -a "$TMP/$f/i/offsite/ziele/z1" "$TMP/$f/vorher"
+    : > "$TMP/$f/rclone.log"
+    lauf_inst "$f" "${S3_ENV[@]}" FAKE_SPERRE=1 FAKE_ALT_PW="$2" FAKE_ALT_SALT="$3" \
+        -- --yes --ziel z1 --neu --crypt-aus-bestand --meldung-datei "$TMP/$f/meldung"
+}
+F=neu-belegt-passt
+check "Bestand, Ziel belegt, Schlüssel passt: Exit 0" "$(bestand_belegt $F $PWA $SALZA)" 0
+check "Bestand, Ziel belegt, Schlüssel passt: Code ok" "$(meldung $F)" ok
+check "Bestand, Ziel belegt, Schlüssel passt: neu/ geschrieben" \
+    "$(ls -A "$TMP/$F/i/offsite/ziele/z1/neu" | tr '\n' ' ')" "rclone.conf ziel.env "
+check "Bestand, Ziel belegt, Schlüssel passt: über crypt gelesen" "$(anzahl "$TMP/$F/rclone.log" '^lsf .*convoyplan-offsite:')" 2
+F=neu-belegt-falsch
+check "Bestand, Ziel belegt, Schlüssel passt nicht: Exit 1" "$(bestand_belegt $F FalschesPasswort12345 $SALZA)" 1
+check "Bestand, Ziel belegt, Schlüssel passt nicht: Code" "$(meldung $F)" crypt_passt_nicht
+check "Bestand, Ziel belegt, Schlüssel passt nicht: kein neu/" "$(ja test -e "$TMP/$F/i/offsite/ziele/z1/neu")" nein
+check "Bestand, Ziel belegt, Schlüssel passt nicht: Ziel unverändert" \
+    "$(ja diff -r "$TMP/$F/vorher" "$TMP/$F/i/offsite/ziele/z1")" ja
+check "Bestand, Ziel belegt, Schlüssel passt nicht: keine Probe hochgeladen" "$(anzahl "$TMP/$F/rclone.log" '^rcat')" 0
 # Ohne vorhandene Schlüssel ist --crypt-aus-bestand ein Eingabefehler
 F=neu-ohne; vorbereiten $F; mkdir -p "$TMP/$F/i/offsite/ziele/z1"; echo "OFFSITE_NAME=x" > "$TMP/$F/i/offsite/ziele/z1/ziel.env"
 check "Bestand ohne rclone.conf: Exit 2" "$(lauf_inst $F "${S3_ENV[@]}" -- --yes --ziel z1 --neu --crypt-aus-bestand --meldung-datei "$TMP/$F/meldung")" 2
@@ -675,6 +700,13 @@ lauf_inst $F -- --yes --ziel "GROSS" --meldung-datei "$TMP/$F/meldung" >/dev/nul
 check "Code: eingabe (ungültige Ziel-ID)" "$(meldung $F)" eingabe
 lauf_inst $F "${S3_ENV[@]}" -- --yes --aktiv-ab gestern --meldung-datei "$TMP/$F/meldung" >/dev/null
 check "Code: eingabe (ungültiger Zeitpunkt)" "$(meldung $F)" eingabe
+# Name: 80 Zeichen mit Umlauten (mehr als 80 Bytes) gelten, 81 nicht
+N80="$(printf 'ä%.0s' $(seq 80))"; N81="${N80}ä"
+F=name-80; vorbereiten $F; mkdir -p "$TMP/$F/i"
+check "Name mit 80 Zeichen (Umlaute): Exit 0" "$(lauf_inst $F "${S3_ENV[@]}" FAKE_SPERRE=1 -- --yes --name "$N80")" 0
+check "Name mit 80 Zeichen: unverändert gespeichert" "$(sed -n 's/^OFFSITE_NAME=//p' "$TMP/$F/i/offsite/ziele/standard/ziel.env")" "$N80"
+F=name-81; vorbereiten $F; mkdir -p "$TMP/$F/i"
+check "Name mit 81 Zeichen: Exit 2" "$(lauf_inst $F "${S3_ENV[@]}" FAKE_SPERRE=1 -- --yes --name "$N81")" 2
 # Erfolg und Misserfolg: nie ein Wert in der Datei
 for fall in ziel-ablage code-probe code-belegt neu; do
     check "Meldung ($fall): nur ein Wort aus der Liste" \

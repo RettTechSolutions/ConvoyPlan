@@ -217,8 +217,10 @@ _region_gueltig() { [[ "$1" =~ ^[A-Za-z0-9-]{0,64}$ ]]; }
 _ziel_id_gueltig() { [[ "$1" =~ ^[a-z0-9-]{1,32}$ ]]; }
 # Freitext für ziel.env (wird als KEY=value gelesen, Anführungszeichen entfernt offsite.sh)
 _text_gueltig() {   # _text_gueltig WERT MIN
-    local LC_ALL=C re='[[:cntrl:]"'"'"'\\]'
-    [ "${#1}" -ge "$2" ] && [ "${#1}" -le 80 ] && [[ ! "$1" =~ $re ]]
+    local LC_ALL=C re='[[:cntrl:]"'"'"'\\]' zeichen
+    # Zeichen zählen, nicht Bytes: UTF-8-Folgebytes (0x80–0xBF) fallen weg.
+    zeichen="${1//[$'\x80'-$'\xbf']/}"
+    [ "${#zeichen}" -ge "$2" ] && [ "${#zeichen}" -le 80 ] && [[ ! "$1" =~ $re ]]
 }
 _zeitpunkt_gueltig() { [[ -z "$1" || "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; }
 _tage_gueltig() { [[ "$1" =~ ^[1-9][0-9]{0,4}$ ]]; }
