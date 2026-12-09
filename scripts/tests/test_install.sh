@@ -86,6 +86,15 @@ trap 'rm -rf "$TMP"' EXIT
     printf 'BACKUP_RETENTION_DAYS=30\n' > "$UT/i/.env"
     _backup_pfade_in_env "$UT/i" /srv/b
     check "Aufbewahrung: vorhandener Wert bleibt" "$(grep '^BACKUP_RETENTION_DAYS=' "$UT/i/.env")" BACKUP_RETENTION_DAYS=30
+    # Zeitplan beim Updater: Marke und Uhrzeit, vorhandene Uhrzeit bleibt
+    : > "$UT/i/.env"
+    _backup_pfade_in_env "$UT/i" /srv/b
+    check "Zeitplan: BACKUP_ZEITPLAN=updater" "$(grep '^BACKUP_ZEITPLAN=' "$UT/i/.env")" BACKUP_ZEITPLAN=updater
+    check "Zeitplan: Uhrzeit 03:15" "$(grep '^BACKUP_UHRZEIT=' "$UT/i/.env")" BACKUP_UHRZEIT=03:15
+    printf 'BACKUP_UHRZEIT=05:00\nBACKUP_ZEITPLAN=timer\n' > "$UT/i/.env"
+    _backup_pfade_in_env "$UT/i" /srv/b
+    check "Zeitplan: vorhandene Uhrzeit bleibt" "$(grep '^BACKUP_UHRZEIT=' "$UT/i/.env")" BACKUP_UHRZEIT=05:00
+    check "Zeitplan: Marke wird gesetzt" "$(grep -c '^BACKUP_ZEITPLAN=updater$' "$UT/i/.env")" 1
     rm -rf "$UT"; unset CONVOYPLAN_UNIT_DATEI
 
     # Backup-Unit: Exit 75 (läuft schon, z. B. aus dem Portal) ist kein Fehlschlag
@@ -103,6 +112,7 @@ trap 'rm -rf "$TMP"' EXIT
     unit_text="$(_backup_unit /opt/cp /srv/b)"
     check "Unit: TimeoutStartSec=infinity" "$(printf '%s\n' "$unit_text" | grep -c '^TimeoutStartSec=infinity$')" 1
     check "Unit: ExecStart unveraendert" "$(printf '%s\n' "$unit_text" | grep -c '^ExecStart="/opt/cp/scripts/backup.sh"$')" 1
+    check "Unit: Ausloeser timer" "$(printf '%s\n' "$unit_text" | grep -c '^Environment="BACKUP_AUSLOESER=timer"$')" 1
     check "Unit: Ziel" "$(printf '%s\n' "$unit_text" | grep -c '^Environment="BACKUP_DIR=/srv/b"$')" 1
 
     # Kopie außer Haus nicht ladbar: im Release noch nicht (HTTP-Fehler, curl 22) ist ein
@@ -467,6 +477,7 @@ ENVB="$TMP/mitbackup/.env"
 check "Backup: SICHERUNG_INSTALLATION in .env" \
     "$(grep -c "^SICHERUNG_INSTALLATION=$TMP/mitbackup\$" "$ENVB")" 1
 check "Backup: SICHERUNG_ZIEL in .env" "$(grep -c "^SICHERUNG_ZIEL=$TMP/sicherung\$" "$ENVB")" 1
+check "Backup: Zeitplan beim Updater in .env" "$(grep -c '^BACKUP_ZEITPLAN=updater$' "$ENVB")" 1
 check "Backup: alte Namen nicht in .env" "$(grep -cE '^(CONVOYPLAN_DIR|BACKUP_DIR)=' "$ENVB")" 0
 installieren --yes --dir "$TMP/mitbackup" --domain convoy.example.org --email it@example.org \
     --region berlin --backup --backup-dir "$TMP/sicherung" --skip-preflight
@@ -502,6 +513,8 @@ DB_PASSWORD=x JWT_SECRET=y DOMAIN=d ACME_EMAIL=e HTTP_PORT=80 HTTPS_PORT=443 OSM
     INSTALL_DIR="$TMP/mitbackup" bash -c 'CONVOYPLAN_INSTALL_LIB=1 . "$0"; _env_schreiben "$1"' "$INSTALL" "$ENVB"
 check "Neu schreiben: Schluessel bleiben" "$(grep -cE '^SICHERUNG_(INSTALLATION|ZIEL)=' "$ENVB")" 2
 check "Neu schreiben: Aufbewahrung bleibt" "$(grep -c '^BACKUP_RETENTION_DAYS=14$' "$ENVB")" 1
+check "Neu schreiben: Zeitplan bleibt" "$(grep -c '^BACKUP_ZEITPLAN=updater$' "$ENVB")" 1
+check "Neu schreiben: Uhrzeit bleibt" "$(grep -c '^BACKUP_UHRZEIT=03:15$' "$ENVB")" 1
 
 # Ungueltiges Datenbankpasswort aus der Umgebung
 CONVOYPLAN_DB_PASSWORD='geheim@geheim123' installieren --yes --dir "$TMP/pw" \

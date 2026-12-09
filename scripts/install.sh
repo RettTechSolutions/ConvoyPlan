@@ -755,7 +755,7 @@ _ev() { grep -m1 "^${1}=" "$INSTALL_DIR/.env" 2>/dev/null | cut -d= -f2- || true
 _env_schreiben() {
   local datei="$1" sicherung
   # Neu konfigurieren schreibt die Datei von Grund auf: Backup-Pfade und Aufbewahrung überleben das.
-  sicherung="$(grep -E '^(SICHERUNG_(INSTALLATION|ZIEL)|BACKUP_RETENTION_DAYS)=' "$datei" 2>/dev/null)" || true
+  sicherung="$(grep -E '^(SICHERUNG_(INSTALLATION|ZIEL)|BACKUP_(RETENTION_DAYS|ZEITPLAN|UHRZEIT))=' "$datei" 2>/dev/null)" || true
   ( umask 077; : > "$datei" )
   cat > "$datei" <<ENVEOF
 POSTGRES_USER=convoyplan
@@ -924,6 +924,10 @@ _backup_pfade_in_env() {
   _env_setzen "$inst/.env" SICHERUNG_ZIEL "$ziel"
   grep -q '^BACKUP_RETENTION_DAYS=' "$inst/.env" 2>/dev/null \
     || _env_setzen "$inst/.env" BACKUP_RETENTION_DAYS "$BACKUP_AUFBEWAHRUNG_TAGE"
+  # Den Zeitplan führt der Updater (Portal); die Uhrzeit nur vorgeben, wenn keine steht.
+  _env_setzen "$inst/.env" BACKUP_ZEITPLAN updater
+  grep -q '^BACKUP_UHRZEIT=' "$inst/.env" 2>/dev/null \
+    || _env_setzen "$inst/.env" BACKUP_UHRZEIT 03:15
 }
 
 # Zielverzeichnis eines schon eingerichteten Backups: .env, dann die systemd-Unit
@@ -958,6 +962,9 @@ _backup_pfade_bei_update() {
 # Nach der Sicherung lädt backup.sh die Kopie außer Haus hoch, und das kann Stunden
 # dauern; TimeoutStartSec=infinity macht die unbegrenzte Laufzeit ausdrücklich (bei
 # Type=oneshot gilt ohnehin keine Startfrist).
+# BACKUP_AUSLOESER=timer: der Zeitplan liegt beim Updater, der Timer ist nur das
+# Auffangnetz — backup.sh überspringt einen Lauf des Timers, wenn die letzte
+# erfolgreiche Sicherung jünger als 93600 s ist.
 _backup_unit() {
   cat <<UNIT
 [Unit]
@@ -971,6 +978,7 @@ SuccessExitStatus=75
 TimeoutStartSec=infinity
 Environment="BACKUP_DIR=${2}"
 Environment="BACKUP_RETENTION_DAYS=${BACKUP_AUFBEWAHRUNG_TAGE}"
+Environment="BACKUP_AUSLOESER=timer"
 ExecStart="${1}/scripts/backup.sh"
 UNIT
 }
