@@ -193,6 +193,7 @@ async def _lifespan(_app: FastAPI):
     from app.services.lizenz_meldung_lauf import meldung_loop
     from app.services.lizenz_aktivierung_lauf import abholen_loop
     from app.services.wiederherstellung_lauf import nacht_loop
+    from app.services.sicherung_lauf import sicherung_loop
     notify_task = asyncio.create_task(update_notify_loop())
     # Watches /update_status/deploy_alert.json for failed-deploy / auto-rollback
     # / aborted-boot markers written by the updater and entrypoint, and emails
@@ -229,6 +230,9 @@ async def _lifespan(_app: FastAPI):
     # Ab 02:30 Ortszeit je Organisation ein Wiederherstellungspunkt, danach alte
     # aufräumen — einmal je Tag, im Cluster nur ein Knoten (wiederherstellung_lauf.py).
     wiederherstellung_task = asyncio.create_task(nacht_loop())
+    # Sicherung im Portal: verfallene Aufträge an den Updater aufräumen und jedes Ziel,
+    # das nach der Wartezeit aktiv wurde, einmal allen Superadmins melden (sicherung_lauf.py).
+    sicherung_task = asyncio.create_task(sicherung_loop())
     # Hosting nur mit Lizenz (betriebsart.py): vor der ersten Anfrage prüfen,
     # danach regelmäßig — ein zweites Backend erfährt Lizenzänderungen so auch.
     from app.services import betriebsart
@@ -256,10 +260,12 @@ async def _lifespan(_app: FastAPI):
         meldung_task.cancel()
         abholen_task.cancel()
         wiederherstellung_task.cancel()
+        sicherung_task.cancel()
         erlaubnis_task.cancel()
         outcome = await asyncio.gather(
             notify_task, alert_task, metrics_task, expiry_task, feedback_task, melder_task, anwesenheit_task,
-            telegram_task, abgleich_task, meldung_task, abholen_task, wiederherstellung_task, erlaubnis_task,
+            telegram_task, abgleich_task, meldung_task, abholen_task, wiederherstellung_task, sicherung_task,
+            erlaubnis_task,
             return_exceptions=True,
         )
         logger.debug("Hintergrund-Tasks beendet: %r", outcome)

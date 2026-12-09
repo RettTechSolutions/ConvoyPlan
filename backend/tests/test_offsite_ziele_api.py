@@ -1,0 +1,691 @@
+"""Ziele der Kopie außer Haus im Portal: Wartezeit, erneut anmelden, Mail an alle Superadmins.
+
+Alles, womit Daten das Haus verlassen könnten (Ziel anlegen, Zugang ändern, Löschen auf
+``server``, Aufbewahrung am Ziel senken), wartet 24 h, verlangt eine frische Bestätigung
+und wird **vorher** allen Superadmins gemailt; ohne Mailversand gibt es den Auftrag nicht.
+Zugangsdaten gehen genau einmal hindurch — in die Auftragsdatei an den Updater, nie in
+Antwort, Log, Audit oder Mail. Echte Datenbank, echter Spiegel, Versand gestellt.
+"""
+import base64
+import json
+import logging
+import pathlib
+import re
+import subprocess
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import bcrypt
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import delete, select
+
+from app.api.routes import admin as admin_routes
+from app.api.routes.auth import create_token
+from app.database import AsyncSessionLocal, engine
+from app.models.audit_log import AuditLog
+from app.models.settings import SystemSetting
+from app.models.user import User
+from app.services import (
+    audit,
+    email,
+    offsite_ziele,
+    region_switch,
+    sicherung,
+    sicherung_auftrag,
+    sicherung_bestaetigung,
+    sicherung_lauf,
+    sicherung_mail,
+)
+
+PASSWORT = "Offsite-Passwort-2026!"
+GEHEIM = "GEHEIM-Q1"
+ACCESS = "AKIAZUGANG77"
+SKRIPT = pathlib.Path(__file__).resolve().parents[2] / "docker" / "updater" / "sicherung.sh"
+ZIEL_ID = "zabc1234"
+CRYPT = {"crypt_passwort": "Crypt-Passwort-0123456789", "crypt_salt": "Crypt-Salz-0123456789"}
+
+
+@pytest.fixture(autouse=True)
+async def reset_db_engine():
+    yield
+    await engine.dispose()
+
+
+@pytest.fixture
+def pfade(tmp_path, monkeypatch):
+    monkeypatch.setattr(sicherung, "SPIEGEL", str(tmp_path / "sicherung.json"))
+    monkeypatch.setattr(sicherung, "TRIGGER", str(tmp_path / "backup-trigger"))
+    monkeypatch.setattr(admin_routes, "TRIGGER_FILE", str(tmp_path / "trigger"))
+    monkeypatch.setattr(sicherung_auftrag, "AUFTRAEGE_DIR", str(tmp_path / "auftraege"))
+    monkeypatch.setattr(region_switch, "is_busy", lambda: False)
+    return tmp_path
+
+
+@pytest.fixture
+def post(monkeypatch):
+    """Gestellter Versand: SMTP eingerichtet, jede Mail landet in der Liste."""
+    gesendet: list[dict] = []
+    fehler: dict[str, Exception] = {}
+
+    async def smtp(db):
+        return post.smtp
+
+    async def senden(db, an, betreff, inhalt):
+        if an in fehler:
+            raise fehler[an]
+        gesendet.append({"an": an, "betreff": betreff, "html": inhalt})
+
+    post.smtp = True
+    post.gesendet = gesendet
+    post.fehler = fehler
+    monkeypatch.setattr(email, "is_smtp_configured", smtp)
+    monkeypatch.setattr(email, "send_update_notification", senden)
+    return post
+
+
+@pytest.fixture
+async def konten():
+    marker = uuid.uuid4().hex[:8]
+    hashed = bcrypt.hashpw(PASSWORT.encode(), bcrypt.gensalt(4)).decode()
+    async with AsyncSessionLocal() as db:
+        admin = User(email=f"offsite-{marker}@test.invalid", hashed_password=hashed, is_superadmin=True)
+        anderer = User(email=f"offsite-anderer-{marker}@test.invalid", hashed_password=hashed,
+                       is_superadmin=True)
+        db.add_all([admin, anderer])
+        await db.commit()
+        await db.refresh(admin)
+        await db.refresh(anderer)
+    yield {"admin": admin, "anderer": anderer}
+    async with AsyncSessionLocal() as db:
+        ids = [admin.id, anderer.id]
+        await db.execute(delete(AuditLog).where(AuditLog.actor_id.in_(ids)))
+        await db.execute(delete(User).where(User.id.in_(ids)))
+        await db.commit()
+
+
+def _client() -> AsyncClient:
+    from app.main import app
+
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+
+
+def _login(user: User) -> str:
+    return create_token(str(user.id), True, token_version=user.token_version)
+
+
+def _kopf(token: str, bestaetigung: str | None = None) -> dict:
+    h = {"Authorization": f"Bearer {token}"}
+    if bestaetigung:
+        h[sicherung_bestaetigung.HEADER] = bestaetigung
+    return h
+
+
+async def _bestaetigung(login: str) -> str:
+    async with _client() as c:
+        r = await c.post("/api/admin/sicherung/bestaetigen", json={"passwort": PASSWORT}, headers=_kopf(login))
+    assert r.status_code == 200, r.text
+    return r.json()["bestaetigung"]
+
+
+def _jetzt_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _ziel(**kw) -> dict:
+    z = {"id": ZIEL_ID, "name": "Büro-S3", "art": "s3", "modus": "anbieter", "aufbewahrung_tage": 30,
+         "pausiert": False, "aktiv_ab": None, "aenderung_ab": None, "hostkey": None, "angelegt_von": None}
+    z.update(kw)
+    return z
+
+
+def _spiegel(pfade, ziele=None, aktiviert=None, **kw):
+    s = {"eingebunden": True, "grund": None, "gespiegelt_at": _jetzt_iso(),
+         "index": {"ziel": "/srv/b", "aufbewahrung_tage": 14, "sicherungen": []},
+         "letzter_lauf": None, "laeuft": None,
+         "einbinden": {"moeglich": True, "grund": None, "installation": "/opt/convoyplan", "ziel": "/srv/b"},
+         "offsite": {"eingerichtet": True, "grund": None, "status": None, "laeuft": None, "verwaist": False,
+                     "hold_max_s": 21600, "ziele": [_ziel()] if ziele is None else ziele,
+                     "aktiviert": aktiviert or []}}
+    s.update(kw)
+    (pfade / "sicherung.json").write_text(json.dumps(s))
+
+
+def _auftraege(pfade):
+    d = pfade / "auftraege"
+    return sorted(p for p in d.glob("*.json") if not p.name.endswith(".ergebnis.json")) if d.exists() else []
+
+
+def _gelesen(datei) -> dict:
+    return {k: base64.b64decode(v).decode() for k, v in json.loads(datei.read_text()).items()}
+
+
+def _s3(**kw) -> dict:
+    z = {"endpoint": "https://s3.eu-central-1.example.net", "bucket": "convoy-backup/instanz",
+         "region": "eu-central-1", "access_key": ACCESS, "secret_key": GEHEIM}
+    z.update(kw)
+    return z
+
+
+def _anlegen_koerper(**kw) -> dict:
+    k = {"name": "Büro-S3", "art": "s3", "loeschen": "anbieter", "aufbewahrung_tage": 30, **CRYPT, "s3": _s3()}
+    k.update(kw)
+    return k
+
+
+async def _anlegen(login, bestaetigung, koerper):
+    async with _client() as c:
+        return await c.post("/api/admin/sicherung/offsite/ziele", json=koerper, headers=_kopf(login, bestaetigung))
+
+
+async def _aendern(login, bestaetigung, koerper, ziel_id=ZIEL_ID):
+    async with _client() as c:
+        return await c.patch(f"/api/admin/sicherung/offsite/ziele/{ziel_id}", json=koerper,
+                             headers=_kopf(login, bestaetigung))
+
+
+async def _audit(user: User) -> list[AuditLog]:
+    async with AsyncSessionLocal() as db:
+        return list((await db.execute(
+            select(AuditLog).where(AuditLog.actor_id == user.id).order_by(AuditLog.created_at)
+        )).scalars().all())
+
+
+def _an(post, *users) -> list[dict]:
+    adressen = {u.email for u in users}
+    return [m for m in post.gesendet if m["an"] in adressen]
+
+
+# ── Regeln ohne App ──────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("alt, aenderung, zugang, erwartet", [
+    ({"modus": "server", "aufbewahrung_tage": 30}, {}, True, True),                      # Zugang
+    ({"modus": "anbieter", "aufbewahrung_tage": 30}, {"loeschen": "server"}, False, True),
+    ({"modus": "server", "aufbewahrung_tage": 30}, {"loeschen": "anbieter"}, False, False),
+    ({"modus": "server", "aufbewahrung_tage": 30}, {"aufbewahrung_tage": 7}, False, True),
+    ({"modus": "server", "aufbewahrung_tage": 30}, {"aufbewahrung_tage": 30}, False, False),
+    ({"modus": "server", "aufbewahrung_tage": 30}, {"aufbewahrung_tage": 60}, False, False),
+    ({"modus": None, "aufbewahrung_tage": 30}, {}, False, True),                         # unbekannt
+    ({"aufbewahrung_tage": 30}, {"loeschen": "anbieter"}, False, True),                  # fehlt
+    ({"modus": "kaputt", "aufbewahrung_tage": 30}, {}, False, True),
+    ({"modus": "server", "aufbewahrung_tage": None}, {}, False, True),                   # nicht numerisch
+    ({"modus": "server", "aufbewahrung_tage": "30"}, {"aufbewahrung_tage": 60}, False, True),
+    ({"modus": "server", "aufbewahrung_tage": True}, {}, False, True),
+    ({"modus": "server", "aufbewahrung_tage": 30}, {"name": "Neu"}, False, False),
+])
+def test_braucht_wartezeit(alt, aenderung, zugang, erwartet):
+    assert offsite_ziele.braucht_wartezeit(alt, aenderung, zugang) is erwartet
+
+
+def test_ziel_host():
+    assert offsite_ziele.ziel_host("s3", {"endpoint": None}) == "s3.amazonaws.com"
+    assert offsite_ziele.ziel_host("s3", {"endpoint": "minio.example.org:9000"}) == "minio.example.org"
+    assert offsite_ziele.ziel_host("webdav", {"url": "https://cloud.example.org/remote.php/dav"}) \
+        == "cloud.example.org"
+    assert offsite_ziele.ziel_host("sftp", {"host": "backup.example.org"}) == "backup.example.org"
+    assert offsite_ziele.ziel_host("onedrive", {"paket": "x"}) is None
+
+
+def test_mails_escapen():
+    for betreff, inhalt in (
+        offsite_ziele.mail_beantragt("<b>a@x</b>", "s3", "<script>x</script>", "h<o>st", "2026-12-10T12:00:00Z"),
+        offsite_ziele.mail_aktiv("s3", "<script>x</script>", False),
+        offsite_ziele.mail_pausiert("<b>a@x</b>", "s3", "<script>x</script>"),
+        offsite_ziele.mail_entfernt("<b>a@x</b>", "s3", "<script>x</script>"),
+        offsite_ziele.mail_abgebrochen("<b>a@x</b>", "s3", "<script>x</script>"),
+    ):
+        assert "<script>" not in inhalt and "<b>a@x" not in inhalt
+        assert "&lt;script&gt;" in inhalt
+        assert "\n" not in betreff
+        assert "Admin → System → Sicherung" in inhalt and "/admin" in inhalt
+
+
+# ── Wartezeit und Bestätigung ────────────────────────────────────────────────
+
+async def test_wartezeit_faelle_ohne_bestaetigung_403(konten, pfade, post):
+    _spiegel(pfade)
+    login = _login(konten["admin"])
+    r = await _anlegen(login, None, _anlegen_koerper())
+    assert r.status_code == 403 and r.json()["detail"]["grund"] == "bestaetigung_noetig"
+    for koerper in ({"s3": _s3()}, {"loeschen": "server"}, {"aufbewahrung_tage": 7}):
+        r = await _aendern(login, None, koerper)
+        assert r.status_code == 403, (koerper, r.text)
+        assert r.json()["detail"]["grund"] == "bestaetigung_noetig"
+        assert GEHEIM not in r.text
+    assert _auftraege(pfade) == []
+    assert post.gesendet == []
+
+
+async def test_anlegen_ohne_smtp_409_kein_mailversand(konten, pfade, post):
+    _spiegel(pfade)
+    post.smtp = False
+    login = _login(konten["admin"])
+    r = await _anlegen(login, await _bestaetigung(login), _anlegen_koerper())
+    assert r.status_code == 409
+    assert r.json()["detail"]["grund"] == "kein_mailversand"
+    assert _auftraege(pfade) == []
+    assert not [a for a in await _audit(konten["admin"]) if a.action == audit.OFFSITE_ZIEL_BEANTRAGT]
+
+
+async def test_anlegen_mail_teilweise_kein_auftrag(konten, pfade, post):
+    _spiegel(pfade)
+    post.fehler[konten["anderer"].email] = RuntimeError("SMTP 451")
+    login = _login(konten["admin"])
+    r = await _anlegen(login, await _bestaetigung(login), _anlegen_koerper())
+    assert r.status_code == 409 and r.json()["detail"]["grund"] == "kein_mailversand"
+    assert _auftraege(pfade) == []
+    # Auch eine gesperrte Adresse (Rückläufer) ist ein Fehlschlag.
+    post.fehler[konten["anderer"].email] = email.AdresseGesperrt(konten["anderer"].email, "hart")
+    r = await _anlegen(login, await _bestaetigung(login), _anlegen_koerper())
+    assert r.status_code == 409 and r.json()["detail"]["grund"] == "kein_mailversand"
+    assert _auftraege(pfade) == []
+
+
+async def test_anlegen_wartend_24h_mail_an_alle(konten, pfade, post):
+    _spiegel(pfade)
+    login = _login(konten["admin"])
+    vorher = datetime.now(timezone.utc)
+    r = await _anlegen(login, await _bestaetigung(login), _anlegen_koerper())
+    assert r.status_code == 202, r.text
+    d = r.json()
+    assert set(d) == {"auftrag", "ziel_id", "aktiv_ab"}
+    assert re.fullmatch(r"z[0-9a-f]{8}", d["ziel_id"])
+    ab = datetime.strptime(d["aktiv_ab"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    assert abs((ab - vorher) - timedelta(hours=24)) < timedelta(minutes=1)
+    assert {m["an"] for m in _an(post, konten["admin"], konten["anderer"])} \
+        == {konten["admin"].email, konten["anderer"].email}
+
+    [datei] = _auftraege(pfade)
+    roh = json.loads(datei.read_text())
+    assert roh["aktiv_ab"] == base64.b64encode(d["aktiv_ab"].encode()).decode()
+    f = _gelesen(datei)
+    assert f["art"] == "ziel_anlegen" and f["ziel_id"] == d["ziel_id"]
+    assert f["ziel_art"] == "s3" and f["loeschen"] == "anbieter" and f["aufbewahrung_tage"] == "30"
+    assert f["s3_secret_key"] == GEHEIM and f["s3_access_key"] == ACCESS
+    assert f["crypt_passwort"] == CRYPT["crypt_passwort"] and f["von"] == konten["admin"].email
+    assert f["name"] == "Büro-S3"
+
+
+async def test_auftrag_liest_der_updater(konten, pfade, post):
+    """Feldnamen und Werte so, wie ``sicherung.sh`` sie liest (``_auftrag_wert``)."""
+    _spiegel(pfade)
+    login = _login(konten["admin"])
+    schluessel = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmU=\n-----END OPENSSH PRIVATE KEY-----\n"
+    r = await _anlegen(login, await _bestaetigung(login), _anlegen_koerper(
+        art="sftp", loeschen="server", s3=None,
+        sftp={"host": "backup.example.org", "port": 2222, "benutzer": "konvoi", "schluessel": schluessel}))
+    assert r.status_code == 202, r.text
+    [datei] = _auftraege(pfade)
+    r = subprocess.run(
+        ["bash", "-c", 'log() { :; }; export SICHERUNG_STATUS_DIR="$2"; source "$1"; '
+                       'for f in art ziel_id ziel_art sftp_host sftp_port sftp_user sftp_pfad loeschen; do '
+                       '_auftrag_wert "$3" "$f"; printf "|"; done; _auftrag_wert "$3" sftp_key_b64',
+         "x", str(SKRIPT), str(pfade), str(datei)], capture_output=True, text=True, cwd=pfade)
+    assert r.returncode == 0, r.stderr
+    teile = r.stdout.split("|")
+    assert teile[:8] == ["ziel_anlegen", teile[1], "sftp", "backup.example.org", "2222", "konvoi",
+                         "convoyplan", "server"]
+    assert re.fullmatch(r"z[0-9a-f]{8}", teile[1])
+    assert base64.b64decode(teile[8]).decode() == schluessel
+    assert "sftp_pass" not in _gelesen(datei)
+
+
+async def test_mail_ohne_zugangsdaten(konten, pfade, post):
+    _spiegel(pfade)
+    login = _login(konten["admin"])
+    r = await _anlegen(login, await _bestaetigung(login), _anlegen_koerper())
+    assert r.status_code == 202, r.text
+    mails = _an(post, konten["admin"], konten["anderer"])
+    assert mails
+    for m in mails:
+        text = m["betreff"] + m["html"]
+        for geheim in (GEHEIM, ACCESS, CRYPT["crypt_passwort"], CRYPT["crypt_salt"], "convoy-backup", "instanz"):
+            assert geheim not in text, geheim
+        assert "S3" in text and "Büro-S3" in text and "s3.eu-central-1.example.net" in text
+        assert konten["admin"].email in text
+
+
+async def test_audit_antwort_log_ohne_geheimnis(konten, pfade, post, caplog):
+    caplog.set_level(logging.DEBUG)
+    _spiegel(pfade)
+    login = _login(konten["admin"])
+    b = await _bestaetigung(login)
+    antworten = [await _anlegen(login, b, _anlegen_koerper()),
+                 await _anlegen(login, b, _anlegen_koerper(loeschen="kaputt")),  # 422
+                 await _aendern(login, b, {"s3": _s3()})]
+    assert [a.status_code for a in antworten] == [202, 422, 202]
+    for a in antworten:
+        assert GEHEIM not in a.text and ACCESS not in a.text and CRYPT["crypt_passwort"] not in a.text
+    assert GEHEIM not in caplog.text and ACCESS not in caplog.text
+    eintraege = [a for a in await _audit(konten["admin"]) if a.action.startswith("admin.offsite.")]
+    assert [a.action for a in eintraege] == [audit.OFFSITE_ZIEL_BEANTRAGT, audit.OFFSITE_ZIEL_BEANTRAGT]
+    for a in eintraege:
+        assert set(a.detail) == {"ziel_id", "art", "name"}
+        assert GEHEIM not in json.dumps(a.detail)
+
+
+async def test_aendern_zugang_wartet(konten, pfade, post):
+    _spiegel(pfade)
+    login = _login(konten["admin"])
+    r = await _aendern(login, await _bestaetigung(login),
+                       {"webdav": {"url": "https://cloud.example.org/remote.php/dav", "vendor": "nextcloud",
+                                   "benutzer": "konvoi", "passwort": GEHEIM}, "loeschen": "server"})
+    assert r.status_code == 202, r.text
+    assert r.json()["wartend"] is True and r.json()["aktiv_ab"]
+    [datei] = _auftraege(pfade)
+    f = _gelesen(datei)
+    assert f["art"] == "ziel_aendern" and f["ziel_id"] == ZIEL_ID and f["aktiv_ab"] == r.json()["aktiv_ab"]
+    assert f["ziel_art"] == "webdav" and f["webdav_pass"] == GEHEIM
+    # Immer mitgeschickt — --neu erbt sie nicht verlässlich.
+    assert f["name"] == "Büro-S3" and f["loeschen"] == "server" and f["aufbewahrung_tage"] == "30"
+    assert "crypt_passwort" not in f
+    assert len(_an(post, konten["admin"], konten["anderer"])) == 2
+    assert any("cloud.example.org" in m["html"] for m in post.gesendet)
+
+
+async def test_aendern_aufbewahrung_hoeher_sofort(konten, pfade, post):
+    _spiegel(pfade)
+    login = _login(konten["admin"])
+    r = await _aendern(login, None, {"aufbewahrung_tage": 60})
+    assert r.status_code == 202, r.text
+    assert r.json()["wartend"] is False and r.json()["aktiv_ab"] is None
+    [datei] = _auftraege(pfade)
+    f = _gelesen(datei)
+    assert f["aufbewahrung_tage"] == "60" and "aktiv_ab" not in f and f["loeschen"] == "anbieter"
+    assert post.gesendet == []
+    assert [a.action for a in await _audit(konten["admin"])] == [audit.OFFSITE_ZIEL_GEAENDERT]
+
+
+async def test_aendern_modus_anbieter_sofort(konten, pfade, post):
+    _spiegel(pfade, ziele=[_ziel(modus="server")])
+    login = _login(konten["admin"])
+    r = await _aendern(login, None, {"loeschen": "anbieter"})
+    assert r.status_code == 202, r.text
+    assert r.json()["wartend"] is False
+    assert _gelesen(_auftraege(pfade)[0])["loeschen"] == "anbieter"
+
+
+async def test_aendern_ohne_smtp_wartezeit_409(konten, pfade, post):
+    _spiegel(pfade)
+    post.smtp = False
+    login = _login(konten["admin"])
+    r = await _aendern(login, await _bestaetigung(login), {"aufbewahrung_tage": 7})
+    assert r.status_code == 409 and r.json()["detail"]["grund"] == "kein_mailversand"
+    assert _auftraege(pfade) == []
+    # Ohne Wartezeit geht es weiter.
+    assert (await _aendern(login, None, {"aufbewahrung_tage": 90})).status_code == 202
+
+
+async def test_aendern_unbekannter_modus_wartet(konten, pfade, post):
+    _spiegel(pfade, ziele=[_ziel(modus=None)])
+    login = _login(konten["admin"])
+    r = await _aendern(login, None, {"name": "Neu"})
+    assert r.status_code == 403
+    r = await _aendern(login, await _bestaetigung(login), {"name": "Neu"})
+    assert r.status_code == 202 and r.json()["wartend"] is True
+
+
+async def test_aendern_unbekanntes_ziel_404(konten, pfade, post):
+    _spiegel(pfade)
+    login = _login(konten["admin"])
+    for ziel_id in ("zfehlt00", "ZGROSS", "a" * 33, "..%2f..%2fetc"):
+        r = await _aendern(login, None, {"aufbewahrung_tage": 60}, ziel_id=ziel_id)
+        assert r.status_code == 404, ziel_id
+    async with _client() as c:
+        r = await c.post("/api/admin/sicherung/offsite/ziele/zfehlt00/pausieren", headers=_kopf(login))
+    assert r.status_code == 404
+    assert _auftraege(pfade) == []
+
+
+async def test_aendern_waehrend_aenderung_wartet_409(konten, pfade, post):
+    _spiegel(pfade, ziele=[_ziel(aenderung_ab="2026-12-31T00:00:00Z")])
+    login = _login(konten["admin"])
+    r = await _aendern(login, None, {"aufbewahrung_tage": 60})
+    assert r.status_code == 409 and r.json()["detail"]["grund"] == "aenderung_wartet"
+
+
+# ── Ohne Wartezeit ───────────────────────────────────────────────────────────
+
+async def test_pausieren_ohne_smtp_geht(konten, pfade, post):
+    _spiegel(pfade)
+    post.smtp = False
+    login = _login(konten["admin"])
+    async with _client() as c:
+        r = await c.post(f"/api/admin/sicherung/offsite/ziele/{ZIEL_ID}/pausieren", headers=_kopf(login))
+    assert r.status_code == 202, r.text
+    assert set(r.json()) == {"auftrag"}
+    [datei] = _auftraege(pfade)
+    assert _gelesen(datei) == {"art": "ziel_pausieren", "ziel_id": ZIEL_ID}
+    [a] = await _audit(konten["admin"])
+    assert a.action == audit.OFFSITE_ZIEL_PAUSIERT and a.detail == {"ziel_id": ZIEL_ID, "art": "s3",
+                                                                    "name": "Büro-S3"}
+
+
+async def test_fortsetzen(konten, pfade, post):
+    _spiegel(pfade, ziele=[_ziel(pausiert=True)])
+    login = _login(konten["admin"])
+    async with _client() as c:
+        r = await c.post(f"/api/admin/sicherung/offsite/ziele/{ZIEL_ID}/fortsetzen", headers=_kopf(login))
+    assert r.status_code == 202
+    assert _gelesen(_auftraege(pfade)[0])["art"] == "ziel_fortsetzen"
+    assert [a.action for a in await _audit(konten["admin"])] == [audit.OFFSITE_ZIEL_FORTGESETZT]
+
+
+async def test_entfernen_mail_an_alle(konten, pfade, post):
+    _spiegel(pfade)
+    login = _login(konten["admin"])
+    async with _client() as c:
+        r = await c.delete(f"/api/admin/sicherung/offsite/ziele/{ZIEL_ID}", headers=_kopf(login))
+    assert r.status_code == 202, r.text
+    assert _gelesen(_auftraege(pfade)[0]) == {"art": "ziel_entfernen", "ziel_id": ZIEL_ID}
+    mails = _an(post, konten["admin"], konten["anderer"])
+    assert {m["an"] for m in mails} == {konten["admin"].email, konten["anderer"].email}
+    assert all("entfernt" in m["betreff"] and "nichts gelöscht" in m["html"] for m in mails)
+    assert [a.action for a in await _audit(konten["admin"])] == [audit.OFFSITE_ZIEL_ENTFERNT]
+
+
+async def test_entfernen_mail_scheitert_auftrag_trotzdem(konten, pfade, post):
+    _spiegel(pfade)
+    post.fehler[konten["anderer"].email] = RuntimeError("SMTP")
+    login = _login(konten["admin"])
+    async with _client() as c:
+        r = await c.delete(f"/api/admin/sicherung/offsite/ziele/{ZIEL_ID}", headers=_kopf(login))
+    assert r.status_code == 202
+    assert len(_auftraege(pfade)) == 1
+
+
+async def test_abbrechen_ohne_bestaetigung(konten, pfade, post):
+    ab = (datetime.now(timezone.utc) + timedelta(hours=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _spiegel(pfade, ziele=[_ziel(aktiv_ab=ab)])
+    login = _login(konten["anderer"])
+    async with _client() as c:
+        r = await c.post(f"/api/admin/sicherung/offsite/ziele/{ZIEL_ID}/abbrechen", headers=_kopf(login))
+    assert r.status_code == 202, r.text
+    assert _gelesen(_auftraege(pfade)[0]) == {"art": "ziel_abbrechen", "ziel_id": ZIEL_ID}
+    assert [a.action for a in await _audit(konten["anderer"])] == [audit.OFFSITE_ZIEL_ABGEBROCHEN]
+    assert len(_an(post, konten["admin"], konten["anderer"])) == 2
+
+
+async def test_abbrechen_ohne_wartendes_409(konten, pfade, post):
+    _spiegel(pfade)
+    login = _login(konten["admin"])
+    async with _client() as c:
+        r = await c.post(f"/api/admin/sicherung/offsite/ziele/{ZIEL_ID}/abbrechen", headers=_kopf(login))
+    assert r.status_code == 409 and r.json()["detail"]["grund"] == "nichts_wartet"
+    assert _auftraege(pfade) == []
+
+
+async def test_nicht_eingebunden_409(konten, pfade, post):
+    (pfade / "sicherung.json").write_text(json.dumps({
+        "eingebunden": False, "grund": "nicht eingebunden", "gespiegelt_at": _jetzt_iso()}))
+    login = _login(konten["admin"])
+    r = await _anlegen(login, await _bestaetigung(login), _anlegen_koerper())
+    assert r.status_code == 409 and r.json()["detail"]["grund"] == "nicht_verfuegbar"
+    assert post.gesendet == [] and _auftraege(pfade) == []
+
+
+# ── Eingaben ─────────────────────────────────────────────────────────────────
+
+async def test_anbieter_nur_s3_422(konten, pfade, post):
+    _spiegel(pfade, ziele=[_ziel(art="webdav", modus="server")])
+    login = _login(konten["admin"])
+    b = await _bestaetigung(login)
+    r = await _anlegen(login, b, _anlegen_koerper(
+        art="webdav", s3=None, webdav={"url": "https://cloud.example.org/dav", "vendor": "other",
+                                       "benutzer": "u", "passwort": GEHEIM}))
+    assert r.status_code == 422 and GEHEIM not in r.text
+    r = await _aendern(login, b, {"loeschen": "anbieter"})
+    assert r.status_code == 422
+    assert _auftraege(pfade) == [] and post.gesendet == []
+
+
+@pytest.mark.parametrize("name", ["Büro\nS3", "A\x07", 'Mit "Zitat"', "Back\\slash", "Preis $5", "`cmd`",
+                                  "x" * 61, "", "   "])
+async def test_name_mit_steuerzeichen_422(konten, pfade, post, name):
+    _spiegel(pfade)
+    login = _login(konten["admin"])
+    r = await _anlegen(login, await _bestaetigung(login), _anlegen_koerper(name=name))
+    assert r.status_code == 422, name
+    assert GEHEIM not in r.text
+    assert _auftraege(pfade) == []
+
+
+async def test_sftp_passwort_oder_schluessel(konten, pfade, post):
+    _spiegel(pfade)
+    login = _login(konten["admin"])
+    b = await _bestaetigung(login)
+    basis = {"host": "backup.example.org", "benutzer": "konvoi"}
+    pem = "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----"
+    for sftp, erwartet in (({**basis}, 422),
+                           ({**basis, "passwort": GEHEIM, "schluessel": pem}, 422),
+                           ({**basis, "schluessel": "kein pem"}, 422),
+                           ({**basis, "passwort": GEHEIM, "pfad": "../etc"}, 422),
+                           ({**basis, "passwort": GEHEIM}, 202)):
+        r = await _anlegen(login, b, _anlegen_koerper(art="sftp", loeschen="server", s3=None, sftp=sftp))
+        assert r.status_code == erwartet, (sftp, r.text)
+        assert GEHEIM not in r.text
+    f = _gelesen(_auftraege(pfade)[0])
+    assert f["sftp_pass"] == GEHEIM and f["sftp_port"] == "22" and "sftp_key_b64" not in f
+
+
+async def test_zugang_passt_zur_art(konten, pfade, post):
+    _spiegel(pfade)
+    login = _login(konten["admin"])
+    b = await _bestaetigung(login)
+    for koerper in (_anlegen_koerper(art="webdav", loeschen="server"),           # s3-Zugang, Art webdav
+                    _anlegen_koerper(s3=None),                                    # kein Zugang
+                    _anlegen_koerper(unbekannt=1),                                # extra
+                    _anlegen_koerper(crypt_passwort="kurz"),
+                    _anlegen_koerper(s3=_s3(bucket="Gross/../x"))):
+        r = await _anlegen(login, b, koerper)
+        assert r.status_code == 422, koerper.get("art")
+        assert GEHEIM not in r.text
+    assert _auftraege(pfade) == []
+
+
+async def test_onedrive_bis_auf_weiteres_422(konten, pfade, post):
+    _spiegel(pfade)
+    login = _login(konten["admin"])
+    r = await _anlegen(login, await _bestaetigung(login), _anlegen_koerper(
+        art="onedrive", loeschen="server", s3=None, onedrive={"paket": "abc"}))
+    assert r.status_code == 422
+    assert r.json()["detail"]["meldung"] == "OneDrive nicht verfügbar."
+    assert post.gesendet == [] and _auftraege(pfade) == []
+
+
+async def test_geheimnis_frisch_je_aufruf(konten, pfade):
+    login = _login(konten["admin"])
+    async with _client() as c:
+        a = await c.post("/api/admin/sicherung/offsite/geheimnis", headers=_kopf(login))
+        b = await c.post("/api/admin/sicherung/offsite/geheimnis", headers=_kopf(login))
+    assert a.status_code == b.status_code == 200
+    assert a.headers["cache-control"] == "no-store"
+    for d in (a.json(), b.json()):
+        assert set(d) == {"crypt_passwort", "crypt_salt"}
+        assert all(len(v) >= 32 for v in d.values())
+        assert d["crypt_passwort"] != d["crypt_salt"]
+    assert a.json()["crypt_passwort"] != b.json()["crypt_passwort"]
+    assert a.json()["crypt_salt"] != b.json()["crypt_salt"]
+
+
+async def test_nur_superadmin(konten, pfade, post):
+    _spiegel(pfade)
+    async with AsyncSessionLocal() as db:
+        u = await db.get(User, konten["anderer"].id)
+        u.is_superadmin = False
+        await db.commit()
+    login = create_token(str(konten["anderer"].id), False, token_version=konten["anderer"].token_version)
+    async with _client() as c:
+        for m, p in (("post", "/api/admin/sicherung/offsite/geheimnis"),
+                     ("post", f"/api/admin/sicherung/offsite/ziele/{ZIEL_ID}/pausieren"),
+                     ("delete", f"/api/admin/sicherung/offsite/ziele/{ZIEL_ID}")):
+            r = await getattr(c, m)(p, headers=_kopf(login))
+            assert r.status_code in (401, 403), p
+        r = await c.patch(f"/api/admin/sicherung/offsite/ziele/{ZIEL_ID}", json={"aufbewahrung_tage": 60},
+                          headers=_kopf(login))
+        assert r.status_code in (401, 403)
+    assert _auftraege(pfade) == []
+
+
+# ── Aktiv-Meldung und Status ─────────────────────────────────────────────────
+
+async def test_aktiv_mail_einmal(konten, pfade, post):
+    schl = f"{ZIEL_ID}:{uuid.uuid4().hex}"
+    _spiegel(pfade, aktiviert=[{"schluessel": schl, "id": ZIEL_ID, "name": "Büro-S3", "art": "s3",
+                                "aenderung": False, "at": _jetzt_iso()},
+                               {"schluessel": "kaputt", "id": "../x", "name": "x", "art": "s3",
+                                "aenderung": False, "at": _jetzt_iso()}])
+    try:
+        assert await sicherung_lauf.durchlauf() == 1
+        mails = _an(post, konten["admin"], konten["anderer"])
+        assert len(mails) == 2 and all("aktiv" in m["betreff"] for m in mails)
+        assert await sicherung_lauf.durchlauf() == 0
+        assert len(_an(post, konten["admin"], konten["anderer"])) == 2
+        async with AsyncSessionLocal() as db:
+            eintraege = (await db.execute(select(AuditLog).where(
+                AuditLog.action == audit.OFFSITE_ZIEL_AKTIV, AuditLog.target_id == ZIEL_ID))).scalars().all()
+            assert [e.detail for e in eintraege] == [{"ziel_id": ZIEL_ID, "art": "s3", "name": "Büro-S3"}]
+    finally:
+        async with AsyncSessionLocal() as db:
+            await db.execute(delete(AuditLog).where(AuditLog.action == audit.OFFSITE_ZIEL_AKTIV,
+                                                    AuditLog.target_id == ZIEL_ID))
+            await db.execute(delete(SystemSetting).where(SystemSetting.key == sicherung_lauf.GEMELDET_SCHLUESSEL))
+            await db.commit()
+
+
+async def test_aktiv_merkt_nur_die_letzten(konten, pfade, post, monkeypatch):
+    monkeypatch.setattr(sicherung_lauf, "MERKEN", 3)
+    ereignisse = [{"schluessel": f"{ZIEL_ID}:{i}-{uuid.uuid4().hex[:6]}", "id": ZIEL_ID, "name": "B", "art": "s3",
+                   "aenderung": True, "at": _jetzt_iso()} for i in range(5)]
+    _spiegel(pfade, aktiviert=ereignisse)
+    try:
+        assert await sicherung_lauf.durchlauf() == 5
+        async with AsyncSessionLocal() as db:
+            s = await db.get(SystemSetting, sicherung_lauf.GEMELDET_SCHLUESSEL)
+            assert json.loads(s.value) == [e["schluessel"] for e in ereignisse[-3:]]
+    finally:
+        async with AsyncSessionLocal() as db:
+            await db.execute(delete(AuditLog).where(AuditLog.action == audit.OFFSITE_ZIEL_AKTIV,
+                                                    AuditLog.target_id == ZIEL_ID))
+            await db.execute(delete(SystemSetting).where(SystemSetting.key == sicherung_lauf.GEMELDET_SCHLUESSEL))
+            await db.commit()
+
+
+async def test_status_meldet_mailversand(konten, pfade, post):
+    _spiegel(pfade)
+    login = _login(konten["admin"])
+    async with _client() as c:
+        r = await c.get("/api/admin/sicherung", headers=_kopf(login))
+        assert r.status_code == 200
+        assert r.json()["mailversand"] is True and r.json()["onedrive_verfuegbar"] is False
+        post.smtp = False
+        r = await c.get("/api/admin/sicherung", headers=_kopf(login))
+        assert r.json()["mailversand"] is False
+
+
+async def test_mailversand_moeglich_faellt_auf_false(monkeypatch):
+    async def kaputt(db):
+        raise RuntimeError("db weg")
+
+    monkeypatch.setattr(email, "is_smtp_configured", kaputt)
+    assert await sicherung_mail.mailversand_moeglich(None) is False
