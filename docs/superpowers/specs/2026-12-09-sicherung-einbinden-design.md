@@ -194,7 +194,10 @@ Wiederherstellung“, „Kopie außer Haus“, CHANGELOG.
    setzt ihn in der Unit. Ein Lauf ohne Auslöser (alte Unit, von Hand, cron) sichert immer — aber bei
    `BACKUP_ZEITPLAN=updater` immer nach `SICHERUNG_ZIEL`. Eine alte Unit sichert damit zusätzlich zum Updater, nie in
    ein anderes Verzeichnis; der Installer-Befehl in der Karte behebt das.
-4. **Ohne Mailversand**: (offen, siehe Rückfrage)
+4. **Ohne Mailversand gesperrt**: Kann die Instanz nicht mailen (SMTP nicht eingerichtet oder der Testversand an die
+   Superadmins scheitert), lehnt das Backend alles mit Wartezeit ab (409, `grund: "kein_mailversand"`); die Karte
+   verweist auf die E-Mail-Einstellungen und auf `offsite-einrichten.sh` auf dem Host. Scheitert die Mail beim
+   Beantragen selbst, wird der Auftrag nicht angelegt. Alles ohne Wartezeit (§ 5) geht weiter.
 5. **Zugangsdaten ändern**: Der Updater übernimmt Passwort und Salt des crypt-Remotes aus der bisherigen
    `rclone.conf` des Ziels; der Browser sieht sie nicht. Neue crypt-Werte gibt es nur bei einem neuen Ziel.
 6. **Erneut anmelden** geht auch mit Passkey (Benutzerverifikation Pflicht, wie beim Login); sonst Passwort plus TOTP,
