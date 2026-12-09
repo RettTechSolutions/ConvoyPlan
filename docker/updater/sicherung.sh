@@ -103,8 +103,9 @@ _offsite_env_wert() {
     sed -n "s/^$1=//p" "${CONVOYPLAN_DIR}/offsite/offsite.env" 2>/dev/null | tail -n 1 | tr -d "\"'\r"
 }
 
-# Leer = Upload einrichtbar/eingerichtet; sonst der Grund. Geprueft wird nur,
-# dass offsite.env da ist — die Zugangsdaten liest der Updater nie.
+# Leer = Upload einrichtbar/eingerichtet; sonst der Grund. Eingerichtet ist, sobald
+# ein Ziel (ziele/<id>/ziel.env) oder die alte Ablage (offsite.env) liegt — die
+# Zugangsdaten liest der Updater nie.
 _offsite_grund() {
     local g
     g="$(_sich_grund)"
@@ -112,23 +113,24 @@ _offsite_grund() {
         echo "${g}"
     elif [ ! -f "${CONVOYPLAN_DIR}/scripts/offsite.sh" ]; then
         echo "scripts/offsite.sh fehlt — Installer erneut ausführen"
-    elif [ ! -f "${CONVOYPLAN_DIR}/offsite/offsite.env" ]; then
+    elif [ -z "$(_offsite_ziele_auflisten)" ]; then
         echo "nicht eingerichtet"
     fi
     return 0
 }
 
 # Der Block "offsite" der Spiegeldatei.
-# Neben dem Stand des letzten Laufs: Modus und Aufbewahrung aus offsite.env (die
-# Karte zeigt sie so schon vor dem ersten Lauf), verwaist (siehe _offsite_verwaist)
-# und hold_max_s (OFFSITE_HOLD_MAX, damit das Backend mit derselben Frist rechnet).
+# Neben dem Stand des letzten Laufs (status = offsite.json roh): Modus und Aufbewahrung
+# aus der alten Ablage offsite.env, verwaist (siehe _offsite_verwaist), hold_max_s
+# (OFFSITE_HOLD_MAX, damit das Backend mit derselben Frist rechnet), die Ziele aus
+# ihren ziel.env (_offsite_ziele_json) und die Aktivierungen (_offsite_aktiviert_json).
 _offsite_json() {
     local grund status laeuft modus tage verwaist=false hold
     hold="$(_sich_zahl "${OFFSITE_HOLD_MAX}")"
     grund="$(_offsite_grund)"
     if [ -n "${grund}" ]; then
-        printf '{"eingerichtet": false, "grund": %s, "status": null, "laeuft": null, "hold_max_s": %s}' \
-            "$(_sich_json_str "${grund}")" "${hold}"
+        printf '{"eingerichtet": false, "grund": %s, "status": null, "laeuft": null, "hold_max_s": %s, "ziele": %s, "aktiviert": %s}' \
+            "$(_sich_json_str "${grund}")" "${hold}" "$(_offsite_ziele_json)" "$(_offsite_aktiviert_json)"
         return 0
     fi
     status="$(_sich_roh "${BACKUP_DIR}/offsite.json")"
@@ -142,8 +144,8 @@ _offsite_json() {
     tage="$(_offsite_env_wert OFFSITE_AUFBEWAHRUNG_TAGE)"
     tage="$(_sich_zahl "${tage:-30}")"
     if _offsite_verwaist; then verwaist=true; fi
-    printf '{"eingerichtet": true, "grund": null, "status": %s, "laeuft": %s, "verwaist": %s, "modus": %s, "aufbewahrung_tage": %s, "hold_max_s": %s}' \
-        "${status}" "${laeuft}" "${verwaist}" "${modus}" "${tage}" "${hold}"
+    printf '{"eingerichtet": true, "grund": null, "status": %s, "laeuft": %s, "verwaist": %s, "modus": %s, "aufbewahrung_tage": %s, "hold_max_s": %s, "ziele": %s, "aktiviert": %s}' \
+        "${status}" "${laeuft}" "${verwaist}" "${modus}" "${tage}" "${hold}" "$(_offsite_ziele_json)" "$(_offsite_aktiviert_json)"
     return 0
 }
 
@@ -286,7 +288,10 @@ _offsite_trigger_pruefen() {
 sicherung_runde() {
     sicherung_trigger_pruefen
     sicherung_zeitplan_pruefen
+    # Erst die Auftraege (ein Abbrechen soll vor der Aktivierung derselben Runde
+    # greifen), dann die Aktivierung, dann der Spiegel mit dem neuen Stand.
     auftraege_runde
+    offsite_aktivieren
     sicherung_spiegeln
 }
 
@@ -468,10 +473,17 @@ AUFTRAEGE_DIR="${SICHERUNG_STATUS_DIR}/auftraege"
 # Arten, die der Updater kennt, und davon die, die den Stack anfassen und deshalb
 # warten (Deploy, Backup, Upload, Regionswechsel). Eine Art braucht zusaetzlich
 # eine Funktion _auftrag_<art>.
-AUFTRAEGE_ARTEN="einbinden verzeichnis zeitplan"
+# Die Ziel-Auftraege (ziel_*) fassen den Stack nicht an und warten nicht: ein
+# Abbrechen darf nie hinter einem Upload liegen bleiben (die 24 h liefen weiter),
+# und ein wartender Auftrag verfiele nach 600 s beim Backend. Was waehrend eines
+# Uploads nicht geschehen darf — rclone.conf tauschen —, tut nur offsite_aktivieren,
+# und das wartet selbst (_offsite_laeuft).
+AUFTRAEGE_ARTEN="einbinden verzeichnis zeitplan ziel_anlegen ziel_aendern ziel_pausieren ziel_fortsetzen ziel_entfernen ziel_abbrechen"
 AUFTRAEGE_STACK_ARTEN="einbinden verzeichnis"
 _AUFTRAG_UUID=""
 _AUFTRAG_ART=""
+# Eingang des Auftrags (Aenderungszeit der Datei, Sekunden), fuer ziel_abbrechen.
+_AUFTRAG_EINGANG=""
 
 _auftrag_log() {
     printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >> "${SICHERUNG_STATUS_DIR}/auftraege.log" 2>/dev/null || true
@@ -493,7 +505,10 @@ _auftrag_wert() {
     return 0
 }
 
+# <code> [art] — die Ziel-Auftraege (ziel_*) haben eigene Texte; dieselben Codes
+# kommen dort aus scripts/offsite-einrichten.sh.
 _auftrag_text() {
+    case "${2:-}" in ziel_*) _auftrag_ziel_text "$1"; return 0 ;; esac
     case "$1" in
         ok) echo "Erledigt." ;;
         art) echo "Unbekannter Auftrag." ;;
@@ -517,7 +532,7 @@ _auftrag_ergebnis() {
     [ -z "${5:-}" ] || zusatz=", $5"
     printf '{"auftrag": %s, "art": %s, "ok": %s, "code": %s, "meldung": %s, "ende": "%s"%s}\n' \
         "$(_sich_json_str "$1")" "$(_sich_json_str "$2")" "$3" "$(_sich_json_str "$4")" \
-        "$(_sich_json_str "$(_auftrag_text "$4")")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${zusatz}" \
+        "$(_sich_json_str "$(_auftrag_text "$4" "$2")")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${zusatz}" \
         > "${tmp}" 2>/dev/null && chmod 644 "${tmp}" 2>/dev/null && mv -f "${tmp}" "${datei}" 2>/dev/null \
         || { rm -f "${tmp}"; _auftrag_log "Ergebnis für $2 konnte nicht geschrieben werden"; }
     return 0
@@ -568,6 +583,7 @@ auftraege_runde() {
             _auftrag_ergebnis "${uuid}" "${art}" false intern
             return 0
         fi
+        _AUFTRAG_EINGANG="$(stat -c %Y "${f}" 2>/dev/null || true)"
         rm -f "${f}" 2>/dev/null || true
         _AUFTRAG_UUID="${uuid}"; _AUFTRAG_ART="${art}"
         _auftrag_log "Auftrag ${uuid} (${art}) beginnt"
@@ -1121,5 +1137,661 @@ _auftrag_zeitplan() {
     fi
     _auftrag_ergebnis "${uuid}" "${art}" true ok
     _auftrag_log "zeitplan: fertig"
+    return 0
+}
+
+
+# ── Kopie außer Haus: Ziele ──────────────────────────────────────────────────
+# Je Ziel <inst>/offsite/ziele/<id>/ mit rclone.conf (liest der Updater NIE) und
+# ziel.env (OFFSITE_NAME, _ART, _LOESCHEN, _AUFBEWAHRUNG_TAGE, _PAUSIERT, _AKTIV_AB,
+# _ANGELEGT_VON, _HOSTKEY — keine Zugangsdaten). Eine wartende Aenderung liegt in
+# ziele/<id>/neu/ und wird erst ab ihrem OFFSITE_AKTIV_AB getauscht (offsite_aktivieren).
+# Die alte Ablage (offsite/offsite.env + Konfiguration daneben) gilt als Ziel
+# "standard" und wird vor jedem Auftrag an "standard" umgezogen (_offsite_alt_umziehen).
+#
+# Bremse: Alles, was Daten aus dem Haus bringt oder am Ziel loescht (anlegen,
+# Zugangsdaten aendern, Modus auf server, Aufbewahrung senken), wird fruehestens
+# OFFSITE_WARTEZEIT_S nach Eingang wirksam — der Updater erzwingt das selbst, egal
+# was der Auftrag sagt. Fest, kein Haken aus der Umgebung.
+OFFSITE_WARTEZEIT_S=86400
+# Fail closed: Ein OFFSITE_AKTIV_AB, das kein UTC-Zeitpunkt ist, gilt ueberall als
+# "wartet noch" — im Spiegel steht dafuer dieser Zeitpunkt.
+_OFFSITE_AB_UNGUELTIG="9999-12-31T23:59:59Z"
+OFFSITE_AKTIVIERT_MAX=20
+_ZIEL_ARTEN="s3 rclone webdav sftp onedrive"
+
+_sich_jetzt_utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+_sich_iso() { [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; }
+_ziel_id_gueltig() { [[ "$1" =~ ^[a-z0-9-]{1,32}$ ]]; }
+_ziel_art_gueltig() { case " ${_ZIEL_ARTEN} " in *" $1 "*) [ -n "$1" ] ;; *) return 1 ;; esac; }
+# Anzeigename: 1–80 Zeichen, keine Steuerzeichen, keine Anfuehrungszeichen, kein
+# Backslash, $ oder ` (ziel.env wird als KEY=value gelesen).
+_ziel_name_gueltig() {
+    local re='[[:cntrl:]"'"'"'\\$`]' z
+    z="${1//[$'\x80'-$'\xbf']/}"
+    [ "${#z}" -ge 1 ] && [ "${#z}" -le 80 ] && [[ ! "$1" =~ $re ]]
+}
+
+# 0 = Zeitpunkt erreicht. Leer = sofort (wie offsite.sh); kein UTC-Zeitpunkt = wartet.
+# ISO-Zeiten in UTC vergleichen sich als Text.
+_ab_faellig() {   # _ab_faellig <aktiv_ab> [jetzt]
+    [ -n "$1" ] || return 0
+    _sich_iso "$1" || return 1
+    local jetzt="${2:-}"
+    [ -n "${jetzt}" ] || jetzt="$(_sich_jetzt_utc)"
+    [[ "$1" < "${jetzt}" ]] || [ "$1" = "${jetzt}" ]
+}
+
+# Fruehester erlaubter Zeitpunkt: max(Wunsch, jetzt + Wartezeit). Ein Wunsch, der
+# kein UTC-Zeitpunkt ist, zaehlt nicht.
+_ziel_aktiv_ab() {   # _ziel_aktiv_ab <wunsch>
+    local min
+    min="$(date -u -d "@$(( $(date +%s) + OFFSITE_WARTEZEIT_S ))" +%Y-%m-%dT%H:%M:%SZ)"
+    if _sich_iso "$1" && [[ "$1" > "${min}" ]]; then printf '%s' "$1"; else printf '%s' "${min}"; fi
+}
+
+# Wert aus ziel.env bzw. offsite.env, ohne die Datei auszufuehren; Anfuehrungszeichen
+# und Steuerzeichen weg (der Wert geht in JSON).
+_ziel_env_wert() {   # _ziel_env_wert <datei> <schluessel>
+    sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -n 1 | tr -d "\"'\\000-\\037"
+    return 0
+}
+
+# <id><TAB><env-datei>, nach Kennung sortiert; die alte Ablage als "standard",
+# solange ziele/standard fehlt (dieselbe Regel wie offsite.sh).
+_offsite_ziele_auflisten() {
+    local off="${CONVOYPLAN_DIR:-}/offsite" d id
+    [ -n "${CONVOYPLAN_DIR:-}" ] || return 0
+    {
+        if [ ! -d "${off}/ziele/standard" ] && [ -f "${off}/offsite.env" ]; then
+            printf 'standard\t%s\n' "${off}/offsite.env"
+        fi
+        for d in "${off}"/ziele/*/; do
+            [ -f "${d}ziel.env" ] || continue
+            id="$(basename "${d}")"
+            _ziel_id_gueltig "${id}" || continue
+            printf '%s\t%s\n' "${id}" "${d}ziel.env"
+        done
+    } | LC_ALL=C sort
+    return 0
+}
+
+_ab_json() {
+    if [ -z "$1" ]; then printf 'null'
+    elif _sich_iso "$1"; then printf '"%s"' "$1"
+    else printf '"%s"' "${_OFFSITE_AB_UNGUELTIG}"; fi
+}
+
+# Ein Ziel fuer den Spiegel — nur die Schluessel der Positivliste.
+_offsite_ziel_json() {   # _offsite_ziel_json <id> <env-datei>
+    local id="$1" datei="$2" dir name art modus tage pausiert=false aend=null hk von w
+    dir="$(dirname "${datei}")"
+    name="$(_ziel_env_wert "${datei}" OFFSITE_NAME)"; [ -n "${name}" ] || name="${id}"
+    art="$(_ziel_env_wert "${datei}" OFFSITE_ART)"
+    if _ziel_art_gueltig "${art}"; then art="\"${art}\""; else art=null; fi
+    modus="$(_ziel_env_wert "${datei}" OFFSITE_LOESCHEN)"
+    case "${modus}" in anbieter|server) modus="\"${modus}\"" ;; *) modus=null ;; esac
+    tage="$(_ziel_env_wert "${datei}" OFFSITE_AUFBEWAHRUNG_TAGE)"
+    tage="$(_sich_zahl "${tage:-30}")"
+    [ "$(_ziel_env_wert "${datei}" OFFSITE_PAUSIERT)" != 1 ] || pausiert=true
+    if [ "$(basename "${datei}")" = ziel.env ] && [ -f "${dir}/neu/ziel.env" ]; then
+        w="$(_ziel_env_wert "${dir}/neu/ziel.env" OFFSITE_AKTIV_AB)"
+        [ -n "${w}" ] || w="$(_sich_jetzt_utc)"
+        aend="$(_ab_json "${w}")"
+    fi
+    hk="$(_ziel_env_wert "${datei}" OFFSITE_HOSTKEY)"
+    if [[ "${hk}" =~ ^SHA256:[A-Za-z0-9+/]{20,64}$ ]]; then hk="\"${hk}\""; else hk=null; fi
+    von="$(_ziel_env_wert "${datei}" OFFSITE_ANGELEGT_VON)"
+    printf '{"id": %s, "name": %s, "art": %s, "modus": %s, "aufbewahrung_tage": %s, "pausiert": %s, "aktiv_ab": %s, "aenderung_ab": %s, "hostkey": %s, "angelegt_von": %s}' \
+        "$(_sich_json_str "${id}")" "$(_sich_json_str "${name}")" "${art}" "${modus}" "${tage}" "${pausiert}" \
+        "$(_ab_json "$(_ziel_env_wert "${datei}" OFFSITE_AKTIV_AB)")" "${aend}" "${hk}" "$(_sich_json_opt "${von}")"
+}
+
+_offsite_ziele_json() {
+    local id datei aus=""
+    while IFS="$(printf '\t')" read -r id datei; do
+        [ -n "${id}" ] || continue
+        aus="${aus:+${aus}, }$(_offsite_ziel_json "${id}" "${datei}")"
+    done < <(_offsite_ziele_auflisten)
+    printf '[%s]' "${aus}"
+}
+
+# Aktivierungen (offsite_aktivieren): Zeilen je Ereignis, die letzten OFFSITE_AKTIVIERT_MAX
+# als einzeiliges Array in offsite-aktiviert.json; im Spiegel roh, das Backend mailt.
+_OFFSITE_AKTIVIERT_ZEILEN() { printf '%s' "${SICHERUNG_STATUS_DIR}/offsite-aktiviert.zeilen"; }
+_offsite_aktiviert_json() {
+    local roh
+    roh="$(_sich_roh "${SICHERUNG_STATUS_DIR}/offsite-aktiviert.json")"
+    case "${roh}" in "["*"]") printf '%s' "${roh}" ;; *) printf '[]' ;; esac
+}
+
+_offsite_ereignis() {   # _offsite_ereignis <schluessel> <id> <env-datei> <true|false>
+    local zeilen out tmp name art
+    zeilen="$(_OFFSITE_AKTIVIERT_ZEILEN)"; out="${SICHERUNG_STATUS_DIR}/offsite-aktiviert.json"
+    name="$(_ziel_env_wert "$3" OFFSITE_NAME)"; [ -n "${name}" ] || name="$2"
+    art="$(_ziel_env_wert "$3" OFFSITE_ART)"
+    if _ziel_art_gueltig "${art}"; then art="\"${art}\""; else art=null; fi
+    printf '{"schluessel": %s, "id": %s, "name": %s, "art": %s, "aenderung": %s, "at": "%s"}\n' \
+        "$(_sich_json_str "$1")" "$(_sich_json_str "$2")" "$(_sich_json_str "${name}")" "${art}" "$4" "$(_sich_jetzt_utc)" \
+        >> "${zeilen}" 2>/dev/null || return 0
+    tmp="${zeilen}.tmp.$$"
+    tail -n "${OFFSITE_AKTIVIERT_MAX}" "${zeilen}" > "${tmp}" 2>/dev/null && mv -f "${tmp}" "${zeilen}" || rm -f "${tmp}"
+    tmp="${out}.tmp.$$"
+    { printf '['; paste -sd, "${zeilen}" | tr -d '\n'; printf ']\n'; } > "${tmp}" 2>/dev/null \
+        && mv -f "${tmp}" "${out}" 2>/dev/null || rm -f "${tmp}"
+    return 0
+}
+
+# 0 = ein Upload laeuft (Laufmarke frisch, Lauf nicht gestorben) — wie
+# offsite_haelt_deploy, ohne Meldung.
+_offsite_laeuft() {
+    local f mtime
+    [ -n "${BACKUP_DIR:-}" ] || return 1
+    f="${BACKUP_DIR}/.offsite-laeuft"
+    [ -f "${f}" ] || return 1
+    mtime="$(stat -c %Y "${f}" 2>/dev/null || echo 0)"
+    [ $(( $(date +%s) - mtime )) -lt "${OFFSITE_HOLD_MAX}" ] || return 1
+    _offsite_verwaist && return 1
+    return 0
+}
+
+# 0 = fuer dieses Ziel liegt ein ziel_abbrechen in der Warteschlange: dann wird in
+# dieser Runde weder getauscht noch gemeldet.
+_offsite_abbruch_wartet() {   # _offsite_abbruch_wartet <id>
+    local f
+    [ -d "${AUFTRAEGE_DIR}" ] || return 1
+    for f in "${AUFTRAEGE_DIR}"/*.json; do
+        case "${f}" in *.ergebnis.json) continue ;; esac
+        [ -f "${f}" ] && [ ! -L "${f}" ] || continue
+        [ "$(_auftrag_wert "${f}" art)" = ziel_abbrechen ] || continue
+        [ "$(_auftrag_wert "${f}" ziel_id)" = "$1" ] && return 0
+    done
+    return 1
+}
+
+# Hilfscontainer (busybox sh). Alte Ablage -> ziele/standard (dieselbe Regel wie
+# _alte_ablage_umziehen in scripts/offsite-einrichten.sh): nur solange ziele/standard
+# fehlt; gebaut unter einem Punktnamen (offsite.sh liest ihn nie), dann umbenannt.
+# Aus der Konfiguration wird NUR die type-Zeile von [convoyplan-ziel] gelesen, und
+# nur hier im Container: type s3 -> OFFSITE_ART=s3, sonst rclone. Nichts davon geht
+# auf die Ausgabe.
+_OFFSITE_UMZUG="$(cat <<'SH'
+set -e
+off="$1/offsite"
+[ -f "$off/offsite.env" ] || exit 0
+[ ! -e "$off/ziele/standard" ] || exit 0
+umask 077
+stage="$off/ziele/.standard-umzug"
+rm -rf "$stage"
+mkdir -p "$stage"
+chmod 700 "$off" "$off/ziele" "$stage"
+art=rclone
+if [ -f "$off/rclone.conf" ]; then
+    typ="$(awk '
+        /^[ \t]*\[/ { z = $0; gsub(/[ \t\r]/, "", z); drin = (z == "[convoyplan-ziel]"); next }
+        drin {
+            i = index($0, "="); if (i == 0) next
+            k = substr($0, 1, i - 1); gsub(/^[ \t]+|[ \t]+$/, "", k)
+            if (k != "type") next
+            v = substr($0, i + 1); gsub(/^[ \t]+|[ \t\r]+$/, "", v)
+            print v; exit
+        }' "$off/rclone.conf" 2>/dev/null || true)"
+    [ "$typ" != s3 ] || art=s3
+    cp "$off/rclone.conf" "$stage/rclone.conf"
+    chmod 600 "$stage/rclone.conf"
+fi
+{ grep -v -e '^OFFSITE_NAME=' -e '^OFFSITE_ART=' "$off/offsite.env" || true
+  echo "OFFSITE_NAME=Standard"
+  echo "OFFSITE_ART=$art"; } > "$stage/ziel.env"
+chmod 600 "$stage/ziel.env"
+mv "$stage" "$off/ziele/standard"
+rm -f "$off/offsite.env" "$off/rclone.conf"
+SH
+)"
+
+# Eine env-Datei eines Ziels atomar schreiben: Inhalt von stdin, Kopie im selben
+# Verzeichnis (600), nicht leer, dann mv -f. Argumente: Verzeichnis, Dateiname,
+# "anlegen" = das Verzeichnis (neu/) anlegen (700), sonst muss die Datei schon liegen.
+_ZIEL_ENV_SCHREIBEN="$(cat <<'SH'
+set -e
+if [ "$3" = anlegen ]; then mkdir -p "$1"; chmod 700 "$1"; fi
+cd "$1"
+[ -f "$2" ] || [ "$3" = anlegen ]
+umask 077
+t=".$2.tmp"
+trap 'rm -f "$t"' EXIT
+cat > "$t"
+[ -s "$t" ]
+chmod 600 "$t"
+mv -f "$t" "$2"
+SH
+)"
+
+# Wartende Aenderung an ihren Platz: jede Datei aus neu/ (rclone-Konfiguration,
+# known_hosts, …) per mv (gleiche Partition), ziel.env zuletzt — sie macht die Aenderung
+# wirksam und ist das, woran ein abgebrochener Tausch in der naechsten Runde weitergeht.
+_OFFSITE_NEU_TAUSCHEN="$(cat <<'SH'
+set -e
+cd "$1"
+[ -f neu/ziel.env ]
+for f in neu/* neu/.[!.]* neu/..?*; do
+    [ -f "$f" ] || continue
+    b="${f#neu/}"
+    [ "$b" != ziel.env ] || continue
+    [ ! -d "$b" ] || continue
+    mv -f "$f" "$b"
+done
+mv -f neu/ziel.env ziel.env
+rm -rf neu
+SH
+)"
+
+# 0 = umgezogen oder nichts zu tun. Nur geprueft, ob die alte Ablage liegt.
+_offsite_alt_umziehen() {   # _offsite_alt_umziehen <inst>
+    [ -f "$1/offsite/offsite.env" ] || return 0
+    [ ! -e "$1/offsite/ziele/standard" ] || return 0
+    _sich_helfer "$1" "${_OFFSITE_UMZUG}" "$1" </dev/null >/dev/null 2>&1 || return 1
+    _auftrag_log "Ziel standard: alte Ablage nach ziele/standard umgezogen"
+    return 0
+}
+
+# ── Aktivierung (je Runde) ───────────────────────────────────────────────────
+# neu/ mit faelligem AKTIV_AB -> getauscht, Ereignis "aenderung": true. Ein Ziel, dessen
+# AKTIV_AB erreicht ist und das noch nicht gemeldet wurde -> Ereignis "aenderung": false.
+# Gemeldet ist, was in offsite-aktiviert.bekannt steht (Schluessel <id>:<aktiv_ab>, nur
+# die der heute aktiven Ziele) — nicht die letzten 20 Ereignisse, sonst meldete sich
+# bei mehr Zielen ein altes erneut. Waehrend eines Uploads wird nicht getauscht: rclone
+# schreibt erneuerte OAuth-Token in seine Konfiguration zurueck und ueberschriebe so
+# eine frisch getauschte.
+offsite_aktivieren() {
+    local inst="${CONVOYPLAN_DIR:-}" d id ab jetzt bekannt tmp liste="" schl
+    [ -z "$(_sich_grund)" ] || return 0
+    case "${inst}" in *[!A-Za-z0-9._/@+-]*) return 0 ;; esac
+    [ -d "${inst}/offsite/ziele" ] || return 0
+    if _offsite_laeuft; then return 0; fi
+    jetzt="$(_sich_jetzt_utc)"
+    bekannt="${SICHERUNG_STATUS_DIR}/offsite-aktiviert.bekannt"
+    for d in "${inst}"/offsite/ziele/*/; do
+        id="$(basename "${d}")"
+        _ziel_id_gueltig "${id}" || continue
+        if _offsite_abbruch_wartet "${id}"; then
+            # Bekannte Schluessel des Ziels bleiben bekannt, sonst meldete es sich erneut.
+            liste="${liste}$(grep -F -- "${id}:" "${bekannt}" 2>/dev/null | grep -E "^${id}:" || true)"$'\n'
+            continue
+        fi
+        if [ -f "${d}neu/ziel.env" ]; then
+            ab="$(_ziel_env_wert "${d}neu/ziel.env" OFFSITE_AKTIV_AB)"
+            if _ab_faellig "${ab}" "${jetzt}"; then
+                if _sich_helfer "${inst}" "${_OFFSITE_NEU_TAUSCHEN}" "${d%/}" </dev/null >/dev/null 2>&1; then
+                    _auftrag_log "Ziel ${id}: wartende Änderung wirksam"
+                    schl="${id}:${ab}"
+                    if ! grep -Fxq -- "${schl}" "${bekannt}" 2>/dev/null; then
+                        _offsite_ereignis "${schl}" "${id}" "${d}ziel.env" true
+                        printf '%s\n' "${schl}" >> "${bekannt}" 2>/dev/null || true
+                    fi
+                else
+                    _auftrag_log "Ziel ${id}: wartende Änderung nicht getauscht (Hilfscontainer)"
+                fi
+            fi
+        fi
+        [ -f "${d}ziel.env" ] || continue
+        ab="$(_ziel_env_wert "${d}ziel.env" OFFSITE_AKTIV_AB)"
+        [ -n "${ab}" ] || continue
+        _ab_faellig "${ab}" "${jetzt}" || continue
+        schl="${id}:${ab}"
+        liste="${liste}${schl}"$'\n'
+        if ! grep -Fxq -- "${schl}" "${bekannt}" 2>/dev/null; then
+            _offsite_ereignis "${schl}" "${id}" "${d}ziel.env" false
+            printf '%s\n' "${schl}" >> "${bekannt}" 2>/dev/null || true
+            _auftrag_log "Ziel ${id}: jetzt aktiv"
+        fi
+    done
+    tmp="${bekannt}.tmp.$$"
+    if printf '%s' "${liste}" > "${tmp}" 2>/dev/null; then mv -f "${tmp}" "${bekannt}" 2>/dev/null || rm -f "${tmp}"; fi
+    return 0
+}
+
+# ── Auftraege an Ziele ───────────────────────────────────────────────────────
+_auftrag_ziel_text() {
+    case "$1" in
+        ok) echo "Erledigt." ;;
+        eingabe) echo "Die Angaben zum Ziel sind ungültig." ;;
+        vorhanden) echo "Das Ziel gibt es schon, oder für das Ziel wartet schon eine Änderung — erst abbrechen." ;;
+        unbekannt) echo "Dieses Ziel gibt es nicht." ;;
+        ziel_unlesbar) echo "Das Ziel ist nicht lesbar — Zugang, Bucket und Netz prüfen." ;;
+        ziel_belegt) echo "Am Ziel liegt schon eine Kopie — Passwort und Salt der alten Einrichtung eingeben oder einen anderen Ordner wählen." ;;
+        crypt_passt_nicht) echo "Passwort oder Salt passen nicht zur Kopie, die am Ziel liegt." ;;
+        probe) echo "Die Probe am Ziel ist gescheitert — Adresse, Zugang und Netz prüfen." ;;
+        loeschprobe_keine_sperre) echo "Am Bucket fehlt eine Sperrfrist (Object Lock) — mit Modus „server“ einrichten oder die Sperrfrist einstellen." ;;
+        loeschprobe_unschluessig) echo "Die Löschprobe war nicht schlüssig — Object Lock mit Versionierung und Standard-Sperrfrist am Bucket prüfen." ;;
+        hostkey) echo "Vom Server kam kein brauchbarer Host-Key — Rechnername und Port prüfen." ;;
+        rclone_image) echo "scripts/offsite.sh fehlt oder ist zu alt — Installer erneut ausführen." ;;
+        schon_aktiv) echo "Die Änderung ist bereits wirksam." ;;
+        nicht_moeglich) echo "Das ist mit dieser Installation nicht möglich." ;;
+        pfad) echo "Der Installationspfad enthält unerlaubte Zeichen." ;;
+        intern) echo "Interner Fehler beim Ausführen des Auftrags." ;;
+        *) echo "Der Auftrag ist fehlgeschlagen." ;;
+    esac
+}
+
+# Positivliste: Auftragsfeld -> Variable fuer offsite-einrichten.sh (F16). Jedes andere
+# Feld im Auftrag wird nie durchgereicht.
+_ZIEL_FELDER_ZUGANG="s3_endpoint s3_bucket s3_region s3_access_key s3_secret_key webdav_url webdav_vendor webdav_user webdav_pass sftp_host sftp_port sftp_user sftp_pass sftp_key_b64 sftp_pfad onedrive_client_id onedrive_token onedrive_drive_id onedrive_drive_type"
+_ZIEL_FELDER_ANLEGEN="name ziel_art loeschen aufbewahrung_tage von crypt_passwort crypt_salt ${_ZIEL_FELDER_ZUGANG}"
+_ZIEL_FELDER_AENDERN="name ziel_art loeschen aufbewahrung_tage ${_ZIEL_FELDER_ZUGANG}"
+_ziel_variable() {
+    case "$1" in
+        ziel_art) echo OFFSITE_ART ;;
+        von) echo OFFSITE_ANGELEGT_VON ;;
+        *) echo "OFFSITE_${1^^}" ;;
+    esac
+}
+# Felder, deren Werte nie im Protokoll stehen duerfen (zusaetzlich zum Wortfilter).
+_ziel_feld_geheim() { case "$1" in name|ziel_art|loeschen|aufbewahrung_tage) return 1 ;; esac; return 0; }
+
+_ZIEL_ENV=()
+_ZIEL_GEHEIM=()
+# Felder aus dem Auftrag in _ZIEL_ENV ("KEY=wert") und _ZIEL_GEHEIM. 1 = ein Wert ist
+# mehrzeilig (eine env-Datei kennt nur Zeilen; ungueltiges UTF-8 lehnt docker create ab).
+_ziel_env_aus_auftrag() {   # _ziel_env_aus_auftrag <auftragsdatei> <felder>
+    local f w
+    for f in $2; do
+        w="$(_auftrag_wert "$1" "${f}")"
+        [ -n "${w}" ] || continue
+        case "${w}" in *$'\n'*|*$'\r'*) return 1 ;; esac
+        _ZIEL_ENV+=("$(_ziel_variable "${f}")=${w}")
+        if _ziel_feld_geheim "${f}"; then _ZIEL_GEHEIM+=("${w}"); fi
+    done
+    return 0
+}
+
+_ZIEL_CODE=""
+_ZIEL_HOSTKEY=""
+_ZIEL_CODES="ok eingabe vorhanden ziel_unlesbar ziel_belegt crypt_passt_nicht probe loeschprobe_keine_sperre loeschprobe_unschluessig hostkey rclone_image"
+# scripts/offsite-einrichten.sh in einem Wegwerf-Container aus dem Updater-Image
+# (bash, docker-cli, ssh-keyscan), Docker-Socket und Installation unter demselben
+# absoluten Pfad. Die Werte aus _ZIEL_ENV gehen nur ueber eine env-Datei (umask 077),
+# nie als Argument; sie wird gleich nach `docker create` geloescht, auch wenn das
+# scheitert, und der Container (der sie in seiner Konfiguration haelt) nach dem Lauf
+# entfernt. Der Ergebniscode kommt aus --meldung-datei <inst>/offsite/.meldung-<uuid>,
+# gelesen ueber den :ro-Mount, danach per Hilfscontainer geloescht. Die Ausgabe geht
+# gefiltert ins Protokoll: ohne Zeilen mit den Werten selbst und ohne Zeilen, die nach
+# Zugangsdaten aussehen. Setzt _ZIEL_CODE (intern bei Docker-Fehlern) und _ZIEL_HOSTKEY.
+_ziel_einrichten() {   # _ziel_einrichten <inst> <id> <optionen…>
+    local inst="$1" id="$2" envf muster mel cid rc=0 out kv code
+    shift 2
+    _ZIEL_CODE=intern; _ZIEL_HOSTKEY=""
+    if [ ! -d "${inst}/offsite" ]; then
+        _sich_helfer "${inst}" 'mkdir -p "$1/offsite" && chmod 700 "$1/offsite"' "${inst}" </dev/null >/dev/null 2>&1 || {
+            _auftrag_log "Ziel ${id}: offsite/ nicht angelegt"; return 0; }
+    fi
+    envf="$(umask 077; mktemp /tmp/ziel-env.XXXXXX)" || return 0
+    muster="$(umask 077; mktemp /tmp/ziel-muster.XXXXXX)" || { rm -f "${envf}"; return 0; }
+    for kv in "${_ZIEL_ENV[@]}"; do printf '%s\n' "${kv}"; done > "${envf}"
+    for kv in "${_ZIEL_GEHEIM[@]}"; do [ -z "${kv}" ] || printf '%s\n' "${kv}"; done > "${muster}"
+    mel="${inst}/offsite/.meldung-${_AUFTRAG_UUID}"
+    cid="$(docker create --rm --env-file "${envf}" \
+        -v /var/run/docker.sock:/var/run/docker.sock -v "${inst}:${inst}" \
+        --entrypoint bash "${UPDATER_IMAGE:-ghcr.io/retttechsolutions/convoyplan/updater:latest}" \
+        "${inst}/scripts/offsite-einrichten.sh" --yes --ziel "${id}" "$@" --meldung-datei "${mel}" 2>/dev/null)" || rc=$?
+    rm -f "${envf}"
+    if [ "${rc}" != 0 ] || [ -z "${cid}" ]; then
+        rm -f "${muster}"
+        _auftrag_log "Ziel ${id}: Container für die Einrichtung nicht angelegt"
+        return 0
+    fi
+    rc=0
+    out="$(docker start -a "${cid}" 2>&1)" || rc=$?
+    docker rm -f "${cid}" >/dev/null 2>&1 || true
+    _ZIEL_HOSTKEY="$(printf '%s\n' "${out}" | sed -n 's/^Host-Key: \(SHA256:[A-Za-z0-9+/]\{20,64\}\)$/\1/p' | tail -n 1)"
+    printf '%s\n' "${out}" | grep -vF -f "${muster}" \
+        | grep -viE 'pass|secret|token|key|salt|crypt|remote|═' \
+        | sed 's/^/    einrichten: /' >> "${SICHERUNG_STATUS_DIR}/auftraege.log" 2>/dev/null || true
+    rm -f "${muster}"
+    out=""
+    code="$(head -n 1 "${mel}" 2>/dev/null | tr -d '\r' || true)"
+    case " ${_ZIEL_CODES} " in *" ${code} "*) [ -n "${code}" ] || code=intern ;; *) code=intern ;; esac
+    if [ -e "${mel}" ]; then
+        _sich_helfer "${inst}" 'rm -f "$1"' "${mel}" </dev/null >/dev/null 2>&1 || _auftrag_log "Ziel ${id}: Meldungsdatei nicht entfernt"
+    fi
+    if [ "${code}" = ok ] && [ "${rc}" != 0 ]; then code=intern; fi
+    _auftrag_log "Ziel ${id}: Einrichtung endete mit ${code}"
+    _ZIEL_CODE="${code}"
+    return 0
+}
+
+# Gemeinsamer Anfang: Sicherung eingebunden, Installationspfad, Ziel-Kennung, alte
+# Ablage umgezogen. Setzt _ZI, _ZID, _ZDIR. 1 = Ergebnis schon geschrieben.
+_ZI=""; _ZID=""; _ZDIR=""
+_ziel_start() {   # _ziel_start <auftragsdatei>
+    local uuid="${_AUFTRAG_UUID}" art="${_AUFTRAG_ART}"
+    if [ -n "$(_sich_grund)" ]; then
+        _auftrag_log "${art}: Sicherung nicht eingebunden"
+        _auftrag_ergebnis "${uuid}" "${art}" false nicht_moeglich; return 1
+    fi
+    _ZI="${CONVOYPLAN_DIR}"
+    case "${_ZI}" in *[!A-Za-z0-9._/@+-]*)
+        _auftrag_log "${art}: Installationspfad enthält unerlaubte Zeichen"
+        _auftrag_ergebnis "${uuid}" "${art}" false pfad; return 1 ;;
+    esac
+    _ZID="$(_auftrag_wert "$1" ziel_id)"
+    if ! _ziel_id_gueltig "${_ZID}"; then
+        _auftrag_ergebnis "${uuid}" "${art}" false eingabe; return 1
+    fi
+    _ZDIR="${_ZI}/offsite/ziele/${_ZID}"
+    if [ "${_ZID}" = standard ] && ! _offsite_alt_umziehen "${_ZI}"; then
+        _auftrag_log "${art}: alte Ablage nicht umgezogen"
+        _auftrag_ergebnis "${uuid}" "${art}" false intern; return 1
+    fi
+    return 0
+}
+
+# env-Datei eines Ziels mit geaenderten Schluesseln schreiben (Hilfscontainer, atomar).
+# Gelesen wird die bestehende Datei ueber den :ro-Mount (sie traegt keine Zugangsdaten).
+_ziel_env_setzen() {   # _ziel_env_setzen <quelle> <zielverzeichnis> <anlegen|""> KEY=VAL…
+    local quelle="$1" dir="$2" modus="$3" neu
+    shift 3
+    neu="$(_sich_env_ergaenzen "$@" < "${quelle}")" || return 1
+    [ -n "${neu}" ] || return 1
+    printf '%s\n' "${neu}" | _sich_helfer "${_ZI}" "${_ZIEL_ENV_SCHREIBEN}" "${dir}" ziel.env "${modus}" >/dev/null 2>&1
+}
+
+# Braucht die Aenderung die Wartezeit? Zugangsdaten, Modus auf server, Aufbewahrung am
+# Ziel gesenkt. Die Regel steht zweimal: hier und im Backend (offsite_ziele.braucht_wartezeit);
+# wer eine aendert, zieht die andere mit. Unbekannter alter Stand zaehlt als "braucht".
+_ziel_braucht_wartezeit() {   # <zugang 0|1> <alt_loeschen> <neu_loeschen> <alt_tage> <neu_tage>
+    [ "$1" != 1 ] || return 0
+    if [ "$3" = server ] && [ "$2" != server ]; then return 0; fi
+    if [ -n "$5" ]; then
+        case "$4" in ''|*[!0-9]*) return 0 ;; esac
+        [ "$5" -ge "$4" ] || return 0
+    fi
+    return 1
+}
+
+_auftrag_ziel_anlegen() {
+    local datei="$1" uuid="${_AUFTRAG_UUID}" art="${_AUFTRAG_ART}" ab
+    _ziel_start "${datei}" || return 0
+    if [ ! -f "${_ZI}/scripts/offsite-einrichten.sh" ]; then
+        _auftrag_ergebnis "${uuid}" "${art}" false nicht_moeglich; return 0
+    fi
+    ab="$(_ziel_aktiv_ab "$(_auftrag_wert "${datei}" aktiv_ab)")"
+    _ZIEL_ENV=(); _ZIEL_GEHEIM=()
+    if ! _ziel_env_aus_auftrag "${datei}" "${_ZIEL_FELDER_ANLEGEN}"; then
+        _auftrag_ergebnis "${uuid}" "${art}" false eingabe; return 0
+    fi
+    _ziel_einrichten "${_ZI}" "${_ZID}" --aktiv-ab "${ab}"
+    _ZIEL_ENV=(); _ZIEL_GEHEIM=()
+    if [ "${_ZIEL_CODE}" != ok ]; then
+        _auftrag_ergebnis "${uuid}" "${art}" false "${_ZIEL_CODE}"; return 0
+    fi
+    _auftrag_ergebnis "${uuid}" "${art}" true ok "\"aktiv_ab\": \"${ab}\", \"hostkey\": $(_sich_json_opt "${_ZIEL_HOSTKEY}")"
+    _auftrag_log "ziel_anlegen: Ziel ${_ZID} wartet bis ${ab}"
+    return 0
+}
+
+_auftrag_ziel_aendern() {
+    local datei="$1" uuid="${_AUFTRAG_UUID}" art="${_AUFTRAG_ART}"
+    local name loeschen tage zart zugang=0 f env a_name a_loeschen a_tage a_art ab ziel_loeschen
+    local -a setzen=()
+    _ziel_start "${datei}" || return 0
+    env="${_ZDIR}/ziel.env"
+    if [ ! -f "${env}" ]; then _auftrag_ergebnis "${uuid}" "${art}" false unbekannt; return 0; fi
+    if [ -e "${_ZDIR}/neu" ]; then
+        _auftrag_log "ziel_aendern: für Ziel ${_ZID} wartet schon eine Änderung"
+        _auftrag_ergebnis "${uuid}" "${art}" false vorhanden; return 0
+    fi
+    name="$(_auftrag_wert "${datei}" name)"
+    loeschen="$(_auftrag_wert "${datei}" loeschen)"
+    tage="$(_auftrag_wert "${datei}" aufbewahrung_tage)"
+    zart="$(_auftrag_wert "${datei}" ziel_art)"
+    for f in ${_ZIEL_FELDER_ZUGANG}; do
+        [ -z "$(_auftrag_wert "${datei}" "${f}")" ] || zugang=1
+    done
+    if { [ -n "${name}" ] && ! _ziel_name_gueltig "${name}"; } \
+        || { [ -n "${loeschen}" ] && [ "${loeschen}" != anbieter ] && [ "${loeschen}" != server ]; } \
+        || { [ -n "${tage}" ] && [[ ! "${tage}" =~ ^[1-9][0-9]{0,4}$ ]]; } \
+        || { [ -n "${zart}" ] && ! _ziel_art_gueltig "${zart}"; } \
+        || { [ -n "${zart}" ] && [ "${zugang}" != 1 ]; } \
+        || { [ -z "${name}${loeschen}${tage}" ] && [ "${zugang}" != 1 ]; }; then
+        _auftrag_ergebnis "${uuid}" "${art}" false eingabe; return 0
+    fi
+    a_name="$(_ziel_env_wert "${env}" OFFSITE_NAME)"
+    a_loeschen="$(_ziel_env_wert "${env}" OFFSITE_LOESCHEN)"
+    a_tage="$(_ziel_env_wert "${env}" OFFSITE_AUFBEWAHRUNG_TAGE)"; a_tage="${a_tage:-30}"
+    a_art="$(_ziel_env_wert "${env}" OFFSITE_ART)"
+    ziel_loeschen="${loeschen:-${a_loeschen}}"
+    if [ "${ziel_loeschen}" = anbieter ] && [ "${zart:-${a_art}}" != s3 ]; then
+        _auftrag_log "ziel_aendern: Löschen durch den Anbieter nur bei S3"
+        _auftrag_ergebnis "${uuid}" "${art}" false eingabe; return 0
+    fi
+
+    if _ziel_braucht_wartezeit "${zugang}" "${a_loeschen}" "${loeschen}" "${a_tage}" "${tage}"; then
+        ab="$(_ziel_aktiv_ab "$(_auftrag_wert "${datei}" aktiv_ab)")"
+        if [ "${zugang}" = 1 ]; then
+            [ -f "${_ZI}/scripts/offsite-einrichten.sh" ] || { _auftrag_ergebnis "${uuid}" "${art}" false nicht_moeglich; return 0; }
+            _ZIEL_ENV=(); _ZIEL_GEHEIM=()
+            if ! _ziel_env_aus_auftrag "${datei}" "${_ZIEL_FELDER_AENDERN}"; then
+                _auftrag_ergebnis "${uuid}" "${art}" false eingabe; return 0
+            fi
+            # --neu erbt Loeschen und Aufbewahrung nicht: aus dem bestehenden Ziel.
+            [ -n "${name}" ] || [ -z "${a_name}" ] || _ZIEL_ENV+=("OFFSITE_NAME=${a_name}")
+            [ -n "${zart}" ] || [ -z "${a_art}" ] || _ZIEL_ENV+=("OFFSITE_ART=${a_art}")
+            [ -n "${loeschen}" ] || [ -z "${a_loeschen}" ] || _ZIEL_ENV+=("OFFSITE_LOESCHEN=${a_loeschen}")
+            [ -n "${tage}" ] || _ZIEL_ENV+=("OFFSITE_AUFBEWAHRUNG_TAGE=${a_tage}")
+            _ziel_einrichten "${_ZI}" "${_ZID}" --neu --crypt-aus-bestand --aktiv-ab "${ab}"
+            _ZIEL_ENV=(); _ZIEL_GEHEIM=()
+            if [ "${_ZIEL_CODE}" != ok ]; then
+                _auftrag_ergebnis "${uuid}" "${art}" false "${_ZIEL_CODE}"; return 0
+            fi
+            _auftrag_ergebnis "${uuid}" "${art}" true ok "\"aktiv_ab\": \"${ab}\", \"hostkey\": $(_sich_json_opt "${_ZIEL_HOSTKEY}")"
+        else
+            if [ "${loeschen}" = anbieter ] && [ "${a_loeschen}" != anbieter ]; then
+                _ziel_loeschprobe || return 0
+            fi
+            [ -z "${name}" ] || setzen+=("OFFSITE_NAME=${name}")
+            [ -z "${loeschen}" ] || setzen+=("OFFSITE_LOESCHEN=${loeschen}")
+            [ -z "${tage}" ] || setzen+=("OFFSITE_AUFBEWAHRUNG_TAGE=${tage}")
+            if ! _ziel_env_setzen "${env}" "${_ZDIR}/neu" anlegen "${setzen[@]}" "OFFSITE_AKTIV_AB=${ab}"; then
+                _auftrag_log "ziel_aendern: neu/ziel.env nicht geschrieben"
+                _auftrag_ergebnis "${uuid}" "${art}" false intern; return 0
+            fi
+            _auftrag_ergebnis "${uuid}" "${art}" true ok "\"aktiv_ab\": \"${ab}\", \"hostkey\": null"
+        fi
+        _auftrag_log "ziel_aendern: Änderung an Ziel ${_ZID} wartet bis ${ab}"
+        return 0
+    fi
+
+    # Sofort: Name, Aufbewahrung hoeher, Modus auf anbieter (erst nach bestandener Loeschprobe).
+    if [ "${loeschen}" = anbieter ] && [ "${a_loeschen}" != anbieter ]; then
+        _ziel_loeschprobe || return 0
+    fi
+    [ -z "${name}" ] || setzen+=("OFFSITE_NAME=${name}")
+    [ -z "${loeschen}" ] || setzen+=("OFFSITE_LOESCHEN=${loeschen}")
+    [ -z "${tage}" ] || setzen+=("OFFSITE_AUFBEWAHRUNG_TAGE=${tage}")
+    if ! _ziel_env_setzen "${env}" "${_ZDIR}" "" "${setzen[@]}"; then
+        _auftrag_log "ziel_aendern: ziel.env nicht geschrieben"
+        _auftrag_ergebnis "${uuid}" "${art}" false intern; return 0
+    fi
+    _auftrag_ergebnis "${uuid}" "${art}" true ok
+    _auftrag_log "ziel_aendern: Ziel ${_ZID} sofort geändert"
+    return 0
+}
+
+# Loeschprobe gegen das bestehende S3-Ziel (schreibt nichts). 1 = Ergebnis geschrieben.
+_ziel_loeschprobe() {
+    [ -f "${_ZI}/scripts/offsite-einrichten.sh" ] || { _auftrag_ergebnis "${_AUFTRAG_UUID}" "${_AUFTRAG_ART}" false nicht_moeglich; return 1; }
+    _ZIEL_ENV=("OFFSITE_ART=s3" "OFFSITE_LOESCHEN=anbieter"); _ZIEL_GEHEIM=()
+    _ziel_einrichten "${_ZI}" "${_ZID}" --nur-loeschprobe
+    _ZIEL_ENV=()
+    if [ "${_ZIEL_CODE}" != ok ]; then
+        _auftrag_log "${_AUFTRAG_ART}: Löschprobe für Ziel ${_ZID} nicht bestanden — Modus bleibt"
+        _auftrag_ergebnis "${_AUFTRAG_UUID}" "${_AUFTRAG_ART}" false "${_ZIEL_CODE}"
+        return 1
+    fi
+    return 0
+}
+
+# Pausieren/Fortsetzen: auch in neu/ziel.env, sonst hoebe die Aktivierung einer
+# wartenden Aenderung die Pause wieder auf.
+_ziel_pause() {   # _ziel_pause <auftragsdatei> <1|"">
+    local uuid="${_AUFTRAG_UUID}" art="${_AUFTRAG_ART}"
+    _ziel_start "$1" || return 0
+    if [ ! -f "${_ZDIR}/ziel.env" ]; then _auftrag_ergebnis "${uuid}" "${art}" false unbekannt; return 0; fi
+    if ! _ziel_env_setzen "${_ZDIR}/ziel.env" "${_ZDIR}" "" "OFFSITE_PAUSIERT=$2"; then
+        _auftrag_log "${art}: ziel.env nicht geschrieben"
+        _auftrag_ergebnis "${uuid}" "${art}" false intern; return 0
+    fi
+    if [ -f "${_ZDIR}/neu/ziel.env" ] && ! _ziel_env_setzen "${_ZDIR}/neu/ziel.env" "${_ZDIR}/neu" "" "OFFSITE_PAUSIERT=$2"; then
+        _auftrag_log "${art}: neu/ziel.env nicht geschrieben"
+        _auftrag_ergebnis "${uuid}" "${art}" false intern; return 0
+    fi
+    _auftrag_ergebnis "${uuid}" "${art}" true ok
+    _auftrag_log "${art}: Ziel ${_ZID}"
+    return 0
+}
+_auftrag_ziel_pausieren() { _ziel_pause "$1" 1; }
+_auftrag_ziel_fortsetzen() { _ziel_pause "$1" ""; }
+
+_ziel_loeschen() {   # _ziel_loeschen <verzeichnis> — 0 = weg
+    _sich_helfer "${_ZI}" 'rm -rf "$1"; [ ! -e "$1" ]' "$1" </dev/null >/dev/null 2>&1
+}
+
+# Entfernen: nur die Konfiguration auf dem Server; am Ziel wird nichts geloescht.
+# offsite-<id>.json bleibt bis zum naechsten Rahmenlauf (offsite.sh raeumt ihn weg).
+_auftrag_ziel_entfernen() {
+    local uuid="${_AUFTRAG_UUID}" art="${_AUFTRAG_ART}"
+    _ziel_start "$1" || return 0
+    if [ ! -e "${_ZDIR}" ]; then _auftrag_ergebnis "${uuid}" "${art}" false unbekannt; return 0; fi
+    if ! _ziel_loeschen "${_ZDIR}"; then
+        _auftrag_ergebnis "${uuid}" "${art}" false intern; return 0
+    fi
+    _auftrag_ergebnis "${uuid}" "${art}" true ok
+    _auftrag_log "ziel_entfernen: Ziel ${_ZID} entfernt"
+    return 0
+}
+
+# Abbrechen: eine wartende Aenderung (neu/) verwerfen, sonst ein noch wartendes Ziel
+# ganz. Gewartet wird gegen den Eingang des Auftrags, nicht gegen die Ausfuehrung: ein
+# Abbruch kurz vor Ablauf der Frist greift auch, wenn die Runde ihn erst danach liest.
+_auftrag_ziel_abbrechen() {
+    local uuid="${_AUFTRAG_UUID}" art="${_AUFTRAG_ART}" ab eingang
+    _ziel_start "$1" || return 0
+    if [ -e "${_ZDIR}/neu" ]; then
+        if ! _ziel_loeschen "${_ZDIR}/neu"; then _auftrag_ergebnis "${uuid}" "${art}" false intern; return 0; fi
+        _auftrag_ergebnis "${uuid}" "${art}" true ok
+        _auftrag_log "ziel_abbrechen: wartende Änderung an Ziel ${_ZID} verworfen"
+        return 0
+    fi
+    if [ ! -f "${_ZDIR}/ziel.env" ]; then _auftrag_ergebnis "${uuid}" "${art}" false unbekannt; return 0; fi
+    eingang=""
+    case "${_AUFTRAG_EINGANG}" in ''|*[!0-9]*) ;; *) eingang="$(date -u -d "@${_AUFTRAG_EINGANG}" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)" ;; esac
+    ab="$(_ziel_env_wert "${_ZDIR}/ziel.env" OFFSITE_AKTIV_AB)"
+    if [ -z "${ab}" ] || _ab_faellig "${ab}" "${eingang}"; then
+        _auftrag_ergebnis "${uuid}" "${art}" false schon_aktiv; return 0
+    fi
+    if ! _ziel_loeschen "${_ZDIR}"; then _auftrag_ergebnis "${uuid}" "${art}" false intern; return 0; fi
+    _auftrag_ergebnis "${uuid}" "${art}" true ok
+    _auftrag_log "ziel_abbrechen: wartendes Ziel ${_ZID} verworfen"
     return 0
 }

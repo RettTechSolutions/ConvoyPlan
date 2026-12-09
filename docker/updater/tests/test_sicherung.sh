@@ -171,7 +171,16 @@ CONVOYPLAN_DIR="$INST" BACKUP_DIR="$BK" lauf sicherung_spiegeln
 python3 -c "import json,sys; o=json.load(open(sys.argv[1]))['offsite']; assert o['status'] is None" "$J"
 check $? "ungueltiges offsite.json: null, Spiegel bleibt gueltiges JSON"
 rm -f "$BK/offsite.json" "$BK/.offsite-laeuft"
-grep -q 'rclone.conf' "$UPDATER_DIR/sicherung.sh"; [ $? -ne 0 ]; check $? "Updater nennt/liest rclone.conf nie"
+# rclone.conf nennt der Updater nur im Hilfscontainer des Umzugs (_OFFSITE_UMZUG, dort
+# nur die type-Zeile, F6) — sonst nirgends, auch nicht im Spiegel (fall_ziele_im_spiegel).
+python3 - "$UPDATER_DIR/sicherung.sh" <<'PY2'
+import re, sys
+t = open(sys.argv[1]).read()
+t = re.sub(r"_OFFSITE_UMZUG=\"\$\(cat <<'SH'\n.*?\nSH\n\)\"", "", t, flags=re.S)
+code = "\n".join(l for l in t.splitlines() if not l.lstrip().startswith("#"))
+sys.exit(1 if "rclone.conf" in code else 0)
+PY2
+check $? "Updater nennt rclone.conf nur im Umzug (Hilfscontainer), liest sie sonst nie"
 # Trigger
 : > "$TMP/status/offsite-trigger"; : > "$LOGF"
 CONVOYPLAN_DIR="$INST" BACKUP_DIR="$BK" lauf sicherung_trigger_pruefen
@@ -231,6 +240,42 @@ mkdir -p "$TMP/bin"
 cat > "$TMP/bin/docker" <<'D'
 #!/bin/bash
 echo "$*" >> "$DOCKER_PROTO"
+# create/start/rm fuer offsite-einrichten.sh: create merkt sich env-Datei (wie Docker
+# in der Container-Konfiguration) und Argumente, start fuehrt sie mit genau diesen
+# Variablen aus (export "KEY=wert", nie ausgewertet).
+case "$1" in
+    create)
+        shift; ef=""
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                --rm) shift ;;
+                --env-file) ef="$2"; shift 2 ;;
+                -v|--entrypoint) shift 2 ;;
+                *) break ;;
+            esac
+        done
+        shift   # Image
+        mkdir -p "$FAKE_CONTAINERS"
+        printf '%s\n' "$ef" > "$FAKE_CONTAINERS/letzte-env-datei"
+        stat -c %a "$ef" > "$FAKE_CONTAINERS/letzte-env-rechte" 2>/dev/null
+        cp "$ef" "$FAKE_CONTAINERS/letzte.env" 2>/dev/null
+        [ -z "${FAKE_DOCKER_CREATE_FAIL:-}" ] || { echo "docker: error" >&2; exit 125; }
+        cid="c$$"
+        cp "$ef" "$FAKE_CONTAINERS/$cid.env"
+        printf '%s\0' "$@" > "$FAKE_CONTAINERS/$cid.args"
+        echo "$cid"; exit 0 ;;
+    start)
+        cid="$3"
+        [ -f "$FAKE_CONTAINERS/$cid.env" ] || exit 1
+        (
+            while IFS= read -r l; do export "$l"; done < "$FAKE_CONTAINERS/$cid.env"
+            mapfile -d '' a < "$FAKE_CONTAINERS/$cid.args"
+            exec bash "${a[@]}"
+        )
+        rc=$?
+        rm -f "$FAKE_CONTAINERS/$cid.env" "$FAKE_CONTAINERS/$cid.args"
+        exit "$rc" ;;
+esac
 [ "$1" = run ] || exit 0
 case "$*" in *"-v /:/host:ro"*) [ -z "${FAKE_DOCKER_FAIL_AUFLOESEN:-}" ] || { echo "docker: error" >&2; exit 125; } ;; esac
 shift
@@ -288,7 +333,7 @@ f="$RELEASE_DIR/$(basename "$url")"
 cp "$f" "$out"
 C
 chmod +x "$TMP/bin/docker" "$TMP/bin/curl"
-export PATH="$TMP/bin:$PATH" DOCKER_PROTO="$TMP/docker.proto" FAKE_SYSTEMD_DIR="$TMP/sd" RELEASE_DIR="$TMP/release"
+export PATH="$TMP/bin:$PATH" DOCKER_PROTO="$TMP/docker.proto" FAKE_SYSTEMD_DIR="$TMP/sd" RELEASE_DIR="$TMP/release" FAKE_CONTAINERS="$TMP/container"
 : > "$DOCKER_PROTO"; mkdir -p "$FAKE_SYSTEMD_DIR" "$RELEASE_DIR"
 
 echo "── Fall 4c: Pfadregel ──────────────────────────────────────────────────"
@@ -937,6 +982,382 @@ jq_py "$ERG" "assert d['ok'] is True, d"; check $? "Auftrag zeitplan: ok"
 rm -f "$TMP/hooks.sh"
 
 grep -q 'tzdata' "$UPDATER_DIR/Dockerfile" && grep -q 'openssh-client' "$UPDATER_DIR/Dockerfile"; check $? "Dockerfile enthaelt tzdata und openssh-client"
+
+echo "── Fall 4k: Kopie außer Haus — Ziele ───────────────────────────────────"
+ZZ="$TMP/zz"; ZI2="$ZZ/inst"; ZB2="$ZZ/bk"
+EINR_PROTO="$TMP/einr.proto"; EINR_ENV="$TMP/einr.env"
+export EINR_PROTO EINR_ENV
+ziel_aufbau() {
+    rm -rf "$ZZ" "$AUF" "$FAKE_CONTAINERS" "$TMP/status/offsite-aktiviert."* "$TMP/status/auftraege.log" "$EINR_PROTO" "$EINR_ENV" "$TMP/boom"
+    mkdir -p "$ZI2/scripts" "$ZB2" "$AUF"; chmod 700 "$AUF"
+    printf '#!/bin/bash\n# BACKUP_ZEITPLAN letzter-lauf.json\n' > "$ZI2/scripts/backup.sh"
+    printf '#!/bin/bash\n# offsite/ziele\n' > "$ZI2/scripts/offsite.sh"
+    cat > "$ZI2/scripts/offsite-einrichten.sh" <<'S'
+#!/bin/bash
+# Attrappe von scripts/offsite-einrichten.sh: protokolliert Argumente und Umgebung,
+# schreibt wie das echte Skript und gibt dabei Geheimnisse aus (wie --yes es tut).
+printf '%s\n' "$*" >> "$EINR_PROTO"
+env | grep '^OFFSITE_' | LC_ALL=C sort > "$EINR_ENV"
+ziel=""; neu=""; ab=""; mel=""; nur=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --ziel) ziel="$2"; shift ;; --aktiv-ab) ab="$2"; shift ;; --meldung-datei) mel="$2"; shift ;;
+        --neu) neu=1 ;; --nur-loeschprobe) nur=1 ;;
+    esac
+    shift
+done
+inst="$(dirname "$(dirname "$0")")"
+code="${FAKE_EINR_CODE:-ok}"
+[ -z "$nur" ] || code="${FAKE_LOESCHPROBE_CODE:-ok}"
+echo "Richte ein: Ziel '$ziel'"
+echo "crypt-Passwort: ${OFFSITE_CRYPT_PASSWORT:-}"
+echo "crypt-Salt:     ${OFFSITE_CRYPT_SALT:-}"
+echo "Zugang ${OFFSITE_S3_SECRET_KEY:-} ${OFFSITE_SFTP_PASS:-} ${OFFSITE_ONEDRIVE_TOKEN:-}"
+[ "${OFFSITE_ART:-}" != sftp ] || echo "Host-Key: SHA256:AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCd"
+if [ "$code" = ok ] && [ -z "$nur" ]; then
+    d="$inst/offsite/ziele/$ziel"; [ -z "$neu" ] || d="$d/neu"
+    mkdir -p "$d"
+    printf '[convoyplan-ziel]\ntype = s3\nsecret_access_key = GEHEIM-XYZ\n' > "$d/rclone.conf"
+    {
+        echo "OFFSITE_NAME=${OFFSITE_NAME:-Standard}"; echo "OFFSITE_ART=${OFFSITE_ART:-s3}"
+        echo "OFFSITE_LOESCHEN=${OFFSITE_LOESCHEN:-}"; echo "OFFSITE_AUFBEWAHRUNG_TAGE=${OFFSITE_AUFBEWAHRUNG_TAGE:-30}"
+        echo "OFFSITE_PAUSIERT=0"; echo "OFFSITE_AKTIV_AB=$ab"; echo "OFFSITE_ANGELEGT_VON=${OFFSITE_ANGELEGT_VON:-}"
+        [ "${OFFSITE_ART:-}" != sftp ] || echo "OFFSITE_HOSTKEY=SHA256:AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCd"
+    } > "$d/ziel.env"
+    [ "${OFFSITE_ART:-}" != sftp ] || echo "host ssh-ed25519 AAAA" > "$d/known_hosts"
+fi
+[ -z "$mel" ] || echo "$code" > "$mel"
+[ "$code" = ok ]
+S
+    printf 'FOO=bar\n' > "$ZI2/.env"
+    : > "$DOCKER_PROTO"
+}
+# ziel <id> [KEY=VAL…]: Ziel direkt anlegen (wie offsite-einrichten.sh es hinterlaesst)
+ziel() {
+    local id="$1" d; shift
+    d="$ZI2/offsite/ziele/$id"; mkdir -p "$d"
+    printf '[convoyplan-ziel]\ntype = s3\nsecret_access_key = GEHEIM-XYZ\n' > "$d/rclone.conf"
+    { echo "OFFSITE_NAME=Ziel $id"; echo OFFSITE_ART=s3; echo OFFSITE_LOESCHEN=server
+      echo OFFSITE_AUFBEWAHRUNG_TAGE=30; echo OFFSITE_PAUSIERT=0; echo OFFSITE_AKTIV_AB=; echo OFFSITE_ANGELEGT_VON=a@b.de
+      for kv in "$@"; do echo "$kv"; done; } > "$d/ziel.env"
+    chmod 600 "$d/ziel.env"
+}
+# ziel_auftrag <art> <feld=wert>… (Werte base64 wie vom Backend)
+ziel_auftrag() {
+    local art="$1" kv felder=""
+    shift
+    for kv in "$@"; do felder="$felder,\"${kv%%=*}\":\"$(b64 "${kv#*=}")\""; done
+    rm -f "$ERG"
+    printf '{"art":"%s"%s}\n' "$(b64 "$art")" "$felder" > "$AUF/$UUID.json"; chmod 600 "$AUF/$UUID.json"
+}
+ziel_los() { CONVOYPLAN_DIR="$ZI2" BACKUP_DIR="$ZB2" lauf auftraege_runde; }
+ziel_code() { jq_py "$ERG" "assert d['ok'] is $2 and d['code']=='$1' and d['meldung'], d"; }
+zenv() { sed -n "s/^$2=//p" "$1" | tail -n 1; }
+iso_plus() { python3 -c "import datetime as d,sys; print((d.datetime.now(d.timezone.utc)+d.timedelta(seconds=int(sys.argv[1]))).strftime('%Y-%m-%dT%H:%M:%SZ'))" "$1"; }
+# ab >= jetzt + 86400 - 5
+mind_24h() { python3 -c "
+import datetime as d,sys
+t=d.datetime.strptime(sys.argv[1],'%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=d.timezone.utc)
+sys.exit(0 if t >= d.datetime.now(d.timezone.utc)+d.timedelta(seconds=86400-5) else 1)" "$1"; }
+spiegel2() { CONVOYPLAN_DIR="$ZI2" BACKUP_DIR="$ZB2" lauf sicherung_spiegeln; }
+
+echo "  fall_ziele_im_spiegel"
+ziel_aufbau
+ziel za "OFFSITE_AKTIV_AB=2026-01-01T00:00:00Z" "OFFSITE_HOSTKEY=SHA256:AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCd" "OFFSITE_PASSWORT=GEHEIM-XYZ"
+ziel zb "OFFSITE_PAUSIERT=1" "OFFSITE_AKTIV_AB=morgen"
+mkdir -p "$ZI2/offsite/ziele/zb/neu"; printf 'OFFSITE_AKTIV_AB=2099-01-02T03:04:05Z\n' > "$ZI2/offsite/ziele/zb/neu/ziel.env"
+printf 'secret = GEHEIM-XYZ\n' > "$ZI2/offsite/ziele/zb/neu/rclone.conf"
+mkdir -p "$ZI2/offsite/ziele/Kaputt"; echo OFFSITE_NAME=x > "$ZI2/offsite/ziele/Kaputt/ziel.env"
+ziel_auftrag ziel_pausieren ziel_id=za; ziel_los
+spiegel2
+jq_py "$J" "
+z=d['offsite']['ziele']; assert [x['id'] for x in z]==['za','zb'], z
+for x in z: assert set(x)=={'id','name','art','modus','aufbewahrung_tage','pausiert','aktiv_ab','aenderung_ab','hostkey','angelegt_von'}, x
+a,b=z
+assert a=={'id':'za','name':'Ziel za','art':'s3','modus':'server','aufbewahrung_tage':30,'pausiert':True,'aktiv_ab':'2026-01-01T00:00:00Z','aenderung_ab':None,'hostkey':'SHA256:AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCd','angelegt_von':'a@b.de'}, a
+assert b['aenderung_ab']=='2099-01-02T03:04:05Z' and b['pausiert'] is True and b['hostkey'] is None, b
+assert b['aktiv_ab']=='9999-12-31T23:59:59Z', b
+assert d['offsite']['eingerichtet'] is True and d['offsite']['aktiviert']==[], d['offsite']"
+check $? "Spiegel: beide Ziele mit genau den Feldern, aenderung_ab aus neu/, ungültiges aktiv_ab wartet (fail closed)"
+grep -q GEHEIM-XYZ "$J"; [ $? -ne 0 ]; check $? "Spiegel: kein Geheimnis aus rclone.conf oder ziel.env"
+grep -q GEHEIM-XYZ "$TMP/status/auftraege.log"; [ $? -ne 0 ]; check $? "auftraege.log: kein Geheimnis"
+rm -rf "$ZI2/offsite/ziele"; mkdir -p "$ZI2/offsite"; printf 'OFFSITE_LOESCHEN=server\nOFFSITE_AUFBEWAHRUNG_TAGE=45\n' > "$ZI2/offsite/offsite.env"
+printf '[convoyplan-ziel]\ntype = s3\nkey = GEHEIM-XYZ\n' > "$ZI2/offsite/rclone.conf"
+spiegel2
+jq_py "$J" "z=d['offsite']['ziele']; assert len(z)==1 and z[0]['id']=='standard' and z[0]['modus']=='server' and z[0]['aufbewahrung_tage']==45 and z[0]['aenderung_ab'] is None, z"
+check $? "Spiegel: alte Ablage als Ziel standard"
+rm -rf "$ZI2/offsite"; spiegel2
+jq_py "$J" "o=d['offsite']; assert o['eingerichtet'] is False and o['grund']=='nicht eingerichtet' and o['ziele']==[], o"
+check $? "Spiegel: ohne Ziel nicht eingerichtet, ziele leer"
+
+echo "  fall_ziel_anlegen"
+ziel_aufbau
+# Je Feld der Abbildung (task-9-mapping.md) ein eigener Wert; dazu ein fremdes Feld.
+F16="name=Ziel Nord|OFFSITE_NAME ziel_art=s3|OFFSITE_ART loeschen=anbieter|OFFSITE_LOESCHEN aufbewahrung_tage=40|OFFSITE_AUFBEWAHRUNG_TAGE
+von=chef@example.org|OFFSITE_ANGELEGT_VON crypt_passwort=CRYPTPW-1234567890|OFFSITE_CRYPT_PASSWORT crypt_salt=CRYPTSALT-123456789|OFFSITE_CRYPT_SALT
+s3_endpoint=https://s3.example.org|OFFSITE_S3_ENDPOINT s3_bucket=eimer/pfad|OFFSITE_S3_BUCKET s3_region=eu-1|OFFSITE_S3_REGION
+s3_access_key=AKIA-ZUGANG-1|OFFSITE_S3_ACCESS_KEY s3_secret_key=GEHEIM-S3-SECRET|OFFSITE_S3_SECRET_KEY
+webdav_url=https://dav.example.org/x|OFFSITE_WEBDAV_URL webdav_vendor=nextcloud|OFFSITE_WEBDAV_VENDOR webdav_user=davnutzer|OFFSITE_WEBDAV_USER webdav_pass=GEHEIM-DAV|OFFSITE_WEBDAV_PASS
+sftp_host=sftp.example.org|OFFSITE_SFTP_HOST sftp_port=2222|OFFSITE_SFTP_PORT sftp_user=sftpnutzer|OFFSITE_SFTP_USER sftp_pass=GEHEIM-SFTP|OFFSITE_SFTP_PASS
+sftp_key_b64=R0VIRUlNLUtFWQ==|OFFSITE_SFTP_KEY_B64 sftp_pfad=ablage/x|OFFSITE_SFTP_PFAD
+onedrive_client_id=client-1|OFFSITE_ONEDRIVE_CLIENT_ID onedrive_token={\"access_token\":\"GEHEIM-OD\"}|OFFSITE_ONEDRIVE_TOKEN
+onedrive_drive_id=drive-1|OFFSITE_ONEDRIVE_DRIVE_ID onedrive_drive_type=business|OFFSITE_ONEDRIVE_DRIVE_TYPE"
+felder=(); erwartet=()
+while IFS= read -r e; do
+    [ -n "$e" ] || continue
+    felder+=("${e%%|*}"); erwartet+=("${e##*|}=$(printf '%s' "${e%%|*}" | cut -d= -f2-)")
+done < <(printf '%s\n' "$F16" | sed 's/ \([a-z0-9_]*=\)/\n\1/g')
+[ "${#felder[@]}" = 26 ]; check $? "Testaufbau: alle 26 Felder der Abbildung"
+ziel_auftrag ziel_anlegen ziel_id=zneu aktiv_ab=2020-01-01T00:00:00Z fremd=GEHEIM-FREMD OFFSITE_RAHMEN=1 "${felder[@]}"
+ziel_los
+ziel_code ok True; check $? "ziel_anlegen: ok"
+AB="$(jq_py "$ERG" "print(d['aktiv_ab'])")"
+mind_24h "$AB" && jq_py "$ERG" "assert d['hostkey'] is None and set(d)=={'auftrag','art','ok','code','meldung','ende','aktiv_ab','hostkey'}, d"
+check $? "ziel_anlegen: Ergebnis mit aktiv_ab >= jetzt+24h (Auftrag sagte 2020), hostkey null"
+for x in "${erwartet[@]}"; do
+    grep -Fxq -- "$x" "$EINR_ENV"; check $? "Abbildung: ${x%%=*} kommt an"
+done
+[ "$(wc -l < "$EINR_ENV")" = 26 ]; check $? "Abbildung: genau diese 26 Variablen, kein fremdes Feld"
+grep -q 'FREMD\|OFFSITE_RAHMEN' "$EINR_ENV"; [ $? -ne 0 ]; check $? "fremde Felder werden nie durchgereicht"
+grep -q -- "--yes --ziel zneu --aktiv-ab $AB --meldung-datei $ZI2/offsite/.meldung-$UUID" "$EINR_PROTO"; check $? "Einrichten: --yes --ziel --aktiv-ab --meldung-datei"
+grep -q -- "--entrypoint bash ghcr.io/retttechsolutions/convoyplan/updater:latest $ZI2/scripts/offsite-einrichten.sh" "$DOCKER_PROTO" \
+    && grep -q -- "-v /var/run/docker.sock:/var/run/docker.sock -v $ZI2:$ZI2" "$DOCKER_PROTO"; check $? "Container aus dem Updater-Image, Socket und Installation unter gleichem Pfad"
+[ "$(cat "$FAKE_CONTAINERS/letzte-env-rechte")" = 600 ]; check $? "env-Datei 600 beim create"
+[ ! -e "$(cat "$FAKE_CONTAINERS/letzte-env-datei")" ]; check $? "env-Datei nach create gelöscht"
+grep -q '^rm -f c' "$DOCKER_PROTO"; check $? "Container danach entfernt (hielte die Werte)"
+[ ! -e "$ZI2/offsite/.meldung-$UUID" ]; check $? "Meldungsdatei gelöscht"
+[ "$(stat -c %a "$ZI2/offsite")" = 700 ]; check $? "offsite/ angelegt, 700"
+for g in GEHEIM CRYPTPW CRYPTSALT AKIA-ZUGANG chef@example.org; do
+    ! grep -q -- "$g" "$DOCKER_PROTO" && ! grep -q -- "$g" "$TMP/status/auftraege.log" && ! grep -q -- "$g" "$ERG"
+    check $? "$g weder in docker-Argumenten noch auftraege.log noch Ergebnis"
+done
+ls /tmp/ziel-env.* /tmp/ziel-muster.* 2>/dev/null | grep -q .; [ $? -ne 0 ]; check $? "keine env- oder Musterdatei in /tmp übrig"
+# SFTP: Host-Key im Ergebnis
+ziel_aufbau
+ziel_auftrag ziel_anlegen ziel_id=zs name=S ziel_art=sftp loeschen=server crypt_passwort=CRYPTPW-1234567890 crypt_salt=CRYPTSALT-123456789 sftp_host=h sftp_user=u sftp_pass=GEHEIM-SFTP
+ziel_los
+jq_py "$ERG" "assert d['ok'] is True and d['hostkey']=='SHA256:AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCd', d"; check $? "ziel_anlegen sftp: Host-Key im Ergebnis"
+# Code aus der Meldungsdatei
+ziel_aufbau
+ziel_auftrag ziel_anlegen ziel_id=zp name=P ziel_art=s3 s3_secret_key=GEHEIM-1
+FAKE_EINR_CODE=probe ziel_los
+ziel_code probe False && jq_py "$ERG" "assert 'Probe am Ziel' in d['meldung'] and 'aktiv_ab' not in d, d"; check $? "Probe scheitert: Code probe mit festem Text"
+[ ! -e "$ZI2/offsite/ziele/zp" ] && [ ! -e "$ZI2/offsite/.meldung-$UUID" ]; check $? "Probe scheitert: nichts angelegt, Meldungsdatei weg"
+for c in ziel_belegt loeschprobe_keine_sperre; do
+    ziel_aufbau; ziel_auftrag ziel_anlegen ziel_id=zp name=P ziel_art=s3 s3_secret_key=GEHEIM-1
+    FAKE_EINR_CODE=$c ziel_los; ziel_code $c False; check $? "Code $c durchgereicht"
+done
+jq_py "$ERG" "assert d['meldung']=='Am Bucket fehlt eine Sperrfrist (Object Lock) — mit Modus „server“ einrichten oder die Sperrfrist einstellen.', d"; check $? "Text loeschprobe_keine_sperre wörtlich"
+ziel_aufbau; ziel_auftrag ziel_anlegen ziel_id=zp name=P ziel_art=s3 s3_secret_key=GEHEIM-1
+FAKE_DOCKER_CREATE_FAIL=1 ziel_los
+ziel_code intern False; check $? "docker create scheitert: intern"
+[ ! -e "$(cat "$FAKE_CONTAINERS/letzte-env-datei")" ]; check $? "docker create scheitert: env-Datei trotzdem gelöscht"
+ziel_aufbau; ziel_auftrag ziel_anlegen ziel_id=zp name=P ziel_art=s3 s3_secret_key=GEHEIM-1
+FAKE_EINR_CODE=irgendwas ziel_los; ziel_code intern False; check $? "unbekannter Code aus der Meldungsdatei: intern"
+ziel_aufbau; ziel_auftrag ziel_anlegen ziel_id=../x name=P
+ziel_los; ziel_code eingabe False; check $? "ungültige Ziel-Kennung: eingabe"
+ziel_aufbau; ziel_auftrag ziel_anlegen ziel_id=zp name=P "s3_secret_key=zeile1
+zeile2"
+ziel_los; ziel_code eingabe False && [ ! -s "$EINR_PROTO" ]; check $? "mehrzeiliger Wert: eingabe, nichts gestartet"
+ziel_aufbau; rm "$ZI2/scripts/backup.sh"; ziel_auftrag ziel_anlegen ziel_id=zp name=P
+ziel_los; ziel_code nicht_moeglich False; check $? "Sicherung nicht eingebunden: nicht_moeglich"
+
+echo "  fall_geheimnis_sonderzeichen"
+ziel_aufbau
+SONDER='a"b\c'"'"'d $(touch '"$TMP"'/boom) e=f'
+ziel_auftrag ziel_anlegen ziel_id=zx name=X ziel_art=s3 "s3_secret_key=$SONDER" "crypt_passwort=$SONDER"
+ziel_los
+ziel_code ok True; check $? "Sonderzeichen: ok"
+python3 - "$FAKE_CONTAINERS/letzte.env" "$SONDER" <<'PY'
+import sys
+zeilen = open(sys.argv[1], "rb").read().split(b"\n")
+w = sys.argv[2].encode()
+sys.exit(0 if b"OFFSITE_S3_SECRET_KEY=" + w in zeilen and b"OFFSITE_CRYPT_PASSWORT=" + w in zeilen else 1)
+PY
+check $? "Sonderzeichen: bytegleich in der env-Datei"
+grep -Fxq -- "OFFSITE_S3_SECRET_KEY=$SONDER" "$EINR_ENV"; check $? "Sonderzeichen: bytegleich in der Umgebung des Skripts"
+[ ! -e "$TMP/boom" ]; check $? "Sonderzeichen: nie ausgeführt"
+! grep -qF -- 'touch' "$DOCKER_PROTO" && ! grep -qF -- 'touch' "$TMP/status/auftraege.log" && ! grep -qF -- 'touch' "$ERG"; check $? "Sonderzeichen: weder in Argumenten, Log noch Ergebnis"
+
+echo "  fall_wartezeit_erzwungen"
+ziel_aufbau; ziel z1 OFFSITE_LOESCHEN=anbieter OFFSITE_AUFBEWAHRUNG_TAGE=45 OFFSITE_ART=s3
+ziel_auftrag ziel_aendern ziel_id=z1 aktiv_ab="$(iso_plus -86400)" s3_bucket=eimer s3_access_key=AK s3_secret_key=GEHEIM-NEU
+ziel_los
+ziel_code ok True; check $? "ziel_aendern mit Zugang: ok"
+N1="$ZI2/offsite/ziele/z1/neu/ziel.env"
+mind_24h "$(zenv "$N1" OFFSITE_AKTIV_AB)"; check $? "ziel_aendern mit Zugang, aktiv_ab gestern: neu/ wartet >= 24 h"
+[ "$(zenv "$N1" OFFSITE_AKTIV_AB)" = "$(jq_py "$ERG" "print(d['aktiv_ab'])")" ]; check $? "Ergebnis nennt denselben Zeitpunkt"
+grep -q -- '--neu --crypt-aus-bestand --aktiv-ab' "$EINR_PROTO"; check $? "Zugang ändern: --neu --crypt-aus-bestand"
+grep -q '^OFFSITE_CRYPT' "$EINR_ENV"; [ $? -ne 0 ]; check $? "Zugang ändern: keine crypt-Werte"
+grep -Fxq OFFSITE_LOESCHEN=anbieter "$EINR_ENV" && grep -Fxq OFFSITE_AUFBEWAHRUNG_TAGE=45 "$EINR_ENV" \
+    && grep -Fxq "OFFSITE_NAME=Ziel z1" "$EINR_ENV" && grep -Fxq OFFSITE_ART=s3 "$EINR_ENV"; check $? "Zugang ändern: Löschen, Aufbewahrung, Name, Art aus dem bestehenden Ziel"
+[ -z "$(zenv "$ZI2/offsite/ziele/z1/ziel.env" OFFSITE_AKTIV_AB)" ]; check $? "Zugang ändern: das Ziel selbst bleibt"
+ziel_aufbau
+ziel_auftrag ziel_anlegen ziel_id=z2 name=Z ziel_art=s3 aktiv_ab=
+ziel_los
+mind_24h "$(zenv "$ZI2/offsite/ziele/z2/ziel.env" OFFSITE_AKTIV_AB)"; check $? "ziel_anlegen ohne aktiv_ab: >= 24 h"
+ziel_aufbau
+ziel_auftrag ziel_anlegen ziel_id=z2 name=Z ziel_art=s3 aktiv_ab=morgen
+ziel_los
+mind_24h "$(zenv "$ZI2/offsite/ziele/z2/ziel.env" OFFSITE_AKTIV_AB)"; check $? "ziel_anlegen mit ungültigem aktiv_ab: >= 24 h"
+ziel_aufbau; SPAET="$(iso_plus 259200)"
+ziel_auftrag ziel_anlegen ziel_id=z2 name=Z ziel_art=s3 aktiv_ab="$SPAET"
+ziel_los
+[ "$(zenv "$ZI2/offsite/ziele/z2/ziel.env" OFFSITE_AKTIV_AB)" = "$SPAET" ]; check $? "ziel_anlegen mit späterem aktiv_ab: bleibt"
+
+echo "  fall_aendern_sofort"
+ziel_aufbau; ziel z3
+Z3="$ZI2/offsite/ziele/z3"
+ziel_auftrag ziel_aendern ziel_id=z3 aufbewahrung_tage=60 name="Neuer Name"; ziel_los
+ziel_code ok True && [ "$(zenv "$Z3/ziel.env" OFFSITE_AUFBEWAHRUNG_TAGE)" = 60 ] && [ "$(zenv "$Z3/ziel.env" OFFSITE_NAME)" = "Neuer Name" ] \
+    && [ ! -e "$Z3/neu" ] && [ "$(stat -c %a "$Z3/ziel.env")" = 600 ] && grep -q '^OFFSITE_ANGELEGT_VON=a@b.de$' "$Z3/ziel.env"
+check $? "Aufbewahrung 30→60 und Name: sofort in ziel.env (600, übrige Zeilen bleiben), kein neu/"
+[ ! -s "$EINR_PROTO" ]; check $? "sofort: kein Einrichten-Lauf"
+jq_py "$ERG" "assert 'aktiv_ab' not in d, d"; check $? "sofort: Ergebnis ohne aktiv_ab"
+ziel_auftrag ziel_aendern ziel_id=z3 aufbewahrung_tage=30 aktiv_ab=2020-01-01T00:00:00Z; ziel_los
+ziel_code ok True && [ "$(zenv "$Z3/ziel.env" OFFSITE_AUFBEWAHRUNG_TAGE)" = 60 ] && [ "$(zenv "$Z3/neu/ziel.env" OFFSITE_AUFBEWAHRUNG_TAGE)" = 30 ] \
+    && mind_24h "$(zenv "$Z3/neu/ziel.env" OFFSITE_AKTIV_AB)" && [ "$(stat -c %a "$Z3/neu")" = 700 ] && [ "$(stat -c %a "$Z3/neu/ziel.env")" = 600 ] \
+    && [ ! -e "$Z3/neu/rclone.conf" ] && grep -q '^OFFSITE_NAME=Neuer Name$' "$Z3/neu/ziel.env"
+check $? "Aufbewahrung 60→30: neu/ziel.env wartet >= 24 h (700/600), ziel.env bleibt, rclone.conf bleibt am Platz"
+ziel_auftrag ziel_aendern ziel_id=z3 aufbewahrung_tage=90; ziel_los
+ziel_code vorhanden False && [ "$(zenv "$Z3/ziel.env" OFFSITE_AUFBEWAHRUNG_TAGE)" = 60 ]; check $? "neu/ liegt schon: jede weitere Änderung vorhanden, nichts geändert"
+ziel_aufbau; ziel z4 OFFSITE_LOESCHEN=anbieter
+ziel_auftrag ziel_aendern ziel_id=z4 loeschen=server; ziel_los
+ziel_code ok True && [ "$(zenv "$ZI2/offsite/ziele/z4/ziel.env" OFFSITE_LOESCHEN)" = anbieter ] && [ "$(zenv "$ZI2/offsite/ziele/z4/neu/ziel.env" OFFSITE_LOESCHEN)" = server ]
+check $? "Modus anbieter→server: wartet in neu/"
+for bad in "aufbewahrung_tage=0" "aufbewahrung_tage=x" "loeschen=immer" 'name=a"b' 'name=a$b' "ziel_art=s3" ""; do
+    ziel_aufbau; ziel z5; cp "$ZI2/offsite/ziele/z5/ziel.env" "$ZZ/vorher"
+    ziel_auftrag ziel_aendern ziel_id=z5 $bad; ziel_los
+    ziel_code eingabe False && cmp -s "$ZZ/vorher" "$ZI2/offsite/ziele/z5/ziel.env"; check $? "ziel_aendern '$bad': eingabe, ziel.env unverändert"
+done
+ziel_aufbau; ziel_auftrag ziel_aendern ziel_id=gibtsnicht aufbewahrung_tage=60; ziel_los
+ziel_code unbekannt False; check $? "ziel_aendern an unbekanntes Ziel: unbekannt"
+
+echo "  fall_anbieter_braucht_loeschprobe"
+ziel_aufbau; ziel z6
+ziel_auftrag ziel_aendern ziel_id=z6 loeschen=anbieter
+FAKE_LOESCHPROBE_CODE=loeschprobe_keine_sperre ziel_los
+ziel_code loeschprobe_keine_sperre False && [ "$(zenv "$ZI2/offsite/ziele/z6/ziel.env" OFFSITE_LOESCHEN)" = server ] && [ ! -e "$ZI2/offsite/ziele/z6/neu" ]
+check $? "Löschprobe scheitert: Modus bleibt server, Code loeschprobe_keine_sperre"
+grep -q -- '--yes --ziel z6 --nur-loeschprobe --meldung-datei' "$EINR_PROTO"; check $? "Wechsel auf anbieter: --nur-loeschprobe"
+ziel_auftrag ziel_aendern ziel_id=z6 loeschen=anbieter; ziel_los
+ziel_code ok True && [ "$(zenv "$ZI2/offsite/ziele/z6/ziel.env" OFFSITE_LOESCHEN)" = anbieter ] && [ ! -e "$ZI2/offsite/ziele/z6/neu" ]
+check $? "Löschprobe bestanden: anbieter sofort"
+ziel_aufbau; ziel z7 OFFSITE_ART=webdav
+ziel_auftrag ziel_aendern ziel_id=z7 loeschen=anbieter; ziel_los
+ziel_code eingabe False && [ ! -s "$EINR_PROTO" ]; check $? "anbieter bei webdav: eingabe, keine Probe"
+
+echo "  fall_pausieren_entfernen_abbrechen"
+ziel_aufbau; ziel z8; Z8="$ZI2/offsite/ziele/z8"
+mkdir "$Z8/neu"; printf 'OFFSITE_PAUSIERT=0\nOFFSITE_AKTIV_AB=2099-01-01T00:00:00Z\n' > "$Z8/neu/ziel.env"
+ziel_auftrag ziel_pausieren ziel_id=z8; ziel_los
+ziel_code ok True && [ "$(zenv "$Z8/ziel.env" OFFSITE_PAUSIERT)" = 1 ] && [ "$(zenv "$Z8/neu/ziel.env" OFFSITE_PAUSIERT)" = 1 ]
+check $? "pausieren: OFFSITE_PAUSIERT=1 in ziel.env und in der wartenden Änderung"
+ziel_auftrag ziel_fortsetzen ziel_id=z8; ziel_los
+ziel_code ok True && grep -q '^OFFSITE_PAUSIERT=$' "$Z8/ziel.env" && grep -q '^OFFSITE_PAUSIERT=$' "$Z8/neu/ziel.env"; check $? "fortsetzen: OFFSITE_PAUSIERT leer"
+ziel_auftrag ziel_abbrechen ziel_id=z8; ziel_los
+ziel_code ok True && [ ! -e "$Z8/neu" ] && [ -f "$Z8/ziel.env" ] && [ -f "$Z8/rclone.conf" ]; check $? "abbrechen mit neu/: nur die Änderung verworfen"
+ziel_auftrag ziel_abbrechen ziel_id=z8; ziel_los
+ziel_code schon_aktiv False && [ -f "$Z8/ziel.env" ]; check $? "abbrechen ohne Wartendes: schon_aktiv, Ziel bleibt"
+jq_py "$ERG" "assert d['meldung']=='Die Änderung ist bereits wirksam.', d"; check $? "Text schon_aktiv wörtlich"
+ziel z9 "OFFSITE_AKTIV_AB=2099-01-01T00:00:00Z"
+ziel_auftrag ziel_abbrechen ziel_id=z9; ziel_los
+ziel_code ok True && [ ! -e "$ZI2/offsite/ziele/z9" ]; check $? "abbrechen eines wartenden Ziels: Ziel verworfen"
+ziel z9 "OFFSITE_AKTIV_AB=kaputt"
+ziel_auftrag ziel_abbrechen ziel_id=z9; ziel_los
+ziel_code ok True && [ ! -e "$ZI2/offsite/ziele/z9" ]; check $? "abbrechen bei ungültigem aktiv_ab: gilt als wartend, verworfen"
+ziel z9 "OFFSITE_AKTIV_AB=$(iso_plus -20)"
+ziel_auftrag ziel_abbrechen ziel_id=z9; touch -d '1 minute ago' "$AUF/$UUID.json"; ziel_los
+ziel_code ok True && [ ! -e "$ZI2/offsite/ziele/z9" ]; check $? "abbrechen vor Fristende eingegangen, erst danach gelesen: greift"
+echo '{"ergebnis": "ok"}' > "$ZB2/offsite-z8.json"
+ziel_auftrag ziel_entfernen ziel_id=z8; ziel_los
+ziel_code ok True && [ ! -e "$Z8" ] && [ -f "$ZB2/offsite-z8.json" ]; check $? "entfernen: Ziel weg, offsite-<id>.json bleibt bis zum Rahmenlauf"
+ziel_auftrag ziel_entfernen ziel_id=z8; ziel_los; ziel_code unbekannt False; check $? "entfernen eines unbekannten Ziels: unbekannt"
+ziel_auftrag ziel_pausieren ziel_id=z8; ziel_los; ziel_code unbekannt False; check $? "pausieren eines unbekannten Ziels: unbekannt"
+# Abbrechen nach Aktivierung
+ziel zaa; mkdir "$ZI2/offsite/ziele/zaa/neu"
+printf 'OFFSITE_NAME=Ziel zaa\nOFFSITE_AKTIV_AB=%s\n' "$(iso_plus -60)" > "$ZI2/offsite/ziele/zaa/neu/ziel.env"
+CONVOYPLAN_DIR="$ZI2" BACKUP_DIR="$ZB2" lauf offsite_aktivieren
+ziel_auftrag ziel_abbrechen ziel_id=zaa; ziel_los
+ziel_code schon_aktiv False && [ -f "$ZI2/offsite/ziele/zaa/ziel.env" ]; check $? "abbrechen nach der Aktivierung: schon_aktiv"
+# Ziel-Auftraege warten nicht auf eine laufende Sicherung oder einen Upload
+ziel_aufbau; ziel zbb; echo '{}' > "$ZB2/.laeuft"
+ziel_auftrag ziel_pausieren ziel_id=zbb; ziel_los
+ziel_code ok True; check $? "Ziel-Auftrag läuft auch während einer Sicherung (Stack unberührt)"
+rm -f "$ZB2/.laeuft"
+
+echo "  fall_aktivierung"
+ziel_aufbau; ziel zc; ZC="$ZI2/offsite/ziele/zc"
+VOR="$(iso_plus -60)"
+mkdir "$ZC/neu"
+printf 'OFFSITE_NAME=Ziel zc\nOFFSITE_ART=sftp\nOFFSITE_LOESCHEN=server\nOFFSITE_AKTIV_AB=%s\n' "$VOR" > "$ZC/neu/ziel.env"
+echo NEUE-KONFIG > "$ZC/neu/rclone.conf"; echo "host ssh-ed25519 NEU" > "$ZC/neu/known_hosts"
+chmod 600 "$ZC/neu/"*
+ziel zd "OFFSITE_AKTIV_AB=2099-01-01T00:00:00Z"
+ziel ze "OFFSITE_AKTIV_AB=$VOR"
+ziel zf; mkdir "$ZI2/offsite/ziele/zf/neu"; printf 'OFFSITE_AKTIV_AB=bald\n' > "$ZI2/offsite/ziele/zf/neu/ziel.env"
+streng() { CONVOYPLAN_DIR="$ZI2" BACKUP_DIR="$ZB2" lauf bash -c 'set -euo pipefail; log() { :; }; source "$1/sicherung.sh"; sicherung_runde; echo fertig' sh "$UPDATER_DIR"; }
+[ "$(streng)" = fertig ]; check $? "sicherung_runde mit Aktivierung unter set -euo pipefail"
+[ "$(cat "$ZC/rclone.conf")" = NEUE-KONFIG ] && grep -q NEU "$ZC/known_hosts" && [ "$(zenv "$ZC/ziel.env" OFFSITE_ART)" = sftp ] && [ ! -e "$ZC/neu" ]
+check $? "wartende Änderung fällig: rclone.conf, known_hosts und ziel.env getauscht, neu/ weg"
+[ "$(stat -c %a "$ZC/rclone.conf")" = 600 ] && [ "$(stat -c %a "$ZC/known_hosts")" = 600 ]; check $? "getauschte Dateien behalten 600"
+[ -f "$ZI2/offsite/ziele/zf/neu/ziel.env" ] && [ ! -e "$ZI2/offsite/ziele/zf/neu/../known_hosts" ]; check $? "ungültiges AKTIV_AB in neu/: nicht getauscht (fail closed)"
+A="$TMP/status/offsite-aktiviert.json"
+jq_py "$A" "
+assert len(d)==2, d
+x={e['id']: e for e in d}
+assert x['zc']=={'schluessel':'zc:$VOR','id':'zc','name':'Ziel zc','art':'sftp','aenderung':True,'at':x['zc']['at']}, x
+assert x['ze']['aenderung'] is False and x['ze']['schluessel']=='ze:$VOR', x
+assert 'zd' not in x and 'zf' not in x"
+check $? "Ereignisse: zc aenderung true, ze (neu aktiv) false, wartende nicht"
+jq_py "$J" "assert len(d['offsite']['aktiviert'])==2, d['offsite']"; check $? "Spiegel trägt die Aktivierungen"
+streng >/dev/null
+jq_py "$A" "assert len(d)==2, d"; check $? "zweite Runde: kein zweites Ereignis"
+# Mehr als 20 Ziele: die Datei hält 20, gemeldet wird trotzdem keines doppelt
+for i in $(seq 1 22); do ziel "zm$i" "OFFSITE_AKTIV_AB=$VOR"; done
+streng >/dev/null; streng >/dev/null
+jq_py "$A" "assert len(d)==20 and all(e['id'].startswith('zm') for e in d), d"; check $? "mehr als 20: Datei hält die letzten 20"
+[ "$(wc -l < "$TMP/status/offsite-aktiviert.zeilen")" = 20 ] && [ "$(grep -c . "$TMP/status/offsite-aktiviert.bekannt")" = 24 ]
+check $? "mehr als 20: jedes Ziel genau einmal gemeldet"
+# Während eines Uploads wird nicht getauscht
+ziel_aufbau; ziel zg; mkdir "$ZI2/offsite/ziele/zg/neu"; printf 'OFFSITE_AKTIV_AB=%s\n' "$VOR" > "$ZI2/offsite/ziele/zg/neu/ziel.env"
+echo '{}' > "$ZB2/.offsite-laeuft"; : >> "$ZB2/.offsite.lock"; flock "$ZB2/.offsite.lock" sleep 30 & SPID=$!; sleep 0.3
+CONVOYPLAN_DIR="$ZI2" BACKUP_DIR="$ZB2" lauf offsite_aktivieren
+[ -e "$ZI2/offsite/ziele/zg/neu" ]; check $? "Upload läuft: nicht getauscht"
+pkill -P "$SPID" 2>/dev/null; kill "$SPID" 2>/dev/null; wait "$SPID" 2>/dev/null
+CONVOYPLAN_DIR="$ZI2" BACKUP_DIR="$ZB2" lauf offsite_aktivieren
+[ ! -e "$ZI2/offsite/ziele/zg/neu" ]; check $? "Upload vorbei (Laufmarke verwaist): getauscht"
+rm -f "$ZB2/.offsite-laeuft" "$ZB2/.offsite.lock"
+# Ein Abbruch in der Warteschlange geht vor
+ziel_aufbau; ziel zh; mkdir "$ZI2/offsite/ziele/zh/neu"; printf 'OFFSITE_AKTIV_AB=%s\n' "$VOR" > "$ZI2/offsite/ziele/zh/neu/ziel.env"
+ziel zi "OFFSITE_AKTIV_AB=$VOR"
+ziel_auftrag ziel_abbrechen ziel_id=zh
+printf '{"art":"%s","ziel_id":"%s"}\n' "$(b64 ziel_abbrechen)" "$(b64 zi)" > "$AUF/22222222-2222-3333-4444-555555555555.json"
+CONVOYPLAN_DIR="$ZI2" BACKUP_DIR="$ZB2" lauf offsite_aktivieren
+[ -e "$ZI2/offsite/ziele/zh/neu" ] && [ ! -e "$TMP/status/offsite-aktiviert.json" ]; check $? "Abbruch wartet in der Schlange: kein Tausch, kein Ereignis"
+streng >/dev/null
+ziel_code ok True && [ ! -e "$ZI2/offsite/ziele/zh/neu" ] && [ ! -e "$TMP/status/offsite-aktiviert.json" ]; check $? "Runde: erst der Abbruch, dann nichts zu aktivieren"
+
+echo "  fall_alte_ablage_umzug"
+for typ in s3 onedrive; do
+    ziel_aufbau; mkdir -p "$ZI2/offsite"
+    printf 'OFFSITE_LOESCHEN=server\nOFFSITE_AUFBEWAHRUNG_TAGE=45\n' > "$ZI2/offsite/offsite.env"
+    printf '[convoyplan-ziel]\ntype = %s\nsecret_access_key = GEHEIM-XYZ\n\n[convoyplan-offsite]\ntype = crypt\n' "$typ" > "$ZI2/offsite/rclone.conf"
+    ziel_auftrag ziel_pausieren ziel_id=standard; ziel_los
+    ZS="$ZI2/offsite/ziele/standard"
+    erw=rclone; [ "$typ" != s3 ] || erw=s3
+    ziel_code ok True && [ "$(zenv "$ZS/ziel.env" OFFSITE_ART)" = "$erw" ] && [ "$(zenv "$ZS/ziel.env" OFFSITE_NAME)" = Standard ] \
+        && [ "$(zenv "$ZS/ziel.env" OFFSITE_PAUSIERT)" = 1 ] && [ "$(zenv "$ZS/ziel.env" OFFSITE_AUFBEWAHRUNG_TAGE)" = 45 ] \
+        && grep -q GEHEIM-XYZ "$ZS/rclone.conf" && [ ! -e "$ZI2/offsite/offsite.env" ] && [ ! -e "$ZI2/offsite/rclone.conf" ]
+    check $? "alte Ablage (type $typ) bei Auftrag an standard: zuerst umgezogen (OFFSITE_ART=$erw), dann pausiert"
+    [ "$(stat -c %a "$ZS")" = 700 ] && [ "$(stat -c %a "$ZS/rclone.conf")" = 600 ] && [ "$(stat -c %a "$ZS/ziel.env")" = 600 ] && [ ! -e "$ZI2/offsite/ziele/.standard-umzug" ]
+    check $? "Umzug: 700/600, keine Reste"
+    ! grep -q "GEHEIM-XYZ\|$typ" "$TMP/status/auftraege.log"; check $? "Umzug: weder Geheimnis noch Typ im Protokoll"
+done
+ziel_aufbau; mkdir -p "$ZI2/offsite"; echo OFFSITE_LOESCHEN=server > "$ZI2/offsite/offsite.env"
+ziel_auftrag ziel_pausieren ziel_id=andere; ziel_los
+[ -f "$ZI2/offsite/offsite.env" ]; check $? "Auftrag an ein anderes Ziel: alte Ablage bleibt"
+rm -f "$TMP/hooks.sh"
 
 echo "── Fall 5: Verdrahtung ─────────────────────────────────────────────────"
 for f in update.sh update-images.sh; do
