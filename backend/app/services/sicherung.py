@@ -27,8 +27,18 @@ Regeln:
   Marke liegt, aber kein Upload hält die Sperre — der Lauf ist gestorben): abgebrochen
   (``fehler``). Letzter Lauf ``fehler``: ``fehler``. Keine erfolgreiche Übertragung oder
   älter als ``WARN_STUNDEN``: ``warnung``. ``nicht_eingerichtet`` ist kein Fehler. Modus und
-  Aufbewahrung kommen aus dem letzten Lauf, vor dem ersten aus ``offsite.env`` (Updater).
+  Aufbewahrung kommen aus der Konfiguration des Ziels.
+* Mehrere Ziele (``offsite.ziele`` = Konfiguration aus ``ziel.env``, Laufstand je Ziel in
+  ``status.ziele`` unter derselben ``id``): je Ziel ``ok``/``warnung``/``fehler``/``pausiert``/
+  ``wartend`` (``aktiv_ab`` in der Zukunft). Gesamt zählt der schlechteste **aktive** Zustand;
+  pausierte und wartende zählen nicht. Keine Ziele oder nur wartende: ``nicht_eingerichtet``;
+  alle aktiven pausiert: ``warnung``. Abbruch/verwaist gilt am Gesamtblock. Ein Spiegel ohne
+  ``ziele`` (älterer Updater) ergibt ein Ziel ``standard`` aus dem bisherigen Block. Die flachen
+  Felder (``modus``, ``anbieter``, ``letzter_lauf`` …) beschreiben das erste aktive Ziel.
+* ``einbinden`` und ``zeitplan`` (nur Positivlisten) stehen außer bei ``updater_alt`` im Status,
+  ``ziel`` kommt vor dem Index aus dem Spiegel.
 """
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -96,39 +106,92 @@ def _offsite_antwort(zustand: str, grund: str | None, **kw: Any) -> dict:
     r: dict[str, Any] = {
         "zustand": zustand, "grund": grund, "laeuft": False, "modus": None,
         "aufbewahrung_tage": None, "anbieter": None, "letzte_erfolgreiche": None,
-        "letzter_lauf": None,
+        "letzter_lauf": None, "ziele": [],
     }
     r.update(kw)
     return r
 
 
-def _offsite(spiegel: dict, jetzt: datetime) -> dict:
-    off = spiegel.get("offsite")
-    if not isinstance(off, dict):
-        return _offsite_antwort(
-            "nicht_eingerichtet",
-            "Der Updater meldet keinen Stand für die Kopie außer Haus (Updater zu alt oder noch nicht aktualisiert).")
-    if not off.get("eingerichtet"):
-        grund = off.get("grund")
-        return _offsite_antwort("nicht_eingerichtet",
-                                grund if isinstance(grund, str) and grund else "Nicht eingerichtet.")
-    st = off.get("status") if isinstance(off.get("status"), dict) else None
+_ZIEL_FELDER = ("id", "name", "art", "modus", "aufbewahrung_tage", "pausiert", "aktiv_ab",
+                "aenderung_ab", "hostkey", "angelegt_von")
+_ZIEL_ID = re.compile(r"^[a-z0-9-]{1,32}$")
+_ZIEL_ARTEN = ("s3", "rclone", "webdav", "sftp", "onedrive")
+_EINBINDEN_FELDER = ("moeglich", "grund", "installation", "ziel", "ziel_quelle",
+                     "skripte_veraltet", "timer_gefunden", "unit_ohne_ausloeser", "befehl")
+_SCHLECHT = {"ok": 0, "warnung": 1, "fehler": 2}
+
+
+def _str_oder_none(x: Any) -> str | None:
+    return x if isinstance(x, str) else None
+
+
+def _zahl_oder_none(x: Any) -> int | None:
+    return x if isinstance(x, int) and not isinstance(x, bool) else None
+
+
+def _einbinden(spiegel: dict) -> dict | None:
+    e = spiegel.get("einbinden")
+    if not isinstance(e, dict):
+        return None
+    return {k: e[k] for k in _EINBINDEN_FELDER if k in e}
+
+
+def _zeitplan(spiegel: dict) -> dict | None:
+    z = spiegel.get("zeitplan")
+    if not isinstance(z, dict):
+        return None
+    return {"art": _str_oder_none(z.get("art")), "uhrzeit": _str_oder_none(z.get("uhrzeit")),
+            "aufbewahrung_tage": _zahl_oder_none(z.get("aufbewahrung_tage")),
+            "tz": _str_oder_none(z.get("tz"))}
+
+
+def _ziel_konfig(z: Any) -> dict | None:
+    """Ein Ziel aus dem Spiegel, nur die Positivliste und mit geprüften Typen."""
+    if not isinstance(z, dict) or not isinstance(z.get("id"), str) or not _ZIEL_ID.match(z["id"]):
+        return None
+    name = z.get("name")
+    modus = z.get("modus")
+    return {
+        "id": z["id"], "name": name if isinstance(name, str) and name else z["id"],
+        "art": z.get("art") if z.get("art") in _ZIEL_ARTEN else None,
+        "modus": modus if modus in ("anbieter", "server") else None,
+        "aufbewahrung_tage": _zahl_oder_none(z.get("aufbewahrung_tage")),
+        "pausiert": z.get("pausiert") is True,
+        "aktiv_ab": _str_oder_none(z.get("aktiv_ab")),
+        "aenderung_ab": _str_oder_none(z.get("aenderung_ab")),
+        "hostkey": _str_oder_none(z.get("hostkey")),
+        "angelegt_von": _str_oder_none(z.get("angelegt_von")),
+    }
+
+
+def _ab_text(ab: str | None) -> str:
+    t = _zeit(ab)
+    if t is None or t.year >= 9999:
+        return "Das Ziel ist noch nicht aktiv."
+    try:
+        from zoneinfo import ZoneInfo
+        lokal = t.astimezone(ZoneInfo("Europe/Berlin"))
+        return f"Ziel wird am {lokal:%d.%m.%Y um %H:%M} Uhr aktiv."
+    except Exception:  # noqa: BLE001 - keine Zeitzonendaten: UTC nennen
+        return f"Ziel wird am {t.astimezone(timezone.utc):%d.%m.%Y um %H:%M} Uhr (UTC) aktiv."
+
+
+def _ziel_zustand(ziel: dict, lauf: dict | None, jetzt: datetime) -> dict:
+    """Zustand eines Ziels aus Konfiguration und letztem Lauf (Eintrag aus ``status.ziele``)."""
+    if ziel.get("pausiert"):
+        return {"zustand": "pausiert", "grund": "Das Ziel ist pausiert.",
+                "letzter_lauf": None, "letzte_erfolgreiche": None, "anbieter": None}
+    ab = ziel.get("aktiv_ab")
+    if ab is not None and (_zeit(ab) is None or _zeit(ab) > jetzt):
+        return {"zustand": "wartend", "grund": _ab_text(ab),
+                "letzter_lauf": None, "letzte_erfolgreiche": None, "anbieter": None}
+    st = lauf
     if st is not None and st.get("ergebnis") == "nicht_eingerichtet":
-        # offsite.sh schreibt das nur ohne offsite.env; sagt der Updater jetzt "eingerichtet",
+        # offsite.sh schreibt das nur ohne Ziel; sagt der Updater jetzt "eingerichtet",
         # ist der Stand von vor der Einrichtung — wie "noch kein Lauf".
         st = None
-
-    frist = _frist(off.get("hold_max_s"), OFFSITE_HOLD_MAX_S)
-    laeuft = abgebrochen = verwaist = False
-    if off.get("laeuft") is not None:
-        beginn = _zeit(_dict(off["laeuft"]).get("beginn"))
-        if off.get("verwaist") is True:
-            # Marke liegt, Sperre frei: der Lauf ist gestorben (z. B. Updater ersetzt).
-            abgebrochen = verwaist = True
-        elif beginn is None or (jetzt - beginn).total_seconds() > frist:
-            abgebrochen = True
-        else:  # auch Beginn in der Zukunft (Uhrenabweichung) gilt als laufend
-            laeuft = True
+    if st is not None and st.get("ergebnis") is None and st.get("letzte_erfolgreiche") is None:
+        st = None  # Ziel ohne bisherigen Lauf (offsite.json trägt dann nur Nullen)
 
     # offsite.sh traegt die letzte gelungene Uebertragung ueber Fehler hinweg mit
     # (letzte_erfolgreiche); aeltere Fassungen kennen das Feld nicht: dann nur ein ok-Lauf.
@@ -143,12 +206,7 @@ def _offsite(spiegel: dict, jetzt: datetime) -> dict:
                 ende = k
                 break
     zustand, grund = "ok", None
-    if verwaist:
-        zustand, grund = "fehler", ("Upload abgebrochen (der Vorgang läuft nicht mehr, etwa nach einem "
-                                    "Update des Updaters). Der nächste Upload holt ihn nach.")
-    elif abgebrochen:
-        zustand, grund = "fehler", f"Upload abgebrochen (läuft seit über {_dauer(frist)} nicht mehr)."
-    elif st and st.get("ergebnis") == "fehler":
+    if st and st.get("ergebnis") == "fehler":
         zustand = "fehler"
         meldung = st.get("meldung")
         grund = meldung if isinstance(meldung, str) and meldung else "Der letzte Upload ist fehlgeschlagen."
@@ -157,19 +215,91 @@ def _offsite(spiegel: dict, jetzt: datetime) -> dict:
     elif jetzt - ende > timedelta(hours=WARN_STUNDEN):
         zustand = "warnung"
         grund = f"Die letzte erfolgreiche Übertragung außer Haus ist älter als {WARN_STUNDEN} Stunden."
-
-    # Vor dem ersten Lauf (oder bei einem Stand ohne die Felder) aus offsite.env.
-    modus = st.get("modus") if st and st.get("modus") is not None else off.get("modus")
-    aufb = st.get("aufbewahrung_tage") if st and st.get("aufbewahrung_tage") is not None \
-        else off.get("aufbewahrung_tage")
     anbieter = st.get("anbieter") if st else None
+    return {
+        "zustand": zustand, "grund": grund,
+        "letzter_lauf": {k: st[k] for k in _OFFSITE_FELDER if k in st} if st else None,
+        "letzte_erfolgreiche": _iso(ende) if ende else None,
+        "anbieter": anbieter if isinstance(anbieter, str) else None,
+    }
+
+
+def _ziele_lesen(off: dict) -> list[tuple[dict, dict | None]]:
+    """(Konfiguration, Laufstand) je Ziel. Ohne ``ziele`` (älterer Updater): ein Ziel ``standard``."""
+    st = off.get("status") if isinstance(off.get("status"), dict) else None
+    if "ziele" not in off:
+        modus = st.get("modus") if st and st.get("modus") is not None else off.get("modus")
+        tage = st.get("aufbewahrung_tage") if st and st.get("aufbewahrung_tage") is not None \
+            else off.get("aufbewahrung_tage")
+        konfig = _ziel_konfig({"id": "standard", "name": "standard", "modus": modus,
+                               "aufbewahrung_tage": tage})
+        return [(konfig, st)]
+    laeufe: dict[str, dict] = {}
+    if st and isinstance(st.get("ziele"), list):
+        for e in st["ziele"]:
+            if isinstance(e, dict) and isinstance(e.get("id"), str):
+                # Der Auslöser gehört zum ganzen Lauf, nicht zum Eintrag.
+                laeufe[e["id"]] = {**e, "ausloeser": e.get("ausloeser", st.get("ausloeser"))} \
+                    if st.get("ausloeser") is not None else e
+    roh = off["ziele"] if isinstance(off["ziele"], list) else []
+    out = []
+    for z in roh:
+        k = _ziel_konfig(z)
+        if k is not None:
+            out.append((k, laeufe.get(k["id"])))
+    return out
+
+
+def _offsite(spiegel: dict, jetzt: datetime) -> dict:
+    off = spiegel.get("offsite")
+    if not isinstance(off, dict):
+        return _offsite_antwort(
+            "nicht_eingerichtet",
+            "Der Updater meldet keinen Stand für die Kopie außer Haus (Updater zu alt oder noch nicht aktualisiert).")
+    if not off.get("eingerichtet"):
+        grund = off.get("grund")
+        return _offsite_antwort("nicht_eingerichtet",
+                                grund if isinstance(grund, str) and grund else "Nicht eingerichtet.")
+
+    frist = _frist(off.get("hold_max_s"), OFFSITE_HOLD_MAX_S)
+    laeuft = abgebrochen = verwaist = False
+    if off.get("laeuft") is not None:
+        beginn = _zeit(_dict(off["laeuft"]).get("beginn"))
+        if off.get("verwaist") is True:
+            # Marke liegt, Sperre frei: der Lauf ist gestorben (z. B. Updater ersetzt).
+            abgebrochen = verwaist = True
+        elif beginn is None or (jetzt - beginn).total_seconds() > frist:
+            abgebrochen = True
+        else:  # auch Beginn in der Zukunft (Uhrenabweichung) gilt als laufend
+            laeuft = True
+
+    ziele = []
+    for konfig, lauf in _ziele_lesen(off):
+        ziele.append({**konfig, **_ziel_zustand(konfig, lauf, jetzt)})
+    aktive = [z for z in ziele if z["zustand"] not in ("pausiert", "wartend")]
+    if not ziele:
+        return _offsite_antwort("nicht_eingerichtet", "Nicht eingerichtet.", ziele=ziele)
+
+    if aktive:
+        schlechtester = max(aktive, key=lambda z: _SCHLECHT.get(z["zustand"], 0))
+        zustand, grund = schlechtester["zustand"], schlechtester["grund"]
+    elif any(z["zustand"] == "pausiert" for z in ziele):
+        zustand, grund = "warnung", "Alle Ziele sind pausiert — es wird nichts außer Haus kopiert."
+    else:
+        zustand, grund = "nicht_eingerichtet", ziele[0]["grund"]
+    if verwaist:
+        zustand, grund = "fehler", ("Upload abgebrochen (der Vorgang läuft nicht mehr, etwa nach einem "
+                                    "Update des Updaters). Der nächste Upload holt ihn nach.")
+    elif abgebrochen:
+        zustand, grund = "fehler", f"Upload abgebrochen (läuft seit über {_dauer(frist)} nicht mehr)."
+
+    # Die flachen Felder (Karte vor der Zielliste) beschreiben das erste aktive Ziel.
+    haupt = (aktive or ziele)[0]
     return _offsite_antwort(
-        zustand, grund, laeuft=laeuft,
-        letzter_lauf={k: st[k] for k in _OFFSITE_FELDER if k in st} if st else None,
-        modus=modus if modus in ("anbieter", "server") else None,
-        aufbewahrung_tage=aufb if isinstance(aufb, int) and not isinstance(aufb, bool) else None,
-        anbieter=anbieter if isinstance(anbieter, str) else None,
-        letzte_erfolgreiche=_iso(ende) if ende else None,
+        zustand, grund, laeuft=laeuft, ziele=ziele,
+        letzter_lauf=haupt["letzter_lauf"], modus=haupt["modus"],
+        aufbewahrung_tage=haupt["aufbewahrung_tage"], anbieter=haupt["anbieter"],
+        letzte_erfolgreiche=haupt["letzte_erfolgreiche"],
     )
 
 
@@ -179,6 +309,12 @@ def status(spiegel: dict | None, jetzt: datetime) -> dict:
         r["offsite"] = _offsite_antwort("nicht_eingerichtet", r["grund"])
     else:
         r["offsite"] = _offsite(spiegel, jetzt)
+    if r["zustand"] != "updater_alt" and isinstance(spiegel, dict):
+        r["einbinden"] = _einbinden(spiegel)
+        r["zeitplan"] = _zeitplan(spiegel)
+    else:
+        r["einbinden"] = None
+        r["zeitplan"] = None
     return r
 
 
@@ -195,7 +331,8 @@ def _sicherung_status(spiegel: dict | None, jetzt: datetime) -> dict:
     if not spiegel.get("eingebunden"):
         grund = spiegel.get("grund")
         return _antwort("nicht_eingebunden",
-                        grund if isinstance(grund, str) and grund else "Die Sicherung ist nicht eingebunden.")
+                        grund if isinstance(grund, str) and grund else "Die Sicherung ist nicht eingebunden.",
+                        ziel=_str_oder_none(spiegel.get("ziel")))
 
     index = _dict(spiegel.get("index"))
     eintraege = [e for e in (index.get("sicherungen") or []) if isinstance(e, dict)] \
@@ -242,7 +379,7 @@ def _sicherung_status(spiegel: dict | None, jetzt: datetime) -> dict:
     aufb = index.get("aufbewahrung_tage")
     return _antwort(
         zustand, grund, laeuft=laeuft, letzter_lauf=letzter, sicherungen=eintraege,
-        ziel=index.get("ziel") if isinstance(index.get("ziel"), str) else None,
+        ziel=_str_oder_none(spiegel.get("ziel")) or _str_oder_none(index.get("ziel")),
         aufbewahrung_tage=aufb if isinstance(aufb, int) and not isinstance(aufb, bool) else None,
         letzte_erfolgreiche=_iso(erfolgreiche) if erfolgreiche else None,
     )
