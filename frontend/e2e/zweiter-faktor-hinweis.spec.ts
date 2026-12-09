@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Request } from '@playwright/test';
-import { BENUTZER, GRUNDLAGE, ORGS, ich, mockApi, planung, type Aufruf } from './kontextmenue-attrappe';
+import { BENUTZER, CONVOY, ELW, GRUNDLAGE, HLF, KONVOI, MTW, ORGS, SLUG, ich, mockApi, planung, type Aufruf } from './kontextmenue-attrappe';
 import { konvoiFahrzeug, mockOrgPortal } from './fixtures';
 
 /**
@@ -131,4 +131,23 @@ test('ohne Passkey-Unterstützung im Browser nur die Authenticator-App', async (
 test('mit Passkey-Unterstützung wird der Passkey empfohlen', async ({ page }) => {
 	await planung(page, { 'GET /api/auth/me': mitFaktor(FAELLIG) });
 	await expect(dialog(page).getByRole('button', { name: /Passkey \(empfohlen\)/ })).toBeVisible();
+});
+
+test('beim ersten Besuch wartet er, bis das Einführungs-Tutorial zu ist', async ({ page }) => {
+	// Ohne `planung()`: die setzt das Tutorial als gesehen.
+	await mockApi(page, {
+		...GRUNDLAGE,
+		'GET /api/auth/me': mitFaktor(FAELLIG),
+		'GET /api/vehicles/': [HLF, MTW, ELW],
+		'GET /api/convoys/': [KONVOI],
+		[`GET /api/convoys/${CONVOY}`]: KONVOI,
+		[`GET /api/convoys/${CONVOY}/route`]: null,
+		'GET /api/organizations/': [],
+	});
+	await page.goto(`/o/${SLUG}/plan`, { waitUntil: 'domcontentloaded' });
+	const tour = page.getByRole('button', { name: 'Überspringen ✕' });
+	await expect(tour).toBeVisible();
+	await expect(dialog(page)).toHaveCount(0);
+	await tour.click();
+	await expect(dialog(page)).toBeVisible();
 });

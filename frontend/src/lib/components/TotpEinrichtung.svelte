@@ -47,7 +47,12 @@
 			qr = await QRCode.toDataURL(data.provisioning_uri, { width: 200, margin: 1 });
 			schritt = 'einrichten';
 		} catch (e: unknown) {
-			fehler = e instanceof Error ? e.message : 'Fehler beim Einrichten';
+			// Inzwischen anderswo aktiviert (etwa im Dialog „Konto absichern“ über
+			// dieser Karte)? Dann ist das kein Fehler, nur ein alter Stand.
+			try {
+				aktiv = (await mfaApi.status()).mfa_enabled;
+			} catch { /* bleibt beim Fehler */ }
+			if (!aktiv) fehler = e instanceof Error ? e.message : 'Fehler beim Einrichten';
 		} finally {
 			arbeitet = false;
 		}

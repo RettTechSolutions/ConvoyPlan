@@ -12,6 +12,9 @@
 	 * Escape schließen bloß für diese Seite, sonst wäre Wegklicken dasselbe wie
 	 * „Später“. Ein gescheitertes Zurückstellen hält den Dialog nicht fest.
 	 *
+	 * Läuft das Einführungs-Tutorial (erster Besuch), wartet er, bis es zu ist —
+	 * sonst lägen zwei Overlays übereinander, und Escape schlösse beide.
+	 *
 	 * Stufe 2 (Pflicht je Organisation) wird dieser Dialog ohne „Später“.
 	 * Spec: `docs/superpowers/specs/2026-12-09-zweiter-faktor-hinweis-design.md`.
 	 */
@@ -20,6 +23,7 @@
 	import { authApi } from '$lib/api';
 	import { passkeysVerfuegbar } from '$lib/passkey';
 	import { erlaubt } from '$lib/saison/store';
+	import { tutorialStore } from '$lib/stores/tutorial';
 	import PasskeyVerwaltung from './PasskeyVerwaltung.svelte';
 	import TotpEinrichtung from './TotpEinrichtung.svelte';
 
@@ -62,13 +66,13 @@
 	}
 
 	function onKeydown(e: KeyboardEvent) {
-		if (offen && e.key === 'Escape') schliessen();
+		if (offen && !$tutorialStore && e.key === 'Escape') schliessen();
 	}
 </script>
 
 <svelte:window onkeydown={onKeydown} />
 
-{#if offen}
+{#if offen && !$tutorialStore}
 	<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="zf-titel">
 		<div class="dialog">
 			<div class="kopf">

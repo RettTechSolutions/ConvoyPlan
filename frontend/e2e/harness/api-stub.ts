@@ -763,11 +763,22 @@ function mfaAufruf(name: string, body: unknown) {
 }
 
 let mfaAktiv = new URLSearchParams(location.search).get('aktiv') === '1';
+// `&anderswo=1`: der erste Status sagt „nicht aktiv“, inzwischen ist MFA aber an
+// (in einem anderen Fenster eingerichtet) — `setup` antwortet wie der Server.
+let anderswo = new URLSearchParams(location.search).get('anderswo') === '1';
 
 export const mfaApi = {
-	status: async () => ({ mfa_enabled: mfaAktiv }),
+	status: async () => {
+		const ergebnis = { mfa_enabled: mfaAktiv };
+		if (anderswo) mfaAktiv = true;
+		return ergebnis;
+	},
 	setup: async () => {
 		mfaAufruf('setup', {});
+		if (anderswo && mfaAktiv) {
+			anderswo = false;
+			throw new Error('MFA ist bereits aktiv. Bitte zuerst MFA deaktivieren (/auth/mfa/disable).');
+		}
 		return {
 			secret: 'JBSWY3DPEHPK3PXP',
 			provisioning_uri: 'otpauth://totp/ConvoyPlan:planer@example.org?secret=JBSWY3DPEHPK3PXP&issuer=ConvoyPlan',

@@ -37,3 +37,13 @@ test('nurEinrichten bietet kein Deaktivieren', async ({ page }) => {
 	await expect(page.getByText('Aktiv ✓')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Deaktivieren' })).toHaveCount(0);
 });
+
+test('ist MFA inzwischen anderswo aktiviert, zeigt die Karte den neuen Stand', async ({ page }) => {
+	// Im Admin-Portal liegt die Karte unter dem Dialog „Konto absichern“ und hat
+	// ihren Status vor dessen Einrichtung geladen. Der Server antwortet dann 409.
+	await page.goto(`${HUELLE}&anderswo=1`);
+	await expect(page.getByText('Nicht aktiv')).toBeVisible();
+	await page.getByRole('button', { name: 'MFA einrichten' }).click();
+	await expect(page.getByText('Aktiv ✓')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'MFA einrichten' })).toHaveCount(0);
+});
