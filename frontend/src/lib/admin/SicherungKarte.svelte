@@ -263,7 +263,7 @@
 				{#if offsite.grund && offsite.zustand !== 'ok' && !offsiteZiele.length}<p class="hint warn">{offsite.grund}</p>{/if}
 			{/if}
 			<!-- Eine feste Stelle: mit dem ersten Ziel darf die Instanz (und der Assistent darin) nicht neu entstehen. -->
-			<OffsiteZiele ziele={offsiteDa ? offsiteZiele : []} mailversand={stand.mailversand !== false} updaterDa={!nichtDa} {neuLaden} />
+			<OffsiteZiele ziele={offsiteDa ? offsiteZiele : []} mailversand={stand.mailversand !== false} updaterDa={!nichtDa} onedriveVerfuegbar={stand.onedrive_verfuegbar === true} {neuLaden} />
 			<p class="hint" data-testid="offsite-schluessel">
 				Schlüssel (crypt-Passwort und Salt) und <code>rclone.conf</code> liegen nur auf dem Server —
 				getrennt aufbewahren, ohne sie ist die Kopie wertlos.

@@ -158,7 +158,7 @@ export interface ZielFeld {
 	optionen?: { wert: string; label: string }[];
 }
 
-export type AssistentArt = 's3' | 'webdav' | 'sftp';
+export type AssistentArt = 's3' | 'webdav' | 'sftp' | 'onedrive';
 
 export const ZIEL_ARTEN: Record<AssistentArt, { label: string; hilfe: string; felder: ZielFeld[] }> = {
 	s3: {
@@ -200,6 +200,11 @@ export const ZIEL_ARTEN: Record<AssistentArt, { label: string; hilfe: string; fe
 			{ schluessel: 'schluessel', label: 'Privater Schlüssel (PEM)', typ: 'pem', optional: true, geheim: true },
 			{ schluessel: 'pfad', label: 'Verzeichnis am Ziel', typ: 'text', vorgabe: 'convoyplan' },
 		],
+	},
+	onedrive: {
+		label: 'OneDrive',
+		hilfe: 'Microsoft OneDrive, angemeldet per Gerätecode. Das Löschen übernimmt der Server.',
+		felder: [],
 	},
 };
 

@@ -17,11 +17,13 @@
 		anbieterName, auftragAbwarten, fehlerGrund, fehlerText, groesse, SCHUTZ_TEXT,
 	} from './sicherung';
 
-	let { ziele, mailversand = true, updaterDa = true, neuLaden }: {
+	let { ziele, mailversand = true, updaterDa = true, onedriveVerfuegbar = false, neuLaden }: {
 		ziele: OffsiteZiel[];
 		mailversand?: boolean;
 		/** Ohne eingebundenen Updater lässt sich nichts anlegen (das Backend antwortet 503). */
 		updaterDa?: boolean;
+		/** `onedrive_verfuegbar` des Status: nur dann bietet der Assistent OneDrive an. */
+		onedriveVerfuegbar?: boolean;
 		neuLaden: () => Promise<void>;
 	} = $props();
 
@@ -256,6 +258,7 @@
 	{#if assistentOffen}
 		<OffsiteZielAssistent
 			{neuLaden}
+			{onedriveVerfuegbar}
 			schliessen={() => (assistentOffen = false)}
 			onKeinMailversand={() => (kein_mailversand = true)} />
 	{:else}

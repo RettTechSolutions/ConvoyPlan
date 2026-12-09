@@ -5,22 +5,26 @@
 	Alles Geheime (Zugangsfelder, crypt-Werte, Bestätigung) lebt nur im Zustand dieser
 	Komponente: nie in Storage, Adresse oder Konsole, und es wird geleert, sobald die
 	Anfrage angenommen ist, beim Scheitern der Probe und beim Schließen.
-	OneDrive kommt mit einem eigenen Schritt (Task 19).
+	OneDrive ersetzt das Eingeben der Zugangsdaten durch die Anmeldung per Gerätecode (`OnedriveAnmeldung`);
+	das Zugangspaket gehört zum Geheimen und geht nur als `onedrive: {paket}` an `zielAnlegen`.
 -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { sicherungApi, type ZielAnlegenBody } from '$lib/api';
 	import ErneutAnmelden from './ErneutAnmelden.svelte';
+	import OnedriveAnmeldung from './OnedriveAnmeldung.svelte';
 	import {
 		auftragAbwarten, fehlerGrund, fehlerText, letzteVierPassen, SCHUTZ_TEXT, ZIEL_ARTEN,
 		type AssistentArt,
 	} from './sicherung';
 
-	let { neuLaden, schliessen, onKeinMailversand }: {
+	let { neuLaden, schliessen, onKeinMailversand, onedriveVerfuegbar = false }: {
 		neuLaden: () => Promise<void>;
 		schliessen: () => void;
 		/** Das Backend lehnt wegen fehlendem Mailversand ab: die Liste zeigt dann ihren Hinweis. */
 		onKeinMailversand: () => void;
+		/** `onedrive_verfuegbar` aus dem Status; ohne Client-ID gibt es die Kachel nicht. */
+		onedriveVerfuegbar?: boolean;
 	} = $props();
 
 	const NACHFRAGEN_MS = 3_000;
@@ -38,6 +42,9 @@
 	let tage = $state('30');
 	let loeschen = $state<'anbieter' | 'server'>('server');
 	let werte = $state<Record<string, string>>({});
+	/** OneDrive: Zugangspaket aus der Gerätecode-Anmeldung (Geheimes) und das Konto dazu. */
+	let onedrivePaket = '';
+	let onedriveKonto = $state<{ konto: string | null; driveType: string | null } | null>(null);
 
 	let modus = $state<'neu' | 'vorhanden' | null>(null);
 	let cryptPasswort = $state('');
@@ -61,6 +68,12 @@
 		art = a;
 		werte = Object.fromEntries(ZIEL_ARTEN[a].felder.map((f) => [f.schluessel, f.vorgabe ?? '']));
 		loeschen = 'server';
+		onedriveVergessen();
+	}
+
+	function onedriveVergessen() {
+		onedrivePaket = '';
+		onedriveKonto = null;
 	}
 
 	/** Zugangsfelder mit `geheim`, crypt-Werte und Bestätigung; Name, Art und Ziel-Angaben bleiben für einen neuen Versuch. */
@@ -73,6 +86,7 @@
 		bestaetigungEingabe = '';
 		token = '';
 		modus = null;
+		onedriveVergessen();
 	}
 
 	function zahlGueltig(w: string, von: number, bis: number): boolean {
@@ -88,6 +102,7 @@
 			if (!f.optional && !w) return false;
 			if (f.schluessel === 'port' && !zahlGueltig(w, 1, 65535)) return false;
 		}
+		if (art === 'onedrive' && !onedriveKonto) return false;
 		if (art === 'webdav' && !(werte.url ?? '').trim().startsWith('https://')) return false;
 		if (art === 'sftp' && !!(werte.passwort ?? '') === !!(werte.schluessel ?? '').trim()) return false;
 		return true;
@@ -144,7 +159,7 @@
 			aufbewahrung_tage: Number(tage),
 			crypt_passwort: cryptPasswort.trim(),
 			crypt_salt: cryptSalt.trim(),
-			[a]: zugang,
+			[a]: a === 'onedrive' ? { paket: onedrivePaket } : zugang,
 		} as ZielAnlegenBody;
 	}
 
@@ -181,6 +196,8 @@
 			}
 			// Abgewiesen (401/403/409/422 …): nichts wurde angelegt, die Eingaben bleiben für einen neuen Versuch.
 			token = '';
+			// Ein abgewiesenes Paket taugt nicht noch einmal: neu bei Microsoft anmelden.
+			if (art === 'onedrive' && status === 422) onedriveVergessen();
 			fehler = fehlerText(e, 'Das Ziel konnte nicht angelegt werden.');
 			schritt = 'daten';
 			return;
@@ -246,7 +263,7 @@
 	{#if schritt === 'art'}
 		<p class="hint">Wohin soll die verschlüsselte Kopie gehen?</p>
 		<div class="arten">
-			{#each Object.entries(ZIEL_ARTEN) as [id, a] (id)}
+			{#each Object.entries(ZIEL_ARTEN).filter(([id]) => id !== 'onedrive' || onedriveVerfuegbar) as [id, a] (id)}
 				<button type="button" class="art" class:gewaehlt={art === id} aria-pressed={art === id}
 					onclick={() => artWaehlen(id as AssistentArt)} data-testid={`art-${id}`}>
 					<strong>{a.label}</strong>
@@ -263,6 +280,16 @@
 		<div class="felder">
 			<label class="feld"><span>Name</span>
 				<input type="text" maxlength="60" bind:value={name} autocomplete="off" data-testid="feld-name" /></label>
+			{#if art === 'onedrive'}
+				{#if onedriveKonto}
+					<div data-testid="onedrive-konto">
+						<p>Angemeldet bei Microsoft{onedriveKonto.konto ? `: ${onedriveKonto.konto}` : ''}{onedriveKonto.driveType ? ` (${onedriveKonto.driveType})` : ''}</p>
+						<button type="button" class="btn-small" onclick={onedriveVergessen} data-testid="onedrive-anderes">Anderes Konto</button>
+					</div>
+				{:else}
+					<OnedriveAnmeldung onFertig={(e) => { onedrivePaket = e.paket; onedriveKonto = { konto: e.konto, driveType: e.driveType }; }} />
+				{/if}
+			{/if}
 			{#each def.felder as f (f.schluessel)}
 				<label class="feld"><span>{f.label}{f.optional ? ' (optional)' : ''}</span>
 					{#if f.typ === 'auswahl'}
