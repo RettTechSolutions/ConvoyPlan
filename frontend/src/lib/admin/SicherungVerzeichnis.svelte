@@ -87,7 +87,7 @@
 				fertig: () => {
 					if (abgebrochen) return true;
 					neuLaden().catch(() => {});
-					return stand.ziel === neu;
+					return (stand.ziel ?? '').replace(/\/+$/, '') === neu.replace(/\/+$/, '');
 				},
 			});
 			if (abgebrochen) return;

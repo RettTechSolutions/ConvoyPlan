@@ -97,6 +97,7 @@ const schlafen = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  * - einem `fertig`-Stand, sobald `fertig()` wahr ist (die Wirkung ist sichtbar, etwa weil
  *   die Karte nicht mehr „nicht eingebunden“ zeigt) — ein bloßes `ok: true` genügt nicht,
  *   solange der Updater noch neu startet und der Status nachzieht;
+ * - ohne `fertig`-Callback auch dem Stand, sobald der Auftrag `ok: true` meldet;
  * - `'zeitueberschreitung'`.
  * `fertig` wird je Runde vor dem Fragen aufgerufen; ein kurzer Netzfehler (der Updater
  * startet neu) beendet das Warten nicht.
@@ -115,6 +116,8 @@ export async function auftragAbwarten(
 			const a = await sicherungApi.auftrag(id);
 			letzter = a;
 			if (a.status === 'verfallen' || (a.status === 'fertig' && a.ok === false)) return a;
+			// Ohne `fertig` gibt es keine andere Wirkung zu beobachten: das Ergebnis genügt.
+			if (!opts.fertig && a.status === 'fertig' && a.ok === true) return a;
 		} catch {
 			/* Backend oder Updater startet gerade neu: nächste Runde */
 		}

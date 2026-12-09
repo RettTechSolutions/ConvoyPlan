@@ -242,3 +242,25 @@ test('Token steht nicht in localStorage oder sessionStorage', async ({ page }) =
 	expect(speicher).not.toContain('tok-123');
 	expect(speicher).not.toContain('geheim');
 });
+
+test('Zeitplan: Erfolg beendet das Warten, Karte lädt neu, kein Zeitüberschreitungstext', async ({ page }) => {
+	let plan = { art: 'updater', uhrzeit: '02:30', aufbewahrung_tage: 14, tz: 'Europe/Berlin' };
+	const { aufrufe, karte } = await karteOeffnen(page, {
+		'GET /api/admin/sicherung': () => stand({ zeitplan: plan }),
+		'PUT /api/admin/sicherung/zeitplan': (r: { postDataJSON: () => { uhrzeit: string; aufbewahrung_tage: number } }) => {
+			const k = r.postDataJSON();
+			plan = { ...plan, uhrzeit: k.uhrzeit, aufbewahrung_tage: k.aufbewahrung_tage };
+			return { auftrag: 'z-1' };
+		},
+	});
+	await page.clock.install({ time: Date.parse(JETZT) });
+	await karte.getByTestId('zeitplan-uhrzeit').fill('03:45');
+	await karte.getByRole('button', { name: 'Zeitplan speichern' }).click();
+	await expect.poll(() => gesendet(aufrufe, '/zeitplan').length).toBe(1);
+	await page.clock.runFor(3_500);
+	await expect(karte.getByText('Zeitplan gesetzt.')).toBeVisible();
+	await expect(karte.getByRole('button', { name: 'Wird gesetzt …' })).toHaveCount(0);
+	await expect(karte.getByTestId('zeitplan-uhrzeit')).toHaveValue('03:45');
+	await expect(karte.getByRole('alert')).toHaveCount(0);
+	await expect(karte).not.toContainText('länger als erwartet');
+});
