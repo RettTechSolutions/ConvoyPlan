@@ -266,7 +266,7 @@ test('ungültiges Paket (422) beim Anlegen: Meldung, Anmeldung bei OneDrive neu'
 	});
 	await page.route(`**${SZ}/offsite/ziele`, (r: Route) => {
 		if (r.request().method() !== 'POST') return r.fallback();
-		return r.fulfill({ status: 422, json: { detail: { grund: 'eingabe', meldung: 'Das OneDrive-Paket ist ungültig.' } } });
+		return r.fulfill({ status: 422, json: { detail: { grund: 'onedrive_paket', meldung: 'Das OneDrive-Paket ist ungültig.' } } });
 	});
 	await zuOnedrive(karte);
 	await sek(page, 5.5);
@@ -279,5 +279,62 @@ test('ungültiges Paket (422) beim Anlegen: Meldung, Anmeldung bei OneDrive neu'
 	await a.getByTestId('erneut-passwort').fill('super-geheim-1');
 	await a.getByRole('button', { name: 'Bestätigen' }).click();
 	await expect(a.getByTestId('probe-fehler')).toContainText('Das OneDrive-Paket ist ungültig.');
+	await expect(a.getByTestId('onedrive-konto')).toHaveCount(0);
+});
+
+test('andere 422 beim Anlegen behalten das Paket: erneutes Anlegen ohne neue Microsoft-Anmeldung', async ({ page }) => {
+	const { karte, a, starts, angelegt } = await start(page, {
+		pruefen: [{ json: { status: 'fertig', paket: PAKET_FERTIG, konto: 'x@example.org', drive_type: 'personal' } }],
+	});
+	let n = 0;
+	await page.route(`**${SZ}/offsite/ziele`, (r: Route) => {
+		if (r.request().method() !== 'POST') return r.fallback();
+		angelegt.push({ koerper: r.request().postDataJSON(), bestaetigung: undefined });
+		if (n++ === 0) return r.fulfill({ status: 422, json: { detail: { grund: 'eingabe', meldung: 'Name ungültig.' } } });
+		return r.fulfill({ status: 202, json: { auftrag: 'a-1', ziel_id: 'z-neu', aktiv_ab: '2026-12-10T12:00:00Z' } });
+	});
+	await zuOnedrive(karte);
+	await sek(page, 5.5);
+	await expect(a.getByTestId('onedrive-konto')).toBeVisible();
+	await a.getByTestId('feld-name').fill('X');
+	await weiter(a).click();
+	await a.getByTestId('schluessel-neu').click();
+	await a.getByTestId('schluessel-bestaetigung').fill(CRYPT_PW.slice(-4));
+	await weiter(a).click();
+	await a.getByTestId('erneut-passwort').fill('super-geheim-1');
+	await a.getByRole('button', { name: 'Bestätigen' }).click();
+	await expect(a.getByTestId('probe-fehler')).toContainText('Name ungültig.');
+	await expect(a.getByTestId('onedrive-konto')).toBeVisible();
+	await weiter(a).click();
+	await weiter(a).click();
+	await a.getByTestId('erneut-passwort').fill('super-geheim-1');
+	await a.getByRole('button', { name: 'Bestätigen' }).click();
+	await expect(a.getByTestId('wartend')).toBeVisible();
+	expect(starts).toHaveLength(1);
+	expect(angelegt).toHaveLength(2);
+	expect((angelegt[1].koerper as { onedrive: unknown }).onedrive).toEqual({ paket: PAKET_FERTIG });
+});
+
+test('ein 503 beim Abfragen beendet die Anmeldung nicht, danach fertig', async ({ page }) => {
+	const { karte, a, pruefungen } = await start(page, {
+		pruefen: [
+			{ status: 503, json: { detail: 'nicht erreichbar' } },
+			{ json: { status: 'fertig', paket: PAKET_FERTIG, konto: 'x@example.org', drive_type: 'personal' } },
+		],
+	});
+	await zuOnedrive(karte);
+	await sek(page, 5.5);
+	await expect.poll(() => pruefungen.length).toBe(1);
+	await expect(a.getByTestId('onedrive-code')).toBeVisible();
+	await sek(page, 5.5);
+	await expect(a.getByTestId('onedrive-konto')).toContainText('x@example.org');
+	expect(pruefungen).toHaveLength(2);
+});
+
+test('fertig ohne Paket ist ein Fehler, das Geräte-Paket gilt nicht', async ({ page }) => {
+	const { karte, a } = await start(page, { pruefen: [{ json: { status: 'fertig', konto: 'x@example.org' } }] });
+	await zuOnedrive(karte);
+	await sek(page, 5.5);
+	await expect(a.getByTestId('onedrive-status')).toContainText('kein Zugangspaket');
 	await expect(a.getByTestId('onedrive-konto')).toHaveCount(0);
 });

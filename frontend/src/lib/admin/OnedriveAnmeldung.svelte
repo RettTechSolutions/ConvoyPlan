@@ -85,7 +85,7 @@
 					if (p.interval) intervalS = Math.max(1, p.interval);
 					return planen(meinLauf);
 				case 'fertig': {
-					const fertig = p.paket ?? paket;
+					const fertig = p.paket;
 					stoppen();
 					zustand = 'startet';
 					if (!fertig) return ende('fehler', 'Microsoft hat kein Zugangspaket geliefert. Bitte neu starten.');
@@ -98,7 +98,11 @@
 			}
 		} catch (e: unknown) {
 			if (meinLauf !== lauf) return;
-			ende('fehler', fehlerText(e, 'Die Anmeldung bei Microsoft konnte nicht geprüft werden.'));
+			// Ein ungültiges Paket (422) ist endgültig; Netz und 5xx sind ein Aussetzer: im selben Takt weiterfragen.
+			if ((e as { status?: number } | null)?.status === 422) {
+				return ende('fehler', fehlerText(e, 'Die Anmeldung bei Microsoft konnte nicht geprüft werden.'));
+			}
+			planen(meinLauf);
 		}
 	}
 

@@ -197,7 +197,7 @@
 			// Abgewiesen (401/403/409/422 …): nichts wurde angelegt, die Eingaben bleiben für einen neuen Versuch.
 			token = '';
 			// Ein abgewiesenes Paket taugt nicht noch einmal: neu bei Microsoft anmelden.
-			if (art === 'onedrive' && status === 422) onedriveVergessen();
+			if (art === 'onedrive' && status === 422 && fehlerGrund(e) === 'onedrive_paket') onedriveVergessen();
 			fehler = fehlerText(e, 'Das Ziel konnte nicht angelegt werden.');
 			schritt = 'daten';
 			return;
