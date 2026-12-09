@@ -2,25 +2,35 @@
 #
 # ConvoyPlan — Kopie außer Haus einrichten (einmal, auf dem Server).
 #
-# Legt <Installation>/offsite/ an (Verzeichnis 700):
+# Legt <Installation>/offsite/ziele/<id>/ an (Verzeichnisse 700), je Ziel:
 #   rclone.conf  (600)  Ziel-Remote convoyplan-ziel und crypt-Remote
 #                       convoyplan-offsite darüber, Passwort und Salt über
 #                       `rclone obscure` verschleiert
-#   offsite.env  (600)  OFFSITE_LOESCHEN=anbieter|server, OFFSITE_AUFBEWAHRUNG_TAGE
+#   ziel.env     (600)  OFFSITE_NAME, OFFSITE_ART, OFFSITE_LOESCHEN=anbieter|server,
+#                       OFFSITE_AUFBEWAHRUNG_TAGE, OFFSITE_PAUSIERT, OFFSITE_AKTIV_AB,
+#                       OFFSITE_ANGELEGT_VON (Felder wie scripts/offsite.sh sie liest)
+# Mit --neu entsteht dasselbe unter ziele/<id>/neu/ (wartende Änderung eines
+# bestehenden Ziels; offsite.sh liest neu/ nie). Die alte Ablage
+# (offsite/rclone.conf + offsite.env) wird beim Aufruf nach ziele/standard/ verschoben.
 # Nie etwas in BACKUP_DIR: die Schlüssel gehören nicht in die Sicherung.
 #
 # Vor dem Speichern beweist es, dass das Ziel taugt: eine kleine Datei hoch und
 # wieder herunter, und bei „anbieter“ die Löschprobe — das endgültige Löschen
 # genau der hochgeladenen Version muss der Anbieter ablehnen (Object Lock mit
 # Standard-Sperrfrist am Bucket). Gelingt es, wird nichts gespeichert.
-# Erst offsite.env macht die Einrichtung wirksam (scripts/offsite.sh).
+# Erst ziel.env macht die Einrichtung wirksam (scripts/offsite.sh).
 #
 # rclone läuft als Wegwerf-Container mit dem Image, das scripts/offsite.sh
 # festlegt (eine Stelle für Tag und Digest).
 #
 # Das Skript lässt sich mit OFFSITE_EINRICHTEN_LIB=1 als Bibliothek laden, ohne
 # dass es etwas tut — so prüft scripts/tests/test_offsite_einrichten.sh es.
-# Testhaken: RCLONE (Befehl statt docker run), OFFSITE_TTY (statt des Terminals).
+# Testhaken: RCLONE (Befehl statt docker run), OFFSITE_TTY (statt des Terminals),
+# OFFSITE_KONFIG_DIR (das Ziel-Verzeichnis selbst statt <Installation>/offsite/ziele/<id>).
+#
+# Meldungsdatei (--meldung-datei): genau ein Code je Lauf, eine Zeile, nie ein Wert:
+#   ok eingabe vorhanden ziel_unlesbar ziel_belegt crypt_passt_nicht probe
+#   loeschprobe_keine_sperre loeschprobe_unschluessig hostkey rclone_image
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -41,6 +51,25 @@ Jede Frage gibt es als Option und als Umgebungsvariable (die Option gewinnt).
   -y, --yes                 Keine Rückfragen                  (OFFSITE_YES=1)
       --dir PFAD            Installationsverzeichnis          (CONVOYPLAN_DIR)
                             Standard: das über diesem Skript
+      --ziel ID             Kennung des Ziels (a–z, 0–9, -; höchstens 32 Zeichen);
+                            es entsteht unter offsite/ziele/<ID>/ und darf noch
+                            nicht existieren. Standard: standard   (OFFSITE_ZIEL)
+      --name TEXT           Anzeigename des Ziels. Standard: Standard (OFFSITE_NAME)
+      --aktiv-ab ZEIT       Das Ziel wird erst ab diesem Zeitpunkt benutzt (UTC,
+                            JJJJ-MM-TTThh:mm:ssZ). Standard: sofort (OFFSITE_AKTIV_AB)
+      --angelegt-von TEXT   Wer es angelegt hat (nur Anzeige)   (OFFSITE_ANGELEGT_VON)
+      --neu                 Wartende Änderung eines bestehenden Ziels: schreibt nach
+                            ziele/<ID>/neu/ und lässt das Ziel selbst unberührt;
+                            das Ziel muss existieren           (OFFSITE_NEU=1)
+      --crypt-aus-bestand   Mit --neu: Passwort und Salt der Verschlüsselung aus
+                            ziele/<ID>/rclone.conf übernehmen (bleibt dieselbe Kopie);
+                            keine Schlüsselausgabe, keine Bestätigung
+                                                              (OFFSITE_CRYPT_AUS_BESTAND=1)
+      --meldung-datei PFAD  Schreibt am Ende genau einen Ergebniscode (eine Zeile,
+                            nie Werte): ok, eingabe, vorhanden, ziel_unlesbar,
+                            ziel_belegt, crypt_passt_nicht, probe,
+                            loeschprobe_keine_sperre, loeschprobe_unschluessig,
+                            hostkey, rclone_image            (OFFSITE_MELDUNG_DATEI)
       --art s3|rclone       s3 = S3-kompatibel (auch mit Object Lock),
                             rclone = anderes rclone-Ziel (OneDrive u. a.)
                             Standard: s3                      (OFFSITE_ART)
@@ -89,6 +118,15 @@ HILFE
 # ── Optionen ─────────────────────────────────────────────────────────────────
 OPT_YES="${OFFSITE_YES:-}"
 OPT_DIR="${CONVOYPLAN_DIR:-}"
+OPT_ZIEL="${OFFSITE_ZIEL:-}"
+OPT_NAME="${OFFSITE_NAME:-}"
+OPT_NAME_GESETZT="${OFFSITE_NAME:+1}"
+OPT_AKTIV_AB="${OFFSITE_AKTIV_AB:-}"
+OPT_ANGELEGT_VON="${OFFSITE_ANGELEGT_VON:-}"
+OPT_ANGELEGT_VON_GESETZT="${OFFSITE_ANGELEGT_VON:+1}"
+OPT_NEU="${OFFSITE_NEU:-}"
+OPT_CRYPT_AUS_BESTAND="${OFFSITE_CRYPT_AUS_BESTAND:-}"
+OPT_MELDUNG_DATEI="${OFFSITE_MELDUNG_DATEI:-}"
 OPT_ART="${OFFSITE_ART:-}"
 OPT_LOESCHEN="${OFFSITE_LOESCHEN:-}"
 OPT_TAGE="${OFFSITE_AUFBEWAHRUNG_TAGE:-}"
@@ -108,15 +146,29 @@ CRYPT_SALT_GEGEBEN="${OFFSITE_CRYPT_SALT:+1}"
 
 _fehler() { echo "FEHLER: $*" >&2; }
 
+# Ergebniscode für --meldung-datei: der erste gewinnt, geschrieben wird am Ende
+# (_beenden). Nur Wörter aus der festen Liste, nie Werte.
+MELDUNG=""
+MELDUNG_UNTERDRUECKEN=""
+_meldung() { [ -n "$MELDUNG" ] || MELDUNG="$1"; }
+
 # _optionen_lesen "$@" — setzt OPT_*; Rückgabe 2 bei falschem Aufruf.
 _optionen_lesen() {
     while [ $# -gt 0 ]; do
         case "$1" in
             -y|--yes) OPT_YES=1 ;;
+            --neu) OPT_NEU=1 ;;
+            --crypt-aus-bestand) OPT_CRYPT_AUS_BESTAND=1 ;;
+            --meldung-datei|--ziel|--name|--aktiv-ab|--angelegt-von|\
             --dir|--art|--loeschen|--tage|--s3-endpoint|--s3-bucket|--s3-region|--remote-konfig)
                 if [ $# -lt 2 ]; then _fehler "$1 braucht einen Wert."; return 2; fi
                 case "$1" in
                     --dir) OPT_DIR="$2" ;;
+                    --ziel) OPT_ZIEL="$2" ;;
+                    --name) OPT_NAME="$2"; OPT_NAME_GESETZT=1 ;;
+                    --aktiv-ab) OPT_AKTIV_AB="$2" ;;
+                    --angelegt-von) OPT_ANGELEGT_VON="$2"; OPT_ANGELEGT_VON_GESETZT=1 ;;
+                    --meldung-datei) OPT_MELDUNG_DATEI="$2" ;;
                     --art) OPT_ART="$2" ;;
                     --loeschen) OPT_LOESCHEN="$2" ;;
                     --tage) OPT_TAGE="$2" ;;
@@ -126,12 +178,26 @@ _optionen_lesen() {
                     --remote-konfig) OPT_REMOTE_KONFIG="$2"; OPT_REMOTE_KONFIG_GESETZT=1 ;;
                 esac
                 shift ;;
-            -h|--help) _hilfe; exit 0 ;;
+            -h|--help) MELDUNG_UNTERDRUECKEN=1; _hilfe; exit 0 ;;
             *) _fehler "Unbekannte Option '$1' (--help zeigt alle)."; return 2 ;;
         esac
         shift
     done
     case "$OPT_YES" in 1|true|yes|ja) OPT_YES=1 ;; *) OPT_YES="" ;; esac
+    case "$OPT_NEU" in 1|true|yes|ja) OPT_NEU=1 ;; *) OPT_NEU="" ;; esac
+    case "$OPT_CRYPT_AUS_BESTAND" in 1|true|yes|ja) OPT_CRYPT_AUS_BESTAND=1 ;; *) OPT_CRYPT_AUS_BESTAND="" ;; esac
+    OPT_ZIEL="${OPT_ZIEL:-standard}"
+    OPT_NAME="${OPT_NAME:-Standard}"
+    _ziel_id_gueltig "$OPT_ZIEL" || { _fehler "--ziel: nur a–z, 0–9 und -, höchstens 32 Zeichen (nicht '$OPT_ZIEL')."; return 2; }
+    _text_gueltig "$OPT_NAME" 1 || { _fehler "--name: 1 bis 80 Zeichen, ohne Steuerzeichen und Anführungszeichen."; return 2; }
+    _text_gueltig "$OPT_ANGELEGT_VON" 0 || { _fehler "--angelegt-von: höchstens 80 Zeichen, ohne Steuerzeichen und Anführungszeichen."; return 2; }
+    _zeitpunkt_gueltig "$OPT_AKTIV_AB" || { _fehler "--aktiv-ab: Format JJJJ-MM-TTThh:mm:ssZ (UTC), leer = sofort."; return 2; }
+    if [ -n "$OPT_CRYPT_AUS_BESTAND" ] && [ -z "$OPT_NEU" ]; then
+        _fehler "--crypt-aus-bestand gibt es nur mit --neu."; return 2
+    fi
+    if [ -n "$OPT_CRYPT_AUS_BESTAND" ] && { [ -n "$CRYPT_PASSWORT" ] || [ -n "$CRYPT_SALT" ]; }; then
+        _fehler "--crypt-aus-bestand und OFFSITE_CRYPT_PASSWORT/OFFSITE_CRYPT_SALT schließen sich aus."; return 2
+    fi
     case "$OPT_ART" in ''|s3|rclone) ;;
         *) _fehler "--art kennt nur 's3' oder 'rclone' (nicht '$OPT_ART')."; return 2 ;;
     esac
@@ -148,6 +214,13 @@ _wert_gueltig() { local LC_ALL=C; [[ "$1" =~ ^[!-~]{1,512}$ ]]; }
 _bucket_gueltig() { [[ "$1" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9](/[A-Za-z0-9._-]+)*$ ]]; }
 _endpoint_gueltig() { [[ -z "$1" || "$1" =~ ^(https?://)?[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$ ]]; }
 _region_gueltig() { [[ "$1" =~ ^[A-Za-z0-9-]{0,64}$ ]]; }
+_ziel_id_gueltig() { [[ "$1" =~ ^[a-z0-9-]{1,32}$ ]]; }
+# Freitext für ziel.env (wird als KEY=value gelesen, Anführungszeichen entfernt offsite.sh)
+_text_gueltig() {   # _text_gueltig WERT MIN
+    local LC_ALL=C re='[[:cntrl:]"'"'"'\\]'
+    [ "${#1}" -ge "$2" ] && [ "${#1}" -le 80 ] && [[ ! "$1" =~ $re ]]
+}
+_zeitpunkt_gueltig() { [[ -z "$1" || "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; }
 _tage_gueltig() { [[ "$1" =~ ^[1-9][0-9]{0,4}$ ]]; }
 _crypt_gueltig() { local LC_ALL=C; [[ "$1" =~ ^[!-~]{16,256}$ ]]; }
 
@@ -177,6 +250,7 @@ _rclone_image() {
     img="$(sed -n 's/^RCLONE_IMAGE="\([^"]*\)"$/\1/p' "$SCRIPT_DIR/offsite.sh" 2>/dev/null | head -n 1)"
     if [[ ! "$img" =~ ^rclone/rclone:[0-9][0-9.]*@sha256:[0-9a-f]{64}$ ]]; then
         _fehler "scripts/offsite.sh fehlt oder ist zu alt — Installer erneut ausführen."
+        _meldung rclone_image
         return 1
     fi
     printf '%s\n' "$img"
@@ -238,12 +312,15 @@ _pruefen() {
 }
 
 # ── Pfade ────────────────────────────────────────────────────────────────────
-INSTALL_DIR=""; KONFIG_DIR=""; BACKUP_DIR_WIRKLICH=""; KONFIG_DIR_ANGELEGT=""
+INSTALL_DIR=""; ZIEL_DIR=""; KONFIG_DIR=""; BACKUP_DIR_WIRKLICH=""; KONFIG_DIR_ANGELEGT=""
 
+# ZIEL_DIR = offsite/ziele/<id>; KONFIG_DIR = dort, bei --neu darunter neu/.
 _pfade_bestimmen() {
     local backup
     INSTALL_DIR="$(_pfad_normal "${OPT_DIR:-$(dirname "$SCRIPT_DIR")}")"
-    KONFIG_DIR="$(_pfad_normal "${OFFSITE_KONFIG_DIR:-$INSTALL_DIR/offsite}")"
+    ZIEL_DIR="$(_pfad_normal "${OFFSITE_KONFIG_DIR:-$INSTALL_DIR/offsite/ziele/$OPT_ZIEL}")"
+    KONFIG_DIR="$ZIEL_DIR"
+    [ -z "$OPT_NEU" ] || KONFIG_DIR="$ZIEL_DIR/neu"
     backup="${BACKUP_DIR:-}"
     if [ -z "$backup" ] && [ -f "$INSTALL_DIR/.env" ]; then
         backup="$(grep -m1 '^SICHERUNG_ZIEL=' "$INSTALL_DIR/.env" 2>/dev/null | cut -d= -f2- | tr -d "\"'\r" || true)"
@@ -257,10 +334,86 @@ _pfade_bestimmen() {
 
 _konfig_dir_anlegen() {
     if [ ! -d "$KONFIG_DIR" ]; then
+        # Auch offsite/ und offsite/ziele/ sind 700 (nur die der Installation, nicht
+        # ein per OFFSITE_KONFIG_DIR gesetztes Verzeichnis).
+        if [ -z "${OFFSITE_KONFIG_DIR:-}" ] && [ -z "$OPT_NEU" ]; then
+            mkdir -p "$INSTALL_DIR/offsite/ziele" || return 1
+            chmod 700 "$INSTALL_DIR/offsite" "$INSTALL_DIR/offsite/ziele" || return 1
+        fi
         mkdir -p "$KONFIG_DIR" || return 1
         KONFIG_DIR_ANGELEGT=1
     fi
     chmod 700 "$KONFIG_DIR" || return 1
+}
+
+# Typ des Ziel-Remotes aus einer rclone.conf (nur die type-Zeile von [convoyplan-ziel]).
+_ziel_remote_typ() {
+    awk -v abschnitt="[$ZIEL_REMOTE]" '
+        /^[ \t]*\[/ { z = $0; gsub(/[ \t\r]/, "", z); drin = (z == abschnitt); next }
+        drin {
+            i = index($0, "="); if (i == 0) next
+            k = substr($0, 1, i - 1); gsub(/^[ \t]+|[ \t]+$/, "", k)
+            if (k != "type") next
+            v = substr($0, i + 1); gsub(/^[ \t]+|[ \t\r]+$/, "", v)
+            print v; exit
+        }' "$1" 2>/dev/null || true
+}
+
+# Die alte Ablage (offsite/rclone.conf + offsite.env) wird zum Ziel „standard“, solange
+# ziele/standard/ fehlt (dieselbe Regel: offsite.sh und _offsite_alt_umziehen in
+# docker/updater/sicherung.sh). OFFSITE_ART = Portal-Art: s3 bei type s3, sonst rclone.
+# Gebaut wird erst unter einem Punktnamen (offsite.sh liest den nie) und dann umbenannt.
+_alte_ablage_umziehen() {
+    local off="${1:?}/offsite" stage typ art=rclone
+    [ -f "$off/offsite.env" ] || return 0
+    [ ! -e "$off/ziele/standard" ] || return 0
+    stage="$off/ziele/.standard-umzug"
+    rm -rf "${stage:?}"
+    mkdir -p "$stage" || return 1
+    chmod 700 "$off" "$off/ziele" "$stage" || return 1
+    if [ -f "$off/rclone.conf" ]; then
+        typ="$(_ziel_remote_typ "$off/rclone.conf")"
+        [ "$typ" != s3 ] || art=s3
+        cp "$off/rclone.conf" "$stage/rclone.conf" || return 1
+        chmod 600 "$stage/rclone.conf" || return 1
+    fi
+    (
+        umask 077
+        {
+            grep -v -e '^OFFSITE_NAME=' -e '^OFFSITE_ART=' "$off/offsite.env" || true
+            echo "OFFSITE_NAME=Standard"
+            echo "OFFSITE_ART=$art"
+        } > "$stage/ziel.env"
+    ) || return 1
+    chmod 600 "$stage/ziel.env" || return 1
+    mv "$stage" "$off/ziele/standard" || return 1
+    rm -f "$off/offsite.env" "$off/rclone.conf"
+}
+
+# Wert aus der ziel.env des bestehenden Ziels (für --neu: Name, Pause und Anleger bleiben).
+_ziel_alt_wert() { sed -n "s/^$1=//p" "$ZIEL_DIR/ziel.env" 2>/dev/null | tail -n 1 | tr -d "\"'\r"; }
+
+# Passwort und Salt der Verschlüsselung aus der bestehenden rclone.conf des Ziels,
+# bereits verschleiert und wörtlich (kein obscure, nie als Klartext bekannt).
+CRYPT_PW_OBSCURED=""; CRYPT_SALT_OBSCURED=""
+_crypt_aus_bestand() {
+    local conf="$1"
+    [ -r "$conf" ] || return 1
+    _crypt_feld() {
+        awk -v abschnitt="[$CRYPT_REMOTE]" -v schluessel="$1" '
+            /^[ \t]*\[/ { z = $0; gsub(/[ \t\r]/, "", z); drin = (z == abschnitt); next }
+            drin {
+                i = index($0, "="); if (i == 0) next
+                k = substr($0, 1, i - 1); gsub(/^[ \t]+|[ \t]+$/, "", k)
+                if (k != schluessel) next
+                v = substr($0, i + 1); gsub(/^[ \t]+|[ \t\r]+$/, "", v)
+                print v; exit
+            }' "$conf"
+    }
+    CRYPT_PW_OBSCURED="$(_crypt_feld password)"
+    CRYPT_SALT_OBSCURED="$(_crypt_feld password2)"
+    [ -n "$CRYPT_PW_OBSCURED" ] && [ -n "$CRYPT_SALT_OBSCURED" ] \
+        && _wert_gueltig "$CRYPT_PW_OBSCURED" && _wert_gueltig "$CRYPT_SALT_OBSCURED"
 }
 
 # ── rclone ───────────────────────────────────────────────────────────────────
@@ -434,6 +587,7 @@ _loeschen_gueltig() { [ "$1" = anbieter ] || [ "$1" = server ]; }
 _immer() { return 0; }
 
 _geheimnisse() {
+    [ -z "$OPT_CRYPT_AUS_BESTAND" ] || return 0   # kommt verschleiert aus dem Bestand
     if [ -z "$CRYPT_PASSWORT" ]; then
         CRYPT_PASSWORT="$(_geheimnis_erzeugen)"
     elif ! _crypt_gueltig "$CRYPT_PASSWORT"; then
@@ -450,11 +604,15 @@ _geheimnisse() {
 CRYPT_ABSCHNITT=""
 
 # _konfig_schreiben DIR — rclone.conf als Arbeitsdatei (600, Verzeichnis 700);
-# rclone.conf und offsite.env entstehen erst in _uebernehmen.
+# rclone.conf und ziel.env entstehen erst in _uebernehmen.
 _konfig_schreiben() {
     local dir="$1" pw salz
-    pw="$(_obscure "$CRYPT_PASSWORT")" || { _fehler "rclone obscure gescheitert."; return 1; }
-    salz="$(_obscure "$CRYPT_SALT")" || { _fehler "rclone obscure gescheitert."; return 1; }
+    if [ -n "$OPT_CRYPT_AUS_BESTAND" ]; then
+        pw="$CRYPT_PW_OBSCURED"; salz="$CRYPT_SALT_OBSCURED"
+    else
+        pw="$(_obscure "$CRYPT_PASSWORT")" || { _fehler "rclone obscure gescheitert."; _meldung rclone_image; return 1; }
+        salz="$(_obscure "$CRYPT_SALT")" || { _fehler "rclone obscure gescheitert."; _meldung rclone_image; return 1; }
+    fi
     CRYPT_ABSCHNITT="[$CRYPT_REMOTE]
 type = crypt
 remote = $ZIEL_REMOTE:$ZIEL_BASIS/sicherungen
@@ -478,7 +636,7 @@ password2 = $salz"
     chmod 600 "$dir/$ARBEITSKONFIG" || return 1
 }
 
-# _uebernehmen DIR — macht die Einrichtung wirksam: rclone.conf, dann offsite.env.
+# _uebernehmen DIR — macht die Einrichtung wirksam: rclone.conf, dann ziel.env.
 _uebernehmen() {
     local dir="$1"
     mv -f "$dir/$ARBEITSKONFIG" "$dir/rclone.conf"
@@ -488,12 +646,18 @@ _uebernehmen() {
         {
             echo "# ConvoyPlan — Kopie außer Haus (scripts/offsite-einrichten.sh, $(date -u +%Y-%m-%dT%H:%M:%SZ))"
             echo "# Gelesen von scripts/offsite.sh als KEY=value, nicht ausgeführt."
+            echo "OFFSITE_NAME=$OPT_NAME"
+            echo "OFFSITE_ART=$OPT_ART"
             echo "OFFSITE_LOESCHEN=$OPT_LOESCHEN"
             echo "OFFSITE_AUFBEWAHRUNG_TAGE=$OPT_TAGE"
-        } > "$dir/.offsite.env.tmp"
+            echo "OFFSITE_PAUSIERT=${ZIEL_PAUSIERT:-0}"
+            echo "OFFSITE_AKTIV_AB=$OPT_AKTIV_AB"
+            echo "OFFSITE_ANGELEGT_VON=$OPT_ANGELEGT_VON"
+            [ -z "${ZIEL_HOSTKEY:-}" ] || echo "OFFSITE_HOSTKEY=$ZIEL_HOSTKEY"
+        } > "$dir/.ziel.env.tmp"
     )
-    chmod 600 "$dir/.offsite.env.tmp"
-    mv -f "$dir/.offsite.env.tmp" "$dir/offsite.env"
+    chmod 600 "$dir/.ziel.env.tmp"
+    mv -f "$dir/.ziel.env.tmp" "$dir/ziel.env"
 }
 
 # ── Proben ───────────────────────────────────────────────────────────────────
@@ -512,14 +676,15 @@ _ziel_belegt_pruefen() {
     inhalt="$(_rclone lsf --max-depth 1 "$ZIEL_REMOTE:$ZIEL_BASIS/sicherungen")" || rc=$?
     case "$rc" in
         0|3) ;;
-        *) _fehler "Das Ziel ist nicht lesbar (Zugang, Bucket, Netz?)."; return 1 ;;
+        *) _fehler "Das Ziel ist nicht lesbar (Zugang, Bucket, Netz?)."; _meldung ziel_unlesbar; return 1 ;;
     esac
     [ -n "$inhalt" ] || return 0
-    if [ -z "$CRYPT_PASSWORT_GEGEBEN" ] || [ -z "$CRYPT_SALT_GEGEBEN" ]; then
+    if [ -z "$OPT_CRYPT_AUS_BESTAND" ] && { [ -z "$CRYPT_PASSWORT_GEGEBEN" ] || [ -z "$CRYPT_SALT_GEGEBEN" ]; }; then
         _fehler "Am Ziel liegt unter $ZIEL_BASIS/sicherungen schon etwas (frühere Einrichtung?)."
         _fehler "Entweder einen anderen Bucket/Präfix wählen, oder Passwort UND Salt der alten"
         _fehler "Einrichtung über OFFSITE_CRYPT_PASSWORT und OFFSITE_CRYPT_SALT mitgeben."
         _fehler "Siehe Wiki, Installation und Setup, „Kopie außer Haus“."
+        _meldung ziel_belegt
         return 1
     fi
     rc=0
@@ -528,6 +693,7 @@ _ziel_belegt_pruefen() {
         _fehler "Passwort oder Salt passen nicht zur vorhandenen Kopie am Ziel: die Namen lassen"
         _fehler "sich damit nicht entschlüsseln. Es wurde nichts eingerichtet. Werte prüfen oder"
         _fehler "einen anderen Bucket/Präfix wählen — Siehe Wiki, Installation und Setup, „Kopie außer Haus“."
+        _meldung crypt_passt_nicht
         return 1
     fi
 }
@@ -540,7 +706,7 @@ _crypt_pruefen() {
     _rclone lsf --max-depth 1 "$CRYPT_REMOTE:" >/dev/null || rc=$?
     case "$rc" in
         0|3) return 0 ;;
-        *) _fehler "Das Ziel ist über $CRYPT_REMOTE nicht lesbar (Zugang, Bucket, Netz?)."; return 1 ;;
+        *) _fehler "Das Ziel ist über $CRYPT_REMOTE nicht lesbar (Zugang, Bucket, Netz?)."; _meldung ziel_unlesbar; return 1 ;;
     esac
 }
 
@@ -553,13 +719,13 @@ _probe() {
     PROBE_INHALT="ConvoyPlan-Probe $zeit $(_geheimnis_erzeugen)"
     echo "Probe: lade eine kleine Datei hoch ($PROBE)…"
     if ! printf '%s\n' "$PROBE_INHALT" | _rclone rcat "$PROBE"; then
-        _fehler "Probe-Upload gescheitert (Zugang, Bucket, Netz?)."; return 1
+        _fehler "Probe-Upload gescheitert (Zugang, Bucket, Netz?)."; _meldung probe; return 1
     fi
     if ! zurueck="$(_rclone cat "$PROBE")"; then
-        _fehler "Probe-Download gescheitert."; return 1
+        _fehler "Probe-Download gescheitert."; _meldung probe; return 1
     fi
     if [ "$zurueck" != "$PROBE_INHALT" ]; then
-        _fehler "Probe-Download weicht vom Upload ab — das Ziel liefert nicht, was es bekommen hat."; return 1
+        _fehler "Probe-Download weicht vom Upload ab — das Ziel liefert nicht, was es bekommen hat."; _meldung probe; return 1
     fi
     echo "  ✓ Probe hoch- und heruntergeladen, Inhalt gleich."
 }
@@ -591,6 +757,7 @@ _nicht_schluessig() {
     _fehler "Löschprobe nicht schlüssig: $1"
     _fehler "Object Lock (mit Versionierung) und eine Standard-Sperrfrist am Bucket prüfen,"
     _fehler "oder mit --loeschen server einrichten. Es wurde nichts gespeichert."
+    _meldung loeschprobe_unschluessig
     return 1
 }
 _loeschprobe() {
@@ -616,6 +783,7 @@ _loeschprobe() {
             _fehler "(Object Lock, Default Retention). Ein übernommener Server könnte die Kopie löschen."
             _fehler "Sperrfrist am Bucket einstellen (Wiki: Installation und Setup, Kopie außer Haus)"
             _fehler "oder mit --loeschen server einrichten. Es wurde nichts gespeichert."
+            _meldung loeschprobe_keine_sperre
             return 1
         fi
         _nicht_schluessig "Das Löschen meldete Erfolg, die Version steht aber noch da."
@@ -646,6 +814,10 @@ _probe_wegraeumen() {
 # ── Schlüssel bestätigen ────────────────────────────────────────────────────
 _bestaetigen() {
     local i eingabe
+    if [ -n "$OPT_CRYPT_AUS_BESTAND" ]; then
+        echo "Verschlüsselung: Passwort und Salt des bestehenden Ziels übernommen (nichts Neues zu notieren)."
+        return 0
+    fi
     cat <<TEXT
 
 ════════════════════════════════════════════════════════════════════════
@@ -673,6 +845,7 @@ TEXT
         [ "$i" -lt 3 ] && echo "  Stimmt nicht — bitte noch einmal vom Notierten abschreiben." >&2
     done
     _fehler "Dreimal falsch bestätigt — es wurde nichts gespeichert."
+    _meldung eingabe
     return 1
 }
 
@@ -681,35 +854,81 @@ FERTIG=""
 _aufraeumen() {
     [ -z "$KONFIG_DIR" ] && return 0
     if [ -z "$FERTIG" ]; then
-        rm -f "$KONFIG_DIR/$ARBEITSKONFIG" "$KONFIG_DIR/.offsite.env.tmp"
+        rm -f "${KONFIG_DIR:?}/$ARBEITSKONFIG" "${KONFIG_DIR:?}/.ziel.env.tmp"
     fi
     [ -z "$TEMP_REMOTE" ] || rm -f "$TEMP_REMOTE"
     [ -z "$KONFIG_DIR_ANGELEGT" ] || [ -n "$FERTIG" ] || rmdir "$KONFIG_DIR" 2>/dev/null || true
 }
 
+# EXIT: Aufräumen und der eine Ergebniscode. Ohne eigenen Code: Erfolg = ok, jeder
+# andere Ausgang = eingabe (falscher Aufruf, fehlender Wert, kein Terminal).
+_beenden() {
+    local rc=$?
+    _aufraeumen
+    if [ -n "$OPT_MELDUNG_DATEI" ] && [ -z "$MELDUNG_UNTERDRUECKEN" ]; then
+        if [ "$rc" -eq 0 ]; then MELDUNG=ok; else _meldung eingabe; fi
+        printf '%s\n' "$MELDUNG" > "$OPT_MELDUNG_DATEI" 2>/dev/null || true
+    fi
+    return "$rc"
+}
+
+# Vorab: gibt es das Ziel (bzw. bei --neu: ohne neu/), und woher kommen die Vorgaben?
+ZIEL_PAUSIERT=""
+_ziel_pruefen() {
+    if [ -n "$OPT_NEU" ]; then
+        if [ ! -f "$ZIEL_DIR/ziel.env" ] || [ ! -f "$ZIEL_DIR/rclone.conf" ]; then
+            _fehler "--neu: das Ziel '$OPT_ZIEL' ist nicht eingerichtet ($ZIEL_DIR)."
+            _meldung eingabe
+            return 2
+        fi
+        if [ -e "$KONFIG_DIR" ]; then
+            _fehler "Für das Ziel '$OPT_ZIEL' wartet schon eine Änderung ($KONFIG_DIR)."
+            _fehler "Erst aktivieren oder verwerfen, dann neu anlegen."
+            _meldung vorhanden
+            return 1
+        fi
+        # Name, Anleger und Pause bleiben, was sie waren.
+        [ -n "$OPT_NAME_GESETZT" ] || OPT_NAME="$(_ziel_alt_wert OFFSITE_NAME)"
+        [ -n "$OPT_NAME" ] || OPT_NAME="$OPT_ZIEL"
+        [ -n "$OPT_ANGELEGT_VON_GESETZT" ] || OPT_ANGELEGT_VON="$(_ziel_alt_wert OFFSITE_ANGELEGT_VON)"
+        ZIEL_PAUSIERT="$(_ziel_alt_wert OFFSITE_PAUSIERT)"
+        if [ -n "$OPT_CRYPT_AUS_BESTAND" ] && ! _crypt_aus_bestand "$ZIEL_DIR/rclone.conf"; then
+            _fehler "--crypt-aus-bestand: in $ZIEL_DIR/rclone.conf stehen Passwort und Salt von [$CRYPT_REMOTE] nicht."
+            _meldung eingabe
+            return 2
+        fi
+    elif [ -e "$ZIEL_DIR" ]; then
+        _fehler "Das Ziel '$OPT_ZIEL' ist in $ZIEL_DIR bereits eingerichtet."
+        _fehler "Zum Neueinrichten $ZIEL_DIR beiseitelegen (umbenennen, nicht löschen)."
+        _fehler "Dasselbe Ziel weiter nutzen: Passwort und Salt der alten Einrichtung über"
+        _fehler "OFFSITE_CRYPT_PASSWORT und OFFSITE_CRYPT_SALT mitgeben — mit neuen wäre die"
+        _fehler "vorhandene Kopie nicht mehr lesbar."
+        _meldung vorhanden
+        return 1
+    fi
+}
+
 main() {
+    trap _beenden EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     _optionen_lesen "$@" || exit 2
     _pfade_bestimmen || exit 2
     _art_und_loeschen_pruefen || exit 2
     [ -n "${RCLONE:-}" ] || _rclone_image >/dev/null || exit 1
-    if [ -e "$KONFIG_DIR/offsite.env" ] || [ -e "$KONFIG_DIR/rclone.conf" ]; then
-        _fehler "Die Kopie außer Haus ist in $KONFIG_DIR bereits eingerichtet."
-        _fehler "Zum Neueinrichten $KONFIG_DIR beiseitelegen (umbenennen, nicht löschen)."
-        _fehler "Dasselbe Ziel weiter nutzen: Passwort und Salt der alten Einrichtung über"
-        _fehler "OFFSITE_CRYPT_PASSWORT und OFFSITE_CRYPT_SALT mitgeben — mit neuen wäre die"
-        _fehler "vorhandene Kopie nicht mehr lesbar."
-        exit 1
+    # Ablage der Einrichtung von vor den Zielen: wird zum Ziel „standard“.
+    if [ -z "${OFFSITE_KONFIG_DIR:-}" ]; then
+        _alte_ablage_umziehen "$INSTALL_DIR" || { _fehler "Die alte Ablage ließ sich nicht umziehen."; exit 1; }
     fi
-    trap _aufraeumen EXIT
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
     local rc=0
+    _ziel_pruefen || rc=$?
+    [ "$rc" -eq 0 ] || exit "$rc"
     _fragen || rc=$?
     [ "$rc" -eq 0 ] || exit "$rc"
     _art_und_loeschen_pruefen || exit 2
     _geheimnisse || exit 2
 
-    echo "Richte ein: Ziel vom Typ $ZIEL_TYP, Löschen: $OPT_LOESCHEN, Aufbewahrung $OPT_TAGE Tage."
+    echo "Richte ein: Ziel '$OPT_ZIEL' vom Typ $ZIEL_TYP, Löschen: $OPT_LOESCHEN, Aufbewahrung $OPT_TAGE Tage."
     _konfig_schreiben "$KONFIG_DIR" || exit 1
     _ziel_belegt_pruefen || exit 1
     _crypt_pruefen || exit 1
@@ -723,8 +942,16 @@ main() {
     _uebernehmen "$KONFIG_DIR"
     FERTIG=1
     echo
-    echo "✓ Kopie außer Haus eingerichtet ($KONFIG_DIR)."
-    echo "  Hochgeladen wird nach der nächsten Sicherung oder im Portal mit „Jetzt hochladen“."
+    if [ -n "$OPT_NEU" ]; then
+        echo "✓ Änderung für Ziel '$OPT_ZIEL' vorbereitet ($KONFIG_DIR) — das Ziel selbst ist unverändert."
+    else
+        echo "✓ Kopie außer Haus eingerichtet: Ziel '$OPT_ZIEL' ($KONFIG_DIR)."
+    fi
+    if [ -n "$OPT_AKTIV_AB" ]; then
+        echo "  Das Ziel wird wirksam ab $OPT_AKTIV_AB; bis dahin wird nichts hochgeladen."
+    else
+        echo "  Hochgeladen wird nach der nächsten Sicherung oder im Portal mit „Jetzt hochladen“."
+    fi
 }
 
 [ -n "${OFFSITE_EINRICHTEN_LIB:-}" ] || main "$@"
