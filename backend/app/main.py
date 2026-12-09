@@ -17,6 +17,7 @@ from app.api.routes import app_oauth as app_oauth_router
 from app.api.routes import org_leitstellen as org_leitstellen_router
 from app.api.routes import leitstellen_zentrale as leitstellen_zentrale_router
 from app.api.routes import datenbezug as datenbezug_router
+from app.api.routes import sicherung_verwaltung as sicherung_verwaltung_router
 from app.api.routes import datenstaende as datenstaende_router
 from app.api.routes import funktionen as funktionen_router
 from app.api.routes import proxy_tls as proxy_tls_router
@@ -361,6 +362,7 @@ app.include_router(geocoding.router, prefix="/api")
 app.include_router(status.router, prefix="/api")
 app.include_router(users.router, prefix="/api")
 app.include_router(admin_router.router, prefix="/api")
+app.include_router(sicherung_verwaltung_router.router, prefix="/api")
 app.include_router(datenbezug_router.router, prefix="/api")
 app.include_router(datenstaende_router.router, prefix="/api")
 app.include_router(datenstaende_router.admin_router, prefix="/api")
