@@ -780,7 +780,15 @@ check "WebDAV: Anbieter ungültig (Exit 2)" "$(lauf_inst $F OFFSITE_WEBDAV_URL=h
 check "WebDAV: ohne Passwort mit --yes (Exit 1)" "$(lauf_inst $F OFFSITE_WEBDAV_URL=https://cloud.example.test -- --yes --art webdav --webdav-user u)" 1
 
 # test_sftp_mit_schluessel_und_hostkey
-PEM=$'-----BEGIN OPENSSH PRIVATE KEY-----\nQUJDREZHSElKS0xNTk9QUVJTVFVWV1hZWg==\n-----END OPENSSH PRIVATE KEY-----\n'
+# openssh-key-v1: Magie, Länge+Name der Chiffre (none = unverschlüsselt), dann Füllbytes.
+openssh_pem() {   # openssh_pem <chiffre> — Name und Länge als 4 Byte big endian
+    local c="$1" n
+    n=${#c}
+    { printf 'openssh-key-v1\0'; printf "\\x00\\x00\\x00\\x$(printf %02x "$n")"; printf '%s' "$c"; printf 'FUELLBYTES-0123456789'; } \
+        | base64 -w0 | fold -w 70 | { printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\n'; cat; printf -- '\n-----END OPENSSH PRIVATE KEY-----\n'; }
+}
+PEM="$(openssh_pem none)"$'\n'
+PEM_KOERPER="$(printf '%s\n' "$PEM" | sed '1d;$d' | head -n 1)"
 KEY_B64="$(printf '%s' "$PEM" | base64 -w0)"
 F=sftp-key; vorbereiten $F; mkdir -p "$TMP/$F/i"
 check "SFTP mit Schlüssel: Exit 0" "$(lauf_inst $F "${SSH_ENV[@]}" OFFSITE_SFTP_KEY_B64="$KEY_B64" -- --yes --art sftp --ziel s1 \
@@ -796,11 +804,11 @@ port = 2222
 user = backup
 known_hosts_file = /config/rclone/known_hosts"
 KP="$(abschnitt "$Z/rclone.conf" convoyplan-ziel | grep '^key_pem = ')"
-check "SFTP: key_pem einzeilig mit \\n-Escapes" "$KP" 'key_pem = -----BEGIN OPENSSH PRIVATE KEY-----\nQUJDREZHSElKS0xNTk9QUVJTVFVWV1hZWg==\n-----END OPENSSH PRIVATE KEY-----\n'
-check "SFTP: Schlüsseltext nicht zeilenweise in der Konfiguration" "$(grep -cx 'QUJDREZHSElKS0xNTk9QUVJTVFVWV1hZWg==' "$Z/rclone.conf")" 0
+check "SFTP: key_pem einzeilig mit \\n-Escapes" "$KP" "key_pem = -----BEGIN OPENSSH PRIVATE KEY-----\\n$PEM_KOERPER\\n-----END OPENSSH PRIVATE KEY-----\\n"
+check "SFTP: Schlüsseltext nicht zeilenweise in der Konfiguration" "$(grep -cx "$PEM_KOERPER" "$Z/rclone.conf")" 0
 check "SFTP: ohne Passwort kein pass" "$(abschnitt "$Z/rclone.conf" convoyplan-ziel | grep -c '^pass ')" 0
-check "SFTP: Schlüssel nie auf stdout/stderr" "$(ja grep -qE 'QUJDREZH|PRIVATE KEY|'"$KEY_B64" "$TMP/$F/out.log")" nein
-check "SFTP: Schlüssel nie in rclone-Argumenten" "$(ja grep -qE 'QUJDREZH|'"$KEY_B64" "$TMP/$F/rclone.log")" nein
+check "SFTP: Schlüssel nie auf stdout/stderr" "$(ja grep -qF -e "$PEM_KOERPER" -e "PRIVATE KEY" -e "$KEY_B64" "$TMP/$F/out.log")" nein
+check "SFTP: Schlüssel nie in rclone-Argumenten" "$(ja grep -qF -e "$PEM_KOERPER" -e "$KEY_B64" "$TMP/$F/rclone.log")" nein
 HK="$(sed -n 's/^OFFSITE_HOSTKEY=//p' "$Z/ziel.env")"
 check "SFTP: ziel.env hat OFFSITE_HOSTKEY=SHA256:…" "$(printf '%s\n' "$HK" | grep -cE '^SHA256:[A-Za-z0-9+/]{43}$')" 1
 check "SFTP: Fingerabdruck ist der des ed25519-Schlüssels" "$HK" "SHA256:$(printf '%s' AAAAC3NzaC1lZDI1NTE5AAAAIattrappeED25519 | sha256sum | cut -c1-43)"
@@ -834,6 +842,29 @@ check "SFTP --neu: Exit 0" "$(lauf_inst $F "${SSH_ENV[@]}" OFFSITE_SFTP_PASS=x -
     --sftp-host sftp.example.test --sftp-user u)" 0
 check "SFTP --neu: known_hosts in neu/" "$(ls -A "$TMP/$F/i/offsite/ziele/n1/neu" | tr '\n' ' ')" "known_hosts rclone.conf ziel.env "
 check "SFTP --neu: Ziel selbst ohne known_hosts" "$(ls -A "$TMP/$F/i/offsite/ziele/n1" | tr '\n' ' ')" "neu rclone.conf ziel.env "
+# Fix 1: ein misslungener Lauf gegen ein bestehendes SFTP-Ziel lässt dessen known_hosts unberührt
+F=sftp-bestand; vorbereiten $F; mkdir -p "$TMP/$F/i"
+lauf_inst $F "${SSH_ENV[@]}" OFFSITE_SFTP_PASS=x -- --yes --art sftp --ziel b1 --sftp-host sftp.example.test --sftp-user u >/dev/null
+KH="$TMP/$F/i/offsite/ziele/b1/known_hosts"; KH_VOR="$(sha256sum "$KH")"
+check "Bestand: Eingabefehler gegen bestehendes Ziel (Exit 2)" "$(lauf_inst $F "${SSH_ENV[@]}" OFFSITE_SFTP_PASS=x -- --yes --art sftp --loeschen anbieter --ziel b1 \
+    --sftp-host sftp.example.test --sftp-user u)" 2
+check "Bestand: known_hosts nach Eingabefehler unverändert" "$(sha256sum "$KH")" "$KH_VOR"
+check "Bestand: vorhanden (Exit 1)" "$(lauf_inst $F "${SSH_ENV[@]}" OFFSITE_SFTP_PASS=x -- --yes --art sftp --ziel b1 \
+    --sftp-host sftp.example.test --sftp-user u --meldung-datei "$TMP/$F/meldung")" 1
+check "Bestand: Code vorhanden" "$(meldung $F)" vorhanden
+check "Bestand: known_hosts nach vorhanden unverändert" "$(sha256sum "$KH")" "$KH_VOR"
+# Fix 2: verschlüsselter OpenSSH-Schlüssel
+F=sftp-verschl; vorbereiten $F; mkdir -p "$TMP/$F/i"
+check "SFTP: verschlüsselter OpenSSH-Schlüssel (Exit 2)" "$(lauf_inst $F "${SSH_ENV[@]}" OFFSITE_SFTP_KEY_B64="$(openssh_pem aes256-ctr | base64 -w0)" -- --yes --art sftp --sftp-host h.example.test --sftp-user u)" 2
+check "SFTP: Meldung nennt den Schlüssel" "$(ja grep -q 'OFFSITE_SFTP_KEY_B64' "$TMP/$F/out.log")" ja
+check "SFTP: unverschlüsselter OpenSSH-Schlüssel (Exit 0)" "$(lauf_inst $F "${SSH_ENV[@]}" OFFSITE_SFTP_KEY_B64="$(openssh_pem none | base64 -w0)" -- --yes --art sftp --sftp-host sftp.example.test --sftp-user u)" 0
+# Fix 3: Pfade
+F=sftp-pfade; vorbereiten $F; mkdir -p "$TMP/$F/i"
+for pf in / ./ . a//b a/./b /a/../b; do
+    check "SFTP: Pfad '$pf' abgelehnt (Exit 2)" "$(lauf_inst $F "${SSH_ENV[@]}" OFFSITE_SFTP_PASS=x -- --yes --art sftp --sftp-host h.example.test --sftp-user u --sftp-pfad "$pf")" 2
+done
+check "SFTP: Pfad mit abschließendem / (Exit 0)" "$(lauf_inst $F "${SSH_ENV[@]}" OFFSITE_SFTP_PASS=x -- --yes --art sftp --ziel pf --sftp-host sftp.example.test --sftp-user u --sftp-pfad srv/x/)" 0
+check "SFTP: abschließendes / entfällt" "$(abschnitt "$TMP/$F/i/offsite/ziele/pf/rclone.conf" convoyplan-offsite | grep '^remote ')" "remote = convoyplan-ziel:srv/x/sicherungen"
 # kein Host-Key: Code hostkey, nichts bleibt liegen
 F=sftp-ohne-hostkey; vorbereiten $F; mkdir -p "$TMP/$F/i"
 check "SFTP ohne Host-Key: Exit 1" "$(lauf_inst $F "${SSH_ENV[@]}" FAKE_KEYSCAN_LEER=1 OFFSITE_SFTP_PASS=x -- --yes --art sftp --ziel s3x \

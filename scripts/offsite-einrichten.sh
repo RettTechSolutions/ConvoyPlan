@@ -302,7 +302,14 @@ _passwort_gueltig() { local LC_ALL=C re='^[ -~]{1,512}$'; [[ "$1" =~ $re ]]; }
 # Rechnername: nie mit - beginnen (ssh-keyscan läse ihn als Option).
 _sftp_host_gueltig() { [[ "$1" =~ ^[A-Za-z0-9.-]{1,253}$ && "$1" != -* ]]; }
 _sftp_port_gueltig() { [[ "$1" =~ ^[0-9]{1,5}$ ]] && [ "$((10#$1))" -ge 1 ] && [ "$((10#$1))" -le 65535 ]; }
-_sftp_pfad_gueltig() { [[ "$1" =~ ^/?[A-Za-z0-9._/-]{1,256}$ && "$1" != *..* ]]; }
+# Ein abschließendes / fällt weg (_sftp_fragen); nicht „/“ allein, keine leeren und keine .-Abschnitte.
+_sftp_pfad_gueltig() {
+    local p q
+    [[ "$1" =~ ^/?[A-Za-z0-9._/-]{1,256}$ && "$1" != *..* ]] || return 1
+    p="${1%/}"; q="${p#/}"
+    [ -n "$q" ] || return 1
+    case "/$q/" in */./*|*//*) return 1 ;; esac
+}
 _od_client_gueltig() { [[ "$1" =~ ^[A-Za-z0-9-]{1,64}$ ]]; }
 _od_drive_id_gueltig() { [[ "$1" =~ ^[A-Za-z0-9!._-]{1,128}$ ]]; }
 _od_drive_type_gueltig() { [ "$1" = personal ] || [ "$1" = business ] || [ "$1" = documentLibrary ]; }
@@ -650,6 +657,14 @@ _webdav_fragen() {
 # Privater Schlüssel aus base64: nur ein unverschlüsseltes PEM (BEGIN … PRIVATE KEY),
 # als eine Zeile mit \n-Escapes für key_pem. SFTP_KEY_PEM bleibt im Speicher.
 SFTP_KEY_PEM=""
+# Das OpenSSH-Format (ssh-keygen-Standard) nennt die Verschlüsselung im Kopf des Blobs:
+# "openssh-key-v1\0", dann Länge und Name der Chiffre — nur "none" ist unverschlüsselt.
+_openssh_unverschluesselt() {
+    local pem="$1" hex
+    printf '%s\n' "$pem" | head -n 1 | grep -q 'BEGIN OPENSSH PRIVATE KEY' || return 0
+    hex="$(printf '%s\n' "$pem" | sed '1d;$d' | tr -d '\n' | base64 -d 2>/dev/null | head -c 23 | od -An -tx1 -v | tr -d ' \n')"
+    [ "$hex" = "6f70656e7373682d6b65792d763100000000046e6f6e65" ]
+}
 _sftp_key_lesen() {
     local roh pem LC_ALL=C re='^[A-Za-z0-9+/=]{1,16384}$'
     roh="$(printf '%s' "$OPT_SFTP_KEY_B64" | tr -d ' \r\n')"
@@ -658,6 +673,7 @@ _sftp_key_lesen() {
     printf '%s\n' "$pem" | head -n 1 | grep -qE '^-----BEGIN [A-Z ]*PRIVATE KEY-----$' || return 1
     printf '%s\n' "$pem" | tail -n 1 | grep -qE '^-----END [A-Z ]*PRIVATE KEY-----$' || return 1
     printf '%s\n' "$pem" | grep -qiE 'ENCRYPTED|^[A-Za-z-]+:' && return 1
+    _openssh_unverschluesselt "$pem" || return 1
     # Jede Zeile: Rahmenzeile oder base64 — nichts anderes gelangt in die Konfiguration.
     if printf '%s\n' "$pem" | grep -qvE '^(-----(BEGIN|END) [A-Z ]*PRIVATE KEY-----|[A-Za-z0-9+/=]+)$'; then return 1; fi
     SFTP_KEY_PEM="$(printf '%s\n' "$pem" | tr -d '\r' | awk '{ printf "%s\\n", $0 }')"
@@ -692,6 +708,7 @@ _sftp_fragen() {
     [ -n "$OPT_SFTP_PFAD" ] || _frage OPT_SFTP_PFAD "Ordner am Server" convoyplan \
         "--sftp-pfad" _sftp_pfad_gueltig || return
     _pruefen "$OPT_SFTP_PFAD" _sftp_pfad_gueltig "OFFSITE_SFTP_PFAD" || return
+    OPT_SFTP_PFAD="${OPT_SFTP_PFAD%/}"
     if [ -n "$OPT_SFTP_PASS" ] && [ -n "$OPT_SFTP_KEY_B64" ]; then
         _fehler "OFFSITE_SFTP_PASS und OFFSITE_SFTP_KEY_B64 schließen sich aus — eins von beiden."
         return 2
@@ -712,6 +729,7 @@ _sftp_fragen() {
 # rclone.conf, der Fingerabdruck (SHA256, ed25519 vor dem Rest) in ziel.env und auf stdout.
 # Ohne Schlüssel kein Ziel: Code hostkey.
 ZIEL_HOSTKEY=""
+HOSTKEY_GESCHRIEBEN=""   # nur was dieser Lauf schrieb, räumt _aufraeumen wieder weg
 _hostkey_holen() {
     local scan="${SSH_KEYSCAN:-ssh-keyscan}" gen="${SSH_KEYGEN:-ssh-keygen}" roh zeilen datei abdruck
     local re='^[][A-Za-z0-9.:-]+ (ssh-[a-z0-9-]+|ecdsa-sha2-nistp[0-9]+|sk-[a-z0-9@.-]+) [A-Za-z0-9+/=]+$'
@@ -726,6 +744,7 @@ _hostkey_holen() {
         return 1
     fi
     _konfig_dir_anlegen || return 1
+    HOSTKEY_GESCHRIEBEN=1
     ( umask 077; printf '%s\n' "$zeilen" > "$datei" ) || return 1
     chmod 600 "$datei" || return 1
     # shellcheck disable=SC2086
@@ -1114,9 +1133,10 @@ _aufraeumen() {
     [ -z "$KONFIG_DIR" ] && return 0
     [ -z "$NUR_PROBE" ] || return 0
     if [ -z "$FERTIG" ]; then
-        rm -f "${KONFIG_DIR:?}/$ARBEITSKONFIG" "${KONFIG_DIR:?}/.ziel.env.tmp" "${KONFIG_DIR:?}/known_hosts"
+        rm -f "${KONFIG_DIR:?}/$ARBEITSKONFIG" "${KONFIG_DIR:?}/.ziel.env.tmp"
     fi
     [ -z "$TEMP_REMOTE" ] || rm -f "$TEMP_REMOTE"
+    if [ -z "$FERTIG" ] && [ -n "$HOSTKEY_GESCHRIEBEN" ]; then rm -f "${KONFIG_DIR:?}/known_hosts"; fi
     [ -z "$KONFIG_DIR_ANGELEGT" ] || [ -n "$FERTIG" ] || rmdir "$KONFIG_DIR" 2>/dev/null || true
 }
 
