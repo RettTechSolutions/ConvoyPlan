@@ -259,9 +259,10 @@
 				{#if offsite?.grund && !/^nicht eingerichtet\.?$/i.test(offsite.grund)}
 					<p class="hint warn" data-testid="offsite-grund">{offsite.grund}</p>
 				{/if}
+				<OffsiteZiele ziele={[]} mailversand={stand.mailversand !== false} updaterDa={!nichtDa} {neuLaden} />
 			{:else if offsite}
 				{#if offsite.grund && offsite.zustand !== 'ok' && !offsiteZiele.length}<p class="hint warn">{offsite.grund}</p>{/if}
-				<OffsiteZiele ziele={offsiteZiele} mailversand={stand.mailversand !== false} {neuLaden} />
+				<OffsiteZiele ziele={offsiteZiele} mailversand={stand.mailversand !== false} updaterDa={!nichtDa} {neuLaden} />
 			{/if}
 			<p class="hint" data-testid="offsite-schluessel">
 				Schlüssel (crypt-Passwort und Salt) und <code>rclone.conf</code> liegen nur auf dem Server —

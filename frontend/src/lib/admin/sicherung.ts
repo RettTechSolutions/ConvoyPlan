@@ -143,3 +143,68 @@ export function wegfallendeSicherungen(sicherungen: SicherungEintrag[], tage: nu
 		return Math.floor((jetzt.getTime() - zeit) / TAG_MS) > tage;
 	}).length;
 }
+
+/** Eingabefeld eines Zugangs im Assistenten „Ziel hinzufügen“ (die Wahrheit prüft das Backend). */
+export interface ZielFeld {
+	schluessel: string;
+	label: string;
+	typ: 'text' | 'passwort' | 'zahl' | 'auswahl' | 'pem';
+	/** Ohne Wert wird das Feld nicht mitgeschickt. */
+	optional?: boolean;
+	/** Gehört zum Zugang und wird nach dem Absenden geleert. */
+	geheim?: boolean;
+	vorgabe?: string;
+	hilfe?: string;
+	optionen?: { wert: string; label: string }[];
+}
+
+export type AssistentArt = 's3' | 'webdav' | 'sftp';
+
+export const ZIEL_ARTEN: Record<AssistentArt, { label: string; hilfe: string; felder: ZielFeld[] }> = {
+	s3: {
+		label: 'S3',
+		hilfe: 'Amazon S3 oder ein kompatibler Anbieter (Hetzner, IONOS, MinIO …). Nur hier kann der Anbieter das Löschen übernehmen.',
+		felder: [
+			{ schluessel: 'endpoint', label: 'Endpunkt (leer = Amazon)', typ: 'text', optional: true },
+			{ schluessel: 'bucket', label: 'Bucket', typ: 'text' },
+			{ schluessel: 'region', label: 'Region', typ: 'text', optional: true },
+			{ schluessel: 'access_key', label: 'Access Key', typ: 'text', geheim: true },
+			{ schluessel: 'secret_key', label: 'Secret Key', typ: 'passwort', geheim: true },
+		],
+	},
+	webdav: {
+		label: 'WebDAV',
+		hilfe: 'Nextcloud, ownCloud oder anderer WebDAV-Server, nur über https.',
+		felder: [
+			{ schluessel: 'url', label: 'Adresse (https://…)', typ: 'text' },
+			{
+				schluessel: 'vendor', label: 'Anbieter', typ: 'auswahl', vorgabe: 'nextcloud',
+				optionen: [
+					{ wert: 'nextcloud', label: 'Nextcloud' },
+					{ wert: 'owncloud', label: 'ownCloud' },
+					{ wert: 'other', label: 'Anderer' },
+				],
+			},
+			{ schluessel: 'benutzer', label: 'Benutzer', typ: 'text' },
+			{ schluessel: 'passwort', label: 'Passwort', typ: 'passwort', geheim: true },
+		],
+	},
+	sftp: {
+		label: 'SFTP',
+		hilfe: 'Ein Server mit SSH-Zugang. Entweder Passwort oder unverschlüsselter privater Schlüssel (PEM).',
+		felder: [
+			{ schluessel: 'host', label: 'Host', typ: 'text' },
+			{ schluessel: 'port', label: 'Port', typ: 'zahl', vorgabe: '22' },
+			{ schluessel: 'benutzer', label: 'Benutzer', typ: 'text' },
+			{ schluessel: 'passwort', label: 'Passwort', typ: 'passwort', optional: true, geheim: true },
+			{ schluessel: 'schluessel', label: 'Privater Schlüssel (PEM)', typ: 'pem', optional: true, geheim: true },
+			{ schluessel: 'pfad', label: 'Verzeichnis am Ziel', typ: 'text', vorgabe: 'convoyplan' },
+		],
+	},
+};
+
+/** Bestätigung des neuen Passworts: die letzten vier Zeichen müssen stimmen. */
+export function letzteVierPassen(passwort: string, eingabe: string): boolean {
+	const e = eingabe.trim();
+	return passwort.length >= 4 && e.length === 4 && e === passwort.slice(-4);
+}

@@ -213,8 +213,8 @@ test('ohne Mailversand Hinweis und gesperrtes Anlegen', async ({ page }) => {
 	await expect(h).toContainText('Ohne E-Mail-Versand lassen sich keine Ziele anlegen oder Zugänge ändern');
 	await expect(h).toContainText('Admin → System → E-Mail');
 	await expect(h).toContainText('scripts/offsite-einrichten.sh');
-	// „Ziel hinzufügen“ kommt mit dem Assistenten; bis dahin gibt es den Knopf nicht.
-	await expect(liste.getByRole('button', { name: 'Ziel hinzufügen' })).toHaveCount(0);
+	// Mit Mailversand-Hinweis ist „Ziel hinzufügen“ gesperrt.
+	await expect(liste.getByRole('button', { name: 'Ziel hinzufügen' })).toBeDisabled();
 });
 
 test('409 kein_mailversand zeigt denselben Hinweis', async ({ page }) => {

@@ -5,21 +5,24 @@
 	Backend: die Anfrage geht zuerst ohne Bestätigung, bei 403 `bestaetigung_noetig` meldet sich der
 	Superadmin erneut an und dieselbe Anfrage wird wiederholt. Entfernen löscht nur die
 	Konfiguration auf dem Server; am Ziel wird nichts gelöscht. Nie ein Download.
+	„Ziel hinzufügen“ öffnet den Assistenten (`OffsiteZielAssistent`); der Knopf steht auch bei
+	leerer Liste da und ist ohne Mailversand oder ohne erreichbaren Updater gesperrt, mit Begründung.
 -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { sicherungApi, type OffsiteZiel, type ZielAendernBody } from '$lib/api';
 	import ErneutAnmelden from './ErneutAnmelden.svelte';
+	import OffsiteZielAssistent from './OffsiteZielAssistent.svelte';
 	import {
 		anbieterName, auftragAbwarten, fehlerGrund, fehlerText, groesse, SCHUTZ_TEXT,
 	} from './sicherung';
 
-	let { ziele, mailversand = true, neuLaden, onHinzufuegen }: {
+	let { ziele, mailversand = true, updaterDa = true, neuLaden }: {
 		ziele: OffsiteZiel[];
 		mailversand?: boolean;
+		/** Ohne eingebundenen Updater lässt sich nichts anlegen (das Backend antwortet 503). */
+		updaterDa?: boolean;
 		neuLaden: () => Promise<void>;
-		/** Öffnet den Assistenten „Ziel hinzufügen“; ohne diese Funktion gibt es den Knopf nicht. */
-		onHinzufuegen?: () => void;
 	} = $props();
 
 	const NACHFRAGEN_MS = 1_500;
@@ -34,6 +37,7 @@
 	let tage = $state('');
 	let modus = $state<'anbieter' | 'server'>('server');
 	let anmeldung = $state<{ id: string; body: ZielAendernBody } | null>(null);
+	let assistentOffen = $state(false);
 	let weg = false;
 	onDestroy(() => { weg = true; });
 
@@ -249,8 +253,19 @@
 		{/each}
 	</ul>
 
-	{#if onHinzufuegen}
-		<button class="btn-small" onclick={onHinzufuegen} disabled={mailHinweis}>Ziel hinzufügen</button>
+	{#if assistentOffen}
+		<OffsiteZielAssistent
+			{neuLaden}
+			schliessen={() => (assistentOffen = false)}
+			onKeinMailversand={() => (kein_mailversand = true)} />
+	{:else}
+		<button class="btn-small" onclick={() => { fehler = ''; hinweis = ''; assistentOffen = true; }}
+			disabled={mailHinweis || !updaterDa || beschaeftigt !== null}
+			title={mailHinweis ? 'Ohne E-Mail-Versand lassen sich keine Ziele anlegen.' : !updaterDa ? 'Der Updater meldet gerade keinen Sicherungsstand.' : undefined}
+			data-testid="ziel-hinzufuegen">Ziel hinzufügen</button>
+		{#if !updaterDa && !mailHinweis}
+			<p class="hint">Ziele lassen sich anlegen, sobald der Updater einen Sicherungsstand meldet.</p>
+		{/if}
 	{/if}
 </div>
 
