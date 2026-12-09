@@ -12,6 +12,7 @@ Benutzer und Frist) und werden erst beim Anlegen des Ziels ausgepackt
 """
 import json
 import re
+import time
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -35,6 +36,7 @@ ZWECK_ZUGANG = "onedrive_zugang"
 
 # Dieselben Regeln wie in scripts/offsite-einrichten.sh (_od_*_gueltig) und im Updater.
 _CLIENT_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")
+_USER_CODE = re.compile(r"^[A-Z0-9-]{1,32}$")
 _DRIVE_ID = re.compile(r"^[A-Za-z0-9!._-]{1,128}$")
 _DRIVE_TYPEN = ("personal", "business", "documentLibrary")
 _TOKEN_MAX = 8000
@@ -89,7 +91,7 @@ async def starten(user_id: str) -> dict:
     user_code, device_code, uri = d.get("user_code"), d.get("device_code"), d.get("verification_uri")
     if r.status_code != 200 or not all(isinstance(x, str) and x for x in (user_code, device_code, uri)):
         raise OnedriveFehler(MELDUNG_FEHLER)
-    if not uri.startswith("https://"):
+    if not uri.startswith("https://") or not _USER_CODE.fullmatch(user_code):
         raise OnedriveFehler(MELDUNG_FEHLER)
     interval = _ganz(d.get("interval"), 5, 1, 60)
     return {
@@ -97,13 +99,14 @@ async def starten(user_id: str) -> dict:
         "verification_uri": uri,
         "expires_in": _ganz(d.get("expires_in"), PAKET_TTL_S, 60, PAKET_TTL_S),
         "interval": interval,
-        "paket": _geraetepaket(user_id, device_code, interval),
+        "paket": _geraetepaket(user_id, device_code, interval, int(time.time())),
     }
 
 
-def _geraetepaket(user_id: str, device_code: str, interval: int) -> str:
+def _geraetepaket(user_id: str, device_code: str, interval: int, seit: int) -> str:
+    # ``seit`` ist der erste Ausstellungszeitpunkt: ein neues Paket nach slow_down verlängert die Frist nicht.
     return paket_verschluesseln({"zweck": ZWECK_GERAET, "user": user_id, "device_code": device_code,
-                                 "interval": interval})
+                                 "interval": interval, "seit": seit})
 
 
 def _fehlerstatus(d: dict, interval: int, neues_paket) -> dict:
@@ -117,10 +120,11 @@ def _fehlerstatus(d: dict, interval: int, neues_paket) -> dict:
         return {"status": "wartet", "interval": langsamer, "paket": neues_paket(langsamer)}
     if fehler in ("expired_token", "code_expired"):
         return {"status": "abgelaufen", "meldung": MELDUNG_ABGELAUFEN}
-    if fehler in ("access_denied", "authorization_declined"):
-        return {"status": "abgelehnt", "meldung": MELDUNG_ABGELEHNT}
+    # Vor „abgelehnt“: fehlende Zustimmung kommt auch als access_denied.
     if "AADSTS65001" in text or "consent" in text.lower() or "consent" in fehler:
         return {"status": "zustimmung", "meldung": MELDUNG_ZUSTIMMUNG}
+    if fehler in ("access_denied", "authorization_declined"):
+        return {"status": "abgelehnt", "meldung": MELDUNG_ABGELEHNT}
     return {"status": "fehler", "meldung": MELDUNG_FEHLER}
 
 
@@ -138,6 +142,9 @@ async def pruefen(paket: str, user_id: str) -> dict:
     if not isinstance(device_code, str) or not device_code:
         raise UngueltigesPaket
     interval = _ganz(d.get("interval"), 5, 1, 120)
+    seit = d.get("seit")
+    if isinstance(seit, bool) or not isinstance(seit, int) or not 0 <= time.time() - seit <= PAKET_TTL_S:
+        raise UngueltigesPaket
     try:
         async with _client() as c:
             r = await c.post(TOKEN_URL, data={
@@ -147,7 +154,7 @@ async def pruefen(paket: str, user_id: str) -> dict:
             })
             t = _json(r)
             if r.status_code != 200:
-                return _fehlerstatus(t, interval, lambda i: _geraetepaket(user_id, device_code, i))
+                return _fehlerstatus(t, interval, lambda i: _geraetepaket(user_id, device_code, i, seit))
             access, refresh = t.get("access_token"), t.get("refresh_token")
             if not (isinstance(access, str) and access and isinstance(refresh, str) and refresh):
                 return {"status": "fehler", "meldung": MELDUNG_FEHLER}

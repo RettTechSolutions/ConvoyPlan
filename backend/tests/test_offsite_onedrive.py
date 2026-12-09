@@ -16,6 +16,9 @@ import pytest
 from app.services import crypto, onedrive
 from tests.test_offsite_ziele_api import (  # noqa: F401 — Fixtures und Helfer
     CRYPT,
+    ZIEL_ID,
+    _aendern,
+    _an,
     _auftraege,
     _bestaetigung,
     _client,
@@ -43,13 +46,14 @@ class Microsoft:
         self.drive: tuple[int, dict] = (200, {"id": DRIVE_ID, "driveType": "personal",
                                               "owner": {"user": {"displayName": "Erika Muster"}}})
         self.anfragen: list[httpx.Request] = []
+        self.user_code = "ABCD-EFGH"
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.anfragen.append(request)
         url = str(request.url)
         if url == onedrive.GERAETECODE_URL:
             return httpx.Response(200, json={
-                "user_code": "ABCD-EFGH", "device_code": DEVICE_CODE,
+                "user_code": self.user_code, "device_code": DEVICE_CODE,
                 "verification_uri": "https://microsoft.com/devicelogin", "expires_in": 900, "interval": 5,
                 "message": "To sign in …"})
         if url == onedrive.TOKEN_URL:
@@ -302,3 +306,64 @@ async def test_zugang_eines_anderen_benutzers_422(konten, pfade, post, microsoft
     zugang = (await _post(_login(konten["admin"]), "pruefen", {"paket": paket})).json()["paket"]
     r = await _anlegen_onedrive(_login(konten["anderer"]), zugang)
     assert r.status_code == 422 and _auftraege(pfade) == []
+
+
+# ── Runde 1 ──────────────────────────────────────────────────────────────────
+
+async def test_access_denied_ohne_zustimmung_ist_zustimmung(konten, microsoft):
+    """Fehlende Admin-Zustimmung kommt auch als access_denied — dann nicht „abgelehnt“."""
+    login = _login(konten["admin"])
+    paket = (await _start(login))["paket"]
+    microsoft.token = (400, {"error": "access_denied", "error_description":
+                             "AADSTS65001: The user or administrator has not consented."})
+    assert (await _post(login, "pruefen", {"paket": paket})).json()["status"] == "zustimmung"
+
+
+async def test_slow_down_verlaengert_die_frist_nicht(konten, microsoft):
+    login = _login(konten["admin"])
+    t0 = time.time()
+    with mock.patch("time.time", return_value=t0):
+        paket = (await _start(login))["paket"]
+    microsoft.token = (400, {"error": "slow_down"})
+    # Kurz vor Ablauf: neues Paket, Fernet-Zeitstempel frisch …
+    with mock.patch("time.time", return_value=t0 + onedrive.PAKET_TTL_S - 60):
+        d = (await _post(login, "pruefen", {"paket": paket})).json()
+    assert d["status"] == "wartet" and d["paket"]
+    # … aber die Frist zählt ab dem ersten Ausstellen.
+    with mock.patch("time.time", return_value=t0 + onedrive.PAKET_TTL_S + 60):
+        r = await _post(login, "pruefen", {"paket": d["paket"]})
+    assert r.status_code == 422 and r.json()["detail"]["grund"] == "onedrive_paket"
+
+
+@pytest.mark.parametrize("code", ["abcd-efgh", "ABCD EFGH", "A" * 33, "<script>"])
+async def test_ungueltiger_user_code_fehler(konten, microsoft, code):
+    microsoft.user_code = code
+    r = await _post(_login(konten["admin"]), "start")
+    assert r.status_code == 502 and r.json()["detail"]["meldung"] == onedrive.MELDUNG_FEHLER
+    assert DEVICE_CODE not in r.text
+
+
+async def test_aendern_auf_onedrive_wartet_mit_bestaetigung(konten, pfade, post, microsoft):
+    _spiegel(pfade)
+    login = _login(konten["admin"])
+    paket = (await _start(login))["paket"]
+    microsoft.token = _fertig_token()
+    zugang = (await _post(login, "pruefen", {"paket": paket})).json()["paket"]
+    koerper = {"onedrive": {"paket": zugang}, "loeschen": "server"}
+
+    r = await _aendern(login, None, koerper)
+    assert r.status_code == 403
+    assert post.gesendet == [] and _auftraege(pfade) == []
+
+    r = await _aendern(login, await _bestaetigung(login), koerper)
+    assert r.status_code == 202, r.text
+    assert r.json()["wartend"] is True and r.json()["aktiv_ab"]
+    for geheim in (REFRESH, ACCESS):
+        assert geheim not in r.text
+        assert all(geheim not in m["html"] and geheim not in m["betreff"] for m in post.gesendet)
+    assert len(_an(post, konten["admin"], konten["anderer"])) == 2
+    [datei] = _auftraege(pfade)
+    f = _gelesen(datei)
+    assert f["art"] == "ziel_aendern" and f["ziel_id"] == ZIEL_ID and f["ziel_art"] == "onedrive"
+    assert json.loads(f["onedrive_token"])["refresh_token"] == REFRESH
+    assert f["onedrive_drive_id"] == DRIVE_ID and f["aktiv_ab"] == r.json()["aktiv_ab"]
