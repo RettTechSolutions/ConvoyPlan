@@ -6,6 +6,7 @@
     import { setOrgBranding, clearOrgBranding } from '$lib/stores/branding';
     import FeedbackModal from '$lib/components/FeedbackModal.svelte';
     import OrgPlanHinweis from '$lib/components/OrgPlanHinweis.svelte';
+    import ZweiterFaktorDialog from '$lib/components/ZweiterFaktorDialog.svelte';
 
     let { children } = $props();
     let ready = $state(false);
@@ -72,4 +73,9 @@
          soll überall in der Anwendung derselbe sein, und `ready` heißt, dass
          eine Sitzung besteht — ohne die nimmt das Backend keine Meldung an. -->
     <FeedbackModal />
+    {#if $orgStore}
+        <!-- „Konto absichern“: nur in Planung und Org-Admin, nicht in der
+             Tracking-Ansicht (entscheidet der Dialog selbst, `erlaubt()`). -->
+        <ZweiterFaktorDialog />
+    {/if}
 {/if}

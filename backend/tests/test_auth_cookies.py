@@ -36,6 +36,8 @@ def _user(email="test@example.com", pw="secret", superadmin=False):
     u.mfa_enabled = False
     u.mfa_secret = None
     u.token_version = 0
+    u.is_demo = False
+    u.zweiter_faktor_hinweis_bis = None
     u.hashed_password = bcrypt.hashpw(pw.encode(), bcrypt.gensalt()).decode()
     return u
 
@@ -62,6 +64,8 @@ def _mock_db(*execute_returns, get_returns=None) -> AsyncMock:
         r.scalar_one_or_none.return_value = val
         ergebnisse.append(r)
     db.execute.side_effect = ergebnisse
+    # ``/me`` zählt die Passkeys des Kontos (Hinweis auf den zweiten Faktor).
+    db.scalar.return_value = 0
     if get_returns is not None:
         db.get.side_effect = list(get_returns)
     return db
