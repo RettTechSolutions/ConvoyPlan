@@ -227,7 +227,9 @@ async def test_get_unlesbarer_spiegel_ist_kein_500(pfade, als_superadmin):
 async def test_get_liest_spiegel(pfade, als_superadmin):
     (pfade / "sicherung.json").write_text(json.dumps(_spiegel_jetzt(
         index={"ziel": "/b", "aufbewahrung_tage": 14,
-               "sicherungen": [_eintrag(timedelta(hours=1))]},
+               # Relativ zur echten Uhr: der Endpunkt rechnet mit ihr, nicht mit JETZT
+               # (mit JETZT wurde der Test am 2026-12-09 rot — Sicherung älter als 48 h).
+               "sicherungen": [_eintrag(timedelta(hours=1) - (datetime.now(timezone.utc) - JETZT))]},
         letzter_lauf=None)))
     r = await _call("get", "/api/admin/sicherung")
     assert r.json()["zustand"] == "ok"
