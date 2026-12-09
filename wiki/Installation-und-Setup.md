@@ -315,8 +315,8 @@ sudo systemctl start convoyplan-backup.service    # jetzt eins anlegen
 Unter **Admin → System → Sicherung** zeigt ConvoyPlan, ob das Backup läuft, wie es beim letzten Mal ausging,
 wie viel Platz die Sicherungen belegen und was aufbewahrt wird. „Jetzt sichern“ startet ein Backup sofort (dasselbe
 `backup.sh` wie der Timer; es läuft immer nur eines). Das Portal warnt, wenn das letzte Backup scheiterte
-oder die letzte erfolgreiche Sicherung älter als 48 Stunden ist. Den Zeitplan bestimmt weiterhin der
-systemd-Timer.
+oder die letzte erfolgreiche Sicherung älter als 48 Stunden ist. Wann gesichert wird, stellen Sie im Portal ein
+(siehe „Sicherung im Portal einrichten“ unten); ist das noch nicht eingerichtet, bleibt es beim systemd-Timer.
 
 Bewusst **nicht** im Portal: Herunterladen und Wiederherstellen. Die Sicherung enthält die ganze Datenbank,
 und ein Konto mit Portalzugang soll sie nicht herausholen können. Wiederherstellen geht auf dem Server mit
@@ -354,10 +354,58 @@ Exit-Code 75 und legt keine zweite Sicherung an. Die Unit wertet das als Erfolg 
 steht also nicht in `systemctl --failed`. Installationen von vor dieser Änderung bekommen die Zeile mit dem
 nächsten Lauf des Installers.
 
-> **Bestehende Installation, Karte zeigt „nicht eingebunden“?** Den Installer einmal erneut ausführen
-> (Aktualisieren genügt). Er trägt `SICHERUNG_INSTALLATION`, `SICHERUNG_ZIEL` und `BACKUP_RETENTION_DAYS` in die
-> `.env` ein, bringt das aktuelle `backup.sh` mit und schreibt die Backup-Unit neu. Ohne diesen Lauf bleibt
-> das tägliche Backup unverändert in Betrieb — nur das Portal sieht es nicht, und Updates warten nicht darauf.
+> **Bestehende Installation, Karte zeigt „nicht eingebunden“?** Entweder im Portal einbinden (nächster Abschnitt)
+> oder den Installer einmal erneut ausführen (Aktualisieren genügt). Er trägt `SICHERUNG_INSTALLATION`,
+> `SICHERUNG_ZIEL` und `BACKUP_RETENTION_DAYS` in die `.env` ein, bringt das aktuelle `backup.sh` mit und schreibt
+> die Backup-Unit neu. Ohne beides bleibt das tägliche Backup unverändert in Betrieb — nur das Portal sieht es nicht,
+> und Updates warten nicht darauf.
+
+#### Sicherung im Portal einrichten
+
+Alles in diesem Abschnitt gilt für Superadmins unter **Admin → System → Sicherung** und braucht keinen Zugang zum
+Server per Terminal.
+
+**Einbinden.** Zeigt die Karte „nicht eingebunden“ und ist Einbinden möglich, führt ein Assistent in zwei Schritten
+durch: Er zeigt die Pfade (Installationsverzeichnis, Sicherungsverzeichnis — vorbelegt aus der vorhandenen
+Backup-Unit oder `<Installation>/backups`, änderbar), was er tut (aktuelle Skripte laden, ein paar Zeilen in die
+`.env` schreiben, den Updater neu starten) und fragt nach Bestätigung. Danach prüft die Karte alle paar Sekunden,
+ob es geklappt hat. Der Updater schreibt dabei nur über Hilfscontainer auf den Host. Wer lieber auf dem Server
+arbeitet, findet in der Karte denselben Weg als kopierbaren Installer-Befehl:
+
+```bash
+curl -sSL https://convoyplan.de/install.sh | bash -s -- --update --yes --dir /opt/convoyplan
+```
+
+Nur der Installer erneuert auch die systemd-Unit. Das Einbinden im Portal geht nur, wenn die Compose-Datei der
+Installation schon `SICHERUNG_INSTALLATION` kennt; sonst steht in der Karte „erst das nächste Update“, und der
+Installer-Befehl ist der Weg. Die Quellbau-Variante (`update.sh`) bietet es nicht an.
+
+**Uhrzeit und Aufbewahrung.** Nach dem Einbinden führt der **Updater** den Zeitplan: täglich ab der eingestellten
+Uhrzeit (Vorgabe 03:15, Zeitzone `SICHERUNG_TZ`, sonst die des Updaters, sonst Europe/Berlin), einmal je Kalendertag.
+Die Aufbewahrung (1–365 Tage) gilt für jeden Lauf. Vor dem Senken zeigt die Karte, wie viele Sicherungen beim
+nächsten Lauf wegfallen. Beides wirkt ohne Neustart und ohne Wartezeit — es bleibt auf dem Server.
+
+**Der systemd-Timer bleibt als Rückfall.** Er beendet sich, wenn in den letzten 26 Stunden eine Sicherung gelungen
+ist, und sichert sonst — immer in dasselbe Verzeichnis wie der Updater. So kostet ein ausgefallener Updater höchstens
+einen Tag, und es gibt nie zwei Sicherungsorte.
+
+> ⚠️ **Alte Unit.** Installationen, deren systemd-Unit noch vom alten Installer stammt, sichern bis zum nächsten
+> Lauf des Installers **zweimal am Tag**: einmal durch den Timer, einmal nach dem Zeitplan des Updaters (beide in
+> dasselbe Verzeichnis). Das schadet nicht, kostet aber Platz. Der Installer-Befehl aus der Karte (`--update`)
+> erneuert die Unit und beendet das.
+
+**Verzeichnis ändern.** Ein neues Sicherungsverzeichnis verlangt erneutes Anmelden (Passwort, bei MFA mit Code, oder
+Passkey). Es muss ein absoluter Pfad aus `A–Z a–z 0–9 . _ / @ + -` sein, nicht die Installation selbst oder eines
+ihrer Elternverzeichnisse und nicht unter `/proc`, `/sys`, `/dev`, `/etc`, `/usr`, `/bin`, `/sbin`, `/lib`, `/boot`,
+`/run` oder `/var/lib/docker`. Auf Wunsch (Standard an) nimmt der Updater die vorhandenen Sicherungen mit: Er
+**kopiert** sie ins neue Verzeichnis, stellt erst dann um und löscht danach die Originale. Das neue Verzeichnis muss
+frei von Sicherungen sein. Läuft gerade eine Sicherung, ein Upload, ein Regionswechsel oder ein Update, lehnt das
+Portal ab; dann später erneut versuchen.
+
+> **Der Updater starb mitten im Wechsel?** Dann können Kopien im neuen Verzeichnis liegen, ohne dass umgestellt wurde.
+> Ein neuer Versuch meldet „Im neuen Verzeichnis liegen schon Sicherungen“ (intern `ziel_belegt`). Die Originale sind
+> unberührt; die halbe Kopie im neuen Verzeichnis (die Ordner `20…` samt Statusdateien) entfernen Sie von Hand,
+> danach geht der Wechsel erneut.
 
 #### Kopie außer Haus
 
@@ -368,7 +416,8 @@ Wasabi) oder ein anderes Ziel, das [rclone](https://rclone.org) kennt (OneDrive,
 wird auf dem Server mit rclone crypt, Datei- und Ordnernamen eingeschlossen; der Anbieter sieht nur Zeichensalat.
 
 Ohne Einrichtung passiert nichts, und es scheitert auch nichts: Das Portal sagt dann nur „Keine Kopie außer Haus
-eingerichtet“.
+eingerichtet“. Es lassen sich **mehrere Ziele** einrichten (etwa S3 und ein NAS per SFTP); jede Sicherung geht an
+alle aktiven, ein scheiterndes Ziel hält die anderen nicht auf.
 
 **Wer löscht alte Kopien?** Das legt die Einrichtung fest, und davon hängt ab, wovor die Kopie schützt. Das Portal
 nennt die Stufe wörtlich:
@@ -404,11 +453,54 @@ Die Begriffe heißen in der Konsole jedes Anbieters etwas anders; gemeint ist ü
 Ob die Sperre greift, prüft die Einrichtung selbst (Löschprobe, siehe unten). Das Skript setzt die Sperrfrist nicht,
 es prüft sie nur.
 
+##### Ziele im Portal anlegen und verwalten
+
+Unter **Admin → System → Sicherung → Kopie außer Haus** legt „Ziel hinzufügen“ ein Ziel an. Der Assistent fragt die
+Art — **S3-kompatibel** (Endpoint, Bucket, Region, Zugangsschlüssel), **WebDAV** (Nextcloud, ownCloud oder anderes:
+URL, Benutzer, Passwort), **SFTP** (Host, Port, Benutzer, Passwort oder privater Schlüssel, Pfad; den Host-Key merkt
+sich ConvoyPlan beim ersten Kontakt und zeigt ihn an) oder **OneDrive** — dann die Daten, danach:
+
+1. **Schlüssel sichern.** ConvoyPlan erzeugt Passwort und Salt der Verschlüsselung und zeigt sie **einmal** an. Sie
+   gehören in einen Passwortmanager, getrennt vom Server; zur Bestätigung geben Sie die letzten vier Zeichen des
+   Passworts ein. ConvoyPlan speichert sie nicht. Liegt am Ziel schon eine Kopie, geben Sie stattdessen Passwort und
+   Salt der alten Einrichtung ein.
+2. **Erneut anmelden** (Passwort, bei MFA mit Code, oder Passkey; gilt fünf Minuten).
+3. **Probe.** Der Updater lädt eine kleine Datei hoch und wieder herunter, bei S3 mit `anbieter` zusätzlich die
+   Löschprobe (siehe unten). Scheitert etwas, steht der Grund in der Karte und nichts wird gespeichert.
+
+Die Zugangsdaten gehen dabei einmal durch das Portal zum Updater und werden **nur geschrieben**: ConvoyPlan speichert
+sie nicht in der Datenbank, schreibt sie nicht ins Protokoll und gibt sie nie zurück; sie liegen danach nur in
+`<Installation>/offsite/ziele/<id>/rclone.conf` (Rechte 600).
+
+**24 Stunden Wartezeit.** Ein neues Ziel, geänderte Zugangsdaten, das Umstellen auf „Server löscht“ und das Senken der
+Aufbewahrung am Ziel werden erst nach 24 Stunden wirksam; bis dahin gilt der alte Stand, und die Karte zeigt „wartend
+bis …“. Sofort nach dem Beantragen geht eine E-Mail an **alle** aktiven Superadmins (wer, was, ab wann, an welchen
+Rechner — keine Zugangsdaten); jeder von ihnen kann die Änderung in der Karte mit „Abbrechen“ stoppen. Die Wartezeit
+soll verhindern, dass ein übernommenes Konto die Sicherungen unbemerkt an ein fremdes Ziel umleitet.
+
+Sofort und ohne Wartezeit gehen: Pausieren und Fortsetzen, Entfernen (am Ziel wird dabei nichts gelöscht), die
+Aufbewahrung erhöhen, der Modus „Anbieter löscht“ (nach bestandener Löschprobe), die Uhrzeit und „Jetzt hochladen“
+(lädt an alle aktiven Ziele). Pausieren und Entfernen gehen trotzdem als Mail an alle Superadmins.
+
+> **Ohne Mailversand geht das nicht.** Kann ConvoyPlan keine Mail an alle Superadmins schicken (SMTP nicht
+> eingerichtet, oder eine Zustellung scheitert), lehnt das Portal alles mit Wartezeit ab („kein Mailversand“); die
+> Karte verweist auf die E-Mail-Einstellungen. Dann bleibt der Weg über den Host-Befehl im nächsten Abschnitt — wer
+> auf dem Server ist, braucht keine Bremse.
+
+**OneDrive.** Die Anmeldung läuft per Gerätecode: Die Karte zeigt einen Code und eine Adresse von Microsoft, Sie
+melden sich dort an und bestätigen. Das Anmelde-Token sieht Ihr Browser dabei nie. Zwei Einschränkungen: Bis der
+Hersteller die dafür nötige App bei Microsoft registriert hat (`docs/onedrive-entra-app.md`), bietet das Portal
+OneDrive nicht an; dann geht es nur über den Host-Weg (`--art rclone`, unten). Und Firmenkonten können Apps ohne
+verifizierten Herausgeber sperren — die Karte nennt es, wenn Microsoft die Zustimmung verweigert; dann den
+Administrator des Mandanten bitten oder ein anderes Ziel wählen.
+
 ##### Einrichten auf dem Server
 
 Der Installer legt `scripts/offsite-einrichten.sh` und `scripts/offsite.sh` ins Installationsverzeichnis und nennt
-das Einrichten am Ende. Eingerichtet wird einmal, auf dem Server, mit Zugriff auf Docker (rclone läuft als
-Wegwerf-Container, auf dem Host wird nichts installiert):
+das Einrichten am Ende. Wer kein Portal nutzen kann oder will (kein Mailversand, rclone-Ziel wie OneDrive ohne Portal-App), richtet auf dem
+Server ein, mit Zugriff auf Docker (rclone läuft als Wegwerf-Container, auf dem Host wird nichts installiert). Das
+Skript schreibt nach `offsite/ziele/<id>/` (Vorgabe `standard`, mit `--ziel <id>` ein anderes) und das Ziel gilt
+**sofort**, ohne Wartezeit:
 
 ```bash
 /opt/convoyplan/scripts/offsite-einrichten.sh
@@ -423,6 +515,7 @@ gewinnt); `--help` zeigt alle:
 | `--dir PFAD` | `CONVOYPLAN_DIR` | Installationsverzeichnis (Standard: das über dem Skript) |
 | `--art s3\|rclone` | `OFFSITE_ART` | `s3` = S3-kompatibel (Standard), `rclone` = anderes rclone-Ziel |
 | `--loeschen anbieter\|server` | `OFFSITE_LOESCHEN` | wer alte Kopien löscht; `anbieter` nur mit S3 (Standard dort) |
+| `--ziel ID` | `OFFSITE_ZIEL` | Kennung des Ziels (`a–z`, `0–9`, `-`, höchstens 32 Zeichen; Standard `standard`) |
 | `--tage N` | `OFFSITE_AUFBEWAHRUNG_TAGE` | Aufbewahrung in Tagen, bei `anbieter` = Sperrfrist des Buckets (Standard 30) |
 | `--s3-endpoint URL` | `OFFSITE_S3_ENDPOINT` | Endpoint des Anbieters (leer = AWS) |
 | `--s3-bucket NAME` | `OFFSITE_S3_BUCKET` | Bucket, optional mit Präfix: `bucket/präfix` |
@@ -461,15 +554,18 @@ Was das Skript tut, in dieser Reihenfolge:
    wird sie gleich wieder gelöscht.
 5. Es zeigt **Passwort und Salt einmal** an, dazu den Abschnitt `[convoyplan-offsite]` der `rclone.conf` zum
    Aufheben, und verlangt zur Bestätigung die letzten vier Zeichen des Passworts. Mit `--yes` gibt es beide nur aus.
-6. Erst dann schreibt es `<Installation>/offsite/rclone.conf` und `<Installation>/offsite/offsite.env` (Rechte 600,
-   Verzeichnis 700). Scheitert vorher etwas, bleibt nichts zurück.
+6. Erst dann schreibt es `<Installation>/offsite/ziele/<id>/rclone.conf` und `ziel.env` (Rechte 600, Verzeichnis
+   700). Scheitert vorher etwas, bleibt nichts zurück.
 
-Ist schon eine Kopie eingerichtet, ändert das Skript nichts. Zum Neueinrichten das Verzeichnis `offsite/` beiseite
-legen (umbenennen, nicht löschen).
+Ist unter dieser Kennung schon ein Ziel eingerichtet, ändert das Skript nichts; für ein weiteres Ziel eine andere
+Kennung nehmen. Eine Einrichtung aus der Zeit vor den Zielen (`offsite/rclone.conf` und `offsite.env`) gilt weiter als
+Ziel `standard` und wird beim ersten Aufruf des Skripts oder bei der ersten Änderung im Portal nach `ziele/standard/`
+umgezogen. Zum Neueinrichten das Ziel beiseite legen (umbenennen, nicht löschen).
 
 **Passwort und Salt getrennt vom Server aufbewahren** (Passwortmanager, Tresor), am besten auch die `rclone.conf`.
 Ohne Passwort und Salt ist die Kopie wertlos — gerade dann, wenn der Server weg ist. Die Konfiguration liegt nur
-auf dem Server und **nicht** in der Sicherung, nicht im Portal und nicht in der API.
+auf dem Server und **nicht** in der Sicherung; das Portal und die API zeigen sie nie an (auch nicht die, die Sie
+über das Portal angelegt haben).
 
 ##### OneDrive und andere rclone-Ziele
 
@@ -584,7 +680,10 @@ noch da. rclone liest mit `--s3-version-at` den Stand eines früheren Zeitpunkts
 
 ##### Gut zu wissen
 
-- **Windows**: Der Installer für Windows richtet weder den Backup-Timer noch die Kopie außer Haus ein.
+- **Windows**: Der Installer für Windows richtet weder den Backup-Timer noch die Kopie außer Haus ein; die
+  Einrichtung im Portal gibt es dort nicht.
+- **Echte Anbieter**: Object Lock und OneDrive sind nur im Betrieb gegen echte Anbieter geprüft, nicht in der
+  automatischen Prüfung des Projekts. Melden Sie, wenn sich ein Anbieter anders verhält.
 - **rclone-Fassung**: Das Image steht in `scripts/offsite.sh` fest, mit Tag und Digest. Es wird nicht automatisch
   aktualisiert, sondern mit einem Release von ConvoyPlan (der Installer bringt das neue `offsite.sh` mit).
 - **Deinstallation** mit `--delete-data` löscht auch `offsite/` samt `rclone.conf`; die Kopie am Ziel bleibt.

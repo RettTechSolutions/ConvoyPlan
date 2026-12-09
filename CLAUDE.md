@@ -232,8 +232,8 @@ Audit: `org.wiederhergestellt`, `org.wiederherstellungspunkt_angelegt`. Oberflä
 **Instanz-Backup im Portal** (Karte „Sicherung“ in Admin → System, `SicherungKarte.svelte`,
 `GET /api/admin/sicherung`, `POST /api/admin/sicherung/jetzt`, nur Superadmin). **Kein Download und
 keine Wiederherstellung der Instanz im Portal** — bewusst: ein Konto mit Portalzugang könnte sonst die
-ganze Datenbank herausholen. Wiederherstellen bleibt `restore.sh` auf dem Host. Der Zeitplan bleibt beim
-systemd-Timer des Installers.
+ganze Datenbank herausholen. Wiederherstellen bleibt `restore.sh` auf dem Host. Den Zeitplan führt seit
+der Einrichtung im Portal (unten) der Updater, der systemd-Timer des Installers ist nur noch der Rückfall.
 
 - **`scripts/backup.sh` schreibt seinen Stand selbst**, egal wer es startet (`BACKUP_AUSLOESER`): Sperre
   (`flock` auf `.lock`, Exit 75 bei laufender — die Unit nimmt ihn per `SuccessExitStatus=75` als Erfolg,
@@ -279,27 +279,147 @@ systemd-Timer des Installers.
   `[A-Za-z0-9._/@+-]`, oder Ziel = Installation, was zwei Mounts auf denselben Pfad ergäbe), **warnt** er,
   schreibt nichts und macht weiter — das Backup läuft, das Portal zeigt „nicht eingebunden“.
 - **Aufbewahrung**: Der Timer hat `BACKUP_RETENTION_DAYS` aus der Unit, ein Lauf aus dem Portal nicht.
-  `backup.sh` liest den Wert deshalb ersatzweise aus der `.env` (Umgebung > `.env` > 30), und der Installer
+  `backup.sh` liest den Wert deshalb ersatzweise aus der `.env` (Umgebung > `.env` > 30; bei
+  `BACKUP_ZEITPLAN=updater` gilt für **jeden** Lauf die `.env`, auch wenn die Unit einen Wert setzt — sonst
+  löschte ein Rückfall-Lauf mit 14 Tagen, was im Portal auf 60 steht), und der Installer
   schreibt ihn mit den Pfaden dorthin, falls er fehlt (`BACKUP_AUFBEWAHRUNG_TAGE`, 14, derselbe Wert wie in
   der Unit). Nicht über die Umgebung des Updaters: die `.env` liegt im gemounteten Installationsverzeichnis. Bestandsinstallationen bekommen sie mit dem nächsten Installer-Lauf oder von Hand;
   die Compose-Änderung erreicht frische Installationen erst mit dem nächsten Release (`_release_ref`, siehe
   „Installer-Scripts“) — bis dahin sagt das Portal „nicht eingebunden“ mit Verweis aufs Wiki.
 - Die `.env` ist **nicht** im Backup; die Karte sagt es.
 
+**Sicherung im Portal einrichten und verwalten** (Spec `docs/superpowers/specs/2026-12-09-sicherung-einbinden-design.md`,
+Plan daneben): Einbinden, lokales Verzeichnis, Uhrzeit, Aufbewahrung und Ziele der Kopie außer Haus gehen ohne Terminal.
+Der Installer-Befehl bleibt als Weg für alles, was der Updater nicht kann (die systemd-Unit erneuern). Die
+Karte (`SicherungKarte.svelte`, `SicherungEinbinden`, `SicherungVerzeichnis`, `OffsiteZiele`, `OffsiteZielAssistent`,
+`OnedriveAnmeldung`, `ErneutAnmelden`), die Routen `api/routes/sicherung_verwaltung.py`, die Regeln ohne Netz in
+`services/{sicherung_auftrag,sicherung_pfad,sicherung_bestaetigung,offsite_ziele,sicherung_mail,onedrive}.py`.
+
+- **Geänderte Entscheidung: Zugangsdaten eines Ziels gehen einmal durch das Portal.** Vorher galt „nur auf dem
+  Server, nie im Portal“; jetzt Browser → Backend → Auftragsdatei → Updater → `offsite/ziele/<id>/rclone.conf`, **nur
+  schreibend**: das Backend speichert sie nicht, loggt sie nicht, gibt sie nie zurück, Audit trägt nur Art und Name
+  (`admin.sicherung.eingebunden`, `…verzeichnis_geaendert`, `admin.offsite.ziel_beantragt`, `…ziel_aktiv`,
+  `…ziel_abgebrochen`, `…ziel_pausiert`, `…ziel_fortgesetzt`, `…ziel_entfernt`). Ein übernommenes Superadmin-Konto
+  soll die Datenbank nicht still an ein eigenes Ziel ableiten können — deshalb die Bremsen (nächster Punkt), und
+  deshalb bleibt die Schutzstufe `anbieter` an der Löschprobe hängen, nicht am Wunsch. Das neu erzeugte
+  crypt-Passwort geht **einmal** an den, der das Ziel anlegt (`POST …/offsite/geheimnis`; der Browser verlangt die
+  letzten vier Zeichen zurück); das Backend merkt es sich nicht. Beim Ändern der Zugangsdaten übernimmt der Updater
+  Passwort und Salt aus der bisherigen `rclone.conf`, der Browser sieht sie nie.
+- **Bremsen** (`offsite_ziele.braucht_wartezeit`, im Updater `_ziel_braucht_wartezeit` — die Regel steht
+  **zweimal**, das Backend ist mindestens so streng wie der Updater, ein unbekannter alter Stand wartet): Wer
+  Zugangsdaten setzt oder ändert, das Löschen auf `server` stellt oder die Aufbewahrung senkt, muss **erneut
+  anmelden** (`POST …/bestaetigen`, Passwort, bei MFA mit TOTP-Code, oder `…/bestaetigen/passkey`; JWT mit eigenem
+  `typ`, `GUELTIG_S` = 300, Header `X-Sicherung-Bestaetigung`, gebunden an Konto und `token_version`) und die Änderung
+  **wartet 24 h** (`WARTEZEIT`; der Updater erzwingt es selbst als `max(Auftrag, Eingang + 86400)`, `OFFSITE_WARTEZEIT_S`).
+  Bis dahin gilt der alte Stand; eine wartende Änderung an einem bestehenden Ziel liegt in `ziele/<id>/neu/` und wird
+  beim Aktivieren getauscht, jeder aktive Superadmin bricht sie im Portal ab (`…/abbrechen`). Sofort, weil nichts
+  abfließt: Pausieren, Fortsetzen, Entfernen (am Ziel wird nichts gelöscht), Aufbewahrung erhöhen, Modus auf
+  `anbieter` (erst nach bestandener Löschprobe), Uhrzeit, lokale Aufbewahrung, „Jetzt hochladen“. Pausieren und
+  Entfernen gehen trotzdem als Mail an alle Superadmins. **Die Mail beim Beantragen ist der Testversand**
+  (`sicherung_mail`, `pflicht=True`): ohne SMTP oder scheitert sie an auch nur einem aktiven Superadmin, gibt es
+  keinen Auftrag — 409 mit `grund: "kein_mailversand"`, die Karte verweist auf die E-Mail-Einstellungen und auf
+  `offsite-einrichten.sh` am Host. Die Mail nennt Art, Name und Ziel-Host (`ziel_host`, nie Bucket, Pfad, Benutzer),
+  damit andere Superadmins ein fremdes Ziel erkennen. Der Antrag geht **vor** der Probe raus (die Mail sagt „sofern
+  die Probe gelingt“); scheitert die Probe, wartet nichts. **Erneut anmelden geht auch per Passkey**
+  (Benutzerverifikation Pflicht wie beim Login, `kein_passkey` sonst). **Nicht abgedeckt, bewusst** (Spec § 13.8): ein
+  übernommener Superadmin, der in der Wartezeit andere Superadmins entfernt oder ihre Adressen ändert.
+- **Aufträge** (`services/sicherung_auftrag.py`, Updater `_auftrag_*` in `docker/updater/sicherung.sh`): Das Backend
+  legt `/update_status/auftraege/<uuid>.json` ab (600), **einzeilig, jeder Wert base64** — der Updater hat weder `jq`
+  noch Python, und nur so übersteht ein Geheimnis mit Anführungszeichen, Backslash oder `$(…)` das Lesen per `sed`.
+  Der Updater nimmt je Runde (≤ 10 s) **höchstens einen**, löscht die Datei **vor** der Ausführung, schreibt
+  `<uuid>.ergebnis.json` (`ok`, `code`, `meldung` als fester Text, `aktiv_ab`, `hostkey`; eine Stunde aufbewahrt;
+  die Karte fragt `GET …/auftraege/<id>`); Details nur in `auftraege.log`, ohne Werte, rclone-Ausgabe gefiltert. Nicht
+  abgeholte Aufträge löscht das Backend nach `VERFALL_S` = 600 s. Arten: `einbinden`, `verzeichnis`, `zeitplan`,
+  `ziel_anlegen`, `ziel_aendern`, `ziel_pausieren`, `ziel_fortsetzen`, `ziel_entfernen`, `ziel_abbrechen`. **Ziel-Aufträge
+  warten nie** auf einen laufenden Upload (Entfernen löscht sofort, Tausch per `mv`); nur `einbinden` und `verzeichnis`
+  bleiben liegen, bis Sicherung, Upload, Regionswechsel und Update ruhen — ein dabei verfallener Auftrag meldet
+  „verfallen“, und das Backend lehnt diese beiden vorher mit 409 ab (`stack_beschaeftigt_grund`). **Geschrieben wird auf
+  dem Host nur über Hilfscontainer** (`SICHERUNG_HELFER_IMAGE`, `docker run -v` mit demselben absoluten Pfad); das
+  Installationsverzeichnis bleibt im Updater `:ro`, es gibt dafür keine Compose-Änderung. Die systemd-Unit liest der
+  Updater als **Verzeichnis**-Mount (`/etc/systemd/system:ro`) im Hilfscontainer — ein Datei-Mount legte bei fehlender
+  Unit ein Verzeichnis an (dieselbe Falle wie bei `env-kanal.sh`). Eine Quellbau-Variante (`update.sh`) hat keinen
+  Restart-Helper und bietet Einbinden und Verzeichnis nicht an (`moeglich: false`).
+- **Einbinden** (nur bei `nicht_eingebunden` und `moeglich`, nur mit passender Compose-Datei — `SICHERUNG_INSTALLATION`
+  darin, sonst Grund „erst das nächste Update“): Der Updater ermittelt Installation (Verzeichnis von `STACK_FILE_PATH`)
+  und Ziel (`BACKUP_DIR` der Unit, sonst `<inst>/backups`), lädt `backup.sh`, `offsite.sh`, `offsite-einrichten.sh`,
+  `restore.sh` vom Release-Ref (alle oder keines), schreibt `.env` (`SICHERUNG_INSTALLATION`, `SICHERUNG_ZIEL`,
+  `BACKUP_ZEITPLAN=updater`, `BACKUP_RETENTION_DAYS` 14 und `BACKUP_UHRZEIT` 03:15, falls fehlend; `cat >`, Rechte
+  bleiben) und startet sich über den Restart-Helper neu. Die Karte fragt nach dem 202 alle 3 s, höchstens 120 s.
+- **Pfadregel steht dreimal**: `services/sicherung_pfad.py`, `_sich_pfad_pruefen` im Updater und der Zeichensatz im
+  Installer (absolut, nur `[A-Za-z0-9._/@+-]`, keine `.`/`..`/`//`, nicht `/`, nicht unter `VERBOTEN`, nicht die
+  Installation und nicht ihr Vorfahr, innerhalb nur `<inst>/backups…`); `tests/test_sicherung_pfad.py` vergleicht
+  Backend und Updater Fall für Fall. **Verzeichniswechsel kopiert, dann löscht** (einheitlich über Dateisysteme, und
+  bis zum Schluss rückholbar): Ziel muss frei von `20*`-Ordnern und Statusdateien sein (`ziel_belegt`), keines der
+  beiden im anderen; erst nach geschriebener `.env` werden die Originale nach Namen entfernt (ein Rest ist kein
+  Fehler). Scheitert etwas vorher, geht die Kopie wieder weg und nichts wird umgestellt. **Stirbt der Updater** zwischen
+  Kopieren und Schreiben der `.env`, bleiben Kopien im Ziel; ein neuer Versuch meldet `ziel_belegt`, aufgeräumt wird von
+  Hand. Läufe aus dem Updater behalten ihr `BACKUP_DIR` (der Mount von `SICHERUNG_ZIEL`) — während eines Wechsels
+  schriebe sonst ein alter Updater in einen nicht gemounteten Pfad.
+- **Zeitplan beim Updater**: Mit `BACKUP_ZEITPLAN=updater` startet der Updater `backup.sh` täglich ab `BACKUP_UHRZEIT`
+  (Zeitzone `SICHERUNG_TZ`, sonst `TZ`, sonst Europe/Berlin; `tzdata` im Image), einmal je Kalendertag (Merker
+  `backup-zeitplan.tag` in `/update_status`), `BACKUP_AUSLOESER=zeitplan`, danach wie immer die Kopie außer Haus. Uhrzeit
+  und Aufbewahrung liest er **je Runde aus der `.env`** statt aus seiner Umgebung — keine Compose-Änderung, wirkt ohne
+  Neustart (`PUT …/zeitplan`, Aufbewahrung 1–365; vor dem Senken zeigt die Karte, wie viele Sicherungen wegfallen). Ein
+  `backup.sh` ohne `BACKUP_ZEITPLAN` (altes Skript) gilt nicht als Zeitplan-fähig, sonst liefe es doppelt.
+- **Der Timer ist der Rückfall**: `backup.sh` überspringt bei `BACKUP_ZEITPLAN=updater` einen Lauf **nur** mit
+  `BACKUP_AUSLOESER=timer` (der Installer setzt ihn in der Unit, `_backup_unit`), wenn in `SICHERUNG_ZIEL` eine
+  fertige Sicherung jünger als 26 h (93600 s) liegt; sonst sichert er — **immer nach `SICHERUNG_ZIEL` aus der `.env`**,
+  nie nach dem `BACKUP_DIR` der Unit, damit es nie zwei Verzeichnisse gibt. Ein Lauf ohne Auslöser (Unit von vor dem
+  Portal, von Hand, cron) sichert immer, bei `updater` ebenfalls nach `SICHERUNG_ZIEL`. Eine alte Unit sichert deshalb
+  bis zum nächsten Installer-Lauf **zusätzlich** zum Updater (zweimal am Tag, in dasselbe Verzeichnis); der
+  Installer-Befehl in der Karte behebt es.
+- **Ablage der Ziele**: `offsite/ziele/<id>/` mit `rclone.conf` und `ziel.env` (`OFFSITE_NAME`, `OFFSITE_ART`,
+  `OFFSITE_LOESCHEN`, `OFFSITE_AUFBEWAHRUNG_TAGE`, `OFFSITE_PAUSIERT`, `OFFSITE_AKTIV_AB`, `OFFSITE_ANGELEGT_VON`),
+  `<id>` = `[a-z0-9-]{1,32}`, Backend vergibt `z` + 8 Hex. **Die alte Ablage** (`offsite/rclone.conf` + `offsite.env`)
+  **gilt als Ziel `standard`**, solange `ziele/standard/` fehlt — nur lesend, **ohne Umzug** läuft sie weiter. Umgezogen
+  wird an **zwei** Stellen mit derselben Regel: `offsite-einrichten.sh` (`_alte_ablage_umziehen`) und der Updater
+  (`_offsite_alt_umziehen`, vor jedem Auftrag an `standard`). Damit ist „ohne `offsite.env` nichts eingerichtet“
+  präzisiert: **nichts eingerichtet ist, wenn weder `ziele/*/` noch die alte `offsite.env` da ist** — Exit 0, kein
+  Fehler. `offsite.sh` ist ohne `OFFSITE_ZIEL_ID` der **Rahmen** (eine Schleife im selben Skript, keine fünfte Datei):
+  eine Sperre, je aktivem, nicht pausiertem, fälligem Ziel (`OFFSITE_AKTIV_AB` erreicht) ein Kindprozess als Einzellauf
+  mit `offsite-<id>.json`, danach `offsite.json` als Zusammenfassung (`ziele: […]`); ein scheiterndes Ziel hält die
+  anderen nicht auf. Ein Ziel anlegen läuft durch `offsite-einrichten.sh --ziel <id>` im Hilfscontainer (Probe und
+  Löschprobe **vor** der Wartezeit); der Host-Befehl schreibt nach `ziele/<id>` (Vorgabe `standard`), sofort aktiv — wer
+  auf dem Host ist, braucht keine Bremse. Arten: `s3`, `webdav`, `sftp` (Host-Key beim ersten Kontakt gemerkt und
+  angezeigt), `onedrive`, `rclone` (nur am Host); `anbieter` nur bei S3. Passwörter für WebDAV/SFTP dürfen Leerzeichen
+  enthalten (`[ -~]`), keine Nicht-ASCII-Zeichen (Env-Datei, `rclone obscure` über stdin).
+- **Zugangsdaten eines Ziels**: Fehlercodes des Einrichtens sind fest (`ok eingabe vorhanden ziel_unlesbar ziel_belegt
+  crypt_passt_nicht probe loeschprobe_keine_sperre loeschprobe_unschluessig hostkey rclone_image`) und dieselben im
+  Skript und im Updater (`_ZIEL_CODES`); ein neuer Code gehört in beide und in die Texte.
+- **OneDrive per Gerätecode** (`services/onedrive.py`): Eine Entra-App des Herstellers, Anleitung
+  `docs/onedrive-entra-app.md`. **`ONEDRIVE_CLIENT_ID` steht als Konstante im Code (nie aus der Umgebung) und ist leer,
+  bis der Hersteller die App registriert hat** — leer heißt: keine OneDrive-Kachel im Portal, die Endpunkte 404
+  (`onedrive_verfuegbar` false); der Host-Weg (`--art rclone`) bleibt. Ablauf ohne Zustand im Backend (mehrere
+  Knoten): `…/onedrive/start` gibt Code, URL und den **verschlüsselten** `device_code` an den Browser,
+  `…/onedrive/pruefen` holt Token und Laufwerk und gibt dem Browser nur ein **verschlüsseltes Paket**, das er mit dem
+  Auftrag zurückschickt — das Token selbst sieht der Browser nie. Dafür `crypto.paket_verschluesseln`/
+  `paket_entschluesseln` (mit Frist, **nie** Klartext) und ausdrücklich nicht `decrypt_secret`, das einen unlesbaren
+  Wert unverändert zurückgibt und ein Paket sonst als Klartext durchließe. Ein verfallenes oder ungültiges Paket wird
+  verworfen, ein Aussetzer bei Microsoft nicht (die Oberfläche überbrückt ihn). Firmen-Tenants können unverifizierte
+  Apps sperren; die Meldung (`MELDUNG_ZUSTIMMUNG`) kommt vor der Ablehnung, ohne Publisher-Verifizierung ist das der
+  häufigste Fall.
+- **Status** (`services/sicherung.py`): `einbinden` (`moeglich`, `grund`, `installation`, `ziel`, `ziel_quelle`,
+  `skripte_veraltet`, `timer_gefunden`, `befehl`) über eine Positivliste; der Block `offsite` ist eine Liste, der
+  Gesamtzustand der schlechteste der aktiven Ziele (alle pausiert: `warnung`). Eine wartende Änderung steht mit
+  `aktiv_ab` im Spiegel; wirkt sie, mailt das Backend „Ziel jetzt aktiv“.
+
 **Kopie außer Haus** (Spec `docs/superpowers/specs/2026-12-07-sicherung-offsite-design.md`): jede fertige Sicherung
 verschlüsselt (rclone crypt) an S3 oder ein anderes rclone-Ziel. rclone läuft als Wegwerf-Container, das Image steht
 **einmal** mit Tag und Digest in `scripts/offsite.sh` (`RCLONE_IMAGE`, `offsite-einrichten.sh` liest es dort) —
 Dependabot erfasst es nicht, gehoben wird von Hand, Tag und Digest zusammen.
 
-- **Konfiguration nur auf dem Server**, nie in `BACKUP_DIR`, Portal oder API: `<Installation>/offsite/rclone.conf`
-  (600, Verzeichnis 700; Ziel-Remote `convoyplan-ziel`, crypt-Remote `convoyplan-offsite`, über das allein
-  hochgeladen wird) und `offsite/offsite.env` (`OFFSITE_LOESCHEN=anbieter|server`, `OFFSITE_AUFBEWAHRUNG_TAGE`,
-  30). Ohne `offsite.env` ist nichts eingerichtet: `nicht_eingerichtet`, Exit 0 — nichts darf ohne Ziel scheitern.
+- **Konfiguration nur auf dem Server**, nie in `BACKUP_DIR`, Datenbank, Audit oder einer API-**Antwort** (seit
+  2026-12-09 gehen Zugangsdaten allerdings **einmal schreibend** durch das Portal, siehe „Sicherung im Portal
+  einrichten und verwalten“): je Ziel `<Installation>/offsite/ziele/<id>/rclone.conf` (600, Verzeichnis 700;
+  Ziel-Remote `convoyplan-ziel`, crypt-Remote `convoyplan-offsite`, über das allein hochgeladen wird) und `ziel.env`
+  (`OFFSITE_LOESCHEN=anbieter|server`, `OFFSITE_AUFBEWAHRUNG_TAGE`, 30, dazu Name, Art, Pause, `OFFSITE_AKTIV_AB`).
+  Die ursprüngliche Einzelablage `offsite/rclone.conf` + `offsite.env` gilt als Ziel `standard`. Ist keines von beiden
+  da, ist nichts eingerichtet: `nicht_eingerichtet`, Exit 0 — nichts darf ohne Ziel scheitern.
   Das Konfig-Verzeichnis geht **beschreibbar** in den Container (rclone schreibt erneuerte OAuth-Token zurück,
   sonst verfiele OneDrive), `BACKUP_DIR` nur lesend.
 - **`scripts/offsite-einrichten.sh`** (Bibliothek mit `OFFSITE_EINRICHTEN_LIB=1`, ohne Rückfragen gleichwertig wie
-  der Installer) schreibt `rclone.conf` und `offsite.env` erst nach Probe-Upload/-Download und bestätigtem
-  Schlüssel, und nie über eine vorhandene Einrichtung. Liegt am Ziel schon etwas, nur mit dem alten Passwort. Die
+  der Installer) schreibt `rclone.conf` und `ziel.env` (Vorgabe `ziele/standard/`, `--ziel <id>`) erst nach
+  Probe-Upload/-Download und bestätigtem Schlüssel, und nie über eine vorhandene Einrichtung. Liegt am Ziel schon etwas, nur mit dem alten Passwort. Die
   Probe liegt unter `<basis>/.probe/`, außerhalb des crypt-Ordners. **Löschprobe** (nur `anbieter`, nur S3): erst
   Löschmarker, dann genau die Version endgültig löschen (`--s3-versions`, sonst schickt rclone keine Version-ID) —
   bestanden nur, wenn das scheitert **und** die Version danach noch gelistet ist; alles andere bricht ab. Ein
@@ -327,22 +447,27 @@ Dependabot erfasst es nicht, gehoben wird von Hand, Tag und Digest zusammen.
   Lauf ersetzt sie. Geprüft wird nur bei liegender Marke (das kurze `flock -n` schnappte sonst einem startenden Lauf
   die Sperre weg); eine Verzeichnissperre (`.offsite.lock.d`, Host ohne flock) gilt immer als belegt. Ein Trigger
   bei belegter Sperre startet nichts und lässt `offsite.log` des laufenden stehen. `modus`/`aufbewahrung_tage`
-  liest der Updater aus `offsite.env` (keine Zugangsdaten), damit die Karte sie vor dem ersten Lauf zeigt.
+  liest der Updater je Ziel aus `ziel.env`/`offsite.env` (keine Zugangsdaten), damit die Karte sie vor dem ersten
+  Lauf zeigt.
 - **Backend/Portal**: `services/sicherung.py` → Block `offsite` (`nicht_eingerichtet`/`ok`/`warnung` nach 48 h ohne
   Erfolg/`fehler`), Felder aus `offsite.json` nur über die Positivliste `_OFFSITE_FELDER`.
   `POST /api/admin/sicherung/hochladen` (202, 409, 503; Audit `admin.offsite.triggered`). Die Schutzstufe steht
   wörtlich in `SCHUTZ_TEXT` (`$lib/admin/sicherung.ts`); „nicht eingerichtet“ ist ein Hinweis, nie am Reiter. Kein
   Download, kein Wiederherstellen im Portal.
-- Gegen einen echten Anbieter (Object Lock, OneDrive) nur im Betrieb geprüft, nicht in der CI. `install.ps1` hat
-  keine Kopie außer Haus (auch keinen Backup-Timer).
+- Gegen einen echten Anbieter (Object Lock, OneDrive, auch gegen echtes Microsoft) nur im Betrieb geprüft, nicht in
+  der CI. `install.ps1` hat keine Kopie außer Haus (auch keinen Backup-Timer) und keine Einrichtung im Portal.
 
 Tests: `backend/tests/test_wiederherstellung.py` (Regeln, dann durch die App), `test_wiederherstellung_api.py`,
 `test_sicherung_status.py`, `scripts/tests/test_backup_status.sh`, `scripts/tests/test_install.sh`,
 `scripts/tests/test_offsite.sh`, `scripts/tests/test_offsite_einrichten.sh` (rclone-Attrappe, ohne Docker),
 `scripts/tests/test_offsite_busybox.sh` (`offsite.sh` in `bash:5.2`, also mit busybox-Werkzeugen wie im Updater),
-`docker/updater/tests/test_sicherung.sh`, `frontend/e2e/wiederherstellung.spec.ts`,
-`frontend/e2e/sicherung-im-admin.spec.ts`. Anwenderdoku: `wiki/Installation-und-Setup.md`,
-„Backup und Wiederherstellung“ und „Kopie außer Haus“.
+`docker/updater/tests/test_sicherung.sh`, `docker/updater/tests/test_sicherung_busybox.sh` (Updater-Logik unter
+busybox), `backend/tests/test_sicherung_auftraege.py`, `test_sicherung_bestaetigen.py`, `test_sicherung_pfad.py`,
+`test_offsite_ziele_api.py`, `test_offsite_onedrive.py` (gestelltes Microsoft), `frontend/e2e/wiederherstellung.spec.ts`,
+`frontend/e2e/sicherung-im-admin.spec.ts`, `sicherung-einbinden.spec.ts`, `sicherung-verzeichnis.spec.ts`,
+`offsite-ziele.spec.ts`, `offsite-ziel-anlegen.spec.ts`, `offsite-onedrive.spec.ts`. Anwenderdoku:
+`wiki/Installation-und-Setup.md`, „Backup und Wiederherstellung“ und „Kopie außer Haus“; Entra-App:
+`docs/onedrive-entra-app.md`.
 
 ### Der Routing-Graph und der Deploy
 

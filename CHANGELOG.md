@@ -23,6 +23,17 @@ ursprünglichen SemVer-Nummern.
 
 ### Neu
 
+- **Sicherung im Portal einrichten und verwalten.** Superadmins binden die Sicherung in Admin → System →
+  Sicherung selbst ein (statt den Installer per SSH laufen zu lassen; der Installer-Befehl steht als Alternative in
+  der Karte), stellen Uhrzeit, Aufbewahrung und Sicherungsverzeichnis ein (mit Mitnahme vorhandener Sicherungen)
+  und legen Ziele der Kopie außer Haus an, ändern, pausieren und entfernen sie — auch mehrere: S3-kompatibel, WebDAV,
+  SFTP und OneDrive (Gerätecode; die Kachel erscheint, sobald der Hersteller die Microsoft-App registriert hat,
+  `docs/onedrive-entra-app.md`). Den Zeitplan führt jetzt der Updater (`BACKUP_ZEITPLAN=updater`), der
+  systemd-Timer bleibt Rückfall und sichert nur, wenn 26 Stunden lang nichts gelungen ist. Zugangsdaten gehen einmal
+  durch das Portal und werden nur geschrieben; neue oder geänderte Ziele verlangen erneutes Anmelden und wirken erst
+  nach 24 Stunden, jeder Superadmin wird gemailt und kann abbrechen (ohne Mailversand nur per Host-Befehl). Der
+  Installer-Befehl erneuert die systemd-Unit; Installationen mit alter Unit sichern bis dahin zweimal täglich. Anleitung:
+  Wiki, „Sicherung im Portal einrichten" und „Kopie außer Haus".
 - **Kopie außer Haus für die Instanz-Sicherung.** Jede fertige Sicherung geht verschlüsselt (rclone crypt)
   an einen S3-Bucket oder ein anderes rclone-Ziel; die Karte „Sicherung" im Portal zeigt Zustand und Schutzstufe
   und startet den Upload auf Knopfdruck („Jetzt hochladen"). Eingerichtet wird auf dem Server mit

@@ -2,9 +2,10 @@
 
 Das Portal meldet OneDrive per Gerätecode an (Device Code Flow, `backend/app/services/onedrive.py`).
 Dafür braucht es **eine** öffentliche Client-App in Microsoft Entra, die der Hersteller registriert
-und deren Client-ID im Code steht. Ohne Client-ID bietet keine Instanz OneDrive an
-(`onedrive_verfuegbar` false, Endpunkte 404); `scripts/offsite-einrichten.sh` bleibt der Weg mit
-eigener App.
+und deren Client-ID im Code steht. **Solange `ONEDRIVE_CLIENT_ID` leer ist, gibt es keine OneDrive-Kachel**:
+`onedrive_verfuegbar` ist false, die Endpunkte `…/offsite/onedrive/*` antworten 404. Der Weg über
+`scripts/offsite-einrichten.sh --art rclone` (eigene App, auf dem Server) bleibt davon unberührt.
+Zugangsdaten und Token gehen nie in dieses Repo; die Client-ID ist öffentlich und kein Geheimnis.
 
 ## Registrieren
 
@@ -18,7 +19,20 @@ eigener App.
    Keine Administratorzustimmung im eigenen Mandanten nötig; Organisationen, die Benutzern die
    Zustimmung verbieten, müssen sie selbst erteilen — das Portal sagt das (`zustimmung`).
 5. Die **Anwendungs-ID (Client-ID)** in `ONEDRIVE_CLIENT_ID` in `backend/app/services/onedrive.py`
-   eintragen und ausliefern. Sie ist kein Geheimnis.
+   eintragen (die Konstante, nie eine Umgebungsvariable — wie die Wurzeln der Lizenzkette) und mit einem
+   Release ausliefern. Erlaubt sind Buchstaben, Ziffern und `-`, höchstens 64 Zeichen. Sie ist kein Geheimnis.
+6. **Publisher-Verifizierung (empfohlen):** Die App im Partner Center dem verifizierten Herausgeber zuordnen
+   (*Branding und Eigenschaften* → *Herausgeber verifizieren*). Ohne sie können Firmen-Tenants die Zustimmung
+   verbieten oder an einen Administrator verweisen (`AADSTS65001`); das Portal zeigt dann den Hinweis „Ihr
+   Microsoft-Konto oder Ihre Organisation lässt die App nicht zu“. Mit ihr bleibt es für Benutzer-Zustimmung
+   offen, wo der Mandant verifizierte Apps zulässt.
+
+## Prüfen
+
+Gegen echtes Microsoft nur im Betrieb, nicht in der CI (`backend/tests/test_offsite_onedrive.py` stellt
+Microsoft nach): in Admin → System → Sicherung → Kopie außer Haus → Ziel hinzufügen → OneDrive den Code
+eingeben, mit einem privaten und einem Firmenkonto anmelden, ein Ziel anlegen und nach der Wartezeit eine
+Sicherung hochladen.
 
 Wer die App löscht oder die Flows abschaltet, legt jedes im Portal eingerichtete OneDrive-Ziel still:
 rclone erneuert das Token mit derselben Client-ID.
