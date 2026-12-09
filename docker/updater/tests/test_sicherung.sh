@@ -16,6 +16,10 @@ check() { if [ "$1" = 0 ]; then ok "$2"; else bad "$2"; fi; }
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 LOGF="$TMP/log.txt"
+# touch -d '3 hours ago' kennt busybox nicht; -t mit Ortszeit aus date -d @N gilt in beiden.
+altern() {   # altern <Datei> <Sekunden alt>
+    touch -t "$(date -d "@$(( $(date +%s) - $2 ))" +%Y%m%d%H%M.%S)" "$1"
+}
 
 # Subshell je Fall; Pfade ueber Variablen umgelenkt.
 lauf() {
@@ -104,7 +108,7 @@ grep -q "Backup läuft — Update zurückgestellt" "$LOGF"; check $? "Log-Zeile"
 : > "$LOGF"
 BACKUP_DIR="$BK" lauf bash -c 'source "'"$UPDATER_DIR"'/sicherung.sh"; log() { echo "$*" >> "'"$LOGF"'"; }; sicherung_haelt_deploy; sicherung_haelt_deploy; sicherung_haelt_deploy'
 [ "$(grep -c "Backup läuft" "$LOGF")" = 1 ]; check $? "wartender Trigger: einmal je Lauf gemeldet, nicht je Abfrage"
-touch -d '3 hours ago' "$BK/.laeuft"
+altern "$BK/.laeuft" 10800
 BACKUP_DIR="$BK" lauf sicherung_haelt_deploy; [ $? -eq 1 ]; check $? "aelter als 2 h: nicht halten"
 HOLD_MAX=60 BACKUP_DIR="$BK" lauf sicherung_haelt_deploy; [ $? -eq 1 ]; check $? "BACKUP_HOLD_MAX respektiert"
 BACKUP_DIR="" lauf sicherung_haelt_deploy; [ $? -eq 1 ]; check $? "ohne BACKUP_DIR: nicht halten"
@@ -221,9 +225,9 @@ grep -q "Upload außer Haus läuft — Update zurückgestellt" "$LOGF"; check $?
 BACKUP_DIR="$BK" lauf bash -c 'source "'"$UPDATER_DIR"'/sicherung.sh"; log() { echo "$*" >> "'"$LOGF"'"; }; offsite_haelt_deploy; offsite_haelt_deploy; offsite_haelt_deploy'
 [ "$(grep -c "Upload außer Haus läuft" "$LOGF")" = 1 ]; check $? "Upload-Hold: einmal je Lauf gemeldet"
 BACKUP_DIR="$BK" lauf sicherung_haelt_deploy; [ $? -eq 1 ]; check $? "sicherung_haelt_deploy ignoriert den Upload (manueller Trigger wartet nicht)"
-touch -d '7 hours ago' "$BK/.offsite-laeuft"
+altern "$BK/.offsite-laeuft" 25200
 BACKUP_DIR="$BK" lauf offsite_haelt_deploy; [ $? -eq 1 ]; check $? "aelter als 6 h: nicht halten"
-touch -d '1 hour ago' "$BK/.offsite-laeuft"
+altern "$BK/.offsite-laeuft" 3600
 BACKUP_DIR="$BK" lauf offsite_haelt_deploy; check $? "1 h alt: halten"
 OFFSITE_HOLD_MAX=60 BACKUP_DIR="$BK" lauf offsite_haelt_deploy; [ $? -eq 1 ]; check $? "OFFSITE_HOLD_MAX respektiert"
 BACKUP_DIR="" lauf offsite_haelt_deploy; [ $? -eq 1 ]; check $? "ohne BACKUP_DIR: nicht halten"
@@ -1299,7 +1303,7 @@ ziel z9 "OFFSITE_AKTIV_AB=kaputt"
 ziel_auftrag ziel_abbrechen ziel_id=z9; ziel_los
 ziel_code ok True && [ ! -e "$ZI2/offsite/ziele/z9" ]; check $? "abbrechen bei ungültigem aktiv_ab: gilt als wartend, verworfen"
 ziel z9 "OFFSITE_AKTIV_AB=$(iso_plus -20)"
-ziel_auftrag ziel_abbrechen ziel_id=z9; touch -d '1 minute ago' "$AUF/$UUID.json"; ziel_los
+ziel_auftrag ziel_abbrechen ziel_id=z9; altern "$AUF/$UUID.json" 60; ziel_los
 ziel_code ok True && [ ! -e "$ZI2/offsite/ziele/z9" ]; check $? "abbrechen vor Fristende eingegangen, erst danach gelesen: greift"
 echo '{"ergebnis": "ok"}' > "$ZB2/offsite-z8.json"
 ziel_auftrag ziel_entfernen ziel_id=z8; ziel_los
@@ -1389,6 +1393,9 @@ check $? "leeres AKTIV_AB in neu/: Spiegel zeigt wartend, nicht jetzt"
 ziel_aufbau; ziel zh; mkdir "$ZI2/offsite/ziele/zh/neu"; printf 'OFFSITE_AKTIV_AB=%s\n' "$VOR" > "$ZI2/offsite/ziele/zh/neu/ziel.env"
 ziel zi "OFFSITE_AKTIV_AB=$VOR"
 ziel_auftrag ziel_abbrechen ziel_id=zh
+# busybox ls -t sortiert auf die Sekunde; der aeltere Auftrag bekommt deshalb einen
+# eindeutig frueheren Zeitstempel statt sich auf die Nanosekunden von GNU zu verlassen.
+altern "$AUF/$UUID.json" 5
 printf '{"art":"%s","ziel_id":"%s"}\n' "$(b64 ziel_abbrechen)" "$(b64 zi)" > "$AUF/22222222-2222-3333-4444-555555555555.json"
 CONVOYPLAN_DIR="$ZI2" BACKUP_DIR="$ZB2" lauf offsite_aktivieren
 [ -e "$ZI2/offsite/ziele/zh/neu" ] && [ ! -e "$TMP/status/offsite-aktiviert.json" ]; check $? "Abbruch wartet in der Schlange: kein Tausch, kein Ereignis"
@@ -1485,8 +1492,8 @@ PY
 check $? "jede Volume-Variable des Updaters steht in seinem environment (Restart-Helper)"
 grep -q 'sicherung_ermitteln' "$UPDATER_DIR/update.sh"; check $? "update.sh ruft sicherung_ermitteln vor der Schleife"
 grep -q 'sicherung_ermitteln' "$UPDATER_DIR/update-images.sh"; check $? "update-images.sh ruft sicherung_ermitteln vor der Schleife"
-sed -n '/^sicherung_runde() {/,/^}/p' "$UPDATER_DIR/sicherung.sh" | grep -q auftraege_runde; check $? "sicherung_runde enthaelt auftraege_runde"
-sed -n '/^_update_stack_file() {/,/^}/p' "$UPDATER_DIR/update-images.sh" | grep -q '_release_ref_kanal'; check $? "_update_stack_file ruft _release_ref_kanal"
+sed -n '/^sicherung_runde() {/,/^}/p' "$UPDATER_DIR/sicherung.sh" | grep auftraege_runde >/dev/null; check $? "sicherung_runde enthaelt auftraege_runde"
+sed -n '/^_update_stack_file() {/,/^}/p' "$UPDATER_DIR/update-images.sh" | grep '_release_ref_kanal' >/dev/null; check $? "_update_stack_file ruft _release_ref_kanal"
 grep -q 'COPY sicherung.sh /sicherung.sh' "$UPDATER_DIR/Dockerfile"; check $? "Dockerfile kopiert sicherung.sh"
 grep -q 'chmod +x.*/sicherung.sh' "$UPDATER_DIR/Dockerfile"; check $? "Dockerfile chmod"
 for t in test_update_lock_precedence.sh test_image_signatures.sh test_graphhopper_import_deploy.sh; do
