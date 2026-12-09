@@ -21,6 +21,11 @@ class User(Base):
     # Encrypted at rest (Fernet) — widened from 64 to fit the ciphertext.
     mfa_secret: Mapped[str | None] = mapped_column(String(255), nullable=True)
     mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Bis wann der Hinweis auf den zweiten Faktor zurückgestellt ist
+    # (``services/zweiter_faktor.py``); NULL = nie zurückgestellt.
+    zweiter_faktor_hinweis_bis: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # Bumped to revoke all of a user's existing JWTs (T6).
     token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
