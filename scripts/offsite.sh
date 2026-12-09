@@ -28,6 +28,7 @@
 # übersprungen. Statusdateien unbekannter Ziele (offsite-<id>.json) werden gelöscht.
 # Exit Rahmen: 0 alle ok oder keins, 1 mindestens eines gescheitert, 75 Sperre gehalten.
 # Einzellauf mit OFFSITE_ZIEL_ID ohne OFFSITE_RAHMEN: eigene Sperre und Laufmarke.
+# Pausierte und wartende Ziele überspringt auch der Einzellauf (Exit 0, Status unberührt).
 #
 # An die Wurzel von BACKUP_DIR (Rechte 644, gespiegelt vom Updater):
 #   .offsite.lock    Sperre — läuft schon ein Upload, Exit 75 ohne Änderung
@@ -250,6 +251,22 @@ _ein_ziel() {
     STATUS_DATEI="$BACKUP_DIR/offsite-$ZIEL_ID.json"
     ENV_DATEI="$KONFIG_DIR/ziel.env"
     [ -f "$ENV_DATEI" ] || ENV_DATEI="$KONFIG_DIR/offsite.env"
+
+    # Pausiert oder wartend (OFFSITE_AKTIV_AB in der Zukunft oder kein UTC-Zeitpunkt):
+    # nichts tun, auch ohne Rahmen — sonst umginge ein Einzellauf die 24 h der Bremse.
+    # Dieselbe Regel wie in _rahmen; Status und Sperre bleiben unberührt.
+    if [ -f "$ENV_DATEI" ]; then
+        local aktiv_ab
+        aktiv_ab="$(_env_wert OFFSITE_AKTIV_AB)"
+        if [ "$(_env_wert OFFSITE_PAUSIERT)" = 1 ]; then
+            echo "[offsite] Ziel $ZIEL_ID ist pausiert — nichts hochgeladen"
+            exit 0
+        fi
+        if [ -n "$aktiv_ab" ] && { ! _ist_utc "$aktiv_ab" || [[ "$(_jetzt)" < "$aktiv_ab" ]]; }; then
+            echo "[offsite] Ziel $ZIEL_ID wartet bis $aktiv_ab — nichts hochgeladen"
+            exit 0
+        fi
+    fi
 
     if [ -z "${OFFSITE_RAHMEN:-}" ] && ! _sperren; then
         echo "[offsite] Ein Upload läuft bereits — dieser Lauf endet ohne Änderung." >&2

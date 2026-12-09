@@ -620,6 +620,23 @@ check "Einzellauf im Rahmen: ignoriert die Sperre des Rahmens" "$RC" 0
 check "Einzellauf im Rahmen: keine Laufmarke" "$(ja test -e "$TMP/$F/b/.offsite-laeuft")" nein
 check "Einzellauf: ungueltige id Exit 2" "$(lauf $F OFFSITE_ZIEL_ID='../x')" 2
 
+# Einzellauf ohne Rahmen respektiert Pause und Wartezeit wie der Rahmen (sonst umginge er die 24 h)
+SPAETER="$(date -u -d "@$(( $(date +%s) + 3600 ))" +%Y-%m-%dT%H:%M:%SZ)"
+for zeile in OFFSITE_PAUSIERT=1 "OFFSITE_AKTIV_AB=$SPAETER" OFFSITE_AKTIV_AB=morgen; do
+    F=einzelbremse; rm -rf "$TMP/$F"; vorbereiten $F; ziel_anlegen $F a anbieter "$zeile"
+    ordner "$TMP/$F/b" 20261205-030000 2
+    check "Einzellauf '$zeile': Exit 0" "$(lauf $F FAKE_JE_ZIEL=1 OFFSITE_ZIEL_ID=a OFFSITE_KONFIG_DIR="$TMP/$F/k/ziele/a")" 0
+    check "Einzellauf '$zeile': nichts hochgeladen, kein rclone" \
+        "$(ja test -e "$TMP/$F/z/a")$(ja test -s "$TMP/$F/rclone.log")" neinnein
+    check "Einzellauf '$zeile': kein Status, keine Laufmarke" \
+        "$(ja test -e "$TMP/$F/b/offsite-a.json")$(ja test -e "$TMP/$F/b/.offsite-laeuft")" neinnein
+done
+F=einzelbremse; rm -rf "$TMP/$F"; vorbereiten $F
+ziel_anlegen $F a anbieter "OFFSITE_AKTIV_AB=$(date -u -d "@$(( $(date +%s) - 60 ))" +%Y-%m-%dT%H:%M:%SZ)"
+ordner "$TMP/$F/b" 20261205-030000 2
+check "Einzellauf, aktiv_ab erreicht: laedt" \
+    "$(lauf $F FAKE_JE_ZIEL=1 OFFSITE_ZIEL_ID=a OFFSITE_KONFIG_DIR="$TMP/$F/k/ziele/a")$(ja test -f "$TMP/$F/z/a/20261205-030000/status.json")" 0ja
+
 # mehrere Ziele: keine Zugangsdaten im Status
 F=mehr
 for wort in bucket-geheim SCHLUESSEL-GEHEIM PASSWORT-GEHEIM KRYPTO-GEHEIM SALZ-GEHEIM ionoscloud "$TMP/$F/k"; do
