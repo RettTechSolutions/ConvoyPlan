@@ -376,8 +376,8 @@ async def test_aendern_zugang_wartet(konten, pfade, post):
     f = _gelesen(datei)
     assert f["art"] == "ziel_aendern" and f["ziel_id"] == ZIEL_ID and f["aktiv_ab"] == r.json()["aktiv_ab"]
     assert f["ziel_art"] == "webdav" and f["webdav_pass"] == GEHEIM
-    # Immer mitgeschickt — --neu erbt sie nicht verlässlich.
-    assert f["name"] == "Büro-S3" and f["loeschen"] == "server" and f["aufbewahrung_tage"] == "30"
+    # Nur, was angefragt ist; den Rest nimmt der Updater aus der ziel.env.
+    assert f["loeschen"] == "server" and "name" not in f and "aufbewahrung_tage" not in f
     assert "crypt_passwort" not in f
     assert len(_an(post, konten["admin"], konten["anderer"])) == 2
     assert any(re.search(r"\bcloud\.example\.org\b", m["html"]) for m in post.gesendet)
@@ -391,9 +391,29 @@ async def test_aendern_aufbewahrung_hoeher_sofort(konten, pfade, post):
     assert r.json()["wartend"] is False and r.json()["aktiv_ab"] is None
     [datei] = _auftraege(pfade)
     f = _gelesen(datei)
-    assert f["aufbewahrung_tage"] == "60" and "aktiv_ab" not in f and f["loeschen"] == "anbieter"
+    assert f == {"art": "ziel_aendern", "ziel_id": ZIEL_ID, "aufbewahrung_tage": "60"}
     assert post.gesendet == []
     assert [a.action for a in await _audit(konten["admin"])] == [audit.OFFSITE_ZIEL_GEAENDERT]
+
+
+async def test_aendern_nur_name_schickt_nur_name(konten, pfade, post):
+    """Kein Wert aus dem Spiegel: der hinkt hinterher und setzte eine frische Änderung zurück."""
+    _spiegel(pfade, ziele=[_ziel(modus="server")])
+    login = _login(konten["admin"])
+    r = await _aendern(login, None, {"name": "Neuer Name"})
+    assert r.status_code == 202, r.text
+    assert r.json()["wartend"] is False
+    [datei] = _auftraege(pfade)
+    assert _gelesen(datei) == {"art": "ziel_aendern", "ziel_id": ZIEL_ID, "name": "Neuer Name"}
+    assert post.gesendet == []
+
+
+async def test_mail_nennt_fruehestens(konten, pfade, post):
+    _spiegel(pfade)
+    login = _login(konten["admin"])
+    r = await _aendern(login, await _bestaetigung(login), {"aufbewahrung_tage": 7})
+    assert r.status_code == 202 and r.json()["wartend"] is True
+    assert all("Frühestens wirksam ab" in m["html"] for m in _an(post, konten["admin"], konten["anderer"]))
 
 
 async def test_aendern_modus_anbieter_sofort(konten, pfade, post):

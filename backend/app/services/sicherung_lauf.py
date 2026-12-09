@@ -50,10 +50,10 @@ def _ereignisse(spiegel: dict | None) -> list[dict]:
         schl, zid = e.get("schluessel"), e.get("id")
         if not isinstance(schl, str) or not schl or len(schl) > _SCHLUESSEL_MAX:
             continue
-        if not isinstance(zid, str) or not sicherung_svc._ZIEL_ID.match(zid):
+        if not isinstance(zid, str) or not sicherung_svc.ZIEL_ID.fullmatch(zid):
             continue
         name = e.get("name") if isinstance(e.get("name"), str) and e.get("name") else zid
-        art = e.get("art") if e.get("art") in sicherung_svc._ZIEL_ARTEN else None
+        art = e.get("art") if e.get("art") in sicherung_svc.ZIEL_ARTEN else None
         aus.append({"schluessel": schl, "id": zid, "name": name[:80], "art": art,
                     "aenderung": e.get("aenderung") is True})
     return aus

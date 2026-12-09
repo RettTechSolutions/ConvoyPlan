@@ -11,7 +11,6 @@ import asyncio
 import base64
 import logging
 import os
-import re
 import secrets
 import time
 from datetime import datetime, timezone
@@ -341,7 +340,6 @@ async def verzeichnis(
 # Log, Audit, Antwort oder Mail. Der Körper wird deshalb von Hand gelesen — FastAPIs 422
 # schickte die Eingabe samt Secret zurück.
 
-_ZIEL_ID = re.compile(r"^[a-z0-9-]{1,32}$")
 _KEIN_MAILVERSAND = {
     "grund": "kein_mailversand",
     "meldung": "Die Mail an alle Superadmins konnte nicht versendet werden. Ohne E-Mail-Versand lassen "
@@ -376,7 +374,7 @@ def _ziele(st: dict) -> list[dict]:
 
 
 def _ziel(st: dict, ziel_id: str) -> dict:
-    if _ZIEL_ID.fullmatch(ziel_id):
+    if sicherung_svc.ZIEL_ID.fullmatch(ziel_id):
         for z in _ziele(st):
             if z.get("id") == ziel_id:
                 return z
@@ -528,20 +526,16 @@ async def ziel_aendern(
             current.email, art, name, _zugang_host(daten, zugang_art), aktiv_ab, aenderung=True)
         await _pflichtmail(db, betreff, inhalt)
 
-    # Name, Löschen und Aufbewahrung immer mitschicken — aus der Anfrage, sonst aus dem Ziel:
-    # offsite-einrichten.sh --neu erbt sie nicht verlässlich.
+    # Nur, was in der Anfrage steht: Der Spiegel hinkt bis zu 10 s hinterher, und ein Wert
+    # aus ihm setzte eine gerade erst geänderte Einstellung zurück. Fehlt etwas bei einem
+    # Zugangswechsel, nimmt der Updater es aus der ziel.env (_auftrag_ziel_aendern).
     felder: dict[str, str] = {"ziel_id": ziel_id}
-    alt_name = _envtext(alt.get("name"))
     if daten.name is not None:
         felder["name"] = daten.name
-    elif alt_name is not None:
-        felder["name"] = alt_name
-    loeschen = daten.loeschen or alt.get("modus")
-    if loeschen in ("anbieter", "server"):
-        felder["loeschen"] = loeschen
-    tage = daten.aufbewahrung_tage if daten.aufbewahrung_tage is not None else alt.get("aufbewahrung_tage")
-    if isinstance(tage, int) and not isinstance(tage, bool) and tage >= 1:
-        felder["aufbewahrung_tage"] = str(tage)
+    if daten.loeschen is not None:
+        felder["loeschen"] = daten.loeschen
+    if daten.aufbewahrung_tage is not None:
+        felder["aufbewahrung_tage"] = str(daten.aufbewahrung_tage)
     if aktiv_ab:
         felder["aktiv_ab"] = aktiv_ab
     if zugang_art:

@@ -114,8 +114,8 @@ def _offsite_antwort(zustand: str, grund: str | None, **kw: Any) -> dict:
 
 _ZIEL_FELDER = ("id", "name", "art", "modus", "aufbewahrung_tage", "pausiert", "aktiv_ab",
                 "aenderung_ab", "hostkey", "angelegt_von")
-_ZIEL_ID = re.compile(r"^[a-z0-9-]{1,32}$")
-_ZIEL_ARTEN = ("s3", "rclone", "webdav", "sftp", "onedrive")
+ZIEL_ID = re.compile(r"^[a-z0-9-]{1,32}$")
+ZIEL_ARTEN = ("s3", "rclone", "webdav", "sftp", "onedrive")
 _EINBINDEN_FELDER = ("moeglich", "grund", "installation", "ziel", "ziel_quelle",
                      "skripte_veraltet", "timer_gefunden", "unit_ohne_ausloeser", "befehl")
 _SCHLECHT = {"ok": 0, "warnung": 1, "fehler": 2}
@@ -147,13 +147,13 @@ def _zeitplan(spiegel: dict) -> dict | None:
 
 def _ziel_konfig(z: Any) -> dict | None:
     """Ein Ziel aus dem Spiegel, nur die Positivliste und mit geprüften Typen."""
-    if not isinstance(z, dict) or not isinstance(z.get("id"), str) or not _ZIEL_ID.match(z["id"]):
+    if not isinstance(z, dict) or not isinstance(z.get("id"), str) or not ZIEL_ID.fullmatch(z["id"]):
         return None
     name = z.get("name")
     modus = z.get("modus")
     return {
         "id": z["id"], "name": name if isinstance(name, str) and name else z["id"],
-        "art": z.get("art") if z.get("art") in _ZIEL_ARTEN else None,
+        "art": z.get("art") if z.get("art") in ZIEL_ARTEN else None,
         "modus": modus if modus in ("anbieter", "server") else None,
         "aufbewahrung_tage": _zahl_oder_none(z.get("aufbewahrung_tage")),
         "pausiert": z.get("pausiert") is True,

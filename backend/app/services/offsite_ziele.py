@@ -135,7 +135,7 @@ def mail_beantragt(wer: str, art: str, name: str, host: str | None, aktiv_ab: st
     return betreff, _rahmen([
         f"{e(wer)} hat für die Kopie außer Haus {was} beantragt:",
         _ziel_zeilen(art, name, host),
-        f"Wirksam ab <strong>{e(_zeit_text(aktiv_ab))}</strong>. Bis dahin gilt der bisherige Stand.",
+        f"Frühestens wirksam ab <strong>{e(_zeit_text(aktiv_ab))}</strong>. Bis dahin gilt der bisherige Stand.",
         "War das nicht abgesprochen, kann jeder Superadmin den Antrag im Portal mit einem Klick "
         "abbrechen.",
     ], link)
