@@ -13,6 +13,7 @@
     import RastplaetzeVerwaltung from '$lib/components/RastplaetzeVerwaltung.svelte';
     import PasskeyVerwaltung from '$lib/components/PasskeyVerwaltung.svelte';
     import TotpEinrichtung from '$lib/components/TotpEinrichtung.svelte';
+    import ZweiterFaktorDialog from '$lib/components/ZweiterFaktorDialog.svelte';
     import { auth } from '$lib/stores/auth';
     import { versionStore } from '$lib/stores/version.svelte';
     import { kontextmenue, kopieren, TRENNER, type Eintraege } from '$lib/kontextmenue/menue';
@@ -5468,6 +5469,9 @@
         {/snippet}
     </LeitstelleDialog>
 {/if}
+
+<!-- Hinweis auf den zweiten Faktor; erst nach der Anmeldung, sonst fragte er ins Leere. -->
+<ZweiterFaktorDialog />
 {:else if $auth.ready}
     <SuperadminLogin onsuccess={handleAuthenticated} />
 {/if}

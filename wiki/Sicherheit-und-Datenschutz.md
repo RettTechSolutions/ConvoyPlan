@@ -133,6 +133,26 @@ Anlegen und Entfernen landen im Audit-Log (`auth.passkey.added`,
 `"passkey": true`. Die Auskunft nach Art. 15 nennt Name und Zeitpunkte der
 Passkeys, nicht aber Kennung und Schlüssel.
 
+### Hinweis auf den zweiten Faktor
+
+Wer sich nur mit einem Passwort anmeldet, also weder einen Passkey noch eine
+Authenticator-App (TOTP) eingerichtet hat, bekommt nach der Anmeldung den Dialog
+**Konto absichern**. Darin lässt sich beides gleich einrichten: der Passkey
+(empfohlen, nur wo der Browser ihn kann) oder die Authenticator-App mit QR-Code.
+
+- **Ein Passkey oder TOTP genügt.** Ist eines von beiden eingerichtet, erscheint
+  der Dialog nicht mehr. Wird der letzte Passkey wieder entfernt und ist kein
+  TOTP aktiv, kommt er zurück.
+- **„Später erinnern"** stellt ihn für **sieben Tage** zurück, und zwar am Konto,
+  also auf jedem Gerät. Schließen mit ✕ oder Escape blendet ihn nur auf dieser
+  Seite aus; beim nächsten Laden ist er wieder da.
+- **Nicht im Einsatz.** Der Dialog erscheint in der Planung, im Org-Admin und im
+  Adminportal, nie in der Tracking-Ansicht, im Fahrer-Link oder im Share-Link.
+- **Demo-Konten** bekommen ihn nie.
+
+Eine Pflicht gibt es (noch) nicht: wer „Später" wählt, arbeitet ganz normal
+weiter.
+
 ---
 
 ## Anmeldung der Begleit-App

@@ -2186,6 +2186,21 @@ dort prüft der Test die Signatur über die angekommenen Bytes, weil ein Fehler 
 der base64url-Umwandlung sonst nur als „Anmeldung fehlgeschlagen" sichtbar wäre.
 Anwenderdoku: `wiki/Sicherheit-und-Datenschutz.md`, „Passkeys".
 
+**Hinweis auf den zweiten Faktor** (Spec `docs/superpowers/specs/2026-12-09-zweiter-faktor-hinweis-design.md`):
+Konten ohne TOTP und ohne Passkey bekommen nach dem Login den Dialog „Konto absichern“
+(`ZweiterFaktorDialog.svelte`, eingehängt im Org-Layout und im Admin-Portal). Die Regel steht rein in
+`services/zweiter_faktor.py`, `/api/auth/me` liefert `zweiter_faktor { vorhanden, totp, passkeys, hinweis_faellig }`,
+`POST /api/auth/zweiter-faktor/spaeter` stellt sieben Tage zurück (`users.zweiter_faktor_hinweis_bis`, Migration
+`0089`, am Konto, also geräteübergreifend). Drei Regeln: **nur „Später erinnern“ schreibt** — ✕ und Escape
+schließen nur für die Seite; **nur wo `saison/store.erlaubt()` gilt** (Planung, Org-Admin, Admin), nie im
+Einsatz; **fehlt das Feld** (älterer Server, Mocks), erscheint nichts. Demo-Konten nie; `spaeter` hängt an
+`get_current_user`, nicht an `get_org_context` (gilt auch bei abgelaufenem Plan). Die TOTP-Einrichtung ist dafür
+eine Komponente geworden (`TotpEinrichtung.svelte`, `nurEinrichten` im Dialog), genutzt auch von Planung und Admin.
+Stufe 2, eine Pflicht je Organisation, wird dieser Dialog ohne „Später“ plus eine Sperre im Backend. Tests:
+`tests/test_zweiter_faktor_hinweis.py`, `frontend/e2e/zweiter-faktor-hinweis.spec.ts`,
+`frontend/e2e/totp-einrichtung.spec.ts`. Anwenderdoku: `wiki/Sicherheit-und-Datenschutz.md`,
+„Hinweis auf den zweiten Faktor“.
+
 ## Test-Konventionen
 
 Was in `.github/workflows/ci.yml` blockierend läuft, ist die verbindliche Liste:
