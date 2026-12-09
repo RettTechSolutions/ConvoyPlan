@@ -296,6 +296,9 @@ _sich_pfad_pruefen() {
         esac
     done
     if [ -n "${_si}" ]; then
+        case "${_si}" in
+            "${_sp}"/*) echo "Die Sicherung darf nicht das Verzeichnis sein, in dem die Installation liegt."; return 1 ;;
+        esac
         case "${_sp}" in
             "${_si}") echo "Die Sicherung darf nicht im Installationsverzeichnis selbst liegen."; return 1 ;;
             "${_si}"/backups|"${_si}"/backups/*) ;;
@@ -536,9 +539,58 @@ _sich_env_ergaenzen() {
 
 _einbinden_skripte="backup.sh offsite.sh offsite-einrichten.sh restore.sh"
 
+# .env atomar ersetzen: Kopie mit gleichen Rechten (cp -p) im selben Verzeichnis,
+# neuer Inhalt von stdin hinein, nicht leer, dann mv -f. Scheitert ein Schritt,
+# verschwindet die Kopie und die .env bleibt unberuehrt (voller Datentraeger!).
+_ENV_TAUSCHEN='set -e
+cd "$1"
+[ -f .env ] || exit 1
+t=.env.einbinden.tmp
+trap "rm -f $t" EXIT
+cp -p .env "$t"
+cat > "$t"
+[ -s "$t" ]
+mv -f "$t" .env'
+
+# Pfad auf dem Host aufloesen: Wurzel nur lesend unter /host, jede vorhandene
+# Komponente per readlink (absolute Ziele ersetzen den Pfad, relative haengen am
+# Elternteil, .. geht einen Schritt zurueck), hoechstens 40 Spruenge; ab der ersten
+# fehlenden Komponente wird unveraendert angehaengt (darunter kann es keinen Link
+# geben). Nur Shell-Bordmittel des Containers, nichts vom Host. Ausgabe: der
+# aufgeloeste Pfad; Exit 5 bei Schleife oder zu vielen Spruengen.
+_sich_aufloesen() {
+    docker run --rm -v /:/host:ro "${SICHERUNG_HELFER_IMAGE}" sh -c '
+cur=""; rest="${1#/}"; hops=0
+while [ -n "$rest" ]; do
+    comp="${rest%%/*}"
+    case "$rest" in */*) rest="${rest#*/}" ;; *) rest="" ;; esac
+    case "$comp" in
+        ""|.) continue ;;
+        ..) cur="${cur%/*}"; continue ;;
+    esac
+    cand="$cur/$comp"
+    if [ -L "/host$cand" ]; then
+        hops=$((hops + 1)); [ "$hops" -le 40 ] || exit 5
+        t="$(readlink "/host$cand")" || exit 5
+        case "$t" in
+            /*) cur=""; rest="${t#/}${rest:+/$rest}" ;;
+            *) rest="$t${rest:+/$rest}" ;;
+        esac
+    elif [ -e "/host$cand" ]; then
+        cur="$cand"
+    else
+        case "$rest" in *..*) exit 5 ;; esac
+        cur="$cand${rest:+/$rest}"; rest=""
+    fi
+done
+[ -n "$cur" ] || cur=/
+printf "%s" "$cur"' sh "$1" </dev/null 2>/dev/null
+}
+
+
 _auftrag_einbinden() {
     local datei="$1" uuid="${_AUFTRAG_UUID}" art="${_AUFTRAG_ART}"
-    local inst ziel grund repo dl env_alt env_neu s rc extra="" p g
+    local inst ziel grund repo dl env_alt env_neu s rc p aufgeloest
     grund="$(_einbinden_stack_grund)"
     if [ -n "${grund}" ]; then
         _auftrag_log "einbinden nicht möglich: ${grund}"
@@ -564,6 +616,7 @@ _auftrag_einbinden() {
 
     # 1. Skripte vom letzten Release laden — alle oder keines.
     _release_ref_kanal "Skripte nicht geladen" >/dev/null || {
+        _auftrag_log "einbinden: Ref nicht ermittelbar"
         _auftrag_ergebnis "${uuid}" "${art}" false download; return 0; }
     repo="${GITHUB_REPO:-RettTechSolutions/ConvoyPlan}"
     dl="$(mktemp -d /tmp/einbinden.XXXXXX)" || { _auftrag_ergebnis "${uuid}" "${art}" false intern; return 0; }
@@ -577,41 +630,57 @@ _auftrag_einbinden() {
         fi
     done
 
-    # 2. Ziel anlegen (700). Ausserhalb der Installation ist es im Updater nicht
-    # sichtbar: der Hilfscontainer bekommt den vorhandenen Elternteil unter
-    # gleichem Pfad (--mount scheitert bei fehlendem Pfad) samt dessen Elternteil,
-    # damit realpath einen Symlink auf dem Weg (z. B. /srv/link -> /etc) sieht.
+    # 2. Ziel anlegen (700). Zuerst wird der volle Pfad auf dem Host aufgeloest
+    # (Symlinks Komponente fuer Komponente, nur lesend), dann gegen die Pfadregel
+    # geprueft; erst danach wird irgendetwas schreibend gemountet. Docker loest
+    # einen Symlink als Mount-Quelle selbst auf — realpath im Container saehe ihn
+    # nicht, ein Link hoeher im Pfad (/srv/link -> /etc) wuerde sonst durchgehen.
+    case "${ziel}" in
+        "${inst}"/*) ;;
+        *)
+            rc=0
+            aufgeloest="$(_sich_aufloesen "${ziel}")" || rc=$?
+            if [ "${rc}" != 0 ] || ! _sich_pfad_pruefen "${aufgeloest}" "${inst}" >/dev/null; then
+                _auftrag_log "einbinden: Ziel nach Auflösung unerlaubt oder nicht auflösbar"
+                rm -rf "${dl}"
+                _auftrag_ergebnis "${uuid}" "${art}" false pfad
+                return 0
+            fi
+            ziel="${aufgeloest}"
+            ;;
+    esac
     p=""
     case "${ziel}" in
         "${inst}"/*) ;;
         *)
+            # Vorhandener Vorfahr, unter gleichem Pfad rw gemountet (--mount scheitert
+            # bei fehlendem Pfad). Direkt unter / gibt es keinen: dort geht nur der
+            # Wurzel-Mount, und nur fuer genau dieses eine mkdir des geprueften Pfads.
             p="$(dirname "${ziel}")"
             while [ "${p}" != "/" ] && ! docker run --rm --mount "type=bind,src=${p},dst=${p}" "${SICHERUNG_HELFER_IMAGE}" true >/dev/null 2>&1; do
                 p="$(dirname "${p}")"
             done
-            if [ "${p}" = "/" ]; then
+            if [ "${p}" = "/" ] && [ "$(dirname "${ziel}")" != "/" ]; then
                 _auftrag_log "einbinden: kein vorhandenes Elternverzeichnis für das Ziel"
                 rm -rf "${dl}"
                 _auftrag_ergebnis "${uuid}" "${art}" false pfad
                 return 0
             fi
-            g="$(dirname "${p}")"
-            [ "${g}" = "/" ] || extra="${g} "
-            extra="${extra}${p}"
             ;;
     esac
     rc=0
-    SICH_HELFER_EXTRA="${extra}" _sich_helfer "${inst}" "$(declare -f _sich_pfad_pruefen)
+    if [ "${p}" = "/" ]; then
+        docker run --rm -v /:/host "${SICHERUNG_HELFER_IMAGE}" sh -c \
+            'set -e; mkdir -p "/host$1"; chmod 700 "/host$1"' sh "${ziel}" </dev/null >/dev/null 2>&1 || rc=$?
+    else
+        SICH_HELFER_EXTRA="${p}" _sich_helfer "${inst}" "$(declare -f _sich_pfad_pruefen)
 set -e
-if [ -n \"\$3\" ]; then
-    r=\"\$(realpath \"\$3\")\" || exit 4
-    _sich_pfad_pruefen \"\$r\" \"\$1\" >/dev/null || exit 3
-fi
 mkdir -p \"\$2\" || exit 4
 rz=\"\$(realpath \"\$2\")\" || exit 4
 _sich_pfad_pruefen \"\$rz\" \"\$1\" >/dev/null || exit 3
-chmod 700 \"\$2\" || exit 4" "${inst}" "${ziel}" "${p}" </dev/null >/dev/null 2>&1 || rc=$?
-    SICH_HELFER_EXTRA=""
+chmod 700 \"\$2\" || exit 4" "${inst}" "${ziel}" </dev/null >/dev/null 2>&1 || rc=$?
+        SICH_HELFER_EXTRA=""
+    fi
     if [ "${rc}" != 0 ]; then
         _auftrag_log "einbinden: Ziel nicht angelegt (Code ${rc})"
         rm -rf "${dl}"
@@ -643,7 +712,7 @@ rmdir "$t"' "${inst}" >/dev/null 2>&1; then
         && _sich_env_ergaenzen "SICHERUNG_INSTALLATION=${inst}" "SICHERUNG_ZIEL=${ziel}" "BACKUP_ZEITPLAN=updater" \
             "BACKUP_RETENTION_DAYS?=14" "BACKUP_UHRZEIT?=03:15" < "${env_alt}" > "${env_neu}" \
         && grep -q "^SICHERUNG_ZIEL=${ziel}\$" "${env_neu}" \
-        && _sich_helfer "${inst}" 'cat > "$1/.env"' "${inst}" < "${env_neu}" >/dev/null 2>&1; then
+        && _sich_helfer "${inst}" "${_ENV_TAUSCHEN}" "${inst}" < "${env_neu}" >/dev/null 2>&1; then
         rm -f "${env_alt}" "${env_neu}"
     else
         rm -f "${env_alt}" "${env_neu}"

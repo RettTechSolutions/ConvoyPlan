@@ -240,6 +240,7 @@ while [ $# -gt 0 ]; do
         -v) v="$2"; shift 2
             src="${v%%:*}"; rest="${v#*:}"; dst="${rest%%:*}"
             [ "$src" != /etc/systemd/system ] || src="$FAKE_SYSTEMD_DIR"
+            [ "$src" != / ] || src="${FAKE_ROOT:-/}"
             maps+=("$dst=$src") ;;
         --mount) m="$2"; shift 2
             src="${m#*src=}"; src="${src%%,*}"
@@ -284,6 +285,8 @@ pfad_bad() { lauf _sich_pfad_pruefen "$1" "$PI" >"$TMP/pfad.out"; r=$?; [ $r = 1
 for p in /srv/sich /etc2/x "$PI/backups" "$PI/backups/alt" /var/lib/dockerx/v /var/lib/x; do pfad_ok "$p"; done
 for p in / relativ /srv/../etc /srv/./x /srv//x /srv/x/ /etc /etc/x /usr/local/b /var/lib/docker /var/lib/docker/v /proc/1 /run/x /boot/x \
          "$PI" "$PI/daten" "$PI/backups2" "$PI/scripts/x" "/srv/a b" '/srv/$x' '/srv/a;b' ''; do pfad_bad "$p"; done
+lauf _sich_pfad_pruefen /opt /opt/convoyplan >/dev/null; [ $? = 1 ]; check $? "Pfadregel ungueltig: /opt bei Installation /opt/convoyplan (Elternverzeichnis)"
+lauf _sich_pfad_pruefen /opt2 /opt/convoyplan; check $? "Pfadregel gueltig: /opt2 bei Installation /opt/convoyplan"
 lauf _sich_pfad_pruefen /srv/b "" ; check $? "ohne Installation: nur die uebrigen Regeln"
 
 # Test-Aufbau fuer Einbinden
@@ -413,15 +416,48 @@ auftrag_schreiben einbinden "/gibtsnichtxyz/b"
 lauf auftraege_runde
 jq_py "$ERG" "assert d['ok'] is False and d['code']=='pfad', d"; check $? "kein Elternverzeichnis: Code pfad"
 cmp -s "$EI/.env" "$E/env.vorher" 2>/dev/null || [ ! -e "$E/env.vorher" ]; check $? "kein Elternverzeichnis: .env unveraendert"
-# Symlink im Elternteil auf ein verbotenes Gebiet (realpath im Hilfscontainer)
+# Symlinks im Pfad werden auf dem Host aufgeloest, bevor irgendetwas rw gemountet wird
 einbinden_aufbau; einbinden_env; mkdir -p "$E/srv"; ln -s /proc "$E/srv/link"
 cp "$EI/.env" "$E/env.vorher"
-auftrag_schreiben einbinden "$E/srv/link/neu"
+auftrag_schreiben einbinden "$E/srv/link/systemd/x"
 lauf auftraege_runde
-jq_py "$ERG" "assert d['ok'] is False and d['code']=='pfad', d"; check $? "Symlink /srv/link -> /proc: abgelehnt (pfad)"
-[ ! -e "$E/srv/neu" ] && [ ! -e "$EI/scripts/backup.sh" ] && cmp -s "$EI/.env" "$E/env.vorher"; check $? "Symlink-Ziel: nichts angelegt, nichts geschrieben"
-tail -n 3 "$TMP/status/auftraege.log" | grep -q 'Ziel nicht angelegt (Code 3)'; check $? "Symlink-Fall: vom realpath-Check im Hilfscontainer abgelehnt (Exit 3), nicht von der Vorabpruefung"
-grep -q -- "--mount type=bind,src=$E/srv,dst=$E/srv" "$DOCKER_PROTO"; check $? "Symlink-Fall: Grosselternteil gemountet, damit realpath den Link sieht"
+jq_py "$ERG" "assert d['ok'] is False and d['code']=='pfad', d"; check $? "Symlink /srv/link -> /proc, Ziel link/systemd/x: abgelehnt (pfad)"
+[ ! -e "$EI/scripts/backup.sh" ] && cmp -s "$EI/.env" "$E/env.vorher"; check $? "Symlink-Ziel: nichts angelegt, nichts geschrieben"
+grep -q -- '--mount' "$DOCKER_PROTO"; [ $? -ne 0 ]; check $? "Symlink-Ziel: nie ein rw-Mount"
+grep -q -- '-v /:/host:ro' "$DOCKER_PROTO"; check $? "Aufloesung ueber Wurzel-Mount nur lesend"
+# Link auf Wurzelebene (Testwurzel statt echtem /)
+einbinden_aufbau; einbinden_env
+FR="$TMP/root"; rm -rf "$FR"; mkdir -p "$FR/etc"; ln -s /etc "$FR/backup"
+auftrag_schreiben einbinden "/backup/x"
+FAKE_ROOT="$FR" lauf auftraege_runde
+jq_py "$ERG" "assert d['code']=='pfad', d"; check $? "Wurzelebene /backup -> /etc: abgelehnt (pfad)"
+[ ! -e "$FR/etc/x" ]; check $? "Wurzelebene: nichts angelegt"
+# relativer Link in erlaubtem Gebiet
+einbinden_aufbau; einbinden_env; mkdir -p "$E/srv/real" "$E/srv/sub"; ln -s ../real "$E/srv/sub/rel"
+auftrag_schreiben einbinden "$E/srv/sub/rel/b"
+lauf auftraege_runde
+jq_py "$ERG" "assert d['ok'] is True, d"; check $? "relativer Link (mit ..) in erlaubtem Gebiet: ok"
+[ -d "$E/srv/real/b" ] && [ "$(stat -c %a "$E/srv/real/b")" = 700 ]; check $? "relativer Link: hinter dem Link angelegt, 700"
+grep -q "^SICHERUNG_ZIEL=$E/srv/real/b\$" "$EI/.env"; check $? "relativer Link: .env nennt den aufgeloesten Pfad"
+# Schleife
+einbinden_aufbau; einbinden_env; mkdir -p "$E/srv"; ln -s l2 "$E/srv/l1"; ln -s l1 "$E/srv/l2"
+auftrag_schreiben einbinden "$E/srv/l1/x"
+lauf auftraege_runde
+jq_py "$ERG" "assert d['code']=='pfad', d"; check $? "Link-Schleife: pfad"
+# direkt unter / (echt nur mit Schreibrecht auf /)
+if [ -w / ]; then
+    T1="/cpt$$a"; T2="/cpt$$b"; mkdir "$T1"; chmod 755 "$T1"
+    einbinden_aufbau; einbinden_env; auftrag_schreiben einbinden "$T1"
+    lauf auftraege_runde
+    jq_py "$ERG" "assert d['ok'] is True, d"; check $? "vorhandenes Ziel direkt unter /: ok"
+    einbinden_aufbau; einbinden_env; auftrag_schreiben einbinden "$T2"
+    lauf auftraege_runde
+    jq_py "$ERG" "assert d['ok'] is True, d"; check $? "fehlendes Ziel direkt unter /: ok"
+    [ -d "$T2" ] && [ "$(stat -c %a "$T2")" = 700 ]; check $? "fehlendes Ziel direkt unter /: angelegt, 700"
+    rmdir "$T1" "$T2"
+else
+    ok "Ziel direkt unter / (uebersprungen: kein Schreibrecht auf /)"
+fi
 
 echo "── Fall 4g: Einbinden, Fehlerfaelle ────────────────────────────────────"
 einbinden_aufbau; einbinden_env
@@ -432,6 +468,11 @@ jq_py "$ERG" "assert d['ok'] is False and d['code']=='download', d"; check $? "r
 [ -z "$(ls -A "$EI/scripts")" ]; check $? "download teilweise: kein Skript geschrieben"
 cmp -s "$EI/.env" "$E/env.vorher"; check $? "download teilweise: .env unveraendert"
 [ ! -e "$EI/backups" ]; check $? "download teilweise: Ziel nicht angelegt"
+einbinden_aufbau; einbinden_env; echo '_release_ref_kanal() { return 1; }' >> "$TMP/hooks.sh"
+auftrag_schreiben einbinden
+lauf auftraege_runde
+jq_py "$ERG" "assert d['code']=='download', d"; check $? "Ref nicht ermittelbar: code download"
+tail -n 5 "$TMP/status/auftraege.log" | grep -q 'Ref nicht ermittelbar'; check $? "Ref nicht ermittelbar: Zeile in auftraege.log"
 einbinden_aufbau; einbinden_env
 : > "$RELEASE_DIR/offsite.sh"
 auftrag_schreiben einbinden
@@ -454,6 +495,27 @@ einbinden_aufbau; einbinden_env; rm -f "$TMP/hooks.sh"
 auftrag_schreiben einbinden
 lauf auftraege_runde
 jq_py "$ERG" "assert d['code']=='nicht_moeglich', d"; check $? "update.sh-Variante: code nicht_moeglich"
+
+echo "── Fall 4g2: .env atomar ───────────────────────────────────────────────"
+einbinden_aufbau; einbinden_env; cp -p "$EI/.env" "$E/env.vorher"
+mkdir -p "$TMP/fakecat"
+cat > "$TMP/fakecat/cat" <<'F'
+#!/bin/bash
+# Ohne Argumente (Schreiben aus stdin): halb schreiben und scheitern wie ein voller Datentraeger.
+if [ $# -eq 0 ]; then printf 'halb'; exit 1; fi
+exec /bin/cat "$@"
+F
+chmod +x "$TMP/fakecat/cat"
+auftrag_schreiben einbinden
+PATH="$TMP/fakecat:$PATH" lauf auftraege_runde
+jq_py "$ERG" "assert d['ok'] is False and d['code']=='env', d"; check $? "Schreibfehler an der .env: code env"
+cmp -s "$EI/.env" "$E/env.vorher"; check $? "Schreibfehler: .env byteidentisch"
+[ "$(stat -c %a "$EI/.env")" = 600 ]; check $? "Schreibfehler: .env weiter 600"
+[ ! -e "$EI/.env.einbinden.tmp" ]; check $? "Schreibfehler: keine Kopie zurueck"
+einbinden_aufbau; einbinden_env; chmod 640 "$EI/.env"
+auftrag_schreiben einbinden
+lauf auftraege_runde
+[ "$(stat -c %a "$EI/.env")" = 640 ] && [ ! -e "$EI/.env.einbinden.tmp" ]; check $? "Erfolg: Rechte der .env bleiben, keine Kopie zurueck"
 
 echo "── Fall 4h: Auftraege warten, unbekannte und fremde Dateien ────────────"
 einbinden_aufbau; einbinden_env
