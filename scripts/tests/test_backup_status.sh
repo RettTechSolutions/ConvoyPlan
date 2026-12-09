@@ -118,7 +118,7 @@ echo '{"beginn": "2026-12-01T02:00:00Z", "ende": "2026-12-01T02:05:00Z", "groess
 echo '{"beginn": "2026-12-01T02:30:00Z", "ende": "2026-12-01T02:31:00Z", "groesse_bytes": 1, "version": "x"}' \
     > "$B/20261201-023000/status.json"
 check "Fall 1b: zweiter Lauf Exit 0" "$(lauf "$B")" 0
-check "Fall 1b: ausloeser Standard zeitplan" "$(feld "$B/letzter-lauf.json" 'd["ausloeser"]')" zeitplan
+check "Fall 1b: ausloeser Standard timer" "$(feld "$B/letzter-lauf.json" 'd["ausloeser"]')" timer
 NEU="$(feld "$B/letzter-lauf.json" 'd["ordner"]')"
 check "Fall 1b: neueste zuerst nach beginn, nicht nach Name" \
     "$(feld "$B/sicherungen.json" '" ".join(s["ordner"] for s in d["sicherungen"])')" \
@@ -299,6 +299,94 @@ attrappe_offsite 0; chmod -x "$INST/scripts/offsite.sh"
 check "Fall 10: nicht ausfuehrbar: Exit 0" "$(lauf "$TMP/b10b")" 0
 check "Fall 10: nicht ausfuehrbar: nicht aufgerufen" "$(proto aufgerufen)" ""
 rm -f "$INST/scripts/offsite.sh"
+
+# ── Fall 11: Zeitplan beim Updater, Timer nur als Rueckfall ─────────────────
+# BACKUP_ZEITPLAN=updater (Umgebung oder .env): der systemd-Timer sichert nur,
+# wenn in den letzten 26 h keine fertige Sicherung entstand; Ziel und
+# Aufbewahrung kommen aus der .env.
+rein() {   # rein <env…> — Lauf ohne die Variablen der Unit; gibt den Exit-Code aus
+    env -u BACKUP_DIR -u BACKUP_RETENTION_DAYS -u BACKUP_AUSLOESER -u BACKUP_ZEITPLAN \
+        PATH="$BIN:$PATH" "$@" bash "$INST/scripts/backup.sh" >"$TMP/out.log" 2>&1
+    echo $?
+}
+ordner_zahl() { (cd "$1" 2>/dev/null && ls -d 20* 2>/dev/null | wc -l | tr -d ' '); }
+vor_stunden() { date -u -d "@$(( $(date +%s) - $1 * 3600 ))" +%Y-%m-%dT%H:%M:%SZ; }
+fertige_sicherung() {   # fertige_sicherung <dir> <stunden-her>
+    mkdir -p "$1/20261209-031500"
+    printf '{"beginn": "%s", "ende": "%s", "groesse_bytes": 1, "version": "x"}\n' \
+        "$(vor_stunden "$2")" "$(vor_stunden "$2")" > "$1/20261209-031500/status.json"
+    echo '{"ergebnis": "ok", "ausloeser": "zeitplan"}' > "$1/letzter-lauf.json"
+}
+
+Z="$TMP/z1"
+printf 'BACKUP_ZEITPLAN=updater\nSICHERUNG_ZIEL=%s\n' "$Z" > "$INST/.env"
+fertige_sicherung "$Z" 1
+attrappe_offsite 0
+SUMME="$(sha256sum "$Z/letzter-lauf.json")"
+check "Fall 11a: Timer bei frischer Sicherung Exit 0" "$(rein BACKUP_AUSLOESER=timer)" 0
+check "Fall 11a: Hinweis im Protokoll" "$(grep -c 'Zeitplan beim Updater: frische Sicherung vorhanden — nichts zu tun' "$TMP/out.log")" 1
+check "Fall 11a: letzter-lauf.json unveraendert" "$(sha256sum "$Z/letzter-lauf.json")" "$SUMME"
+check "Fall 11a: kein neuer Ordner" "$(ordner_zahl "$Z")" 1
+check "Fall 11a: ohne Sperre und Status" "$(ja test -e "$Z/.lock")" nein
+check "Fall 11a: offsite.sh nicht aufgerufen" "$(proto aufgerufen)" ""
+
+Z="$TMP/z2"
+fertige_sicherung "$Z" 27
+printf 'BACKUP_ZEITPLAN=updater\nSICHERUNG_ZIEL=%s\n' "$Z" > "$INST/.env"
+check "Fall 11b: Timer ohne frische Sicherung Exit 0" "$(rein BACKUP_AUSLOESER=timer)" 0
+check "Fall 11b: neuer Ordner" "$(ordner_zahl "$Z")" 2
+check "Fall 11b: ausloeser timer" "$(feld "$Z/letzter-lauf.json" 'd["ausloeser"]')" timer
+
+Z="$TMP/z3"
+fertige_sicherung "$Z" 1
+printf 'BACKUP_ZEITPLAN=updater\nSICHERUNG_ZIEL=%s\n' "$Z" > "$INST/.env"
+check "Fall 11c: ohne Ausloeser Exit 0" "$(rein)" 0
+check "Fall 11c: sichert trotz frischer" "$(ordner_zahl "$Z")" 2
+check "Fall 11c: ausloeser timer" "$(feld "$Z/letzter-lauf.json" 'd["ausloeser"]')" timer
+
+# Ohne BACKUP_ZEITPLAN ueberspringt auch der Timer nie (alter Zustand)
+Z="$TMP/z3b"
+fertige_sicherung "$Z" 1
+rm -f "$INST/.env"
+check "Fall 11c2: Timer ohne Zeitplan Exit 0" "$(rein BACKUP_DIR="$Z" BACKUP_AUSLOESER=timer)" 0
+check "Fall 11c2: sichert" "$(ordner_zahl "$Z")" 2
+
+# Nie zwei Verzeichnisse: die Unit gibt das alte Ziel vor, die .env das neue
+ALT="$TMP/z4alt"; NEU="$TMP/z4neu"; mkdir -p "$ALT"
+printf 'BACKUP_ZEITPLAN=updater\nSICHERUNG_ZIEL=%s\n' "$NEU" > "$INST/.env"
+check "Fall 11d: Exit 0" "$(rein BACKUP_DIR="$ALT")" 0
+check "Fall 11d: Ordner im neuen Ziel" "$(ordner_zahl "$NEU")" 1
+check "Fall 11d: altes Ziel leer" "$(ls -A "$ALT" | wc -l | tr -d ' ')" 0
+
+# Laeufe aus dem Updater behalten ihr BACKUP_DIR
+M="$TMP/z5m"
+check "Fall 11e: portal Exit 0" "$(rein BACKUP_DIR="$M" BACKUP_AUSLOESER=portal)" 0
+check "Fall 11e: Ordner im Mount" "$(ordner_zahl "$M")" 1
+check "Fall 11e: Ziel der .env unberuehrt" "$(ordner_zahl "$NEU")" 1
+M2="$TMP/z5n"
+check "Fall 11e: zeitplan Exit 0" "$(rein BACKUP_DIR="$M2" BACKUP_AUSLOESER=zeitplan)" 0
+check "Fall 11e: zeitplan sichert im Mount" "$(ordner_zahl "$M2")" 1
+
+# Aufbewahrung: bei updater gewinnt die .env, sonst die Umgebung
+Z="$TMP/z6"; mkdir -p "$Z/20200101-000000"
+touch -d "@$(( $(date +%s) - 20 * 86400 ))" "$Z/20200101-000000"
+printf 'BACKUP_ZEITPLAN=updater\nSICHERUNG_ZIEL=%s\nBACKUP_RETENTION_DAYS=60\n' "$Z" > "$INST/.env"
+check "Fall 11f: Exit 0" "$(rein BACKUP_RETENTION_DAYS=14)" 0
+check "Fall 11f: .env gewinnt: Ordner bleibt" "$(ja test -d "$Z/20200101-000000")" ja
+check "Fall 11f: aufbewahrung_tage 60" "$(feld "$Z/sicherungen.json" 'd["aufbewahrung_tage"]')" 60
+Z="$TMP/z6b"; mkdir -p "$Z/20200101-000000"
+touch -d "@$(( $(date +%s) - 20 * 86400 ))" "$Z/20200101-000000"
+printf 'BACKUP_RETENTION_DAYS=60\n' > "$INST/.env"
+check "Fall 11f: Gegenprobe Exit 0" "$(rein BACKUP_DIR="$Z" BACKUP_RETENTION_DAYS=14)" 0
+check "Fall 11f: Gegenprobe Umgebung gewinnt: Ordner weg" "$(ja test -d "$Z/20200101-000000")" nein
+check "Fall 11f: Gegenprobe 14" "$(feld "$Z/sicherungen.json" 'd["aufbewahrung_tage"]')" 14
+
+# Ungueltiges SICHERUNG_ZIEL wird ignoriert
+Z="$TMP/z7"
+printf 'BACKUP_ZEITPLAN=updater\nSICHERUNG_ZIEL=relativ/x\n' > "$INST/.env"
+check "Fall 11g: Exit 0" "$(rein BACKUP_DIR="$Z")" 0
+check "Fall 11g: Ordner in der Umgebung" "$(ordner_zahl "$Z")" 1
+rm -f "$INST/.env" "$INST/scripts/offsite.sh"
 
 if [ "$FAILED" -ne 0 ]; then
     echo "test_backup_status: FEHLGESCHLAGEN"
