@@ -13,7 +13,9 @@ ok()    { echo "ok   — $1"; }
 bad()   { echo "FAIL — $1"; FAILED=1; }
 check() { if [ "$1" = 0 ]; then ok "$2"; else bad "$2"; fi; }
 
-TMP="$(mktemp -d)"
+# Nicht unter /tmp: Die Pfadregel (_sich_pfad_pruefen) lehnt Sicherungsverzeichnisse
+# unter /tmp ab, und die Faelle hier legen Installation und Ziele unter TMP an.
+TMP="$(mktemp -d "${HOME:-$HERE}/.convoyplan-test-sicherung.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 LOGF="$TMP/log.txt"
 # touch -d '3 hours ago' kennt busybox nicht; -t mit Ortszeit aus date -d @N gilt in beiden.
@@ -112,6 +114,52 @@ altern "$BK/.laeuft" 10800
 BACKUP_DIR="$BK" lauf sicherung_haelt_deploy; [ $? -eq 1 ]; check $? "aelter als 2 h: nicht halten"
 HOLD_MAX=60 BACKUP_DIR="$BK" lauf sicherung_haelt_deploy; [ $? -eq 1 ]; check $? "BACKUP_HOLD_MAX respektiert"
 BACKUP_DIR="" lauf sicherung_haelt_deploy; [ $? -eq 1 ]; check $? "ohne BACKUP_DIR: nicht halten"
+
+echo "── Fall 4a: Startmarke vor dem & (Backup-Start und Deploy derselben Runde) ──"
+# backup.sh legt .laeuft erst nach Konfiguration und Sperre an; die Attrappe braucht dafuer
+# eine Sekunde. Ein Deploy oder Stack-Auftrag in derselben Runde muss trotzdem warten.
+SI="$TMP/si"; SB="$TMP/sb"; mkdir -p "$SI/scripts" "$SB"
+cat > "$SI/scripts/backup.sh" <<'B'
+#!/bin/bash
+# letzter-lauf.json, BACKUP_ZEITPLAN
+sleep "${LANGSAM:-1}"
+[ -z "${EXIT75:-}" ] || exit 75
+echo '{}' > "$BACKUP_DIR/.laeuft"; sleep 1; rm -f "$BACKUP_DIR/.laeuft"
+B
+marken() { ls "$TMP/status" 2>/dev/null | grep -c '^backup-startet\.' ; }
+marken_weg() { for _ in $(seq 1 40); do [ "$(marken)" = 0 ] && return 0; sleep 0.2; done; return 1; }
+rm -f "$SB/.laeuft"; : > "$TMP/status/backup-trigger"; : > "$LOGF"
+CONVOYPLAN_DIR="$SI" BACKUP_DIR="$SB" lauf eval 'sicherung_trigger_pruefen; [ ! -e "$BACKUP_DIR/.laeuft" ] && sicherung_haelt_deploy'
+check $? "Backup gestartet, .laeuft fehlt noch: Deploy derselben Runde wartet"
+grep -q "Backup startet — Update zurückgestellt" "$LOGF"; check $? "Startmarke: Log-Zeile"
+marken_weg; check $? "Startmarke nach dem Ende von backup.sh entfernt"
+BACKUP_DIR="$SB" lauf sicherung_haelt_deploy; [ $? -eq 1 ]; check $? "nach dem Ende: Deploy nicht mehr gehalten"
+: > "$TMP/status/backup-trigger"
+CONVOYPLAN_DIR="$SI" BACKUP_DIR="$SB" lauf eval 'sicherung_trigger_pruefen; _stack_beschaeftigt'
+check $? "Backup gestartet: einbinden/verzeichnis derselben Runde warten (_stack_beschaeftigt)"
+marken_weg
+# Trigger und Zeitplan in derselben Runde: der Zeitplan startet keinen zweiten Lauf
+: > "$TMP/status/backup-trigger"; rm -f "$TMP/status/backup-zeitplan.tag"
+printf 'BACKUP_ZEITPLAN=updater\n' > "$SI/.env"
+CONVOYPLAN_DIR="$SI" BACKUP_DIR="$SB" lauf eval '_sich_jetzt_hm() { echo 12:00; }; sicherung_trigger_pruefen; sicherung_zeitplan_pruefen'
+[ ! -e "$TMP/status/backup-zeitplan.tag" ]; check $? "Start laeuft: Zeitplan derselben Runde wartet (Tag bleibt offen)"
+marken_weg; rm -f "$SI/.env"
+# Exit 75 (andere Sicherung haelt die Sperre): keine Marke bleibt, kein .laeuft vom Updater
+: > "$TMP/status/backup-trigger"
+LANGSAM=0 EXIT75=1 CONVOYPLAN_DIR="$SI" BACKUP_DIR="$SB" lauf sicherung_trigger_pruefen
+marken_weg; check $? "Exit 75: Startmarke weg"
+[ ! -e "$SB/.laeuft" ]; check $? "Exit 75: kein .laeuft liegen geblieben"
+BACKUP_DIR="$SB" lauf sicherung_haelt_deploy; [ $? -eq 1 ]; check $? "Exit 75: Deploy nicht gehalten"
+# Verwaiste Marke (Updater starb samt Huelle): nach der Frist ohne Wirkung und entfernt
+: > "$TMP/status/backup-startet.alt1"; altern "$TMP/status/backup-startet.alt1" 300
+BACKUP_DIR="$SB" lauf sicherung_haelt_deploy; [ $? -eq 1 ]; check $? "verwaiste Startmarke (300 s): Deploy nicht gehalten"
+[ ! -e "$TMP/status/backup-startet.alt1" ]; check $? "verwaiste Startmarke entfernt"
+: > "$TMP/status/backup-startet.frisch"
+BACKUP_DIR="$SB" lauf sicherung_haelt_deploy; check $? "frische Startmarke: Deploy gehalten"
+rm -f "$TMP/status/backup-startet.frisch"
+grep -q 'mktemp "${SICHERUNG_STATUS_DIR}/backup-startet' "$UPDATER_DIR/sicherung.sh" \
+    && [ "$(grep -c 'scripts/backup.sh" > "${SICHERUNG_STATUS_DIR}/backup.log" 2>&1 &' "$UPDATER_DIR/sicherung.sh")" = 0 ]
+check $? "backup.sh startet nur ueber _backup_starten (Marke vor dem &)"
 
 echo "── Fall 4b: Upload außer Haus ──────────────────────────────────────────"
 # Sicherung eingebunden (backup.sh kennt das Protokoll), offsite.sh fehlt noch.
@@ -347,8 +395,9 @@ echo "── Fall 4c: Pfadregel ────────────────
 PI="$TMP/pi"
 pfad_ok()  { lauf _sich_pfad_pruefen "$1" "$PI" >"$TMP/pfad.out"; r=$?; [ $r = 0 ] && [ ! -s "$TMP/pfad.out" ]; check $? "Pfadregel gueltig: $1"; }
 pfad_bad() { lauf _sich_pfad_pruefen "$1" "$PI" >"$TMP/pfad.out"; r=$?; [ $r = 1 ] && [ -s "$TMP/pfad.out" ]; check $? "Pfadregel ungueltig: $1"; }
-for p in /srv/sich /etc2/x "$PI/backups" "$PI/backups/alt" /var/lib/dockerx/v /var/lib/x; do pfad_ok "$p"; done
+for p in /srv/sich /etc2/x "$PI/backups" "$PI/backups/alt" /var/lib/dockerx/v /var/lib/x /var/backups/convoyplan /tmpx/a /lib64x; do pfad_ok "$p"; done
 for p in / relativ /srv/../etc /srv/./x /srv//x /srv/x/ /etc /etc/x /usr/local/b /var/lib/docker /var/lib/docker/v /proc/1 /run/x /boot/x \
+         /tmp /tmp/sich /var/tmp/sich /var/run/x /lib64 /lib64/x /var \
          "$PI" "$PI/daten" "$PI/backups2" "$PI/scripts/x" "/srv/a b" '/srv/$x' '/srv/a;b' ''; do pfad_bad "$p"; done
 lauf _sich_pfad_pruefen /opt /opt/convoyplan >/dev/null; [ $? = 1 ]; check $? "Pfadregel ungueltig: /opt bei Installation /opt/convoyplan (Elternverzeichnis)"
 lauf _sich_pfad_pruefen /opt2 /opt/convoyplan; check $? "Pfadregel gueltig: /opt2 bei Installation /opt/convoyplan"
@@ -659,7 +708,8 @@ echo "── Fall 4h2: Auftrag verzeichnis ────────────�
 ALT="$E/alt"; NEU="$E/neu"
 verz_aufbau() {
     einbinden_aufbau; einbinden_env
-    printf '#!/bin/bash\n# letzter-lauf.json\n' > "$EI/scripts/backup.sh"
+    printf '#!/bin/bash\n# letzter-lauf.json BACKUP_ZEITPLAN\n' > "$EI/scripts/backup.sh"
+    echo 'BACKUP_ZEITPLAN=updater' >> "$EI/.env"
     mkdir -p "$ALT/20261201-010000" "$ALT/20261202-010000"
     echo a > "$ALT/20261201-010000/dump.sql"; echo b > "$ALT/20261202-010000/dump.sql"
     echo '{}' > "$ALT/sicherungen.json"; echo '{}' > "$ALT/letzter-lauf.json"; echo '{}' > "$ALT/offsite.json"
@@ -703,6 +753,21 @@ for w in 2 x ""; do
 done
 rm -f "$ERG"; verz_schreiben "$NEU"; verz_los
 verz_code eingabe False; check $? "mitnehmen fehlt: code eingabe"
+
+# Zeitplan noch beim systemd-Timer: der sicherte weiter in das BACKUP_DIR seiner Unit
+for fall in ohne_env altes_skript; do
+    verz_aufbau
+    case "$fall" in
+        ohne_env) sed -i '/^BACKUP_ZEITPLAN=/d' "$EI/.env" ;;
+        altes_skript) printf '#!/bin/bash\n# letzter-lauf.json\n' > "$EI/scripts/backup.sh" ;;
+    esac
+    cp -p "$EI/.env" "$E/env.vorher"; alt_stand > "$E/alt.vorher"
+    verz_schreiben "$NEU" 1; verz_los
+    verz_code zeitplan False && [ ! -e "$NEU" ] && cmp -s "$EI/.env" "$E/env.vorher" && alt_stand | cmp -s - "$E/alt.vorher" \
+        && [ ! -e "$TMP/spawn.env" ]
+    check $? "Verzeichnis, Zeitplan beim Timer ($fall): code zeitplan, nichts angelegt, .env und Sicherungen unveraendert"
+done
+grep -q 'Zeitplan im Portal übernehmen' "$ERG"; check $? "Verzeichnis, Zeitplan beim Timer: Meldung sagt, was zu tun ist"
 
 echo "── Fall 4h3: Mitnahme scheitert, Ziel belegt, .env-Fehler ──────────────"
 verz_aufbau; alt_stand > "$E/alt.vorher"
@@ -938,10 +1003,27 @@ BACKUP_RETENTION_DAYS=21
 echo 2026-12-08 > "$TMP/status/backup-zeitplan.tag"
 CONVOYPLAN_DIR="$ZI" BACKUP_DIR="$ZB" SICHERUNG_TZ=Europe/Berlin lauf sicherung_spiegeln
 grep -q '"zeitplan": {"art": "updater"' "$J"; check $? "Spiegel enthaelt \"zeitplan\": {\"art\": \"updater\""
-jq_py "$J" "z=d['zeitplan']; assert z=={'art':'updater','uhrzeit':'04:05','aufbewahrung_tage':21,'letzter_start_tag':'2026-12-08','tz':'Europe/Berlin'}, z"; check $? "Spiegel: Zeitplan mit Uhrzeit, Aufbewahrung, letztem Tag, Zeitzone"
+jq_py "$J" "z=d['zeitplan']; assert z=={'art':'updater','uebernehmbar':True,'uhrzeit':'04:05','aufbewahrung_tage':21,'letzter_start_tag':'2026-12-08','tz':'Europe/Berlin'}, z"; check $? "Spiegel: Zeitplan mit Uhrzeit, Aufbewahrung, letztem Tag, Zeitzone"
+# .env sagt updater, backup.sh ist aber zu alt: es sichert weiter der Timer (BACKUP_DIR der
+# Unit) — art nach Wirkung, sonst liesse das Portal einen Verzeichniswechsel zu.
+printf '#!/bin/bash\n# letzter-lauf.json\n' > "$ZI/scripts/backup.sh"
+CONVOYPLAN_DIR="$ZI" BACKUP_DIR="$ZB" lauf sicherung_spiegeln
+jq_py "$J" "z=d['zeitplan']; assert z['art']=='timer' and z['uebernehmbar'] is False, z"; check $? "Spiegel: BACKUP_ZEITPLAN=updater, backup.sh ohne Marker: art timer, nicht uebernehmbar"
+zeitplan_aufbau; sed -i 's/^BACKUP_ZEITPLAN=updater/BACKUP_ZEITPLAN=timer/' "$ZI/.env"
+CONVOYPLAN_DIR="$ZI" BACKUP_DIR="$ZB" lauf sicherung_spiegeln
+jq_py "$J" "z=d['zeitplan']; assert z['art']=='timer' and z['uebernehmbar'] is True, z"; check $? "Spiegel: Timer, backup.sh neu genug: uebernehmbar"
+zeitplan_aufbau 'BACKUP_UHRZEIT=04:05
+BACKUP_RETENTION_DAYS=21
+'
+# Faehigkeiten: das Backend legt nur Auftraege ab, die hier stehen
+CONVOYPLAN_DIR="$ZI" BACKUP_DIR="$ZB" lauf sicherung_spiegeln
+jq_py "$J" "a=d['auftraege']; assert set(a)=={'einbinden','verzeichnis','zeitplan','ziel_anlegen','ziel_aendern','ziel_pausieren','ziel_fortsetzen','ziel_entfernen','ziel_abbrechen'}, a"
+check $? "Spiegel: auftraege nennt die Arten, die der Updater ausfuehrt"
+CONVOYPLAN_DIR="" BACKUP_DIR="" lauf sicherung_spiegeln
+jq_py "$J" "assert 'ziel_anlegen' in d['auftraege'], d"; check $? "Spiegel: auftraege auch ohne Einbindung"
 sed -i '/BACKUP_ZEITPLAN/d;/BACKUP_RETENTION_DAYS/d;/BACKUP_UHRZEIT/d' "$ZI/.env"; rm -f "$TMP/status/backup-zeitplan.tag"
 ( unset TZ SICHERUNG_TZ; CONVOYPLAN_DIR="$ZI" BACKUP_DIR="$ZB" lauf sicherung_spiegeln )
-jq_py "$J" "z=d['zeitplan']; assert z=={'art':'timer','uhrzeit':'03:15','aufbewahrung_tage':None,'letzter_start_tag':None,'tz':'Europe/Berlin'}, z"; check $? "Spiegel: Timer, Vorgaben, null"
+jq_py "$J" "z=d['zeitplan']; assert z=={'art':'timer','uebernehmbar':True,'uhrzeit':'03:15','aufbewahrung_tage':None,'letzter_start_tag':None,'tz':'Europe/Berlin'}, z"; check $? "Spiegel: Timer, Vorgaben, null"
 CONVOYPLAN_DIR="" BACKUP_DIR="" lauf sicherung_spiegeln
 jq_py "$J" "assert d['zeitplan']['art']=='timer', d"; check $? "Spiegel: Zeitplan auch ohne Einbindung"
 
@@ -986,6 +1068,34 @@ jq_py "$ERG" "assert d['code']=='nicht_moeglich', d"; check $? "Auftrag zeitplan
 einbinden_aufbau; einbinden_env; zeitplan_auftrag 06:00 7
 lauf auftraege_runde
 jq_py "$ERG" "assert d['ok'] is True, d"; check $? "Auftrag zeitplan: ok"
+grep -q '^BACKUP_ZEITPLAN=' "$EI/.env"; [ $? -ne 0 ]; check $? "Auftrag zeitplan, backup.sh ohne Marker: BACKUP_ZEITPLAN nicht gesetzt"
+# Uebernahme: backup.sh kennt BACKUP_ZEITPLAN, der Zeitplan lag beim Timer
+einbinden_aufbau; einbinden_env
+printf '#!/bin/bash\n# letzter-lauf.json BACKUP_ZEITPLAN\n' > "$EI/scripts/backup.sh"
+printf 'FOO=bar\nBACKUP_ZEITPLAN=timer\n' > "$EI/.env"; chmod 600 "$EI/.env"
+zeitplan_auftrag 02:45 10
+lauf auftraege_runde
+jq_py "$ERG" "assert d['ok'] is True, d" && [ "$(grep -c '^BACKUP_ZEITPLAN=' "$EI/.env")" = 1 ] && grep -q '^BACKUP_ZEITPLAN=updater$' "$EI/.env" \
+    && grep -q '^BACKUP_UHRZEIT=02:45$' "$EI/.env" && grep -q '^FOO=bar$' "$EI/.env"
+check $? "Auftrag zeitplan: uebernimmt den Zeitplan (BACKUP_ZEITPLAN=updater), Uhrzeit gesetzt"
+CONVOYPLAN_DIR="$EI" lauf _sich_zeitplan_updater; check $? "nach der Uebernahme: Zeitplan beim Updater"
+# Verfall: was laenger als 600 s liegt, fuehrt der Updater nicht mehr aus
+einbinden_aufbau; einbinden_env; printf 'FOO=bar\n' > "$EI/.env"; cp -p "$EI/.env" "$E/env.vorher"
+zeitplan_auftrag 06:00 7; altern "$AUF/$UUID.json" 700
+lauf auftraege_runde
+[ ! -e "$AUF/$UUID.json" ] && jq_py "$ERG" "assert d['ok'] is False and d['code']=='verfallen' and d['art']=='zeitplan' and d['meldung'], d" \
+    && cmp -s "$EI/.env" "$E/env.vorher"
+check $? "Auftrag aelter als 600 s: verworfen, Ergebnis verfallen, .env unveraendert"
+zeitplan_auftrag 06:00 7; altern "$AUF/$UUID.json" 590
+lauf auftraege_runde
+jq_py "$ERG" "assert d['ok'] is True, d"; check $? "Auftrag 590 s alt: wird noch ausgefuehrt"
+# Ein Stack-Auftrag, der hinter einer Sicherung gewartet hat, verfaellt ebenso
+einbinden_aufbau; einbinden_env; auftrag_schreiben einbinden; altern "$AUF/$UUID.json" 700
+echo '{}' > "$BK/.laeuft"
+BACKUP_DIR="$BK" lauf auftraege_runde
+rm -f "$BK/.laeuft"
+[ ! -e "$AUF/$UUID.json" ] && jq_py "$ERG" "assert d['code']=='verfallen' and d['art']=='einbinden', d" && [ ! -e "$EI/scripts/backup.sh" ]
+check $? "wartender Stack-Auftrag nach 600 s: verfallen, nichts ausgefuehrt"
 rm -f "$TMP/hooks.sh"
 
 grep -q 'tzdata' "$UPDATER_DIR/Dockerfile" && grep -q 'openssh-client' "$UPDATER_DIR/Dockerfile"; check $? "Dockerfile enthaelt tzdata und openssh-client"

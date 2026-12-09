@@ -175,20 +175,69 @@ _sich_uhrzeit() {
 # Hosts neu genug ist (ein altes kennt BACKUP_ZEITPLAN nicht und liefe doppelt).
 _sich_zeitplan_updater() {
     [ "$(_sich_env_lesen BACKUP_ZEITPLAN)" = updater ] || return 1
-    grep -q 'BACKUP_ZEITPLAN' "${CONVOYPLAN_DIR}/scripts/backup.sh" 2>/dev/null
+    _sich_skript_kennt_zeitplan
 }
 
+# backup.sh des Hosts kennt BACKUP_ZEITPLAN (nur dann kann der Updater den Zeitplan fuehren).
+_sich_skript_kennt_zeitplan() {
+    grep -q 'BACKUP_ZEITPLAN' "${1:-${CONVOYPLAN_DIR:-}}/scripts/backup.sh" 2>/dev/null
+}
+
+# art nach Wirkung, nicht nach Wunsch: "updater" nur, wenn _sich_zeitplan_updater gilt.
+# Steht BACKUP_ZEITPLAN=updater in der .env, ist backup.sh aber zu alt, sichert weiter der
+# Timer mit dem BACKUP_DIR der Unit — "updater" liesse dann einen Verzeichniswechsel zu,
+# nach dem in zwei Verzeichnisse gesichert wuerde. uebernehmbar: das Portal kann den
+# Zeitplan an den Updater geben (Auftrag zeitplan), weil backup.sh neu genug ist.
 _zeitplan_json() {
-    local art=timer tage tag=null
-    if [ -n "${CONVOYPLAN_DIR:-}" ] && [ "$(_sich_env_lesen BACKUP_ZEITPLAN)" = updater ]; then art=updater; fi
+    local art=timer tage tag=null uebernehmbar=false
+    if [ -n "${CONVOYPLAN_DIR:-}" ] && _sich_zeitplan_updater; then art=updater; fi
+    if [ -n "${CONVOYPLAN_DIR:-}" ] && _sich_skript_kennt_zeitplan; then uebernehmbar=true; fi
     tage="$(_sich_env_lesen BACKUP_RETENTION_DAYS)"
     case "${tage}" in ""|*[!0-9]*) tage=null ;; esac
     if [ -f "${SICHERUNG_STATUS_DIR}/backup-zeitplan.tag" ]; then
         tag="$(head -n 1 "${SICHERUNG_STATUS_DIR}/backup-zeitplan.tag" 2>/dev/null | tr -d '\r')"
         case "${tag}" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) tag="\"${tag}\"" ;; *) tag=null ;; esac
     fi
-    printf '{"art": "%s", "uhrzeit": "%s", "aufbewahrung_tage": %s, "letzter_start_tag": %s, "tz": %s}' \
-        "${art}" "$(_sich_uhrzeit)" "${tage}" "${tag}" "$(_sich_json_str "$(_sich_tz)")"
+    printf '{"art": "%s", "uebernehmbar": %s, "uhrzeit": "%s", "aufbewahrung_tage": %s, "letzter_start_tag": %s, "tz": %s}' \
+        "${art}" "${uebernehmbar}" "$(_sich_uhrzeit)" "${tage}" "${tag}" "$(_sich_json_str "$(_sich_tz)")"
+}
+
+# ── Start einer Sicherung ────────────────────────────────────────────────────
+# backup.sh legt .laeuft erst nach Konfiguration und Sperre an. Startete der Updater es
+# nur mit `&`, saehen ein Deploy (update-images.sh) und ein einbinden/verzeichnis-Auftrag
+# derselben Runde noch kein .laeuft — und tauschten den DB-Container mitten im pg_dump.
+# Deshalb entsteht VOR dem `&` eine Startmarke backup-startet.* in SICHERUNG_STATUS_DIR;
+# die Huelle um backup.sh entfernt sie, sobald es endet — auch bei Exit 75 (eine andere
+# Sicherung haelt die Sperre, deren .laeuft zaehlt) oder einem fruehen Fehler. Nicht
+# .laeuft selbst: das gehoert backup.sh, und eins vom Updater bliebe bei Exit 75 liegen
+# und hielte jeden Deploy bis BACKUP_HOLD_MAX fest.
+# Die Marke zaehlt nur SICHERUNG_START_FRIST lang (Vorgabe 120 s): bis dahin hat backup.sh
+# .laeuft geschrieben, und das traegt den Rest. Eine aeltere ist verwaist (der Updater
+# starb samt Huelle) und wird entfernt.
+SICHERUNG_START_FRIST="${SICHERUNG_START_FRIST:-120}"
+_backup_starten() {   # _backup_starten <ausloeser>
+    local marke
+    marke="$(mktemp "${SICHERUNG_STATUS_DIR}/backup-startet.XXXXXX" 2>/dev/null)" || marke=""
+    [ -n "${marke}" ] || log "Startmarke der Sicherung nicht angelegt — Deploy sieht den Start erst an .laeuft"
+    (
+        trap '[ -z "${marke}" ] || rm -f "${marke}"' EXIT
+        BACKUP_AUSLOESER="$1" BACKUP_DIR="${BACKUP_DIR}" \
+            bash "${CONVOYPLAN_DIR}/scripts/backup.sh" > "${SICHERUNG_STATUS_DIR}/backup.log" 2>&1
+    ) &
+    return 0
+}
+
+# 0 = eine vom Updater gestartete Sicherung ist unterwegs (Startmarke juenger als die Frist).
+_backup_startet() {
+    local m mtime jetzt
+    jetzt="$(date +%s)"
+    for m in "${SICHERUNG_STATUS_DIR}"/backup-startet.*; do
+        [ -f "${m}" ] || continue
+        mtime="$(stat -c %Y "${m}" 2>/dev/null || echo 0)"
+        [ $((jetzt - mtime)) -lt "${SICHERUNG_START_FRIST}" ] && return 0
+        rm -f "${m}" 2>/dev/null || true
+    done
+    return 1
 }
 
 # Einmal je Kalendertag nach der Uhrzeit. Der Merker steht VOR dem Start: ein
@@ -202,6 +251,7 @@ sicherung_zeitplan_pruefen() {
     [ "$(_sich_jetzt_hm)" \< "$(_sich_uhrzeit)" ] && return 0
     heute="$(_sich_heute)"
     [ "$(head -n 1 "${merker}" 2>/dev/null)" != "${heute}" ] || return 0
+    _backup_startet && return 0
     f="${BACKUP_DIR}/.laeuft"
     if [ -f "${f}" ]; then
         mtime="$(stat -c %Y "${f}" 2>/dev/null || echo 0)"
@@ -209,31 +259,43 @@ sicherung_zeitplan_pruefen() {
     fi
     printf '%s\n' "${heute}" > "${merker}" 2>/dev/null || return 0
     log "Tägliche Sicherung (${heute}, ab $(_sich_uhrzeit)) — starte ${CONVOYPLAN_DIR}/scripts/backup.sh"
-    BACKUP_AUSLOESER=zeitplan BACKUP_DIR="${BACKUP_DIR}" \
-        bash "${CONVOYPLAN_DIR}/scripts/backup.sh" > "${SICHERUNG_STATUS_DIR}/backup.log" 2>&1 &
+    _backup_starten zeitplan
     return 0
 }
 
+# Auftragsarten, die dieser Updater ausfuehrt, als JSON-Liste. Das Backend legt einen
+# Auftrag (und schickt die Pflichtmail dazu) nur ab, wenn seine Art hier steht — ein
+# aelterer Updater ohne das Feld fuehrte ihn nie aus.
+_auftraege_json() {
+    local a out=""
+    for a in ${AUFTRAEGE_ARTEN}; do
+        declare -F "_auftrag_${a}" >/dev/null 2>&1 || continue
+        out="${out:+${out}, }\"${a}\""
+    done
+    printf '[%s]' "${out}"
+}
+
 sicherung_spiegeln() {
-    local grund ziel tmp index letzter laeuft offsite einbinden bziel zeitplan
+    local grund ziel tmp index letzter laeuft offsite einbinden bziel zeitplan auftraege
     grund="$(_sich_grund)"
     offsite="$(_offsite_json)"
     einbinden="$(_sich_roh "${SICHERUNG_STATUS_DIR}/einbinden-ermittelt.json")"
     case "${einbinden}" in null|"{"*"}") ;; *) einbinden=null ;; esac
     zeitplan="$(_zeitplan_json)"
+    auftraege="$(_auftraege_json)"
     bziel=null
     [ -z "${BACKUP_DIR:-}" ] || bziel="$(_sich_json_str "${BACKUP_DIR}")"
     ziel="${SICHERUNG_STATUS_DIR}/sicherung.json"
     tmp="${ziel}.tmp.$$"
     if [ -n "${grund}" ]; then
-        printf '{"eingebunden": false, "grund": %s, "index": null, "letzter_lauf": null, "laeuft": null, "hold_max_s": %s, "offsite": %s, "einbinden": %s, "zeitplan": %s, "ziel": %s, "gespiegelt_at": "%s"}\n' \
-            "$(_sich_json_str "${grund}")" "$(_sich_zahl "${SICHERUNG_HOLD_MAX}")" "${offsite}" "${einbinden}" "${zeitplan}" "${bziel}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${tmp}" 2>/dev/null || { rm -f "${tmp}"; return 0; }
+        printf '{"eingebunden": false, "grund": %s, "index": null, "letzter_lauf": null, "laeuft": null, "hold_max_s": %s, "offsite": %s, "einbinden": %s, "zeitplan": %s, "auftraege": %s, "ziel": %s, "gespiegelt_at": "%s"}\n' \
+            "$(_sich_json_str "${grund}")" "$(_sich_zahl "${SICHERUNG_HOLD_MAX}")" "${offsite}" "${einbinden}" "${zeitplan}" "${auftraege}" "${bziel}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${tmp}" 2>/dev/null || { rm -f "${tmp}"; return 0; }
     else
         index="$(_sich_roh "${BACKUP_DIR}/sicherungen.json")"
         letzter="$(_sich_roh "${BACKUP_DIR}/letzter-lauf.json")"
         laeuft="$(_sich_roh "${BACKUP_DIR}/.laeuft")"
-        printf '{"eingebunden": true, "grund": null, "index": %s, "letzter_lauf": %s, "laeuft": %s, "hold_max_s": %s, "offsite": %s, "einbinden": %s, "zeitplan": %s, "ziel": %s, "gespiegelt_at": "%s"}\n' \
-            "${index}" "${letzter}" "${laeuft}" "$(_sich_zahl "${SICHERUNG_HOLD_MAX}")" "${offsite}" "${einbinden}" "${zeitplan}" "${bziel}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${tmp}" 2>/dev/null || { rm -f "${tmp}"; return 0; }
+        printf '{"eingebunden": true, "grund": null, "index": %s, "letzter_lauf": %s, "laeuft": %s, "hold_max_s": %s, "offsite": %s, "einbinden": %s, "zeitplan": %s, "auftraege": %s, "ziel": %s, "gespiegelt_at": "%s"}\n' \
+            "${index}" "${letzter}" "${laeuft}" "$(_sich_zahl "${SICHERUNG_HOLD_MAX}")" "${offsite}" "${einbinden}" "${zeitplan}" "${auftraege}" "${bziel}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${tmp}" 2>/dev/null || { rm -f "${tmp}"; return 0; }
     fi
     mv -f "${tmp}" "${ziel}" 2>/dev/null || rm -f "${tmp}"
     return 0
@@ -251,8 +313,7 @@ sicherung_trigger_pruefen() {
         return 0
     fi
     log "Backup aus dem Portal angefordert — starte ${CONVOYPLAN_DIR}/scripts/backup.sh"
-    BACKUP_AUSLOESER=portal BACKUP_DIR="${BACKUP_DIR}" \
-        bash "${CONVOYPLAN_DIR}/scripts/backup.sh" > "${SICHERUNG_STATUS_DIR}/backup.log" 2>&1 &
+    _backup_starten portal
     sicherung_spiegeln
     return 0
 }
@@ -303,6 +364,14 @@ sicherung_runde() {
 _SICHERUNG_GEMELDET=""
 sicherung_haelt_deploy() {
     local f mtime jetzt
+    # Gerade gestartet, .laeuft vielleicht noch nicht da (siehe _backup_starten).
+    if _backup_startet; then
+        if [ "${_SICHERUNG_GEMELDET}" != start ]; then
+            log "Backup startet — Update zurückgestellt bis zu seinem Ende"
+            _SICHERUNG_GEMELDET=start
+        fi
+        return 0
+    fi
     [ -n "${BACKUP_DIR:-}" ] || return 1
     f="${BACKUP_DIR}/.laeuft"
     [ -f "${f}" ] || return 1
@@ -342,8 +411,9 @@ offsite_haelt_deploy() {
 # aendern"). Absolut, nur [A-Za-z0-9._/@+-], keine Segmente . und .., kein //,
 # kein Schlusszeichen /, nicht /, nicht die Installation; innerhalb der
 # Installation nur <inst>/backups und darunter; nicht unter /proc /sys /dev /etc
-# /usr /bin /sbin /lib /boot /run /var/lib/docker. Steht dreimal (Backend, hier,
-# Installer-Zeichensatz); der Backend-Test vergleicht mit dieser Funktion.
+# /usr /bin /sbin /lib /lib64 /boot /run /tmp /var/tmp /var/run /var/lib/docker, nicht
+# /var selbst (/tmp und /var/tmp ueberleben oft keinen Neustart). Steht dreimal
+# (Backend, hier, Installer); der Backend-Test vergleicht mit dieser Funktion.
 # POSIX-sh, weil sie per `declare -f` in Hilfscontainer (busybox ash) mitgegeben wird.
 # Gueltig: Exit 0 ohne Ausgabe. Sonst Exit 1 und der Grund auf stdout.
 _sich_pfad_pruefen() {
@@ -363,11 +433,14 @@ _sich_pfad_pruefen() {
         *//*|*/) echo "Der Pfad enthält leere Segmente (// oder / am Ende)."; return 1 ;;
         */./*|*/.|*/../*|*/..) echo "Der Pfad darf kein . oder .. enthalten."; return 1 ;;
     esac
-    for _sv in /proc /sys /dev /etc /usr /bin /sbin /lib /boot /run /var/lib/docker; do
+    for _sv in /proc /sys /dev /etc /usr /bin /sbin /lib /lib64 /boot /run /tmp /var/tmp /var/run /var/lib/docker; do
         case "${_sp}" in
             "${_sv}"|"${_sv}"/*) echo "Unter ${_sv} darf keine Sicherung liegen."; return 1 ;;
         esac
     done
+    case "${_sp}" in
+        /var) echo "Nicht /var selbst — ein eigenes Unterverzeichnis wählen (etwa /var/backups/convoyplan)."; return 1 ;;
+    esac
     if [ -n "${_si}" ]; then
         case "${_si}" in
             "${_sp}"/*) echo "Die Sicherung darf nicht das Verzeichnis sein, in dem die Installation liegt."; return 1 ;;
@@ -481,6 +554,11 @@ AUFTRAEGE_DIR="${SICHERUNG_STATUS_DIR}/auftraege"
 # und das wartet selbst (_offsite_laeuft).
 AUFTRAEGE_ARTEN="einbinden verzeichnis zeitplan ziel_anlegen ziel_aendern ziel_pausieren ziel_fortsetzen ziel_entfernen ziel_abbrechen"
 AUFTRAEGE_STACK_ARTEN="einbinden verzeichnis"
+# Verfallsfrist wie VERFALL_S im Backend (services/sicherung_auftrag.py): Was laenger
+# liegt, zeigt das Portal schon als "verfallen" — ausgefuehrt wird es dann auch nicht mehr
+# (sonst liefe etwa die Aktivierung nach einem verfallenen Abbrechen doch). Ergebnis-Code
+# "verfallen"; das Backend liest ihn als Status "verfallen".
+AUFTRAG_VERFALL_S=600
 _AUFTRAG_UUID=""
 _AUFTRAG_ART=""
 # Eingang des Auftrags (Aenderungszeit der Datei, Sekunden), fuer ziel_abbrechen.
@@ -509,6 +587,7 @@ _auftrag_wert() {
 # <code> [art] — die Ziel-Auftraege (ziel_*) haben eigene Texte; dieselben Codes
 # kommen dort aus scripts/offsite-einrichten.sh.
 _auftrag_text() {
+    [ "$1" != verfallen ] || { echo "Der Auftrag lag zu lange und wurde verworfen."; return 0; }
     case "${2:-}" in ziel_*) _auftrag_ziel_text "$1"; return 0 ;; esac
     case "$1" in
         ok) echo "Erledigt." ;;
@@ -520,6 +599,7 @@ _auftrag_text() {
         eingabe) echo "Uhrzeit oder Aufbewahrung sind ungültig." ;;
         nicht_moeglich) echo "Das ist mit dieser Installation nicht möglich." ;;
         ziel_belegt) echo "Im neuen Verzeichnis liegen schon Sicherungen." ;;
+        zeitplan) echo "Der Zeitplan liegt noch beim systemd-Timer des Hosts — erst den Zeitplan im Portal übernehmen, dann das Verzeichnis ändern." ;;
         mitnahme) echo "Die vorhandenen Sicherungen konnten nicht übernommen werden." ;;
         intern) echo "Interner Fehler beim Ausführen des Auftrags." ;;
         *) echo "Der Auftrag ist fehlgeschlagen." ;;
@@ -550,7 +630,7 @@ _stack_beschaeftigt() {
 
 # Aelteste ausfuehrbare Auftragsdatei: eine je Runde.
 auftraege_runde() {
-    local name uuid art f tmp
+    local name uuid art f tmp mtime
     [ -d "${AUFTRAEGE_DIR}" ] || return 0
     # ls -tr: aelteste zuerst. Namen mit Zeilenumbruch gibt es nicht (Backend legt sie an).
     while IFS= read -r name; do
@@ -573,6 +653,13 @@ auftraege_runde() {
             _auftrag_ergebnis "${uuid}" "unbekannt" false art
             _auftrag_log "Auftrag ${uuid}: unbekannte Art"
             return 0
+        fi
+        mtime="$(stat -c %Y "${f}" 2>/dev/null || echo 0)"
+        if [ $(( $(date +%s) - mtime )) -gt "${AUFTRAG_VERFALL_S}" ]; then
+            rm -f "${f}" 2>/dev/null || true
+            _auftrag_ergebnis "${uuid}" "${art}" false verfallen
+            _auftrag_log "Auftrag ${uuid} (${art}) älter als ${AUFTRAG_VERFALL_S} s — verworfen"
+            continue
         fi
         case " ${AUFTRAEGE_STACK_ARTEN} " in
             *" ${art} "*) if _stack_beschaeftigt; then continue; fi ;;
@@ -966,6 +1053,14 @@ _auftrag_verzeichnis() {
         _auftrag_ergebnis "${uuid}" "${art}" false nicht_moeglich
         return 0
     fi
+    # Nur mit dem Zeitplan beim Updater: Sonst sichert der systemd-Timer weiter in das
+    # BACKUP_DIR seiner Unit, und es gaebe zwei Sicherungsverzeichnisse (backup.sh nimmt
+    # SICHERUNG_ZIEL nur bei BACKUP_ZEITPLAN=updater).
+    if ! _sich_zeitplan_updater; then
+        _auftrag_log "verzeichnis: Zeitplan liegt nicht beim Updater"
+        _auftrag_ergebnis "${uuid}" "${art}" false zeitplan
+        return 0
+    fi
     inst="$(dirname "${STACK_FILE_PATH}")"
     alt="${BACKUP_DIR}"
     ziel="$(_auftrag_wert "${datei}" ziel)"
@@ -1091,7 +1186,9 @@ _auftrag_verzeichnis() {
 
 
 # ── Auftrag zeitplan ─────────────────────────────────────────────────────────
-# Uhrzeit und Aufbewahrung in die .env (atomar, wie einbinden). Fasst den Stack
+# Uhrzeit und Aufbewahrung in die .env (atomar, wie einbinden), dazu
+# BACKUP_ZEITPLAN=updater, wenn backup.sh es kennt — so uebernimmt das Portal einen
+# Zeitplan, der noch beim systemd-Timer liegt (Voraussetzung fuer "verzeichnis"). Fasst den Stack
 # nicht an und wartet deshalb nicht auf Deploy, Backup oder Upload: ein laufendes
 # backup.sh hat seine Aufbewahrung beim Start gelesen, und die .env wird als Ganzes
 # getauscht. Kein Neustart: der Zeitplan wird je Runde aus der .env gelesen.
@@ -1118,6 +1215,11 @@ _auftrag_zeitplan() {
     if [ "${#args[@]}" = 0 ]; then
         _auftrag_ergebnis "${uuid}" "${art}" false eingabe
         return 0
+    fi
+    # Ein Zeitplan aus dem Portal liegt beim Updater — aber nur, wenn backup.sh das kennt;
+    # ein altes Skript liefe sonst zusaetzlich vom Timer (Installer erneut ausfuehren).
+    if _sich_skript_kennt_zeitplan "${inst}"; then
+        args+=("BACKUP_ZEITPLAN=updater")
     fi
     case "${inst}" in *[!A-Za-z0-9._/@+-]*)
         _auftrag_log "zeitplan: Installationspfad enthält unerlaubte Zeichen"
