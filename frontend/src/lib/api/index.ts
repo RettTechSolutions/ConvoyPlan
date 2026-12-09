@@ -2666,7 +2666,7 @@ export interface OnedriveStart {
 }
 /** `paket` steht bei `wartet` nur, wenn die Frist langsamer gestellt wurde — dann das neue verwenden. */
 export interface OnedrivePruefung {
-    status: 'wartet' | 'fertig' | 'abgelaufen' | 'fehler';
+    status: 'wartet' | 'fertig' | 'abgelaufen' | 'abgelehnt' | 'zustimmung' | 'fehler';
     interval?: number;
     paket?: string;
     meldung?: string;

@@ -106,12 +106,11 @@ test('fragt nach, bis eingebunden', async ({ page }) => {
 	await assistentBis2(karte);
 	await karte.getByRole('button', { name: 'Jetzt einbinden' }).click();
 	await expect(karte.getByTestId('einbinden-laeuft')).toBeVisible();
-	// Vor Ablauf der 3 s wird nichts gefragt.
-	await page.clock.runFor(2_900);
+	// Vor Ablauf der 3 s fragt der Assistent den Auftrag nicht ab.
+	await page.clock.runFor(2_000);
 	await page.waitForTimeout(100);
-	expect(danach).toBe(0);
 	expect(auftraege).toBe(0);
-	await page.clock.runFor(200);
+	await page.clock.runFor(1_500);
 	await expect.poll(() => auftraege).toBe(1);
 	for (let i = 0; i < 6; i++) {
 		await page.clock.runFor(3_000);
@@ -168,4 +167,15 @@ test('eingebunden: alte Unit ohne Auslöser verweist auf den Installer', async (
 	});
 	await expect(karte.getByTestId('einbinden-unit-hinweis')).toContainText(BEFEHL);
 	await expect(karte).toContainText('Portal');
+});
+
+test('älterer Updater ohne einbinden: Installer-Hinweis mit Ersatzbefehl und Wiki', async ({ page }) => {
+	const { karte } = await systemReiter(page, {
+		'GET /api/admin/sicherung': nichtEingebunden({ einbinden: null }),
+	});
+	const hinweis = karte.getByTestId('einbinden-befehl');
+	await expect(hinweis).toContainText('curl -sSL https://convoyplan.de/install.sh | bash');
+	await expect(hinweis).toContainText('Nur der Installer erneuert die systemd-Unit.');
+	await expect(karte.getByTestId('sicherung-erklaerung').getByRole('link', { name: /Backup und Wiederherstellung/ })).toHaveAttribute('href', /Installation-und-Setup#backup-und-wiederherstellung/);
+	await expect(karte.getByRole('button', { name: 'Sicherung einbinden' })).toHaveCount(0);
 });

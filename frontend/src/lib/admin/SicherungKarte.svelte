@@ -15,6 +15,7 @@
 
 	const WIKI = 'https://github.com/RettTechSolutions/ConvoyPlan/wiki/Installation-und-Setup#backup-und-wiederherstellung';
 	const WIKI_OFFSITE = 'https://github.com/RettTechSolutions/ConvoyPlan/wiki/Installation-und-Setup#kopie-außer-haus';
+	const INSTALLER_BEFEHL = 'curl -sSL https://convoyplan.de/install.sh | bash';
 	let fehler = $state('');
 	let sendet = $state(false);
 	// Nach dem 202 greift der Updater den Auftrag erst in seiner nächsten Runde auf
@@ -168,14 +169,16 @@
 			Einrichtung: <a href={WIKI} target="_blank" rel="noopener">Backup und Wiederherstellung</a>.
 		</p>
 		{#if nichtEingebunden}
-			{#if einbinden?.befehl}
-				<div data-testid="einbinden-befehl">
+			<div data-testid="einbinden-befehl">
+				{#if einbinden?.befehl}
 					<p class="hint">Auf dem Host mit dem Installer einrichten:</p>
-					<p><code>{einbinden.befehl}</code>
-						<button class="btn-small" onclick={() => befehlKopieren(einbinden!.befehl!)}>{kopiert ? 'Kopiert' : 'Kopieren'}</button></p>
-					<p class="hint">Nur der Installer erneuert die systemd-Unit.</p>
-				</div>
-			{/if}
+				{:else}
+					<p class="hint">Installer auf dem Host erneut ausführen (Wiki-Verweis oben):</p>
+				{/if}
+				<p><code>{einbinden?.befehl ?? INSTALLER_BEFEHL}</code>
+					<button class="btn-small" onclick={() => befehlKopieren(einbinden?.befehl ?? INSTALLER_BEFEHL)}>{kopiert ? 'Kopiert' : 'Kopieren'}</button></p>
+				<p class="hint">Nur der Installer erneuert die systemd-Unit.</p>
+			</div>
 			{#if einbinden?.moeglich}
 				{#if assistentOffen}
 					<SicherungEinbindenAssistent {stand} {neuLaden} schliessen={() => (assistentOffen = false)} />
