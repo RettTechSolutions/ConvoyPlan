@@ -147,25 +147,91 @@ _offsite_json() {
     return 0
 }
 
+# ── Taeglicher Zeitplan ──────────────────────────────────────────────────────
+# Wert aus der .env der Installation (Mount :ro), ohne sie auszufuehren. Je Runde
+# neu gelesen: eine Aenderung aus dem Portal gilt ohne Neustart.
+_sich_env_lesen() {
+    [ -n "${CONVOYPLAN_DIR:-}" ] || return 0
+    sed -n "s/^$1=//p" "${CONVOYPLAN_DIR}/.env" 2>/dev/null | tail -n 1 | tr -d "\"'\r"
+    return 0
+}
+
+# Zeitzone des Zeitplans: SICHERUNG_TZ, sonst TZ des Updaters, sonst Berlin.
+_sich_tz() { printf '%s' "${SICHERUNG_TZ:-${TZ:-Europe/Berlin}}"; }
+_sich_heute() { TZ="${SICHERUNG_TZ:-${TZ:-Europe/Berlin}}" date +%Y-%m-%d; }
+_sich_jetzt_hm() { TZ="${SICHERUNG_TZ:-${TZ:-Europe/Berlin}}" date +%H:%M; }
+
+SICHERUNG_UHRZEIT_VORGABE="03:15"
+_sich_uhrzeit_gueltig() { printf '%s' "$1" | grep -Eq '^([01][0-9]|2[0-3]):[0-5][0-9]$'; }
+_sich_uhrzeit() {
+    local u
+    u="$(_sich_env_lesen BACKUP_UHRZEIT)"
+    if _sich_uhrzeit_gueltig "${u}"; then printf '%s' "${u}"; else printf '%s' "${SICHERUNG_UHRZEIT_VORGABE}"; fi
+}
+
+# Die Sicherung plant der Updater, wenn die .env es sagt UND das backup.sh des
+# Hosts neu genug ist (ein altes kennt BACKUP_ZEITPLAN nicht und liefe doppelt).
+_sich_zeitplan_updater() {
+    [ "$(_sich_env_lesen BACKUP_ZEITPLAN)" = updater ] || return 1
+    grep -q 'BACKUP_ZEITPLAN' "${CONVOYPLAN_DIR}/scripts/backup.sh" 2>/dev/null
+}
+
+_zeitplan_json() {
+    local art=timer tage tag=null
+    if [ -n "${CONVOYPLAN_DIR:-}" ] && [ "$(_sich_env_lesen BACKUP_ZEITPLAN)" = updater ]; then art=updater; fi
+    tage="$(_sich_env_lesen BACKUP_RETENTION_DAYS)"
+    case "${tage}" in ""|*[!0-9]*) tage=null ;; esac
+    if [ -f "${SICHERUNG_STATUS_DIR}/backup-zeitplan.tag" ]; then
+        tag="$(head -n 1 "${SICHERUNG_STATUS_DIR}/backup-zeitplan.tag" 2>/dev/null | tr -d '\r')"
+        case "${tag}" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) tag="\"${tag}\"" ;; *) tag=null ;; esac
+    fi
+    printf '{"art": "%s", "uhrzeit": "%s", "aufbewahrung_tage": %s, "letzter_start_tag": %s, "tz": %s}' \
+        "${art}" "$(_sich_uhrzeit)" "${tage}" "${tag}" "$(_sich_json_str "$(_sich_tz)")"
+}
+
+# Einmal je Kalendertag nach der Uhrzeit. Der Merker steht VOR dem Start: ein
+# abgebrochener Lauf wird nicht in jeder Runde neu angestossen (der naechste
+# Versuch ist morgen; "Jetzt sichern" bleibt). Eine laufende Sicherung (.laeuft
+# frisch) lässt den Tag offen — dann kommt die naechste Runde dran.
+sicherung_zeitplan_pruefen() {
+    local merker="${SICHERUNG_STATUS_DIR}/backup-zeitplan.tag" heute f mtime
+    [ -z "$(_sich_grund)" ] || return 0
+    _sich_zeitplan_updater || return 0
+    [ "$(_sich_jetzt_hm)" \< "$(_sich_uhrzeit)" ] && return 0
+    heute="$(_sich_heute)"
+    [ "$(head -n 1 "${merker}" 2>/dev/null)" != "${heute}" ] || return 0
+    f="${BACKUP_DIR}/.laeuft"
+    if [ -f "${f}" ]; then
+        mtime="$(stat -c %Y "${f}" 2>/dev/null || echo 0)"
+        [ $(( $(date +%s) - mtime )) -lt "${SICHERUNG_HOLD_MAX}" ] && return 0
+    fi
+    printf '%s\n' "${heute}" > "${merker}" 2>/dev/null || return 0
+    log "Tägliche Sicherung (${heute}, ab $(_sich_uhrzeit)) — starte ${CONVOYPLAN_DIR}/scripts/backup.sh"
+    BACKUP_AUSLOESER=zeitplan BACKUP_DIR="${BACKUP_DIR}" \
+        bash "${CONVOYPLAN_DIR}/scripts/backup.sh" > "${SICHERUNG_STATUS_DIR}/backup.log" 2>&1 &
+    return 0
+}
+
 sicherung_spiegeln() {
-    local grund ziel tmp index letzter laeuft offsite einbinden bziel
+    local grund ziel tmp index letzter laeuft offsite einbinden bziel zeitplan
     grund="$(_sich_grund)"
     offsite="$(_offsite_json)"
     einbinden="$(_sich_roh "${SICHERUNG_STATUS_DIR}/einbinden-ermittelt.json")"
     case "${einbinden}" in null|"{"*"}") ;; *) einbinden=null ;; esac
+    zeitplan="$(_zeitplan_json)"
     bziel=null
     [ -z "${BACKUP_DIR:-}" ] || bziel="$(_sich_json_str "${BACKUP_DIR}")"
     ziel="${SICHERUNG_STATUS_DIR}/sicherung.json"
     tmp="${ziel}.tmp.$$"
     if [ -n "${grund}" ]; then
-        printf '{"eingebunden": false, "grund": %s, "index": null, "letzter_lauf": null, "laeuft": null, "hold_max_s": %s, "offsite": %s, "einbinden": %s, "ziel": %s, "gespiegelt_at": "%s"}\n' \
-            "$(_sich_json_str "${grund}")" "$(_sich_zahl "${SICHERUNG_HOLD_MAX}")" "${offsite}" "${einbinden}" "${bziel}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${tmp}" 2>/dev/null || { rm -f "${tmp}"; return 0; }
+        printf '{"eingebunden": false, "grund": %s, "index": null, "letzter_lauf": null, "laeuft": null, "hold_max_s": %s, "offsite": %s, "einbinden": %s, "zeitplan": %s, "ziel": %s, "gespiegelt_at": "%s"}\n' \
+            "$(_sich_json_str "${grund}")" "$(_sich_zahl "${SICHERUNG_HOLD_MAX}")" "${offsite}" "${einbinden}" "${zeitplan}" "${bziel}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${tmp}" 2>/dev/null || { rm -f "${tmp}"; return 0; }
     else
         index="$(_sich_roh "${BACKUP_DIR}/sicherungen.json")"
         letzter="$(_sich_roh "${BACKUP_DIR}/letzter-lauf.json")"
         laeuft="$(_sich_roh "${BACKUP_DIR}/.laeuft")"
-        printf '{"eingebunden": true, "grund": null, "index": %s, "letzter_lauf": %s, "laeuft": %s, "hold_max_s": %s, "offsite": %s, "einbinden": %s, "ziel": %s, "gespiegelt_at": "%s"}\n' \
-            "${index}" "${letzter}" "${laeuft}" "$(_sich_zahl "${SICHERUNG_HOLD_MAX}")" "${offsite}" "${einbinden}" "${bziel}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${tmp}" 2>/dev/null || { rm -f "${tmp}"; return 0; }
+        printf '{"eingebunden": true, "grund": null, "index": %s, "letzter_lauf": %s, "laeuft": %s, "hold_max_s": %s, "offsite": %s, "einbinden": %s, "zeitplan": %s, "ziel": %s, "gespiegelt_at": "%s"}\n' \
+            "${index}" "${letzter}" "${laeuft}" "$(_sich_zahl "${SICHERUNG_HOLD_MAX}")" "${offsite}" "${einbinden}" "${zeitplan}" "${bziel}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${tmp}" 2>/dev/null || { rm -f "${tmp}"; return 0; }
     fi
     mv -f "${tmp}" "${ziel}" 2>/dev/null || rm -f "${tmp}"
     return 0
@@ -219,6 +285,7 @@ _offsite_trigger_pruefen() {
 
 sicherung_runde() {
     sicherung_trigger_pruefen
+    sicherung_zeitplan_pruefen
     auftraege_runde
     sicherung_spiegeln
 }
@@ -401,7 +468,7 @@ AUFTRAEGE_DIR="${SICHERUNG_STATUS_DIR}/auftraege"
 # Arten, die der Updater kennt, und davon die, die den Stack anfassen und deshalb
 # warten (Deploy, Backup, Upload, Regionswechsel). Eine Art braucht zusaetzlich
 # eine Funktion _auftrag_<art>.
-AUFTRAEGE_ARTEN="einbinden verzeichnis"
+AUFTRAEGE_ARTEN="einbinden verzeichnis zeitplan"
 AUFTRAEGE_STACK_ARTEN="einbinden verzeichnis"
 _AUFTRAG_UUID=""
 _AUFTRAG_ART=""
@@ -434,6 +501,7 @@ _auftrag_text() {
         download) echo "Die Skripte konnten nicht vollständig geladen werden." ;;
         anlegen) echo "Das Verzeichnis konnte nicht angelegt werden." ;;
         env) echo "Die .env konnte nicht angepasst werden." ;;
+        eingabe) echo "Uhrzeit oder Aufbewahrung sind ungültig." ;;
         nicht_moeglich) echo "Das ist mit dieser Installation nicht möglich." ;;
         intern) echo "Interner Fehler beim Ausführen des Auftrags." ;;
         *) echo "Der Auftrag ist fehlgeschlagen." ;;
@@ -729,5 +797,57 @@ rmdir "$t"' "${inst}" >/dev/null 2>&1; then
     export SICHERUNG_INSTALLATION="${inst}" SICHERUNG_ZIEL="${ziel}"
     sicherung_ermitteln
     _spawn_restart_helper || _auftrag_log "einbinden: Restart-Helper nicht gestartet"
+    return 0
+}
+
+
+# ── Auftrag zeitplan ─────────────────────────────────────────────────────────
+# Uhrzeit und Aufbewahrung in die .env (atomar, wie einbinden). Fasst den Stack
+# nicht an und wartet deshalb nicht auf Deploy, Backup oder Upload: ein laufendes
+# backup.sh hat seine Aufbewahrung beim Start gelesen, und die .env wird als Ganzes
+# getauscht. Kein Neustart: der Zeitplan wird je Runde aus der .env gelesen.
+_auftrag_zeitplan() {
+    local datei="$1" uuid="${_AUFTRAG_UUID}" art="${_AUFTRAG_ART}"
+    local inst uhr tage args=() env_alt env_neu
+    if [ -z "${STACK_FILE_PATH:-}" ] || [ "${STACK_FILE_PATH}" = "/dev/null" ]; then
+        _auftrag_ergebnis "${uuid}" "${art}" false nicht_moeglich
+        return 0
+    fi
+    inst="$(dirname "${STACK_FILE_PATH}")"
+    uhr="$(_auftrag_wert "${datei}" uhrzeit)"
+    tage="$(_auftrag_wert "${datei}" aufbewahrung_tage)"
+    if [ -n "${uhr}" ]; then
+        _sich_uhrzeit_gueltig "${uhr}" || { _auftrag_ergebnis "${uuid}" "${art}" false eingabe; return 0; }
+        args+=("BACKUP_UHRZEIT=${uhr}")
+    fi
+    if [ -n "${tage}" ]; then
+        if ! printf '%s' "${tage}" | grep -Eq '^[1-9][0-9]{0,2}$' || [ "${tage}" -gt 365 ]; then
+            _auftrag_ergebnis "${uuid}" "${art}" false eingabe; return 0
+        fi
+        args+=("BACKUP_RETENTION_DAYS=${tage}")
+    fi
+    if [ "${#args[@]}" = 0 ]; then
+        _auftrag_ergebnis "${uuid}" "${art}" false eingabe
+        return 0
+    fi
+    case "${inst}" in *[!A-Za-z0-9._/@+-]*)
+        _auftrag_log "zeitplan: Installationspfad enthält unerlaubte Zeichen"
+        _auftrag_ergebnis "${uuid}" "${art}" false pfad
+        return 0 ;;
+    esac
+    env_alt="$(mktemp /tmp/zeitplan-env.XXXXXX)"; env_neu="$(mktemp /tmp/zeitplan-env.XXXXXX)"
+    if _sich_helfer "${inst}" '[ -f "$1/.env" ] && cat "$1/.env"' "${inst}" </dev/null > "${env_alt}" 2>/dev/null \
+        && _sich_env_ergaenzen "${args[@]}" < "${env_alt}" > "${env_neu}" \
+        && [ -s "${env_neu}" ] \
+        && _sich_helfer "${inst}" "${_ENV_TAUSCHEN}" "${inst}" < "${env_neu}" >/dev/null 2>&1; then
+        rm -f "${env_alt}" "${env_neu}"
+    else
+        rm -f "${env_alt}" "${env_neu}"
+        _auftrag_log "zeitplan: .env nicht angepasst"
+        _auftrag_ergebnis "${uuid}" "${art}" false env
+        return 0
+    fi
+    _auftrag_ergebnis "${uuid}" "${art}" true ok
+    _auftrag_log "zeitplan: fertig"
     return 0
 }

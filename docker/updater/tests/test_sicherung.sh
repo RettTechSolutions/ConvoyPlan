@@ -591,6 +591,146 @@ rm -f "$TMP/hooks.sh"
 printf 'A=1\nB=2\r\nC=3' | lauf _sich_env_ergaenzen A=9 'D?=4' 'B?=x' E=5 > "$TMP/env.out"
 [ "$(cat "$TMP/env.out")" = "$(printf 'A=9\nB=2\r\nC=3\nD=4\nE=5')" ]; check $? "_sich_env_ergaenzen: setzen, nur-falls-fehlt, Rest unveraendert"
 
+echo "── Fall 4i: täglicher Zeitplan ─────────────────────────────────────────"
+ZI="$TMP/zi"; ZB="$TMP/zb"
+zeitplan_aufbau() { # [env-Zeilen]
+    rm -rf "$ZI" "$ZB" "$TMP/status/backup-zeitplan.tag" "$TMP/status/backup.log"
+    mkdir -p "$ZI/scripts" "$ZB"
+    cat > "$ZI/scripts/backup.sh" <<'B'
+#!/bin/bash
+# BACKUP_ZEITPLAN, letzter-lauf.json
+echo "ausloeser=${BACKUP_AUSLOESER:-} dir=${BACKUP_DIR:-}" >> "$BACKUP_DIR/zeitplan-aufruf.txt"
+B
+    printf 'FOO=bar\nBACKUP_ZEITPLAN=updater\n%s' "${1:-}" > "$ZI/.env"
+}
+zp() { _sich_heute() { echo "${ZP_TAG:-2026-12-09}"; }; _sich_jetzt_hm() { echo "$ZP_HM"; }; sicherung_zeitplan_pruefen; }
+zp_los() { CONVOYPLAN_DIR="$ZI" BACKUP_DIR="$ZB" ZP_HM="$1" ZP_TAG="${2:-2026-12-09}" lauf zp; }
+zp_warten() { for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$ZB/zeitplan-aufruf.txt" ] && break; sleep 0.3; done; }
+zp_aufrufe() { [ -f "$ZB/zeitplan-aufruf.txt" ] && wc -l < "$ZB/zeitplan-aufruf.txt" || echo 0; }
+
+zeitplan_aufbau
+zp_los 03:20; zp_warten
+grep -q "ausloeser=zeitplan dir=$ZB" "$ZB/zeitplan-aufruf.txt"; check $? "Zeitplan 03:15/03:20: backup.sh mit BACKUP_AUSLOESER=zeitplan"
+[ "$(cat "$TMP/status/backup-zeitplan.tag")" = 2026-12-09 ]; check $? "Zeitplan: Merker = heute"
+zp_los 04:00; sleep 0.5
+[ "$(zp_aufrufe)" = 1 ]; check $? "Zeitplan: am selben Tag nur einmal"
+zp_los 03:15 2026-12-10; for _ in 1 2 3 4 5 6 7 8 9 10; do [ "$(zp_aufrufe)" = 2 ] && break; sleep 0.3; done
+[ "$(zp_aufrufe)" = 2 ] && [ "$(cat "$TMP/status/backup-zeitplan.tag")" = 2026-12-10 ]; check $? "Zeitplan: neuer Tag startet wieder"
+
+zeitplan_aufbau
+zp_los 03:14; sleep 0.4
+[ "$(zp_aufrufe)" = 0 ] && [ ! -e "$TMP/status/backup-zeitplan.tag" ]; check $? "Zeitplan: vor der Uhrzeit nichts"
+zeitplan_aufbau 'BACKUP_UHRZEIT=25:00
+'
+zp_los 03:14; sleep 0.4
+[ "$(zp_aufrufe)" = 0 ]; check $? "ungueltige Uhrzeit: wie 03:15 (03:14 nichts)"
+zp_los 03:15; zp_warten
+[ "$(zp_aufrufe)" = 1 ]; check $? "ungueltige Uhrzeit: wie 03:15 (03:15 startet)"
+zeitplan_aufbau 'BACKUP_UHRZEIT=05:30
+'
+zp_los 05:29; sleep 0.4
+[ "$(zp_aufrufe)" = 0 ]; check $? "eigene Uhrzeit 05:30: 05:29 nichts"
+zp_los 05:30; zp_warten
+[ "$(zp_aufrufe)" = 1 ]; check $? "eigene Uhrzeit 05:30: 05:30 startet"
+
+# Zeitzone: eine date-Attrappe protokolliert TZ
+mkdir -p "$TMP/datebin"
+cat > "$TMP/datebin/date" <<D
+#!/bin/bash
+echo "\${TZ-<leer>}" >> "$TMP/date.tz"
+exec /bin/date "\$@"
+D
+chmod +x "$TMP/datebin/date"
+: > "$TMP/date.tz"
+( unset TZ SICHERUNG_TZ; PATH="$TMP/datebin:$PATH" lauf _sich_heute >/dev/null; PATH="$TMP/datebin:$PATH" lauf _sich_jetzt_hm >/dev/null )
+[ -s "$TMP/date.tz" ] && [ "$(sort -u "$TMP/date.tz")" = Europe/Berlin ]; check $? "Zeitzone: ohne SICHERUNG_TZ und TZ sieht date Europe/Berlin"
+: > "$TMP/date.tz"
+( unset SICHERUNG_TZ; export TZ=UTC; PATH="$TMP/datebin:$PATH" lauf _sich_heute >/dev/null; PATH="$TMP/datebin:$PATH" lauf _sich_jetzt_hm >/dev/null )
+[ -s "$TMP/date.tz" ] && [ "$(sort -u "$TMP/date.tz")" = UTC ]; check $? "Zeitzone: TZ=UTC des Updaters gilt"
+: > "$TMP/date.tz"
+( export TZ=UTC SICHERUNG_TZ=Asia/Tokyo; PATH="$TMP/datebin:$PATH" lauf _sich_heute >/dev/null )
+[ "$(sort -u "$TMP/date.tz")" = Asia/Tokyo ]; check $? "Zeitzone: SICHERUNG_TZ geht vor TZ"
+
+zeitplan_aufbau; sed -i '/BACKUP_ZEITPLAN/d' "$ZI/.env"
+zp_los 12:00; sleep 0.4
+[ "$(zp_aufrufe)" = 0 ] && [ ! -e "$TMP/status/backup-zeitplan.tag" ]; check $? "Zeitplan Timer (BACKUP_ZEITPLAN fehlt): nie"
+zeitplan_aufbau; sed -i 's/^BACKUP_ZEITPLAN=updater/BACKUP_ZEITPLAN=timer/' "$ZI/.env"
+zp_los 12:00; sleep 0.4
+[ "$(zp_aufrufe)" = 0 ]; check $? "Zeitplan timer: nie"
+zeitplan_aufbau; printf '#!/bin/bash\n# letzter-lauf.json\n' > "$ZI/scripts/backup.sh"
+zp_los 12:00; sleep 0.4
+[ "$(zp_aufrufe)" = 0 ] && [ ! -e "$TMP/status/backup-zeitplan.tag" ]; check $? "altes backup.sh ohne Marker: nie"
+zeitplan_aufbau
+echo '{}' > "$ZB/.laeuft"
+zp_los 12:00; sleep 0.4
+[ "$(zp_aufrufe)" = 0 ] && [ ! -e "$TMP/status/backup-zeitplan.tag" ]; check $? "Sicherung laeuft: nichts, Merker unveraendert"
+rm -f "$ZB/.laeuft"
+zeitplan_aufbau; echo 2026-12-08 > "$TMP/status/backup-zeitplan.tag"
+echo '{}' > "$ZB/.laeuft"; zp_los 12:00; sleep 0.3
+[ "$(cat "$TMP/status/backup-zeitplan.tag")" = 2026-12-08 ]; check $? "Sicherung laeuft: Merker bleibt der alte"
+rm -f "$ZB/.laeuft"
+rm -f "$TMP/status/backup-zeitplan.tag"
+CONVOYPLAN_DIR="" BACKUP_DIR="" ZP_HM=12:00 lauf zp; [ ! -e "$TMP/status/backup-zeitplan.tag" ]; check $? "nicht eingebunden: nie"
+
+# Spiegel
+zeitplan_aufbau 'BACKUP_UHRZEIT=04:05
+BACKUP_RETENTION_DAYS=21
+'
+echo 2026-12-08 > "$TMP/status/backup-zeitplan.tag"
+CONVOYPLAN_DIR="$ZI" BACKUP_DIR="$ZB" SICHERUNG_TZ=Europe/Berlin lauf sicherung_spiegeln
+grep -q '"zeitplan": {"art": "updater"' "$J"; check $? "Spiegel enthaelt \"zeitplan\": {\"art\": \"updater\""
+jq_py "$J" "z=d['zeitplan']; assert z=={'art':'updater','uhrzeit':'04:05','aufbewahrung_tage':21,'letzter_start_tag':'2026-12-08','tz':'Europe/Berlin'}, z"; check $? "Spiegel: Zeitplan mit Uhrzeit, Aufbewahrung, letztem Tag, Zeitzone"
+sed -i '/BACKUP_ZEITPLAN/d;/BACKUP_RETENTION_DAYS/d;/BACKUP_UHRZEIT/d' "$ZI/.env"; rm -f "$TMP/status/backup-zeitplan.tag"
+( unset TZ SICHERUNG_TZ; CONVOYPLAN_DIR="$ZI" BACKUP_DIR="$ZB" lauf sicherung_spiegeln )
+jq_py "$J" "z=d['zeitplan']; assert z=={'art':'timer','uhrzeit':'03:15','aufbewahrung_tage':None,'letzter_start_tag':None,'tz':'Europe/Berlin'}, z"; check $? "Spiegel: Timer, Vorgaben, null"
+CONVOYPLAN_DIR="" BACKUP_DIR="" lauf sicherung_spiegeln
+jq_py "$J" "assert d['zeitplan']['art']=='timer', d"; check $? "Spiegel: Zeitplan auch ohne Einbindung"
+
+# Auftrag
+zeitplan_auftrag() { # uhrzeit tage
+    local u="" t=""
+    [ -z "$1" ] || u=",\"uhrzeit\":\"$(b64 "$1")\""
+    [ -z "$2" ] || t=",\"aufbewahrung_tage\":\"$(b64 "$2")\""
+    printf '{"art":"%s","von":"%s"%s%s}\n' "$(b64 zeitplan)" "$(b64 admin)" "$u" "$t" > "$AUF/$UUID.json"; chmod 600 "$AUF/$UUID.json"
+}
+einbinden_aufbau; einbinden_env
+printf 'FOO=bar\n# kommentar\nBACKUP_UHRZEIT=03:15\nBACKUP_RETENTION_DAYS=14\nMFA=a=b=c\n' > "$EI/.env"; chmod 600 "$EI/.env"
+zeitplan_auftrag 05:45 30
+echo '{}' > "$BK/.laeuft"; echo x > "$TMP/status/backup-zeitplan.tag"
+BACKUP_DIR="$BK" lauf auftraege_runde
+jq_py "$ERG" "assert d['ok'] is True and d['code']=='ok' and d['art']=='zeitplan', d"; check $? "Auftrag zeitplan: ok, auch waehrend eine Sicherung laeuft (Stack unberuehrt)"
+rm -f "$BK/.laeuft"
+grep -q '^BACKUP_UHRZEIT=05:45$' "$EI/.env" && grep -q '^BACKUP_RETENTION_DAYS=30$' "$EI/.env" \
+    && grep -q '^FOO=bar$' "$EI/.env" && grep -q '^# kommentar$' "$EI/.env" && grep -q '^MFA=a=b=c$' "$EI/.env" \
+    && [ "$(grep -c '^BACKUP_UHRZEIT=' "$EI/.env")" = 1 ]; check $? "Auftrag zeitplan: .env hat neue Werte, Fremdzeilen bleiben"
+[ "$(stat -c %a "$EI/.env")" = 600 ] && [ ! -e "$EI/.env.einbinden.tmp" ]; check $? "Auftrag zeitplan: .env 600, keine Kopie"
+[ ! -e "$TMP/spawn.env" ]; check $? "Auftrag zeitplan: kein Neustart"
+for bad in "24:00 30" "5:45 30" "05:45 0" "05:45 366" "05:45 abc" "05:4x 30"; do
+    set -- $bad
+    einbinden_aufbau; einbinden_env; printf 'FOO=bar\nBACKUP_UHRZEIT=03:15\n' > "$EI/.env"; cp -p "$EI/.env" "$E/env.vorher"
+    zeitplan_auftrag "$1" "$2"
+    lauf auftraege_runde
+    jq_py "$ERG" "assert d['ok'] is False and d['code']=='eingabe', d" && cmp -s "$EI/.env" "$E/env.vorher"; check $? "Auftrag zeitplan '$bad': code eingabe, .env unveraendert"
+done
+einbinden_aufbau; einbinden_env; cp -p "$EI/.env" "$E/env.vorher"
+zeitplan_auftrag "" ""
+lauf auftraege_runde
+jq_py "$ERG" "assert d['code']=='eingabe', d"; check $? "Auftrag zeitplan ohne Felder: eingabe"
+einbinden_aufbau; einbinden_env; cp -p "$EI/.env" "$E/env.vorher"
+zeitplan_auftrag 06:00 7
+PATH="$TMP/fakecat:$PATH" lauf auftraege_runde
+jq_py "$ERG" "assert d['ok'] is False and d['code']=='env', d"; check $? "Auftrag zeitplan: Schreibfehler an der .env: code env"
+cmp -s "$EI/.env" "$E/env.vorher" && [ ! -e "$EI/.env.einbinden.tmp" ]; check $? "Auftrag zeitplan: Schreibfehler, .env byteidentisch"
+einbinden_aufbau; unset STACK_FILE_PATH; zeitplan_auftrag 06:00 7
+STACK_FILE_PATH=/dev/null lauf auftraege_runde
+jq_py "$ERG" "assert d['code']=='nicht_moeglich', d"; check $? "Auftrag zeitplan ohne Installationspfad: nicht_moeglich"
+einbinden_aufbau; einbinden_env; zeitplan_auftrag 06:00 7
+lauf auftraege_runde
+jq_py "$ERG" "assert d['ok'] is True, d"; check $? "Auftrag zeitplan: ok"
+rm -f "$TMP/hooks.sh"
+
+grep -q 'tzdata' "$UPDATER_DIR/Dockerfile" && grep -q 'openssh-client' "$UPDATER_DIR/Dockerfile"; check $? "Dockerfile enthaelt tzdata und openssh-client"
+
 echo "── Fall 5: Verdrahtung ─────────────────────────────────────────────────"
 for f in update.sh update-images.sh; do
     grep -q '^source /sicherung.sh' "$UPDATER_DIR/$f"; check $? "$f sourct /sicherung.sh"

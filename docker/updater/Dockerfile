@@ -8,7 +8,7 @@ FROM docker:cli
 # Tree-Hash, `build-or-reuse` baut das ausgelieferte Image dann neu.
 ARG ALPINE_SICHERHEITSSTAND=2026-12-01
 RUN echo "Alpine-Sicherheitsstand ${ALPINE_SICHERHEITSSTAND}" \
- && apk upgrade --no-cache && apk add --no-cache git bash curl
+ && apk upgrade --no-cache && apk add --no-cache git bash curl tzdata openssh-client
 
 # cosign fuer die Signaturpruefung der Images (siehe update-images.sh,
 # UPDATE_VERIFY_SIGNATURES). Version und Pruefsumme sind gepinnt: ein
