@@ -208,7 +208,7 @@ B2="$TMP/$F/b2"; mkdir -p "$B2"
 env RCLONE="$BIN/rclone-attrappe" FAKE_ZIEL="$TMP/$F/z" FAKE_LOG="$TMP/$F/rclone2.log" \
     BACKUP_DIR="$B2" OFFSITE_KONFIG_DIR="$K" bash "$INST/scripts/offsite.sh" >/dev/null 2>&1
 check "offsite.sh liest die Einrichtung" \
-    "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["ergebnis"], d["modus"], d["aufbewahrung_tage"], d["anbieter"])' "$B2/offsite.json" 2>/dev/null)" \
+    "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["ergebnis"], d["modus"], d["aufbewahrung_tage"], d["anbieter"])' "$B2/offsite-standard.json" 2>/dev/null)" \
     "ok anbieter 45 s3"
 
 # ── test_rechte ─────────────────────────────────────────────────────────────
