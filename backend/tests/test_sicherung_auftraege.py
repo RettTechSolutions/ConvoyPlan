@@ -301,9 +301,15 @@ async def test_nicht_superadmin_403(pfade):
 def test_alle_routen_verlangen_superadmin():
     from app.api.deps import require_superadmin
     from app.api.routes import sicherung_verwaltung
-    assert len(sicherung_verwaltung.router.routes) == 3
+
+    def aufrufe(dep):  # auch über require_bestaetigung, das selbst require_superadmin verlangt
+        for d in dep.dependencies:
+            yield d.call
+            yield from aufrufe(d)
+
+    assert len(sicherung_verwaltung.router.routes) == 6
     for route in sicherung_verwaltung.router.routes:
-        assert require_superadmin in [d.call for d in route.dependant.dependencies]
+        assert require_superadmin in list(aufrufe(route.dependant)), route.path
 
 
 async def test_ablage_scheitert_503_ohne_audit(pfade, als_superadmin, monkeypatch):
