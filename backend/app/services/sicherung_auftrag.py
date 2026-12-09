@@ -45,7 +45,8 @@ def _uuid(auftrag_id: str) -> str:
         raise KeyError(auftrag_id) from exc
     if str(u) != auftrag_id:
         raise KeyError(auftrag_id)
-    return auftrag_id
+    # Pfade entstehen nur aus dieser, aus dem UUID-Objekt gebauten Zeichenkette.
+    return str(u)
 
 
 def schreiben(art: str, felder: dict[str, str]) -> str:
@@ -83,7 +84,7 @@ def schreiben(art: str, felder: dict[str, str]) -> str:
 
 def ergebnis(auftrag_id: str, jetzt: float) -> dict[str, Any]:
     """Stand eines Auftrags: offen, fertig oder verfallen. ``KeyError`` bei fremder ID."""
-    _uuid(auftrag_id)
+    auftrag_id = _uuid(auftrag_id)
     try:
         with open(_pfad(auftrag_id, ".ergebnis.json"), encoding="utf-8") as f:
             roh = json.load(f)

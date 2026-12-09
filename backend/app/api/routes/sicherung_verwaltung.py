@@ -3,6 +3,7 @@
 Das Backend schreibt nur eine Auftragsdatei (``services/sicherung_auftrag``); ausgeführt wird
 auf dem Host vom Updater, das Ergebnis liest ``GET /auftraege/{id}``. Nur Superadmin.
 """
+import asyncio
 import logging
 import os
 import time
@@ -45,10 +46,10 @@ def stack_beschaeftigt_grund(st: dict) -> str | None:
     return None
 
 
-def _ablegen(art: str, felder: dict[str, str]) -> str:
-    sicherung_auftrag.aufraeumen(time.time())
+async def _ablegen(art: str, felder: dict[str, str]) -> str:
+    await asyncio.to_thread(sicherung_auftrag.aufraeumen, time.time())
     try:
-        return sicherung_auftrag.schreiben(art, felder)
+        return await asyncio.to_thread(sicherung_auftrag.schreiben, art, felder)
     except sicherung_auftrag.AblageFehler as exc:
         logger.error("Cannot write sicherung auftrag: %s", exc)
         raise HTTPException(
@@ -82,11 +83,13 @@ async def einbinden(
         if fehler:
             raise HTTPException(422, fehler)
         felder["ziel"] = daten.ziel
-    auftrag = _ablegen("einbinden", felder)
+    # Erst das Audit (record schreibt und committet), dann der Auftrag: es läuft nichts,
+    # was das Protokoll nicht kennt.
     await audit.record(
         db, audit.SICHERUNG_EINGEBUNDEN, request=request, actor_id=current.id,
         actor_email=current.email, target_type="backup", detail={"ziel": daten.ziel},
     )
+    auftrag = await _ablegen("einbinden", felder)
     return {"auftrag": auftrag}
 
 
@@ -100,13 +103,13 @@ async def zeitplan(
     st = _status()
     if st["zustand"] in ("nicht_eingebunden", "updater_alt"):
         raise HTTPException(409, st["grund"] or "Die Sicherung ist nicht verfügbar.")
-    auftrag = _ablegen("zeitplan", {"uhrzeit": daten.uhrzeit,
-                                    "aufbewahrung_tage": str(daten.aufbewahrung_tage)})
     await audit.record(
         db, audit.SICHERUNG_ZEITPLAN, request=request, actor_id=current.id,
         actor_email=current.email, target_type="backup",
         detail={"uhrzeit": daten.uhrzeit, "aufbewahrung_tage": daten.aufbewahrung_tage},
     )
+    auftrag = await _ablegen("zeitplan", {"uhrzeit": daten.uhrzeit,
+                                          "aufbewahrung_tage": str(daten.aufbewahrung_tage)})
     return {"auftrag": auftrag}
 
 

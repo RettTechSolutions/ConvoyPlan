@@ -252,6 +252,7 @@ async def test_zeitplan_grenzen(pfade, als_superadmin):
                  {"uhrzeit": "03:15", "aufbewahrung_tage": 366},
                  {"uhrzeit": "3:15", "aufbewahrung_tage": 14},
                  {"uhrzeit": "24:00", "aufbewahrung_tage": 14},
+                 {"uhrzeit": "03:15\n", "aufbewahrung_tage": 14},
                  {"uhrzeit": "03:60", "aufbewahrung_tage": 14},
                  {"uhrzeit": "03:15"},
                  {"uhrzeit": "03:15", "aufbewahrung_tage": 14, "x": 1}):
@@ -303,3 +304,20 @@ def test_alle_routen_verlangen_superadmin():
     assert len(sicherung_verwaltung.router.routes) == 3
     for route in sicherung_verwaltung.router.routes:
         assert require_superadmin in [d.call for d in route.dependant.dependencies]
+
+
+async def test_audit_zuerst_wirft_es_gibt_keinen_auftrag(pfade, als_superadmin, monkeypatch):
+    from app.services import audit
+
+    async def kaputt(*a, **k):
+        raise RuntimeError("audit")
+
+    monkeypatch.setattr(audit, "record", kaputt)
+    _nicht_eingebunden(pfade)
+    with pytest.raises(RuntimeError):
+        await _call("post", "/api/admin/sicherung/einbinden", json={})
+    _eingebunden(pfade)
+    with pytest.raises(RuntimeError):
+        await _call("put", "/api/admin/sicherung/zeitplan",
+                    json={"uhrzeit": "03:15", "aufbewahrung_tage": 14})
+    assert _auftragsdateien(pfade) == []
