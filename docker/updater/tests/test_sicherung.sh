@@ -250,7 +250,7 @@ case "$1" in
             case "$1" in
                 --rm) shift ;;
                 --env-file) ef="$2"; shift 2 ;;
-                -v|--entrypoint) shift 2 ;;
+                -v|--entrypoint|--label) shift 2 ;;
                 *) break ;;
             esac
         done
@@ -267,6 +267,8 @@ case "$1" in
     start)
         cid="$3"
         [ -f "$FAKE_CONTAINERS/$cid.env" ] || exit 1
+        [ -z "${FAKE_START_FAIL:-}" ] || { echo "docker: start error" >&2; exit 1; }
+        [ -z "${FAKE_START_HAENGT:-}" ] || exec sleep 30
         (
             while IFS= read -r l; do export "$l"; done < "$FAKE_CONTAINERS/$cid.env"
             mapfile -d '' a < "$FAKE_CONTAINERS/$cid.args"
@@ -275,6 +277,7 @@ case "$1" in
         rc=$?
         rm -f "$FAKE_CONTAINERS/$cid.env" "$FAKE_CONTAINERS/$cid.args"
         exit "$rc" ;;
+    ps) [ -z "${FAKE_PS_IDS:-}" ] || printf '%s\n' $FAKE_PS_IDS; exit 0 ;;
 esac
 [ "$1" = run ] || exit 0
 case "$*" in *"-v /:/host:ro"*) [ -z "${FAKE_DOCKER_FAIL_AUFLOESEN:-}" ] || { echo "docker: error" >&2; exit 125; } ;; esac
@@ -1151,6 +1154,35 @@ jq_py "$ERG" "assert d['meldung']=='Am Bucket fehlt eine Sperrfrist (Object Lock
 ziel_aufbau; ziel_auftrag ziel_anlegen ziel_id=zp name=P ziel_art=s3 s3_secret_key=GEHEIM-1
 FAKE_DOCKER_CREATE_FAIL=1 ziel_los
 ziel_code intern False; check $? "docker create scheitert: intern"
+rm -f /tmp/ziel-env.* /tmp/ziel-muster.* /tmp/ziel-aus.* 2>/dev/null
+ziel_aufbau; ziel_auftrag ziel_anlegen ziel_id=zp name=P ziel_art=s3 s3_secret_key=GEHEIM-1
+FAKE_START_FAIL=1 ziel_los
+ziel_code intern False && [ -z "$(ls /tmp/ziel-env.* /tmp/ziel-muster.* /tmp/ziel-aus.* 2>/dev/null)" ] && grep -q '^rm -f c' "$DOCKER_PROTO"
+check $? "docker start scheitert: intern, keine Datei in /tmp, Container entfernt"
+ziel_aufbau; ziel_auftrag ziel_anlegen ziel_id=zp name=P ziel_art=s3 s3_secret_key=GEHEIM-1
+T0=$(date +%s)
+OFFSITE_EINRICHTEN_FRIST=1 FAKE_START_HAENGT=1 ziel_los
+T1=$(date +%s)
+ziel_code intern False && [ $((T1 - T0)) -lt 10 ] && grep -q '^rm -f c' "$DOCKER_PROTO" && grep -q 'nach 1 s abgebrochen' "$TMP/status/auftraege.log" \
+    && [ ! -d "$ZI2/offsite/ziele/zp" ] && [ -z "$(ls /tmp/ziel-env.* /tmp/ziel-muster.* /tmp/ziel-aus.* 2>/dev/null)" ]
+check $? "hängende Einrichtung: nach der Frist abgebrochen, Container entfernt, intern"
+# Updater wird mittendrin beendet (TERM): Trap räumt Dateien und Container weg
+ziel_aufbau; ziel_auftrag ziel_anlegen ziel_id=zp name=P ziel_art=s3 s3_secret_key=GEHEIM-1
+FAKE_START_HAENGT=1 ziel_los & BGP=$!
+for _ in $(seq 1 50); do grep -q '^start -a' "$DOCKER_PROTO" && break; sleep 0.1; done
+# ziel_los & ist eine Subshell, lauf darin eine weitere: der Updater ist die innere.
+sleep 0.3; pkill -TERM -P "$BGP"; wait "$BGP"; RC=$?
+[ "$RC" = 143 ] && grep -q '^rm -f c' "$DOCKER_PROTO" && [ -z "$(ls /tmp/ziel-env.* /tmp/ziel-muster.* /tmp/ziel-aus.* 2>/dev/null)" ]
+check $? "TERM während der Einrichtung: Exit 143, Container entfernt, keine Datei in /tmp"
+pkill -f 'sleep 30' 2>/dev/null || true
+# Beim Start: Reste eines hart beendeten Updaters
+ziel_aufbau; (umask 077; echo GEHEIM > /tmp/ziel-env.alt1; echo GEHEIM > /tmp/ziel-muster.alt1; echo X > /tmp/ziel-aus.alt1)
+FAKE_PS_IDS="altc1 altc2" CONVOYPLAN_DIR="$ZI2" BACKUP_DIR="$ZB2" lauf sicherung_runde
+[ ! -e /tmp/ziel-env.alt1 ] && [ ! -e /tmp/ziel-muster.alt1 ] && [ ! -e /tmp/ziel-aus.alt1 ] \
+    && grep -q 'ps -aq --filter label=de.convoyplan.ziel-einrichten=1' "$DOCKER_PROTO" && grep -q '^rm -f altc1' "$DOCKER_PROTO" && grep -q '^rm -f altc2' "$DOCKER_PROTO"
+check $? "Start: alte /tmp/ziel-*-Dateien und Einrichten-Container entfernt"
+grep -q -- '--label de.convoyplan.ziel-einrichten=1' "$DOCKER_PROTO" || { ziel_aufbau; ziel_auftrag ziel_anlegen ziel_id=zp name=P ziel_art=s3; ziel_los; }
+grep -q -- '^create --rm --label de.convoyplan.ziel-einrichten=1' "$DOCKER_PROTO"; check $? "Einrichten-Container tragen das Label"
 [ ! -e "$(cat "$FAKE_CONTAINERS/letzte-env-datei")" ]; check $? "docker create scheitert: env-Datei trotzdem gelöscht"
 ziel_aufbau; ziel_auftrag ziel_anlegen ziel_id=zp name=P ziel_art=s3 s3_secret_key=GEHEIM-1
 FAKE_EINR_CODE=irgendwas ziel_los; ziel_code intern False; check $? "unbekannter Code aus der Meldungsdatei: intern"
@@ -1328,6 +1360,31 @@ pkill -P "$SPID" 2>/dev/null; kill "$SPID" 2>/dev/null; wait "$SPID" 2>/dev/null
 CONVOYPLAN_DIR="$ZI2" BACKUP_DIR="$ZB2" lauf offsite_aktivieren
 [ ! -e "$ZI2/offsite/ziele/zg/neu" ]; check $? "Upload vorbei (Laufmarke verwaist): getauscht"
 rm -f "$ZB2/.offsite-laeuft" "$ZB2/.offsite.lock"
+# Ein Upload, der gerade startet: Sperre gehalten, Laufmarke noch nicht geschrieben
+ziel_aufbau; ziel zg; mkdir "$ZI2/offsite/ziele/zg/neu"; printf 'OFFSITE_AKTIV_AB=%s\n' "$VOR" > "$ZI2/offsite/ziele/zg/neu/ziel.env"
+echo NEU > "$ZI2/offsite/ziele/zg/neu/rclone.conf"
+: >> "$ZB2/.offsite.lock"; flock "$ZB2/.offsite.lock" sleep 30 & SPID=$!; sleep 0.3
+CONVOYPLAN_DIR="$ZI2" BACKUP_DIR="$ZB2" lauf offsite_aktivieren
+[ -e "$ZI2/offsite/ziele/zg/neu" ] && [ "$(cat "$ZI2/offsite/ziele/zg/rclone.conf")" != NEU ] && [ ! -e "$TMP/status/offsite-aktiviert.json" ]
+check $? "Sperre gehalten ohne Laufmarke (Upload startet gerade): kein Tausch, kein Ereignis"
+pkill -P "$SPID" 2>/dev/null; kill "$SPID" 2>/dev/null; wait "$SPID" 2>/dev/null
+mkdir "$ZB2/.offsite.lock.d"
+CONVOYPLAN_DIR="$ZI2" BACKUP_DIR="$ZB2" lauf offsite_aktivieren
+[ -e "$ZI2/offsite/ziele/zg/neu" ]; check $? "Verzeichnissperre eines Hosts ohne flock: kein Tausch"
+rmdir "$ZB2/.offsite.lock.d"
+CONVOYPLAN_DIR="$ZI2" BACKUP_DIR="$ZB2" lauf offsite_aktivieren
+[ ! -e "$ZI2/offsite/ziele/zg/neu" ] && [ "$(cat "$ZI2/offsite/ziele/zg/rclone.conf")" = NEU ] && [ -f "$TMP/status/offsite-aktiviert.json" ]
+check $? "Sperre frei: getauscht und gemeldet"
+flock -n "$ZB2/.offsite.lock" true; check $? "nach dem Tausch ist die Sperre wieder frei"
+[ ! -d "$ZB2/.offsite.lock.d" ]; check $? "keine Verzeichnissperre zurückgelassen"
+rm -f "$ZB2/.offsite.lock"
+# Leeres AKTIV_AB in neu/: wartend (fail closed), auch im Spiegel
+ziel_aufbau; ziel zl; mkdir "$ZI2/offsite/ziele/zl/neu"; printf 'OFFSITE_AKTIV_AB=\nOFFSITE_NAME=Neu\n' > "$ZI2/offsite/ziele/zl/neu/ziel.env"
+CONVOYPLAN_DIR="$ZI2" BACKUP_DIR="$ZB2" lauf offsite_aktivieren
+[ -e "$ZI2/offsite/ziele/zl/neu" ] && [ "$(zenv "$ZI2/offsite/ziele/zl/ziel.env" OFFSITE_NAME)" = "Ziel zl" ]; check $? "leeres AKTIV_AB in neu/: nicht getauscht"
+spiegel2
+jq_py "$J" "z=[x for x in d['offsite']['ziele'] if x['id']=='zl'][0]; assert z['aenderung_ab']=='9999-12-31T23:59:59Z', z"
+check $? "leeres AKTIV_AB in neu/: Spiegel zeigt wartend, nicht jetzt"
 # Ein Abbruch in der Warteschlange geht vor
 ziel_aufbau; ziel zh; mkdir "$ZI2/offsite/ziele/zh/neu"; printf 'OFFSITE_AKTIV_AB=%s\n' "$VOR" > "$ZI2/offsite/ziele/zh/neu/ziel.env"
 ziel zi "OFFSITE_AKTIV_AB=$VOR"

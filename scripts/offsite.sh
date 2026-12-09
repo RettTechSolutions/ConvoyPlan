@@ -100,13 +100,23 @@ _status_schreiben() {
     chmod 644 "$tmp"
     mv -f "$tmp" "$ziel"
 }
+# 0 = UTC-Zeitpunkt in der Form, die sich als Text vergleichen lässt.
+_ist_utc() {
+    case "$1" in
+        [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) return 0 ;;
+    esac
+    return 1
+}
 _status_zeit() {
     local wert
     [ -f "$1" ] || return 0
     wert="$(sed -n "s/.*\"$2\": *\"\([^\"]*\)\".*/\1/p" "$1" 2>/dev/null | head -n 1)"
-    case "$wert" in
-        [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) echo "$wert" ;;
-    esac
+    ! _ist_utc "$wert" || echo "$wert"
+}
+# Portal-Arten; eine andere in ziel.env ist ein Fehler des Ziels, kein Upload.
+_art_gueltig() {
+    case "$1" in s3|rclone|webdav|sftp|onedrive) return 0 ;; esac
+    return 1
 }
 
 # KEY=value aus ziel.env bzw. offsite.env (Datei als zweites Argument, sonst ENV_DATEI),
@@ -282,6 +292,11 @@ _ein_ziel() {
     case "$TAGE" in
         ''|*[!0-9]*|0*) TAGE=""; _fehler "ziel.env: OFFSITE_AUFBEWAHRUNG_TAGE muss eine Zahl über 0 sein" ;;
     esac
+    # Die alte Ablage (offsite.env) kennt keine Art; in ziel.env ist sie Pflicht.
+    ART="$(_env_wert OFFSITE_ART)"
+    if [ -n "$ART" ] || [ "$(basename "$ENV_DATEI")" = ziel.env ]; then
+        _art_gueltig "$ART" || _fehler "ziel.env: OFFSITE_ART ist unbekannt"
+    fi
     [ -f "$KONFIG_DIR/rclone.conf" ] || _fehler "rclone.conf fehlt"
     ANBIETER="$(_anbieter)"
 
@@ -379,7 +394,9 @@ _ziel_eintrag() {   # _ziel_eintrag <id> <ordner> <status>
     st="$BACKUP_DIR/offsite-$id.json"
     name="$(_env_wert OFFSITE_NAME "$datei")"; [ -n "$name" ] || name="$id"
     art="$(_env_wert OFFSITE_ART "$datei")"
-    if [ -z "$art" ]; then
+    if [ -n "$art" ]; then
+        _art_gueltig "$art" || art=""
+    elif [ "$(basename "$datei")" = offsite.env ]; then
         # Altablage ohne Portal-Art: s3 bleibt s3, alles andere ist ein rclone-Ziel.
         art="$(KONFIG_DIR="$dir" _anbieter)"
         case "$art" in s3) ;; *) art=rclone ;; esac
@@ -407,6 +424,24 @@ _zusammenfassung_schreiben() {   # _zusammenfassung_schreiben <ergebnis> <ziele-
     printf '{"ergebnis": "%s", "beginn": "%s", "ende": "%s", "ausloeser": %s, "ziele": [%s]}\n' \
         "$1" "$BEGINN" "$(_jetzt)" "$(_json_str "$AUSLOESER")" "$2" \
         | _status_schreiben "$BACKUP_DIR/offsite.json"
+}
+
+# 1 = das Kind dieses Laufs hat keinen Stand geschrieben (hart beendet, z. B. SIGKILL
+# oder OOM): Dann steht dort ein Fehler, nicht der Stand eines früheren Laufs.
+_kind_pruefen() {   # _kind_pruefen <id> <env-datei>
+    local st="$BACKUP_DIR/offsite-$1.json" b
+    b="$(_status_zeit "$st" beginn)"
+    if [ -n "$b" ] && ! [[ "$b" < "$BEGINN" ]]; then return 0; fi
+    echo "[offsite] Ziel $1: Lauf ohne Stand beendet" >&2
+    (
+        STATUS_DATEI="$st"; ORDNER_NEU=0; BYTES_NEU=0; ANBIETER=""
+        MODUS="$(_env_wert OFFSITE_LOESCHEN "$2")"
+        case "$MODUS" in anbieter|server) ;; *) MODUS="" ;; esac
+        TAGE="$(_env_wert OFFSITE_AUFBEWAHRUNG_TAGE "$2")"
+        MELDUNG="Upload des Ziels abgebrochen"
+        _status fehler
+    )
+    return 1
 }
 
 _rahmen_ende() {
@@ -449,7 +484,8 @@ _rahmen() {
         if [ "$(_env_wert OFFSITE_PAUSIERT "$datei")" = 1 ]; then
             status=pausiert
             echo "[offsite] Ziel $id ist pausiert"
-        elif [ -n "$aktiv_ab" ] && [[ "$BEGINN" < "$aktiv_ab" ]]; then
+        elif [ -n "$aktiv_ab" ] && { ! _ist_utc "$aktiv_ab" || [[ "$BEGINN" < "$aktiv_ab" ]]; }; then
+            # Kein UTC-Zeitpunkt: wartet (fail closed), wie im Updater-Spiegel.
             status=wartend
             echo "[offsite] Ziel $id wartet bis $aktiv_ab"
         else
@@ -459,6 +495,7 @@ _rahmen() {
             env BACKUP_DIR="$BACKUP_DIR" OFFSITE_AUSLOESER="$AUSLOESER" OFFSITE_RAHMEN=1 \
                 OFFSITE_ZIEL_ID="$id" OFFSITE_KONFIG_DIR="$dir" bash "${BASH_SOURCE[0]}" || rc=$?
             [ "$rc" -eq 0 ] || gesamt=fehler
+            _kind_pruefen "$id" "$datei" || gesamt=fehler
         fi
         eintraege="${eintraege:+$eintraege, }$(_ziel_eintrag "$id" "$dir" "$status")"
     done <<< "$liste"

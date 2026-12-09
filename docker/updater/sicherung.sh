@@ -286,6 +286,7 @@ _offsite_trigger_pruefen() {
 }
 
 sicherung_runde() {
+    _ziel_reste_entfernen
     sicherung_trigger_pruefen
     sicherung_zeitplan_pruefen
     # Erst die Auftraege (ein Abbrechen soll vor der Aktivierung derselben Runde
@@ -1236,7 +1237,8 @@ _offsite_ziel_json() {   # _offsite_ziel_json <id> <env-datei>
     [ "$(_ziel_env_wert "${datei}" OFFSITE_PAUSIERT)" != 1 ] || pausiert=true
     if [ "$(basename "${datei}")" = ziel.env ] && [ -f "${dir}/neu/ziel.env" ]; then
         w="$(_ziel_env_wert "${dir}/neu/ziel.env" OFFSITE_AKTIV_AB)"
-        [ -n "${w}" ] || w="$(_sich_jetzt_utc)"
+        # Leer in neu/ heisst wartend (fail closed), wie in offsite_aktivieren.
+        [ -n "${w}" ] || w="${_OFFSITE_AB_UNGUELTIG}"
         aend="$(_ab_json "${w}")"
     fi
     hk="$(_ziel_env_wert "${datei}" OFFSITE_HOSTKEY)"
@@ -1279,6 +1281,40 @@ _offsite_ereignis() {   # _offsite_ereignis <schluessel> <id> <env-datei> <true|
     tmp="${out}.tmp.$$"
     { printf '['; paste -sd, "${zeilen}" | tr -d '\n'; printf ']\n'; } > "${tmp}" 2>/dev/null \
         && mv -f "${tmp}" "${out}" 2>/dev/null || rm -f "${tmp}"
+    return 0
+}
+
+# Die Sperre von offsite.sh fuer die Dauer eines Tauschs nehmen, nicht blockierend.
+# Die Laufmarke allein genuegt nicht: offsite.sh schreibt .offsite-laeuft erst nach
+# der Sperre, und ein Upload aus derselben Runde (_offsite_trigger_pruefen) oder vom
+# Timer des Hosts kann gerade dazwischen stehen. Belegt -> 1, naechste Runde erneut;
+# ein Upload, der waehrenddessen startet, endet mit 75 und wird nachgeholt.
+# Mit flock wie offsite.sh (fd 7, eigene Datei .offsite.lock); liegt .offsite.lock.d,
+# sperrt ein Host ohne flock — dann belegt. Ohne flock im Updater die Verzeichnissperre.
+_OFFSITE_SPERRE_ART=""
+_offsite_sperre_nehmen() {
+    local lock="${BACKUP_DIR}/.offsite.lock"
+    _OFFSITE_SPERRE_ART=""
+    [ ! -d "${BACKUP_DIR}/.offsite.lock.d" ] || return 1
+    if command -v flock >/dev/null 2>&1; then
+        exec 7>>"${lock}" 2>/dev/null || return 1
+        if ! flock -n 7 2>/dev/null; then exec 7>&-; return 1; fi
+        # Zwischen Pruefung und flock kann ein Host ohne flock das Verzeichnis angelegt haben.
+        if [ -d "${BACKUP_DIR}/.offsite.lock.d" ]; then exec 7>&-; return 1; fi
+        _OFFSITE_SPERRE_ART=flock
+        return 0
+    fi
+    mkdir "${BACKUP_DIR}/.offsite.lock.d" 2>/dev/null || return 1
+    echo $$ > "${BACKUP_DIR}/.offsite.lock.d/pid" 2>/dev/null || true
+    _OFFSITE_SPERRE_ART=verzeichnis
+    return 0
+}
+_offsite_sperre_geben() {
+    case "${_OFFSITE_SPERRE_ART}" in
+        flock) exec 7>&- ;;
+        verzeichnis) rm -rf "${BACKUP_DIR}/.offsite.lock.d" ;;
+    esac
+    _OFFSITE_SPERRE_ART=""
     return 0
 }
 
@@ -1421,8 +1457,12 @@ offsite_aktivieren() {
         fi
         if [ -f "${d}neu/ziel.env" ]; then
             ab="$(_ziel_env_wert "${d}neu/ziel.env" OFFSITE_AKTIV_AB)"
-            if _ab_faellig "${ab}" "${jetzt}"; then
-                if _sich_helfer "${inst}" "${_OFFSITE_NEU_TAUSCHEN}" "${d%/}" </dev/null >/dev/null 2>&1; then
+            # Leer heisst hier wartend: eine wartende Aenderung traegt immer ihren Zeitpunkt.
+            if [ -n "${ab}" ] && _ab_faellig "${ab}" "${jetzt}"; then
+                if ! _offsite_sperre_nehmen; then
+                    _auftrag_log "Ziel ${id}: wartende Änderung nicht getauscht (Upload hält die Sperre) — nächste Runde"
+                elif _sich_helfer "${inst}" "${_OFFSITE_NEU_TAUSCHEN}" "${d%/}" </dev/null >/dev/null 2>&1; then
+                    _offsite_sperre_geben
                     _auftrag_log "Ziel ${id}: wartende Änderung wirksam"
                     schl="${id}:${ab}"
                     if ! grep -Fxq -- "${schl}" "${bekannt}" 2>/dev/null; then
@@ -1430,6 +1470,7 @@ offsite_aktivieren() {
                         printf '%s\n' "${schl}" >> "${bekannt}" 2>/dev/null || true
                     fi
                 else
+                    _offsite_sperre_geben
                     _auftrag_log "Ziel ${id}: wartende Änderung nicht getauscht (Hilfscontainer)"
                 fi
             fi
@@ -1507,6 +1548,45 @@ _ziel_env_aus_auftrag() {   # _ziel_env_aus_auftrag <auftragsdatei> <felder>
 
 _ZIEL_CODE=""
 _ZIEL_HOSTKEY=""
+# Hoechstdauer eines Einrichten-Containers (Proben, Hostkey, Loeschprobe), in Sekunden.
+OFFSITE_EINRICHTEN_FRIST="${OFFSITE_EINRICHTEN_FRIST:-600}"
+case "${OFFSITE_EINRICHTEN_FRIST}" in ''|*[!0-9]*|0) OFFSITE_EINRICHTEN_FRIST=600 ;; esac
+_ZIEL_LABEL="de.convoyplan.ziel-einrichten=1"
+_ZE_ENVF=""; _ZE_MUSTER=""; _ZE_CID=""; _ZE_AUS=""; _ZE_PID=""
+
+# Temporaere Dateien und angelegten Container des laufenden _ziel_einrichten entfernen.
+_ziel_aufraeumen() {
+    [ -z "${_ZE_PID}" ] || kill "${_ZE_PID}" 2>/dev/null || true
+    [ -z "${_ZE_ENVF}" ] || rm -f "${_ZE_ENVF}"
+    [ -z "${_ZE_MUSTER}" ] || rm -f "${_ZE_MUSTER}"
+    [ -z "${_ZE_AUS}" ] || rm -f "${_ZE_AUS}"
+    [ -z "${_ZE_CID}" ] || docker rm -f "${_ZE_CID}" >/dev/null 2>&1 || true
+    _ZE_ENVF=""; _ZE_MUSTER=""; _ZE_CID=""; _ZE_AUS=""; _ZE_PID=""
+    return 0
+}
+_ziel_einrichten_ende() {
+    _ziel_aufraeumen
+    trap - EXIT TERM INT
+    return 0
+}
+
+# Beim Start: Reste eines Updaters, der in _ziel_einrichten hart beendet wurde
+# (SIGKILL — dort hilft kein Trap): Dateien mit Zugangsdaten und Container mit ihnen
+# in der Konfiguration.
+_ZIEL_RESTE_GEPRUEFT=""
+_ziel_reste_entfernen() {
+    local c
+    [ -z "${_ZIEL_RESTE_GEPRUEFT}" ] || return 0
+    _ZIEL_RESTE_GEPRUEFT=1
+    rm -f /tmp/ziel-env.* /tmp/ziel-muster.* /tmp/ziel-aus.* 2>/dev/null || true
+    # Container gibt es nur, wenn die Sicherung eingebunden ist (sonst laeuft keine
+    # Einrichtung) — und ohne sie fragt der Updater Docker hier gar nicht erst.
+    [ -z "$(_sich_grund)" ] || return 0
+    for c in $(docker ps -aq --filter "label=${_ZIEL_LABEL}" 2>/dev/null || true); do
+        docker rm -f "${c}" >/dev/null 2>&1 || true
+    done
+    return 0
+}
 _ZIEL_CODES="ok eingabe vorhanden ziel_unlesbar ziel_belegt crypt_passt_nicht probe loeschprobe_keine_sperre loeschprobe_unschluessig hostkey rclone_image"
 # scripts/offsite-einrichten.sh in einem Wegwerf-Container aus dem Updater-Image
 # (bash, docker-cli, ssh-keyscan), Docker-Socket und Installation unter demselben
@@ -1518,41 +1598,63 @@ _ZIEL_CODES="ok eingabe vorhanden ziel_unlesbar ziel_belegt crypt_passt_nicht pr
 # gefiltert ins Protokoll: ohne Zeilen mit den Werten selbst und ohne Zeilen, die nach
 # Zugangsdaten aussehen. Setzt _ZIEL_CODE (intern bei Docker-Fehlern) und _ZIEL_HOSTKEY.
 _ziel_einrichten() {   # _ziel_einrichten <inst> <id> <optionen…>
-    local inst="$1" id="$2" envf muster mel cid rc=0 out kv code
+    local inst="$1" id="$2" mel rc=0 out kv code
     shift 2
     _ZIEL_CODE=intern; _ZIEL_HOSTKEY=""
     if [ ! -d "${inst}/offsite" ]; then
         _sich_helfer "${inst}" 'mkdir -p "$1/offsite" && chmod 700 "$1/offsite"' "${inst}" </dev/null >/dev/null 2>&1 || {
             _auftrag_log "Ziel ${id}: offsite/ nicht angelegt"; return 0; }
     fi
-    envf="$(umask 077; mktemp /tmp/ziel-env.XXXXXX)" || return 0
-    muster="$(umask 077; mktemp /tmp/ziel-muster.XXXXXX)" || { rm -f "${envf}"; return 0; }
-    for kv in "${_ZIEL_ENV[@]}"; do printf '%s\n' "${kv}"; done > "${envf}"
-    for kv in "${_ZIEL_GEHEIM[@]}"; do [ -z "${kv}" ] || printf '%s\n' "${kv}"; done > "${muster}"
+    _ZE_ENVF=""; _ZE_MUSTER=""; _ZE_CID=""; _ZE_AUS=""; _ZE_PID=""
+    # Stirbt der Updater mittendrin (Update, docker stop), bleiben sonst Dateien mit
+    # Zugangsdaten in /tmp und ein angelegter Container, der sie in seiner Konfiguration
+    # traegt. Beides raeumt der Trap weg; was ein SIGKILL hinterlaesst, _ziel_reste_entfernen
+    # beim Start.
+    trap '_ziel_aufraeumen' EXIT
+    trap '_ziel_aufraeumen; exit 143' TERM INT
+    _ZE_ENVF="$(umask 077; mktemp /tmp/ziel-env.XXXXXX)" || { _ziel_einrichten_ende; return 0; }
+    _ZE_MUSTER="$(umask 077; mktemp /tmp/ziel-muster.XXXXXX)" || { _ziel_einrichten_ende; return 0; }
+    for kv in "${_ZIEL_ENV[@]}"; do printf '%s\n' "${kv}"; done > "${_ZE_ENVF}"
+    for kv in "${_ZIEL_GEHEIM[@]}"; do [ -z "${kv}" ] || printf '%s\n' "${kv}"; done > "${_ZE_MUSTER}"
     mel="${inst}/offsite/.meldung-${_AUFTRAG_UUID}"
-    cid="$(docker create --rm --env-file "${envf}" \
+    _ZE_CID="$(docker create --rm --label "${_ZIEL_LABEL}" --env-file "${_ZE_ENVF}" \
         -v /var/run/docker.sock:/var/run/docker.sock -v "${inst}:${inst}" \
         --entrypoint bash "${UPDATER_IMAGE:-ghcr.io/retttechsolutions/convoyplan/updater:latest}" \
         "${inst}/scripts/offsite-einrichten.sh" --yes --ziel "${id}" "$@" --meldung-datei "${mel}" 2>/dev/null)" || rc=$?
-    rm -f "${envf}"
-    if [ "${rc}" != 0 ] || [ -z "${cid}" ]; then
-        rm -f "${muster}"
+    rm -f "${_ZE_ENVF}"; _ZE_ENVF=""
+    if [ "${rc}" != 0 ] || [ -z "${_ZE_CID}" ]; then
+        _ZE_CID=""
+        _ziel_einrichten_ende
         _auftrag_log "Ziel ${id}: Container für die Einrichtung nicht angelegt"
         return 0
     fi
     rc=0
-    out="$(docker start -a "${cid}" 2>&1)" || rc=$?
-    docker rm -f "${cid}" >/dev/null 2>&1 || true
+    # Gedeckelt: eine haengende Probe hielte sonst die ganze Updater-Schleife an,
+    # Deploys eingeschlossen. Nach der Frist wird der Container entfernt (rm -f beendet ihn).
+    # Im Hintergrund mit wait: nur so greift der TERM-Trap sofort (auf eine
+    # Befehlsersetzung wartete bash bis zu ihrem Ende).
+    _ZE_AUS="$(umask 077; mktemp /tmp/ziel-aus.XXXXXX)" || { _ziel_einrichten_ende; return 0; }
+    timeout "${OFFSITE_EINRICHTEN_FRIST}" docker start -a "${_ZE_CID}" > "${_ZE_AUS}" 2>&1 &
+    _ZE_PID=$!
+    wait "${_ZE_PID}" || rc=$?
+    _ZE_PID=""
+    out="$(cat "${_ZE_AUS}" 2>/dev/null || true)"
+    docker rm -f "${_ZE_CID}" >/dev/null 2>&1 || true
+    _ZE_CID=""
     _ZIEL_HOSTKEY="$(printf '%s\n' "${out}" | sed -n 's/^Host-Key: \(SHA256:[A-Za-z0-9+/]\{20,64\}\)$/\1/p' | tail -n 1)"
-    printf '%s\n' "${out}" | grep -vF -f "${muster}" \
+    printf '%s\n' "${out}" | grep -vF -f "${_ZE_MUSTER}" \
         | grep -viE 'pass|secret|token|key|salt|crypt|remote|═' \
         | sed 's/^/    einrichten: /' >> "${SICHERUNG_STATUS_DIR}/auftraege.log" 2>/dev/null || true
-    rm -f "${muster}"
+    _ziel_einrichten_ende
     out=""
     code="$(head -n 1 "${mel}" 2>/dev/null | tr -d '\r' || true)"
     case " ${_ZIEL_CODES} " in *" ${code} "*) [ -n "${code}" ] || code=intern ;; *) code=intern ;; esac
     if [ -e "${mel}" ]; then
         _sich_helfer "${inst}" 'rm -f "$1"' "${mel}" </dev/null >/dev/null 2>&1 || _auftrag_log "Ziel ${id}: Meldungsdatei nicht entfernt"
+    fi
+    if [ "${rc}" = 124 ] || [ "${rc}" = 143 ]; then
+        _auftrag_log "Ziel ${id}: Einrichtung nach ${OFFSITE_EINRICHTEN_FRIST} s abgebrochen"
+        code=intern
     fi
     if [ "${code}" = ok ] && [ "${rc}" != 0 ]; then code=intern; fi
     _auftrag_log "Ziel ${id}: Einrichtung endete mit ${code}"

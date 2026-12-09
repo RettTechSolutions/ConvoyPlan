@@ -61,6 +61,22 @@ done
 # FAKE_LSF_FEHLER_ZIEL=<id>: lsf scheitert (Exit 1) nur für dieses Ziel.
 [ -z "${FAKE_JE_ZIEL:-}" ] || FAKE_ZIEL="$FAKE_ZIEL/${OFFSITE_ZIEL_ID:-}"
 ziel_pfad() { echo "$FAKE_ZIEL/${1#convoyplan-offsite:}"; }
+# FAKE_KILL_ZIEL=<id>: das Kind dieses Ziels stirbt hart (SIGKILL), bevor es einen
+# Stand schreibt — wie bei OOM. Gesucht wird der Vorfahr mit OFFSITE_RAHMEN=1.
+if [ -n "${FAKE_KILL_ZIEL:-}" ] && [ "$FAKE_KILL_ZIEL" = "${OFFSITE_ZIEL_ID:-}" ]; then
+    # Alle Vorfahren dazwischen (Befehlsersetzungen sind Subshells des Kindes).
+    p=$PPID; opfer=""
+    while [ "$p" -gt 1 ]; do
+        if tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -qx 'OFFSITE_RAHMEN=1' \
+            && tr '\0' ' ' < "/proc/$p/cmdline" | grep -q 'offsite.sh'; then
+            opfer="$opfer $p"
+        fi
+        p="$(awk '{print $4}' "/proc/$p/stat")"
+    done
+    # shellcheck disable=SC2086
+    [ -z "$opfer" ] || kill -9 $opfer
+    exit 1
+fi
 case "${pos[0]:-}" in
     lsf)
         [ -z "${FAKE_LSF_FEHLER:-}" ] || exit "$FAKE_LSF_FEHLER"
@@ -501,6 +517,53 @@ check "wartend: neu/ nie gelesen" "$(cat "$TMP/$F/out.log" "$TMP/$F/b"/offsite*.
 check "wartend: kein Aufruf" "$(ja test -e "$TMP/$F/rclone.log.ziele")" nein
 ziel_anlegen $F a anbieter "OFFSITE_AKTIV_AB=$(date -u -d "@$(( $(date +%s) - 60 ))" +%Y-%m-%dT%H:%M:%SZ)"
 check "aktiv_ab erreicht: laeuft" "$(mehrlauf $F)$(zl $F 'd["ziele"][0]["status"]')" "0aktiv"
+
+# Kein UTC-Zeitpunkt in OFFSITE_AKTIV_AB: wartend (fail closed), Anzeige = Verhalten
+for wert in 1 morgen 2026-12-09 "2026-12-09 10:00:00"; do
+    F=wartmuell; rm -rf "$TMP/$F"; vorbereiten $F
+    ziel_anlegen $F a anbieter "OFFSITE_AKTIV_AB=$wert"
+    ordner "$TMP/$F/b" 20261205-030000 2
+    check "AKTIV_AB '$wert': Exit 0" "$(mehrlauf $F)" 0
+    check "AKTIV_AB '$wert': wartend, nichts hochgeladen" "$(zl $F 'd["ziele"][0]["status"]')$(ja test -e "$TMP/$F/z/a")" wartendnein
+    check "AKTIV_AB '$wert': kein Aufruf" "$(ja test -e "$TMP/$F/rclone.log.ziele")" nein
+done
+
+# Unbekannte OFFSITE_ART: Fehler des Ziels mit festem Text, kein Upload, andere laufen
+for wert in ftp S3 "s3 x" ""; do
+    F=artmuell; rm -rf "$TMP/$F"; vorbereiten $F
+    ziel_anlegen $F a anbieter; ziel_anlegen $F b server
+    sed -i "s/^OFFSITE_ART=.*/OFFSITE_ART=$wert/" "$TMP/$F/k/ziele/a/ziel.env"
+    ordner "$TMP/$F/b" 20261205-030000 2
+    check "ART '$wert': Exit 1" "$(mehrlauf $F)" 1
+    check "ART '$wert': a fehler mit festem Text, art null" \
+        "$(zl $F 'd["ziele"][0]["ergebnis"] + "/" + d["ziele"][0]["meldung"] + "/" + str(d["ziele"][0]["art"])')" \
+        "fehler/ziel.env: OFFSITE_ART ist unbekannt/None"
+    check "ART '$wert': a ohne Aufruf, nichts am Ziel" "$(grep -c '^a|' "$TMP/$F/rclone.log.ziele")$(ja test -e "$TMP/$F/z/a")" 0nein
+    check "ART '$wert': b lief" "$(zl $F 'd["ziele"][1]["ergebnis"]')" ok
+done
+for wert in s3 rclone webdav sftp onedrive; do
+    F=artgut; rm -rf "$TMP/$F"; vorbereiten $F; ziel_anlegen $F a anbieter
+    sed -i "s/^OFFSITE_ART=.*/OFFSITE_ART=$wert/" "$TMP/$F/k/ziele/a/ziel.env"
+    ordner "$TMP/$F/b" 20261205-030000 2
+    check "ART '$wert': gültig, lädt" "$(mehrlauf $F)$(zl $F 'd["ziele"][0]["art"]')" "0$wert"
+done
+
+# Ein Kind stirbt, bevor es seinen Stand schreibt: Eintrag fehler, nicht der alte Stand
+F=kill; vorbereiten $F
+ziel_anlegen $F a anbieter; ziel_anlegen $F b server
+ordner "$TMP/$F/b" 20261205-030000 2
+mehrlauf $F >/dev/null
+ALT_OK="$(feld "$TMP/$F/b/offsite-a.json" 'd["letzte_erfolgreiche"]')"
+sleep 1
+check "Kind getötet: Exit 1" "$(mehrlauf $F FAKE_KILL_ZIEL=a)" 1
+check "Kind getötet: Eintrag fehler mit festem Text" "$(zl $F 'd["ziele"][0]["ergebnis"] + "/" + d["ziele"][0]["meldung"]')" "fehler/Upload des Ziels abgebrochen"
+check "Kind getötet: letzte_erfolgreiche bleibt" "$(zl $F 'd["ziele"][0]["letzte_erfolgreiche"]')" "$ALT_OK"
+check "Kind getötet: Gesamt fehler, b ok" "$(zl $F 'd["ergebnis"] + d["ziele"][1]["ergebnis"]')" fehlerok
+check "Kind getötet: offsite-a.json gültig" "$(ja json_gueltig "$TMP/$F/b/offsite-a.json")" ja
+F=kill2; vorbereiten $F; ziel_anlegen $F a anbieter
+ordner "$TMP/$F/b" 20261205-030000 2
+check "Kind getötet, nie gelaufen: Exit 1" "$(mehrlauf $F FAKE_KILL_ZIEL=a)" 1
+check "Kind getötet, nie gelaufen: Eintrag fehler, nicht fehlend" "$(zl $F 'd["ziele"][0]["ergebnis"] + str(d["ziele"][0]["letzte_erfolgreiche"])')" fehlerNone
 
 # test_alte_ablage_ist_standard
 F=alt2; vorbereiten $F; konfig "$TMP/$F/k" anbieter

@@ -74,6 +74,18 @@ for id in a b; do
         > "$TMP/mehrere/k/ziele/$id/ziel.env"
 done
 echo OFFSITE_PAUSIERT=1 >> "$TMP/mehrere/k/ziele/b/ziel.env"
+# Fall streng: a mit AKTIV_AB ohne UTC-Form (wartet), b mit unbekannter Art (Fehler,
+# kein Upload), c stirbt hart vor seinem Stand (Fehler), d laeuft normal.
+fall streng server
+rm -f "$TMP/streng/k/rclone.conf" "$TMP/streng/k/offsite.env"
+for id in a b c d; do
+    mkdir -p "$TMP/streng/k/ziele/$id"
+    cp "$TMP/server/k/rclone.conf" "$TMP/streng/k/ziele/$id/rclone.conf"
+    printf 'OFFSITE_NAME=Ziel %s\nOFFSITE_ART=s3\nOFFSITE_LOESCHEN=server\nOFFSITE_AUFBEWAHRUNG_TAGE=30\n' "$id" \
+        > "$TMP/streng/k/ziele/$id/ziel.env"
+done
+echo OFFSITE_AKTIV_AB=1 >> "$TMP/streng/k/ziele/a/ziel.env"
+echo OFFSITE_ART=ftp >> "$TMP/streng/k/ziele/b/ziel.env"
 
 # Derselbe absolute Pfad im Container, als aufrufender Benutzer (sonst gehoerten die
 # Dateien root, und der Host raeumte sie nicht weg). -i ist zwingend: ohne offenes
@@ -91,6 +103,10 @@ readlink -f "$(command -v date)" > "$T/date-pfad"
 lauf server
 lauf anbieter
 lauf mehrere
+env RCLONE="$T/bin/rclone-attrappe" BACKUP_DIR="$T/streng/b" OFFSITE_KONFIG_DIR="$T/streng/k" \
+    FAKE_ZIEL="$T/streng/z" FAKE_LOG="$T/streng/rclone.log" FAKE_JE_ZIEL=1 FAKE_KILL_ZIEL=c \
+    bash "$T/inst/scripts/offsite.sh" > "$T/streng/out.log" 2>&1
+echo $? > "$T/streng/rc"
 # Sperre gehalten: ein zweiter Lauf endet mit 75 und laesst offsite.json unberuehrt.
 : > "$T/sperre/b/.offsite.lock"
 flock "$T/sperre/b/.offsite.lock" sleep 5 &
@@ -128,6 +144,16 @@ check "mehrere: a aktiv und ok, b pausiert" \
 check "mehrere: a geladen, b nicht" "$(ja test -f "$F/z/a/20261202-030000/status.json")$(ja test -e "$F/z/b")" janein
 check "mehrere: offsite-a.json, keine offsite-b.json" "$(ja test -f "$F/b/offsite-a.json")$(ja test -e "$F/b/offsite-b.json")" janein
 
+F="$TMP/streng"
+check "streng: Exit 1" "$(cat "$F/rc")" 1
+check "streng: a wartend, b und c fehler, d ok" \
+    "$(feld "$F/b/offsite.json" '" ".join(z["id"] + ":" + z["status"] + ":" + str(z["ergebnis"]) for z in d["ziele"])')" \
+    "a:wartend:None b:aktiv:fehler c:aktiv:fehler d:aktiv:ok"
+check "streng: feste Texte für b und c" \
+    "$(feld "$F/b/offsite.json" '"/".join(str(z["meldung"]) for z in d["ziele"][1:3])')" "ziel.env: OFFSITE_ART ist unbekannt/Upload des Ziels abgebrochen"
+check "streng: a und b ohne Upload" "$(ja test -e "$F/z/a")$(ja test -e "$F/z/b")" neinnein
+check "streng: d geladen" "$(ja test -f "$F/z/d/20261202-030000/status.json")" ja
+
 F="$TMP/sperre"
 check "Sperre (busybox flock -n): Exit 75" "$(cat "$F/rc")" 75
 check "Sperre: kein offsite.json geschrieben" "$(ja test -e "$F/b/offsite.json")" nein
@@ -135,6 +161,6 @@ check "Sperre: kein rclone-Aufruf" "$(wc -l < "$F/rclone.log" | tr -d ' ')" 0
 
 if [ "$FAILED" -ne 0 ]; then
     echo "── Ausgaben ──"
-    for f in server anbieter mehrere sperre; do echo "[$f]"; cat "$TMP/$f/out.log" 2>/dev/null; done
+    for f in server anbieter mehrere streng sperre; do echo "[$f]"; cat "$TMP/$f/out.log" 2>/dev/null; done
 fi
 exit "$FAILED"
