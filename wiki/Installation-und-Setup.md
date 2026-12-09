@@ -385,6 +385,10 @@ Uhrzeit (Vorgabe 03:15, Zeitzone `SICHERUNG_TZ`, sonst die des Updaters, sonst E
 Die Aufbewahrung (1–365 Tage) gilt für jeden Lauf. Vor dem Senken zeigt die Karte, wie viele Sicherungen beim
 nächsten Lauf wegfallen. Beides wirkt ohne Neustart und ohne Wartezeit — es bleibt auf dem Server.
 
+Steht in der Karte „Der Zeitplan liegt noch im systemd-Timer des Hosts“, führt ihn noch der Timer (Installation von
+vor dem Portal). **„Zeitplan übernehmen“** gibt ihn mit der angezeigten Uhrzeit und Aufbewahrung an den Updater ab.
+Sagt die Karte stattdessen, das `backup.sh` auf dem Host sei zu alt, führen Sie zuerst den Installer erneut aus.
+
 **Der systemd-Timer bleibt als Rückfall.** Er beendet sich, wenn in den letzten 26 Stunden eine Sicherung gelungen
 ist, und sichert sonst — immer in dasselbe Verzeichnis wie der Updater. So kostet ein ausgefallener Updater höchstens
 einen Tag, und es gibt nie zwei Sicherungsorte.
@@ -394,18 +398,32 @@ einen Tag, und es gibt nie zwei Sicherungsorte.
 > dasselbe Verzeichnis). Das schadet nicht, kostet aber Platz. Der Installer-Befehl aus der Karte (`--update`)
 > erneuert die Unit und beendet das.
 
-**Verzeichnis ändern.** Ein neues Sicherungsverzeichnis verlangt erneutes Anmelden (Passwort, bei MFA mit Code, oder
-Passkey). Es muss ein absoluter Pfad aus `A–Z a–z 0–9 . _ / @ + -` sein, nicht die Installation selbst oder eines
-ihrer Elternverzeichnisse und nicht unter `/proc`, `/sys`, `/dev`, `/etc`, `/usr`, `/bin`, `/sbin`, `/lib`, `/boot`,
-`/run` oder `/var/lib/docker`. Auf Wunsch (Standard an) nimmt der Updater die vorhandenen Sicherungen mit: Er
+**Verzeichnis ändern.** Das geht erst, wenn der Updater den Zeitplan führt (siehe oben) — solange der Timer ihn hat,
+sicherte er weiter ins alte Verzeichnis; die Karte sperrt den Knopf und sagt es. Ein neues Sicherungsverzeichnis
+verlangt erneutes Anmelden (Passwort, bei MFA mit Code, oder Passkey). Es muss ein absoluter Pfad aus
+`A–Z a–z 0–9 . _ / @ + -` sein, nicht die Installation selbst oder eines ihrer Elternverzeichnisse, nicht `/var`
+selbst und nicht unter `/proc`, `/sys`, `/dev`, `/etc`, `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`, `/boot`, `/run`,
+`/tmp`, `/var/tmp`, `/var/run` oder `/var/lib/docker` (unter `/tmp` überlebt eine Sicherung oft keinen Neustart).
+`/var/backups/convoyplan` ist erlaubt. Dieselbe Regel prüft der Installer bei `--backup-dir`: Er warnt dann, sichert
+trotzdem, trägt das Verzeichnis aber nicht fürs Portal ein. Auf Wunsch (Standard an) nimmt der Updater die vorhandenen Sicherungen mit: Er
 **kopiert** sie ins neue Verzeichnis, stellt erst dann um und löscht danach die Originale. Das neue Verzeichnis muss
 frei von Sicherungen sein. Läuft gerade eine Sicherung, ein Upload, ein Regionswechsel oder ein Update, lehnt das
-Portal ab; dann später erneut versuchen.
+Portal ab; dann später erneut versuchen. Kommt der Updater zehn Minuten lang nicht dazu, verwirft er den Auftrag
+(„verfallen“) statt ihn später überraschend auszuführen.
 
 > **Der Updater starb mitten im Wechsel?** Dann können Kopien im neuen Verzeichnis liegen, ohne dass umgestellt wurde.
 > Ein neuer Versuch meldet „Im neuen Verzeichnis liegen schon Sicherungen“ (intern `ziel_belegt`). Die Originale sind
 > unberührt; die halbe Kopie im neuen Verzeichnis (die Ordner `20…` samt Statusdateien) entfernen Sie von Hand,
 > danach geht der Wechsel erneut.
+>
+> **Nach dem Umstellen liegen im alten Verzeichnis noch Sicherungen?** Mit „mitnehmen“ löscht der Updater die
+> Originale erst, nachdem die `.env` auf das neue Verzeichnis zeigt. Starb er genau dazwischen (oder ließ sich ein
+> Ordner nicht löschen), ist der Wechsel trotzdem vollständig — die Karte zeigt das neue Verzeichnis mit allen
+> Sicherungen. Was im alten liegen blieb, sind Doppel: Prüfen Sie, dass jeder Ordner `20…` auch im neuen Verzeichnis
+> liegt (`ls`), und entfernen Sie die Reste dann als root (`rm -rf /altes/verzeichnis/20*` samt `sicherungen.json`,
+> `letzter-lauf.json` und `offsite*.json`; die leeren Sperrdateien `.lock` und `.offsite.lock` bleiben ohnehin
+> zurück und dürfen mit weg). Der Updater fasst das alte Verzeichnis danach nicht mehr an. Ohne „mitnehmen“ bleiben
+> die alten Sicherungen absichtlich stehen.
 
 #### Kopie außer Haus
 

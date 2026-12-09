@@ -251,7 +251,12 @@ der Einrichtung im Portal (unten) der Updater, der systemd-Timer des Installers 
   `anwesenheit.sh`; anders als dort: ein manueller Trigger bleibt liegen und greift nach dem Backup, statt
   `pg_dump` abzuschießen). Sonst tauschte ein Update den DB-Container mitten im Dump. Gemeldet wird einmal
   je Lauf, nicht je Runde (`_SICHERUNG_GEMELDET`). Gedeckelt
-  durch das Alter von `.laeuft`: `BACKUP_HOLD_MAX` (7200 s). Der Updater schickt die Frist im Spiegel mit
+  durch das Alter von `.laeuft`: `BACKUP_HOLD_MAX` (7200 s). **Startmarke vor dem `&`**: `backup.sh` legt
+  `.laeuft` erst nach Konfiguration und Sperre an; startet der Updater es im Hintergrund, sähe ein Deploy derselben
+  Runde nichts und tauschte die Datenbank mitten im Dump. `_backup_starten` legt deshalb vorher
+  `/update_status/backup-startet.*` an, die Hülle um den Lauf entfernt sie bei jedem Ende (auch Exit 75, frühem
+  Fehler) — ein eigenes `.laeuft` bliebe dort liegen und hielte bis `BACKUP_HOLD_MAX`. Die Marke zählt nur
+  `SICHERUNG_START_FRIST` (120 s), danach trägt `.laeuft`; eine ältere (Updater starb) wird weggeräumt. Der Updater schickt die Frist im Spiegel mit
   (`hold_max_s`), das Backend zeigt ein älteres `.laeuft` danach als „abgebrochen“; `services/sicherung.HOLD_MAX_S`
   ist nur die Vorgabe für einen Updater ohne das Feld (wie unplausible Werte, `_frist`).
 - **Zustand** (`services/sicherung.py`, rein): `ok`, `warnung` (letzte erfolgreiche Sicherung älter als 48 h
@@ -330,7 +335,12 @@ Karte (`SicherungKarte.svelte`, `SicherungEinbinden`, `SicherungVerzeichnis`, `O
   Der Updater nimmt je Runde (≤ 10 s) **höchstens einen**, löscht die Datei **vor** der Ausführung, schreibt
   `<uuid>.ergebnis.json` (`ok`, `code`, `meldung` als fester Text, `aktiv_ab`, `hostkey`; eine Stunde aufbewahrt;
   die Karte fragt `GET …/auftraege/<id>`); Details nur in `auftraege.log`, ohne Werte, rclone-Ausgabe gefiltert. Nicht
-  abgeholte Aufträge löscht das Backend nach `VERFALL_S` = 600 s. Arten: `einbinden`, `verzeichnis`, `zeitplan`,
+  abgeholte Aufträge löscht das Backend nach `VERFALL_S` = 600 s; der Updater führt einen so alten nicht mehr aus
+  (`AUFTRAG_VERFALL_S`, auch nach dem Warten auf den Stack), sondern schreibt das Ergebnis `code: verfallen`, das
+  `sicherung_auftrag.ergebnis` als `status: verfallen` liest — die Karte hat sonst längst „verfallen“ gezeigt, und
+  ein später doch ausgeführter Auftrag überraschte. **Fähigkeit**: der Spiegel nennt in `auftraege`, welche Arten der
+  Updater kennt; fehlt eine Ziel-Art (alter Updater), antworten die Ziel-Routen 409 `updater_zu_alt` **vor** der
+  Pflichtmail — sonst ginge die Mail an alle hinaus, und der Auftrag verfiele. Arten: `einbinden`, `verzeichnis`, `zeitplan`,
   `ziel_anlegen`, `ziel_aendern`, `ziel_pausieren`, `ziel_fortsetzen`, `ziel_entfernen`, `ziel_abbrechen`. **Ziel-Aufträge
   warten nie** auf einen laufenden Upload (Entfernen löscht sofort, Tausch per `mv`); nur `einbinden` und `verzeichnis`
   bleiben liegen, bis Sicherung, Upload, Regionswechsel und Update ruhen — ein dabei verfallener Auftrag meldet
@@ -346,10 +356,12 @@ Karte (`SicherungKarte.svelte`, `SicherungEinbinden`, `SicherungVerzeichnis`, `O
   `restore.sh` vom Release-Ref (alle oder keines), schreibt `.env` (`SICHERUNG_INSTALLATION`, `SICHERUNG_ZIEL`,
   `BACKUP_ZEITPLAN=updater`, `BACKUP_RETENTION_DAYS` 14 und `BACKUP_UHRZEIT` 03:15, falls fehlend; `cat >`, Rechte
   bleiben) und startet sich über den Restart-Helper neu. Die Karte fragt nach dem 202 alle 3 s, höchstens 120 s.
-- **Pfadregel steht dreimal**: `services/sicherung_pfad.py`, `_sich_pfad_pruefen` im Updater und der Zeichensatz im
-  Installer (absolut, nur `[A-Za-z0-9._/@+-]`, keine `.`/`..`/`//`, nicht `/`, nicht unter `VERBOTEN`, nicht die
-  Installation und nicht ihr Vorfahr, innerhalb nur `<inst>/backups…`); `tests/test_sicherung_pfad.py` vergleicht
-  Backend und Updater Fall für Fall. **Verzeichniswechsel kopiert, dann löscht** (einheitlich über Dateisysteme, und
+- **Pfadregel steht dreimal**: `services/sicherung_pfad.py`, `_sich_pfad_pruefen` im Updater und
+  `_sicherungsziel_grund` im Installer (absolut, nur `[A-Za-z0-9._/@+-]`, keine `.`/`..`/`//`, nicht `/`, nicht unter
+  `VERBOTEN` — darunter `/tmp`, `/var/tmp`, `/var/run`, `/lib64` —, nicht `/var` selbst (Unterverzeichnisse wie
+  `/var/backups/convoyplan` schon), nicht die Installation und nicht ihr Vorfahr, innerhalb nur `<inst>/backups…`);
+  `tests/test_sicherung_pfad.py` vergleicht alle drei Fall für Fall. Der Installer warnt bei Verstoß und schreibt
+  die Pfade nicht (das Portal zeigt „nicht eingebunden“); `install.ps1` hat keinen Backup-Timer und keine Regel. **Verzeichniswechsel kopiert, dann löscht** (einheitlich über Dateisysteme, und
   bis zum Schluss rückholbar): Ziel muss frei von `20*`-Ordnern und Statusdateien sein (`ziel_belegt`), keines der
   beiden im anderen; erst nach geschriebener `.env` werden die Originale nach Namen entfernt (ein Rest ist kein
   Fehler). Scheitert etwas vorher, geht die Kopie wieder weg und nichts wird umgestellt. **Stirbt der Updater** zwischen
@@ -361,7 +373,12 @@ Karte (`SicherungKarte.svelte`, `SicherungEinbinden`, `SicherungVerzeichnis`, `O
   `backup-zeitplan.tag` in `/update_status`), `BACKUP_AUSLOESER=zeitplan`, danach wie immer die Kopie außer Haus. Uhrzeit
   und Aufbewahrung liest er **je Runde aus der `.env`** statt aus seiner Umgebung — keine Compose-Änderung, wirkt ohne
   Neustart (`PUT …/zeitplan`, Aufbewahrung 1–365; vor dem Senken zeigt die Karte, wie viele Sicherungen wegfallen). Ein
-  `backup.sh` ohne `BACKUP_ZEITPLAN` (altes Skript) gilt nicht als Zeitplan-fähig, sonst liefe es doppelt.
+  `backup.sh` ohne `BACKUP_ZEITPLAN` (altes Skript) gilt nicht als Zeitplan-fähig, sonst liefe es doppelt; der Spiegel
+  meldet dann `art: timer` und `uebernehmbar: false` (Backend 409 `skript_veraltet`), mit neuem Skript
+  `uebernehmbar: true` — der Knopf „Zeitplan übernehmen“ schickt denselben Auftrag, der dabei `BACKUP_ZEITPLAN=updater`
+  setzt. **Das Verzeichnis ändert nur, wer den Zeitplan beim Updater hat**: sonst sicherte der Timer weiter nach dem
+  `BACKUP_DIR` seiner Unit. Backend (409 `zeitplan_beim_timer`), Updater (`_auftrag_verzeichnis`, Code `zeitplan`) und
+  Karte (`verzeichnis-gesperrt`) lehnen es vorher ab.
 - **Der Timer ist der Rückfall**: `backup.sh` überspringt bei `BACKUP_ZEITPLAN=updater` einen Lauf **nur** mit
   `BACKUP_AUSLOESER=timer` (der Installer setzt ihn in der Unit, `_backup_unit`), wenn in `SICHERUNG_ZIEL` eine
   fertige Sicherung jünger als 26 h (93600 s) liegt; sonst sichert er — **immer nach `SICHERUNG_ZIEL` aus der `.env`**,
