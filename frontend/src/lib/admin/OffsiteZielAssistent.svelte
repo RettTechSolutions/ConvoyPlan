@@ -26,7 +26,7 @@
 	const NACHFRAGEN_MS = 3_000;
 	const HOECHSTENS_MS = 120_000;
 
-	type Schritt = 'art' | 'daten' | 'schluessel' | 'anmelden' | 'probe' | 'wartend';
+	type Schritt = 'art' | 'daten' | 'schluessel' | 'anmelden' | 'probe' | 'wartend' | 'unklar';
 	const SCHRITTE: { id: Schritt; label: string }[] = [
 		{ id: 'art', label: 'Art' }, { id: 'daten', label: 'Daten' }, { id: 'schluessel', label: 'Schlüssel' },
 		{ id: 'anmelden', label: 'Anmelden' }, { id: 'probe', label: 'Probe' }, { id: 'wartend', label: 'Fertig' },
@@ -45,6 +45,8 @@
 	let bestaetigungEingabe = $state('');
 	let ladeSchluessel = $state(false);
 	let token = $state('');
+	/** Nach einer abgelaufenen Bestätigung wurde schon einmal erneut angemeldet (höchstens einmal je Absenden). */
+	let neuAngemeldet = false;
 
 	let fehler = $state('');
 	let ergebnis = $state<{ aktivAb: string | null; hostkey: string | null } | null>(null);
@@ -164,13 +166,20 @@
 				schliessen();
 				return;
 			}
-			if (fehlerGrund(e) === 'bestaetigung_noetig' || status === 401 || status === 403) {
+			// Nur 401 und 403 mit `bestaetigung_noetig` heißen „Bestätigung abgelaufen“, und das einmal je Absenden.
+			if ((status === 401 || (status === 403 && fehlerGrund(e) === 'bestaetigung_noetig')) && !neuAngemeldet) {
+				neuAngemeldet = true;
 				token = '';
 				fehler = 'Die Bestätigung ist abgelaufen. Bitte erneut anmelden.';
 				schritt = 'anmelden';
 				return;
 			}
-			// Nichts wurde angelegt: die Eingaben bleiben für einen neuen Versuch.
+			// Kein Status (Netzabbruch) oder 5xx: der Server kann schon angelegt haben.
+			if (status === undefined || status >= 500) {
+				unklar();
+				return;
+			}
+			// Abgewiesen (401/403/409/422 …): nichts wurde angelegt, die Eingaben bleiben für einen neuen Versuch.
 			token = '';
 			fehler = fehlerText(e, 'Das Ziel konnte nicht angelegt werden.');
 			schritt = 'daten';
@@ -182,8 +191,7 @@
 			const e = await auftragAbwarten(auftrag, { intervallMs: NACHFRAGEN_MS, hoechstensMs: HOECHSTENS_MS });
 			if (weg) return;
 			if (e === 'zeitueberschreitung') {
-				fehler = 'Der Updater hat noch nicht geantwortet — die Probe kann später noch durchlaufen. Prüfe die Liste der Ziele.';
-				schritt = 'daten';
+				unklar();
 			} else if (e.status === 'verfallen' || e.ok === false) {
 				fehler = e.meldung || 'Die Probe am Ziel ist gescheitert.';
 				schritt = 'daten';
@@ -191,12 +199,18 @@
 				ergebnis = { aktivAb: e.aktiv_ab ?? aktivAb, hostkey: e.hostkey ?? null };
 				schritt = 'wartend';
 			}
-		} catch (e: unknown) {
+		} catch {
 			if (weg) return;
-			fehler = fehlerText(e, 'Der Stand der Probe ist nicht lesbar.');
-			schritt = 'daten';
+			unklar();
 		}
 		try { await neuLaden(); } catch { /* Stand bleibt */ }
+	}
+
+	/** Endzustand: ob angelegt wurde, ist offen. Geheimes ist geleert, es gibt nur „Schließen“. */
+	function unklar() {
+		geheimesLeeren();
+		fehler = '';
+		schritt = 'unklar';
 	}
 
 	function schliesse() {
@@ -316,7 +330,7 @@
 		{/if}
 		<div class="knoepfe">
 			<button type="button" class="btn-small" onclick={zurueck} data-testid="assistent-zurueck">Zurück</button>
-			<button type="button" class="btn-small" disabled={!schluesselGueltig} onclick={() => { fehler = ''; schritt = 'anmelden'; }} data-testid="assistent-weiter">Weiter</button>
+			<button type="button" class="btn-small" disabled={!schluesselGueltig} onclick={() => { fehler = ''; neuAngemeldet = false; schritt = 'anmelden'; }} data-testid="assistent-weiter">Weiter</button>
 			<button type="button" class="btn-small" onclick={schliesse} data-testid="assistent-abbrechen">Abbrechen</button>
 		</div>
 
@@ -328,6 +342,12 @@
 
 	{:else if schritt === 'probe'}
 		<p class="hint" role="status" data-testid="probe-laeuft">Der Zugang wird geprüft: Probe-Upload und -Download am Ziel … (bis zu zwei Minuten)</p>
+
+	{:else if schritt === 'unklar'}
+		<p class="fehler" role="alert" data-testid="unklar">Ob das Ziel angelegt wurde, ist unklar — bitte die Liste prüfen, bevor du es erneut versuchst.</p>
+		<div class="knoepfe">
+			<button type="button" class="btn-small" onclick={schliesse} data-testid="assistent-schliessen">Schließen</button>
+		</div>
 
 	{:else if schritt === 'wartend' && ergebnis}
 		<div data-testid="wartend">

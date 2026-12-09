@@ -32,12 +32,13 @@ function stand(ziele: unknown[], extra: Record<string, unknown> = {}) {
 
 type Anlegen = { koerper: Record<string, unknown>; bestaetigung: string | undefined };
 
-async function start(page: Page, opts: { stand?: unknown; auftrag?: unknown; anlegenStatus?: number; anlegenJson?: unknown } = {}) {
+async function start(page: Page, opts: { stand?: unknown; standNachAnlegen?: unknown; auftrag?: unknown; anlegenStatus?: number; anlegenJson?: unknown } = {}) {
+	let angenommen = false;
 	const aufrufe = await mockApi(page, {
 		...GRUNDLAGE,
 		'GET /api/admin/users': BENUTZER,
 		'GET /api/admin/organizations': ORGS,
-		[`GET ${SZ}`]: opts.stand ?? stand([]),
+		[`GET ${SZ}`]: () => (angenommen && opts.standNachAnlegen ? opts.standNachAnlegen : (opts.stand ?? stand([]))),
 		[`POST ${SZ}/offsite/geheimnis`]: { crypt_passwort: CRYPT_PW, crypt_salt: CRYPT_SALT },
 		[`POST ${SZ}/bestaetigen`]: { bestaetigung: 'tok-300', gueltig_bis: '2026-12-09T12:00:00Z' },
 		[`GET ${SZ}/auftraege/a-1`]: opts.auftrag ?? { status: 'fertig', ok: true, aktiv_ab: '2026-12-10T12:00:00Z' },
@@ -49,6 +50,7 @@ async function start(page: Page, opts: { stand?: unknown; auftrag?: unknown; anl
 			koerper: r.request().postDataJSON(),
 			bestaetigung: r.request().headers()['x-sicherung-bestaetigung'],
 		});
+		if ((opts.anlegenStatus ?? 202) === 202) angenommen = true;
 		return r.fulfill({
 			status: opts.anlegenStatus ?? 202,
 			json: opts.anlegenJson ?? { auftrag: 'a-1', ziel_id: 'z-neu', aktiv_ab: '2026-12-10T12:00:00Z' },
@@ -287,4 +289,92 @@ test('der Einstieg besteht auch, wenn noch kein Ziel eingerichtet ist', async ({
 	await karte.getByRole('button', { name: 'Ziel hinzufügen' }).click();
 	await expect(karte.getByTestId('ziel-assistent')).toBeVisible();
 	await expect(karte.getByTestId('art-onedrive')).toHaveCount(0);
+});
+
+test('der Assistent überlebt den ersten Stand mit Ziel: „wartend“ und Host-Key bleiben', async ({ page }) => {
+	const neuesZiel = {
+		id: 'z-neu', name: 'NAS', art: 'sftp', modus: 'server', aufbewahrung_tage: 30, pausiert: false,
+		aktiv_ab: '2026-12-10T12:00:00Z', aenderung_ab: null, hostkey: 'SHA256:abcDEF123', angelegt_von: 'super@example.org',
+		zustand: 'wartend', grund: null, letzter_lauf: null, letzte_erfolgreiche: null, anbieter: 'sftp',
+	};
+	const { karte } = await start(page, {
+		standNachAnlegen: stand([neuesZiel]),
+		auftrag: { status: 'fertig', ok: true, aktiv_ab: '2026-12-10T12:00:00Z', hostkey: 'SHA256:abcDEF123' },
+	});
+	const a = await artWaehlen(karte, 'sftp');
+	await felder(a, { name: 'NAS', aufbewahrung: '30', host: 'nas.example.org', benutzer: 's', passwort: 'pw-123456' });
+	await bisZurAnmeldung(a);
+	await expect(a.getByTestId('wartend')).toBeVisible();
+	// der Stand mit dem Ziel ist geladen (die Liste zeigt es) und der Assistent steht noch
+	await expect(karte.getByTestId('offsite-ziel')).toHaveCount(1);
+	await expect(a.getByTestId('wartend')).toBeVisible();
+	await expect(a.getByTestId('wartend-hostkey')).toHaveText('SHA256:abcDEF123');
+});
+
+test('eine 422 behält die Eingaben im Formular', async ({ page }) => {
+	const { karte } = await start(page, {
+		anlegenStatus: 422, anlegenJson: { detail: { grund: 'eingabe', meldung: 'Eingabe ungültig.' } },
+	});
+	const a = await artWaehlen(karte, 'webdav');
+	await felder(a, { name: 'X', aufbewahrung: '30', url: 'https://c.example.org/dav', benutzer: 'u', passwort: 'web-pw-9' });
+	await bisZurAnmeldung(a);
+	await expect(a.getByTestId('probe-fehler')).toBeVisible();
+	await expect(a.getByTestId('feld-passwort')).toHaveValue('web-pw-9');
+	await expect(a.getByTestId('feld-url')).toHaveValue('https://c.example.org/dav');
+});
+
+test('beim Schließen stehen eingegebene Zugangswerte nicht mehr im DOM', async ({ page }) => {
+	const { karte } = await start(page);
+	const a = await artWaehlen(karte, 'webdav');
+	await felder(a, { name: 'X', aufbewahrung: '30', url: 'https://c.example.org/dav', benutzer: 'u', passwort: 'web-pw-geheim' });
+	await a.getByTestId('assistent-abbrechen').click();
+	await expect(karte.getByTestId('ziel-assistent')).toHaveCount(0);
+	const dom = await page.evaluate(() => document.documentElement.outerHTML +
+		Array.from(document.querySelectorAll('input,textarea')).map((e) => (e as HTMLInputElement).value).join('\n'));
+	expect(dom).not.toContain('web-pw-geheim');
+});
+
+test('ein anderes 403 ist ein Fehler, keine erneute Anmeldung', async ({ page }) => {
+	const { karte } = await start(page, {
+		anlegenStatus: 403, anlegenJson: { detail: { grund: 'verboten', meldung: 'Keine Berechtigung.' } },
+	});
+	const a = await artWaehlen(karte, 'webdav');
+	await felder(a, { name: 'X', aufbewahrung: '30', url: 'https://c.example.org/dav', benutzer: 'u', passwort: 'p' });
+	await bisZurAnmeldung(a);
+	await expect(a.getByTestId('probe-fehler')).toContainText('Keine Berechtigung.');
+	await expect(a.getByTestId('erneut-anmelden')).toHaveCount(0);
+});
+
+test('abgelaufene Bestätigung fragt höchstens einmal je Absenden erneut', async ({ page }) => {
+	const { angelegt, karte } = await start(page, {
+		anlegenStatus: 403, anlegenJson: { detail: { grund: 'bestaetigung_noetig', meldung: 'Bitte erneut anmelden.' } },
+	});
+	const a = await artWaehlen(karte, 'webdav');
+	await felder(a, { name: 'X', aufbewahrung: '30', url: 'https://c.example.org/dav', benutzer: 'u', passwort: 'p' });
+	await bisZurAnmeldung(a);
+	await expect(a.getByTestId('erneut-anmelden')).toBeVisible();
+	await a.getByTestId('erneut-passwort').fill('super-geheim-1');
+	await a.getByRole('button', { name: 'Bestätigen' }).click();
+	await expect(a.getByTestId('feld-url')).toBeVisible();
+	await expect(a.getByTestId('erneut-anmelden')).toHaveCount(0);
+	expect(angelegt).toHaveLength(2);
+});
+
+test('5xx nach dem Absenden: Endzustand „unklar“, nur Schließen, Geheimnisse geleert', async ({ page }) => {
+	const { angelegt, karte } = await start(page, {
+		anlegenStatus: 502, anlegenJson: { detail: 'Bad Gateway' },
+	});
+	const a = await artWaehlen(karte, 'webdav');
+	await felder(a, { name: 'X', aufbewahrung: '30', url: 'https://c.example.org/dav', benutzer: 'u', passwort: 'web-pw-geheim' });
+	await bisZurAnmeldung(a);
+	await expect(a.getByTestId('unklar')).toContainText('unklar');
+	await expect(a.getByTestId('unklar')).toContainText('Liste prüfen');
+	await expect(a.getByRole('button')).toHaveCount(1);
+	await expect(a.getByRole('button', { name: 'Schließen' })).toBeVisible();
+	expect(angelegt).toHaveLength(1);
+	const dom = await page.evaluate(() => document.documentElement.outerHTML +
+		Array.from(document.querySelectorAll('input,textarea')).map((e) => (e as HTMLInputElement).value).join('\n'));
+	for (const g of ['web-pw-geheim', CRYPT_PW, CRYPT_SALT]) expect(dom).not.toContain(g);
+	await a.getByRole('button', { name: 'Schließen' }).click();
+	await expect(karte.getByTestId('ziel-assistent')).toHaveCount(0);
 });
