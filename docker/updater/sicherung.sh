@@ -435,6 +435,7 @@ _auftrag_text() {
         anlegen) echo "Das Verzeichnis konnte nicht angelegt werden." ;;
         env) echo "Die .env konnte nicht angepasst werden." ;;
         nicht_moeglich) echo "Das ist mit dieser Installation nicht möglich." ;;
+        intern) echo "Interner Fehler beim Ausführen des Auftrags." ;;
         *) echo "Der Auftrag ist fehlgeschlagen." ;;
     esac
 }
@@ -552,7 +553,8 @@ cat > "$t"
 [ -s "$t" ]
 mv -f "$t" .env'
 
-# Pfad auf dem Host aufloesen: Wurzel nur lesend unter /host, jede vorhandene
+# Pfad auf dem Host aufloesen (jedes Ziel, auch innerhalb der Installation: ein Link
+# dort laege im Container sonst auf dem falschen Dateibaum): Wurzel nur lesend unter /host, jede vorhandene
 # Komponente per readlink (absolute Ziele ersetzen den Pfad, relative haengen am
 # Elternteil, .. geht einen Schritt zurueck), hoechstens 40 Spruenge; ab der ersten
 # fehlenden Komponente wird unveraendert angehaengt (darunter kann es keinen Link
@@ -635,20 +637,21 @@ _auftrag_einbinden() {
     # geprueft; erst danach wird irgendetwas schreibend gemountet. Docker loest
     # einen Symlink als Mount-Quelle selbst auf — realpath im Container saehe ihn
     # nicht, ein Link hoeher im Pfad (/srv/link -> /etc) wuerde sonst durchgehen.
-    case "${ziel}" in
-        "${inst}"/*) ;;
-        *)
-            rc=0
-            aufgeloest="$(_sich_aufloesen "${ziel}")" || rc=$?
-            if [ "${rc}" != 0 ] || ! _sich_pfad_pruefen "${aufgeloest}" "${inst}" >/dev/null; then
-                _auftrag_log "einbinden: Ziel nach Auflösung unerlaubt oder nicht auflösbar"
-                rm -rf "${dl}"
-                _auftrag_ergebnis "${uuid}" "${art}" false pfad
-                return 0
-            fi
-            ziel="${aufgeloest}"
-            ;;
-    esac
+    rc=0
+    aufgeloest="$(_sich_aufloesen "${ziel}")" || rc=$?
+    if [ "${rc}" != 0 ] && [ "${rc}" != 5 ]; then
+        _auftrag_log "einbinden: Auflösung des Ziels fehlgeschlagen (Code ${rc})"
+        rm -rf "${dl}"
+        _auftrag_ergebnis "${uuid}" "${art}" false intern
+        return 0
+    fi
+    if [ "${rc}" = 5 ] || ! _sich_pfad_pruefen "${aufgeloest}" "${inst}" >/dev/null; then
+        _auftrag_log "einbinden: Ziel nach Auflösung unerlaubt oder Schleife"
+        rm -rf "${dl}"
+        _auftrag_ergebnis "${uuid}" "${art}" false pfad
+        return 0
+    fi
+    ziel="${aufgeloest}"
     p=""
     case "${ziel}" in
         "${inst}"/*) ;;

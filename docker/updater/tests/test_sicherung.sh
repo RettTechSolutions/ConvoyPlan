@@ -232,6 +232,7 @@ cat > "$TMP/bin/docker" <<'D'
 #!/bin/bash
 echo "$*" >> "$DOCKER_PROTO"
 [ "$1" = run ] || exit 0
+case "$*" in *"-v /:/host:ro"*) [ -z "${FAKE_DOCKER_FAIL_AUFLOESEN:-}" ] || { echo "docker: error" >&2; exit 125; } ;; esac
 shift
 maps=()
 while [ $# -gt 0 ]; do
@@ -423,7 +424,8 @@ auftrag_schreiben einbinden "$E/srv/link/systemd/x"
 lauf auftraege_runde
 jq_py "$ERG" "assert d['ok'] is False and d['code']=='pfad', d"; check $? "Symlink /srv/link -> /proc, Ziel link/systemd/x: abgelehnt (pfad)"
 [ ! -e "$EI/scripts/backup.sh" ] && cmp -s "$EI/.env" "$E/env.vorher"; check $? "Symlink-Ziel: nichts angelegt, nichts geschrieben"
-grep -q -- '--mount' "$DOCKER_PROTO"; [ $? -ne 0 ]; check $? "Symlink-Ziel: nie ein rw-Mount"
+grep -q -- '--mount' "$DOCKER_PROTO"; [ $? -ne 0 ]; check $? "Symlink-Ziel: kein --mount"
+grep -Eq -- '-v /:/host( |$)' "$DOCKER_PROTO"; [ $? -ne 0 ]; check $? "Symlink-Ziel: auch kein schreibender Wurzel-Mount"
 grep -q -- '-v /:/host:ro' "$DOCKER_PROTO"; check $? "Aufloesung ueber Wurzel-Mount nur lesend"
 # Link auf Wurzelebene (Testwurzel statt echtem /)
 einbinden_aufbau; einbinden_env
@@ -444,20 +446,38 @@ einbinden_aufbau; einbinden_env; mkdir -p "$E/srv"; ln -s l2 "$E/srv/l1"; ln -s 
 auftrag_schreiben einbinden "$E/srv/l1/x"
 lauf auftraege_runde
 jq_py "$ERG" "assert d['code']=='pfad', d"; check $? "Link-Schleife: pfad"
-# direkt unter / (echt nur mit Schreibrecht auf /)
-if [ -w / ]; then
-    T1="/cpt$$a"; T2="/cpt$$b"; mkdir "$T1"; chmod 755 "$T1"
-    einbinden_aufbau; einbinden_env; auftrag_schreiben einbinden "$T1"
-    lauf auftraege_runde
-    jq_py "$ERG" "assert d['ok'] is True, d"; check $? "vorhandenes Ziel direkt unter /: ok"
-    einbinden_aufbau; einbinden_env; auftrag_schreiben einbinden "$T2"
-    lauf auftraege_runde
-    jq_py "$ERG" "assert d['ok'] is True, d"; check $? "fehlendes Ziel direkt unter /: ok"
-    [ -d "$T2" ] && [ "$(stat -c %a "$T2")" = 700 ]; check $? "fehlendes Ziel direkt unter /: angelegt, 700"
-    rmdir "$T1" "$T2"
-else
-    ok "Ziel direkt unter / (uebersprungen: kein Schreibrecht auf /)"
-fi
+# direkt unter /: Testwurzel, laeuft immer (die Attrappe schreibt -v /:… auf FAKE_ROOT um)
+einbinden_aufbau; einbinden_env
+FR="$TMP/root2"; rm -rf "$FR"; mkdir -p "$FR/x"; chmod 755 "$FR/x"
+auftrag_schreiben einbinden "/x"
+FAKE_ROOT="$FR" lauf auftraege_runde
+jq_py "$ERG" "assert d['ok'] is True, d"; check $? "vorhandenes Ziel /x direkt unter /: ok"
+grep -q '^SICHERUNG_ZIEL=/x$' "$EI/.env"; check $? "/x: .env nennt das Ziel"
+einbinden_aufbau; einbinden_env
+auftrag_schreiben einbinden "/y"
+FAKE_ROOT="$FR" lauf auftraege_runde
+jq_py "$ERG" "assert d['ok'] is True, d"; check $? "fehlendes Ziel /y direkt unter /: ok"
+[ -d "$FR/y" ] && [ "$(stat -c %a "$FR/y")" = 700 ]; check $? "/y: in der Testwurzel angelegt, 700"
+grep -q '^SICHERUNG_ZIEL=/y$' "$EI/.env"; check $? "/y: .env nennt das Ziel"
+# Ziel innerhalb der Installation als Symlink: auf dem Host aufloesen
+einbinden_aufbau; einbinden_env; mkdir -p "$E/srv"; ln -s "$E/srv/x" "$EI/backups"
+auftrag_schreiben einbinden "$EI/backups"
+lauf auftraege_runde
+jq_py "$ERG" "assert d['ok'] is True, d"; check $? "<inst>/backups -> erlaubtes Ziel: ok"
+[ -d "$E/srv/x" ] && [ "$(stat -c %a "$E/srv/x")" = 700 ]; check $? "Link in der Installation: am aufgeloesten Pfad angelegt, 700"
+grep -q "^SICHERUNG_ZIEL=$E/srv/x\$" "$EI/.env"; check $? "Link in der Installation: .env nennt den aufgeloesten Pfad"
+einbinden_aufbau; einbinden_env; ln -s /proc/x "$EI/backups"
+cp "$EI/.env" "$E/env.vorher"
+auftrag_schreiben einbinden "$EI/backups"
+lauf auftraege_runde
+jq_py "$ERG" "assert d['ok'] is False and d['code']=='pfad', d"; check $? "<inst>/backups -> /proc/x: pfad"
+[ ! -e "$EI/scripts/backup.sh" ] && cmp -s "$EI/.env" "$E/env.vorher"; check $? "Link in verbotenes Gebiet: nichts geschrieben"
+# Der Aufloeser selbst scheitert (Image, Docker): intern, nicht pfad
+einbinden_aufbau; einbinden_env
+auftrag_schreiben einbinden "$E/srv/z"
+FAKE_DOCKER_FAIL_AUFLOESEN=1 lauf auftraege_runde
+jq_py "$ERG" "assert d['ok'] is False and d['code']=='intern' and d['meldung'], d"; check $? "Aufloesung scheitert technisch: code intern"
+[ ! -e "$E/srv/z" ] && [ ! -e "$EI/scripts/backup.sh" ]; check $? "Aufloesung scheitert: nichts angelegt"
 
 echo "── Fall 4g: Einbinden, Fehlerfaelle ────────────────────────────────────"
 einbinden_aufbau; einbinden_env
