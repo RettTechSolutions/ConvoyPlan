@@ -1,4 +1,5 @@
-"""Pfadregel der Sicherungsverzeichnisse: Python und ``_sich_pfad_pruefen`` im Updater gleich."""
+"""Pfadregel der Sicherungsverzeichnisse: Python, ``_sich_pfad_pruefen`` im Updater und
+``_sicherungsziel_grund`` im Installer gleich."""
 import pathlib
 import subprocess
 
@@ -6,14 +7,18 @@ import pytest
 
 from app.services import sicherung_pfad
 
-SKRIPT = pathlib.Path(__file__).resolve().parents[2] / "docker" / "updater" / "sicherung.sh"
+WURZEL = pathlib.Path(__file__).resolve().parents[2]
+SKRIPT = WURZEL / "docker" / "updater" / "sicherung.sh"
+INSTALLER = WURZEL / "scripts" / "install.sh"
 PI = "/opt/convoyplan"
 
 GUELTIG = ["/srv/sich", "/etc2/x", f"{PI}/backups", f"{PI}/backups/alt", "/var/lib/dockerx/v",
-           "/var/lib/x", "/opt2", "/srv/a@b+c-d_e.f"]
+           "/var/lib/x", "/opt2", "/srv/a@b+c-d_e.f", "/var/backups/convoyplan", "/var/b",
+           "/tmpx/a", "/varx", "/lib64x/a"]
 UNGUELTIG = ["", "/", "relativ", "/srv/../etc", "/srv/./x", "/srv//x", "/srv/x/", "/srv/..", "/srv/.",
              "/etc", "/etc/x", "/usr/local/b", "/var/lib/docker", "/var/lib/docker/v", "/proc/1",
              "/run/x", "/boot/x", "/sys/x", "/dev/x", "/bin/x", "/sbin/x", "/lib/x",
+             "/tmp", "/tmp/sich", "/var/tmp", "/var/tmp/x", "/var/run/x", "/lib64", "/lib64/x", "/var",
              PI, f"{PI}/daten", f"{PI}/backups2", f"{PI}/scripts/x", "/opt", "/srv/a b",
              "/srv/$x", "/srv/a;b", "/srv/ä", "/srv/x\n", "/srv/a'b"]
 
@@ -46,3 +51,18 @@ def _shell(pfad: str, inst: str) -> bool:
     ("/srv/b", ""), ("/etc/b", ""), ("/opt", PI), ("/opt2", PI)])
 def test_shell_und_python_gleich(pfad, inst):
     assert _shell(pfad, inst) == (sicherung_pfad.pruefen(pfad, inst or None) is None)
+
+
+def _installer(pfad: str, inst: str) -> bool:
+    r = subprocess.run(
+        ["bash", "-c", 'CONVOYPLAN_INSTALL_LIB=1 source "$1"; _sicherungsziel_grund "$2" "$3" >/dev/null',
+         "x", str(INSTALLER), pfad, inst],
+        capture_output=True, text=True)
+    assert r.returncode in (0, 1), r.stderr
+    return r.returncode == 0
+
+
+@pytest.mark.parametrize("pfad,inst", [(p, PI) for p in GUELTIG + UNGUELTIG] + [
+    ("/srv/b", ""), ("/etc/b", ""), ("/opt", PI), ("/opt2", PI)])
+def test_installer_und_python_gleich(pfad, inst):
+    assert _installer(pfad, inst) == (sicherung_pfad.pruefen(pfad, inst or None) is None)

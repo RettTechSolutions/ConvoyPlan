@@ -139,8 +139,13 @@ def _ziel(**kw) -> dict:
     return z
 
 
+# Was der Updater ausführt (``auftraege`` im Spiegel, _auftraege_json in sicherung.sh).
+ALLE_AUFTRAEGE = ["einbinden", "verzeichnis", "zeitplan", "ziel_anlegen", "ziel_aendern",
+                  "ziel_pausieren", "ziel_fortsetzen", "ziel_entfernen", "ziel_abbrechen"]
+
+
 def _spiegel(pfade, ziele=None, aktiviert=None, **kw):
-    s = {"eingebunden": True, "grund": None, "gespiegelt_at": _jetzt_iso(),
+    s = {"eingebunden": True, "grund": None, "gespiegelt_at": _jetzt_iso(), "auftraege": ALLE_AUFTRAEGE,
          "index": {"ziel": "/srv/b", "aufbewahrung_tage": 14, "sicherungen": []},
          "letzter_lauf": None, "laeuft": None,
          "einbinden": {"moeglich": True, "grund": None, "installation": "/opt/convoyplan", "ziel": "/srv/b"},
@@ -541,6 +546,31 @@ async def test_nicht_eingebunden_409(konten, pfade, post):
     login = _login(konten["admin"])
     r = await _anlegen(login, await _bestaetigung(login), _anlegen_koerper())
     assert r.status_code == 409 and r.json()["detail"]["grund"] == "nicht_verfuegbar"
+    assert post.gesendet == [] and _auftraege(pfade) == []
+
+
+@pytest.mark.parametrize("auftraege", [None, ["einbinden", "verzeichnis", "zeitplan"]])
+async def test_updater_zu_alt_409_ohne_mail_und_auftrag(konten, pfade, post, auftraege):
+    """Ein Updater, der Ziel-Aufträge nicht kennt, ließe sie liegen, bis sie verfallen — die
+    Pflichtmail an alle Superadmins ginge trotzdem hinaus. Deshalb vorher die Fähigkeit."""
+    _spiegel(pfade)
+    s = json.loads((pfade / "sicherung.json").read_text())
+    if auftraege is None:
+        s.pop("auftraege")
+    else:
+        s["auftraege"] = auftraege
+    (pfade / "sicherung.json").write_text(json.dumps(s))
+    login = _login(konten["admin"])
+    antworten = [await _anlegen(login, await _bestaetigung(login), _anlegen_koerper()),
+                 await _aendern(login, await _bestaetigung(login), {"name": "Neu", "s3": _s3()})]
+    async with _client() as c:
+        antworten.append(await c.post(f"/api/admin/sicherung/offsite/ziele/{ZIEL_ID}/pausieren",
+                                      headers=_kopf(login)))
+        antworten.append(await c.delete(f"/api/admin/sicherung/offsite/ziele/{ZIEL_ID}",
+                                        headers=_kopf(login)))
+    for r in antworten:
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"]["grund"] == "updater_zu_alt"
     assert post.gesendet == [] and _auftraege(pfade) == []
 
 

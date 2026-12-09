@@ -36,7 +36,10 @@ Regeln:
   ``ziele`` (älterer Updater) ergibt ein Ziel ``standard`` aus dem bisherigen Block. Die flachen
   Felder (``modus``, ``anbieter``, ``letzter_lauf`` …) beschreiben das erste aktive Ziel.
 * ``einbinden`` und ``zeitplan`` (nur Positivlisten) stehen außer bei ``updater_alt`` im Status,
-  ``ziel`` kommt vor dem Index aus dem Spiegel.
+  ``ziel`` kommt vor dem Index aus dem Spiegel. ``zeitplan.art`` ist ``updater`` nur, wenn der
+  Updater den Zeitplan wirklich führt (``.env`` **und** ``backup.sh`` neu genug);
+  ``uebernehmbar``: das Portal kann ihn ihm geben. ``auftraege`` nennt die Auftragsarten, die
+  der Updater ausführt (``None`` = älterer Updater, der das Feld nicht kennt).
 """
 import re
 from datetime import datetime, timedelta, timezone
@@ -140,9 +143,23 @@ def _zeitplan(spiegel: dict) -> dict | None:
     z = spiegel.get("zeitplan")
     if not isinstance(z, dict):
         return None
-    return {"art": _str_oder_none(z.get("art")), "uhrzeit": _str_oder_none(z.get("uhrzeit")),
+    return {"art": _str_oder_none(z.get("art")), "uebernehmbar": z.get("uebernehmbar") is True,
+            "uhrzeit": _str_oder_none(z.get("uhrzeit")),
             "aufbewahrung_tage": _zahl_oder_none(z.get("aufbewahrung_tage")),
             "tz": _str_oder_none(z.get("tz"))}
+
+
+# Auftragsarten, die es gibt (wie ``sicherung_auftrag.ARTEN``; hier ohne Import, das Modul bleibt rein).
+_AUFTRAG_ARTEN = ("einbinden", "verzeichnis", "zeitplan", "ziel_anlegen", "ziel_aendern",
+                  "ziel_pausieren", "ziel_fortsetzen", "ziel_entfernen", "ziel_abbrechen")
+
+
+def _auftraege(spiegel: dict) -> list[str] | None:
+    """Arten, die der Updater ausführt; ``None``, wenn er sie nicht nennt (älterer Updater)."""
+    a = spiegel.get("auftraege")
+    if not isinstance(a, list):
+        return None
+    return [x for x in _AUFTRAG_ARTEN if x in a]
 
 
 def _ziel_konfig(z: Any) -> dict | None:
@@ -312,9 +329,11 @@ def status(spiegel: dict | None, jetzt: datetime) -> dict:
     if r["zustand"] != "updater_alt" and isinstance(spiegel, dict):
         r["einbinden"] = _einbinden(spiegel)
         r["zeitplan"] = _zeitplan(spiegel)
+        r["auftraege"] = _auftraege(spiegel)
     else:
         r["einbinden"] = None
         r["zeitplan"] = None
+        r["auftraege"] = None
     return r
 
 

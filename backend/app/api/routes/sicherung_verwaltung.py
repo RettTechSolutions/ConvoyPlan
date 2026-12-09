@@ -87,6 +87,36 @@ def stack_beschaeftigt_grund(st: dict) -> str | None:
     return None
 
 
+_ZEITPLAN_BEIM_TIMER = {
+    "grund": "zeitplan_beim_timer",
+    "meldung": "Der Zeitplan liegt noch beim systemd-Timer des Hosts, der weiter ins bisherige Verzeichnis "
+               "sichern würde. Erst den Zeitplan im Portal übernehmen (Uhrzeit setzen), dann das "
+               "Verzeichnis ändern.",
+}
+_SKRIPT_VERALTET = {
+    "grund": "skript_veraltet",
+    "meldung": "scripts/backup.sh auf dem Server ist zu alt, um den Zeitplan an den Updater zu geben — "
+               "den Installer erneut ausführen (Befehl in der Karte).",
+}
+
+
+def zeitplan_beim_updater(st: dict) -> bool:
+    """Führt der Updater den Zeitplan? Nur dann folgt auch der systemd-Timer ``SICHERUNG_ZIEL``."""
+    return ((st.get("zeitplan") or {}).get("art")) == "updater"
+
+
+def updater_kann(st: dict, art: str) -> None:
+    """409, wenn der Updater diese Auftragsart nicht ausführt — vor Mail und Ablage.
+
+    Ein älterer Updater nennt ``auftraege`` nicht; ein Auftrag läge dann bis zum Verfall, und
+    eine Pflichtmail kündigte etwas an, das nie geschieht."""
+    if art not in (st.get("auftraege") or []):
+        raise HTTPException(409, {
+            "grund": "updater_zu_alt",
+            "meldung": "Der Updater ist zu alt für diese Aktion — bitte zuerst das nächste Update einspielen.",
+        })
+
+
 async def _ablegen(art: str, felder: dict[str, str]) -> str:
     await asyncio.to_thread(sicherung_auftrag.aufraeumen, time.time())
     try:
@@ -293,6 +323,9 @@ async def zeitplan(
     st = await _status()
     if st["zustand"] in ("nicht_eingebunden", "updater_alt"):
         raise HTTPException(409, st["grund"] or "Die Sicherung ist nicht verfügbar.")
+    zp = st.get("zeitplan")
+    if isinstance(zp, dict) and zp.get("art") != "updater" and not zp.get("uebernehmbar"):
+        raise HTTPException(409, _SKRIPT_VERALTET)
     auftrag = await _ablegen("zeitplan", {"uhrzeit": daten.uhrzeit,
                                           "aufbewahrung_tage": str(daten.aufbewahrung_tage)})
     await audit.record(
@@ -312,8 +345,9 @@ async def verzeichnis(
 ):
     """Lokales Sicherungsverzeichnis wechseln, auf Wunsch samt vorhandener Sicherungen.
 
-    Keine Wartezeit — nichts verlässt den Host —, aber erneut anmelden. Der Updater prüft
-    Pfad und Zustand noch einmal, bevor er etwas anfasst."""
+    Keine Wartezeit — nichts verlässt den Host —, aber erneut anmelden. Nur mit dem Zeitplan
+    beim Updater (409 ``zeitplan_beim_timer``). Der Updater prüft Pfad und Zustand noch
+    einmal, bevor er etwas anfasst."""
     st = await _status()
     if st["zustand"] in ("nicht_eingebunden", "updater_alt"):
         raise HTTPException(409, st["grund"] or "Die Sicherung ist nicht verfügbar.")
@@ -321,6 +355,9 @@ async def verzeichnis(
     if not isinstance(installation, str) or not installation:
         raise HTTPException(409, "Der Updater meldet kein Installationsverzeichnis — bitte den "
                                  "Installer erneut ausführen.")
+    if not zeitplan_beim_updater(st):
+        # Sonst sicherte der systemd-Timer weiter in das BACKUP_DIR seiner Unit: zwei Verzeichnisse.
+        raise HTTPException(409, _ZEITPLAN_BEIM_TIMER)
     grund = await asyncio.to_thread(stack_beschaeftigt_grund, st)
     if grund:
         raise HTTPException(409, grund)
@@ -509,6 +546,7 @@ async def ziel_anlegen(
     daten: ZielAnlegen = await _koerper(request, ZielAnlegen)
     st = await _status()
     _verfuegbar(st)
+    updater_kann(st, "ziel_anlegen")
     art, zugang = _zugang_felder(daten, str(current.id))
     vorhanden = {z.get("id") for z in _ziele(st)}
     ziel_id = offsite_ziele.ziel_id_neu()
@@ -549,6 +587,7 @@ async def ziel_aendern(
     daten: ZielAendern = await _koerper(request, ZielAendern)
     st = await _status()
     _verfuegbar(st)
+    updater_kann(st, "ziel_aendern")
     alt = _ziel(st, ziel_id)
     if alt.get("aenderung_ab") is not None:
         raise HTTPException(409, {"grund": "aenderung_wartet",
@@ -594,6 +633,7 @@ async def _ziel_schalten(ziel_id: str, auftrag_art: str, aktion: str, request: R
                          current: User, db: AsyncSession, mail=None, *, nur_wartend: bool = False) -> dict:
     st = await _status()
     _verfuegbar(st)
+    updater_kann(st, auftrag_art)
     z = _ziel(st, ziel_id)
     if nur_wartend and z.get("zustand") != "wartend" and z.get("aenderung_ab") is None:
         raise HTTPException(409, {"grund": "nichts_wartet", "meldung": "Für dieses Ziel wartet nichts."})

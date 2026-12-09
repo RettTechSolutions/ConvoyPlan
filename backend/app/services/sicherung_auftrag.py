@@ -11,7 +11,9 @@ sie liest (``auftraege_runde``, ``_auftrag_wert``):
   ``rename``: der Updater sieht nie eine halbe Datei.
 * Er löscht die Datei vor der Ausführung und schreibt ``<uuid>.ergebnis.json`` (fester
   Text, keine Eingabewerte). Was nach ``VERFALL_S`` unabgeholt liegt, ist verfallen
-  (``aufraeumen``) — der Updater wartet mit Stack-Aufträgen, solange etwas läuft.
+  (``aufraeumen``) — der Updater wartet mit Stack-Aufträgen, solange etwas läuft. Er führt
+  einen Auftrag nach derselben Frist auch nicht mehr aus (``AUFTRAG_VERFALL_S`` in
+  ``sicherung.sh``) und meldet ``code: verfallen``; ``ergebnis`` liest das als ``verfallen``.
 """
 import base64
 import json
@@ -94,6 +96,9 @@ def ergebnis(auftrag_id: str, jetzt: float) -> dict[str, Any]:
     except (OSError, ValueError):
         roh = None
     if isinstance(roh, dict):
+        if roh.get("code") == "verfallen":
+            # Der Updater hat den Auftrag nach VERFALL_S verworfen statt ausgeführt.
+            return {"status": "verfallen"}
         r: dict[str, Any] = {"status": "fertig"}
         r.update({k: roh[k] for k in _ERGEBNIS_FELDER if k in roh})
         return r

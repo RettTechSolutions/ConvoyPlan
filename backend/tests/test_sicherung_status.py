@@ -604,8 +604,28 @@ def test_zeitplan_block():
     z = {"art": "updater", "uhrzeit": "02:30", "aufbewahrung_tage": 14, "letzter_start_tag": "2026-12-09",
          "tz": "Europe/Berlin"}
     r = sicherung.status(_spiegel(zeitplan=z), JETZT)
-    assert r["zeitplan"] == {"art": "updater", "uhrzeit": "02:30", "aufbewahrung_tage": 14, "tz": "Europe/Berlin"}
+    assert r["zeitplan"] == {"art": "updater", "uebernehmbar": False, "uhrzeit": "02:30",
+                             "aufbewahrung_tage": 14, "tz": "Europe/Berlin"}
     assert sicherung.status(_spiegel(zeitplan="x"), JETZT)["zeitplan"] is None
+
+
+def test_zeitplan_uebernehmbar_nur_bei_true():
+    for wert, erwartet in ((True, True), (False, False), ("true", False), (1, False), (None, False)):
+        z = {"art": "timer", "uebernehmbar": wert}
+        assert sicherung.status(_spiegel(zeitplan=z), JETZT)["zeitplan"]["uebernehmbar"] is erwartet
+
+
+def test_auftraege_faehigkeiten_aus_dem_spiegel():
+    """Nur bekannte Arten gehen hinaus; ein Updater ohne das Feld ergibt ``None`` (älter)."""
+    r = sicherung.status(_spiegel(auftraege=["ziel_anlegen", "rm_rf", 3, "zeitplan"]), JETZT)
+    assert r["auftraege"] == ["zeitplan", "ziel_anlegen"]
+    assert sicherung.status(_spiegel(), JETZT)["auftraege"] is None
+    assert sicherung.status(_spiegel(auftraege="ziel_anlegen"), JETZT)["auftraege"] is None
+
+
+def test_auftragsarten_gleich_wie_die_ablage():
+    from app.services import sicherung_auftrag
+    assert set(sicherung._AUFTRAG_ARTEN) == sicherung_auftrag.ARTEN
 
 
 def test_ziel_aus_spiegel_vor_index():

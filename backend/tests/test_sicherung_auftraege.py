@@ -63,11 +63,12 @@ def _nicht_eingebunden(pfade, moeglich=True, **kw):
     (pfade / "sicherung.json").write_text(json.dumps(s))
 
 
-def _eingebunden(pfade):
-    (pfade / "sicherung.json").write_text(json.dumps({
-        "eingebunden": True, "grund": None, "gespiegelt_at": _jetzt(),
-        "index": {"ziel": "/srv/b", "aufbewahrung_tage": 14, "sicherungen": []},
-        "letzter_lauf": None, "laeuft": None}))
+def _eingebunden(pfade, **kw):
+    s = {"eingebunden": True, "grund": None, "gespiegelt_at": _jetzt(),
+         "index": {"ziel": "/srv/b", "aufbewahrung_tage": 14, "sicherungen": []},
+         "letzter_lauf": None, "laeuft": None}
+    s.update(kw)
+    (pfade / "sicherung.json").write_text(json.dumps(s))
 
 
 async def _call(methode, pfad, **kw):
@@ -272,6 +273,37 @@ async def test_zeitplan_audit(pfade, als_superadmin):
     await _call("put", "/api/admin/sicherung/zeitplan", json={"uhrzeit": "03:15", "aufbewahrung_tage": 14})
     zeilen = [c.args[0] for c in als_superadmin.add.call_args_list]
     assert any(getattr(z, "action", None) == "admin.sicherung.zeitplan_geaendert" for z in zeilen)
+
+
+async def test_zeitplan_uebernehmen_nur_mit_neuem_backup_sh(pfade, als_superadmin):
+    """Liegt der Zeitplan beim Timer, gibt ihn das Portal dem Updater — aber nur, wenn backup.sh
+    BACKUP_ZEITPLAN kennt; sonst liefe ein altes Skript zusätzlich vom Timer."""
+    body = {"uhrzeit": "03:15", "aufbewahrung_tage": 14}
+    _eingebunden(pfade, zeitplan={"art": "timer", "uebernehmbar": False, "uhrzeit": "03:15"})
+    r = await _call("put", "/api/admin/sicherung/zeitplan", json=body)
+    assert r.status_code == 409 and r.json()["detail"]["grund"] == "skript_veraltet"
+    assert _auftragsdateien(pfade) == []
+    _eingebunden(pfade, zeitplan={"art": "timer", "uebernehmbar": True, "uhrzeit": "03:15"})
+    r = await _call("put", "/api/admin/sicherung/zeitplan", json=body)
+    assert r.status_code == 202, r.text
+    _eingebunden(pfade, zeitplan={"art": "updater", "uebernehmbar": True, "uhrzeit": "03:15"})
+    r = await _call("put", "/api/admin/sicherung/zeitplan", json=body)
+    assert r.status_code == 202, r.text
+
+
+def test_verfallen_vom_updater_ist_verfallen(pfade):
+    """Der Updater verwirft einen Auftrag nach VERFALL_S und meldet code verfallen."""
+    i = sicherung_auftrag.schreiben("zeitplan", {"uhrzeit": "03:15"})
+    (pfade / "auftraege" / f"{i}.json").unlink()
+    (pfade / "auftraege" / f"{i}.ergebnis.json").write_text(json.dumps(
+        {"auftrag": i, "art": "zeitplan", "ok": False, "code": "verfallen",
+         "meldung": "Der Auftrag lag zu lange und wurde verworfen.", "ende": "2026-12-09T12:00:00Z"}))
+    assert sicherung_auftrag.ergebnis(i, time.time()) == {"status": "verfallen"}
+
+
+def test_updater_verwirft_nach_derselben_frist():
+    text = SKRIPT.read_text()
+    assert f"AUFTRAG_VERFALL_S={sicherung_auftrag.VERFALL_S}" in text
 
 
 async def test_zeitplan_nicht_eingebunden_409(pfade, als_superadmin):

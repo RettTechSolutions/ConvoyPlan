@@ -157,7 +157,9 @@ def _eingebunden(pfade, **kw):
          "index": {"ziel": "/srv/b", "aufbewahrung_tage": 14, "sicherungen": []},
          "letzter_lauf": None, "laeuft": None,
          "einbinden": {"moeglich": True, "grund": None, "installation": "/opt/convoyplan",
-                       "ziel": "/srv/b"}}
+                       "ziel": "/srv/b"},
+         "zeitplan": {"art": "updater", "uebernehmbar": True, "uhrzeit": "03:15",
+                      "aufbewahrung_tage": 14, "tz": "Europe/Berlin"}}
     s.update(kw)
     (pfade / "sicherung.json").write_text(json.dumps(s))
 
@@ -427,6 +429,23 @@ async def test_verzeichnis_stack_beschaeftigt_409(fall, konten, pfade, monkeypat
     r = await _verzeichnis(login, await _bestaetigung(login), ziel="/srv/neu")
     assert r.status_code == 409
     assert _auftragsdateien(pfade) == []
+
+
+@pytest.mark.parametrize("zeitplan", [
+    {"art": "timer", "uebernehmbar": True, "uhrzeit": "03:15"},
+    {"art": "timer", "uebernehmbar": False, "uhrzeit": "03:15"},
+    None,
+])
+async def test_verzeichnis_zeitplan_beim_timer_409(zeitplan, konten, pfade):
+    """Sonst sicherte der systemd-Timer weiter ins alte Verzeichnis (zwei Sicherungsorte)."""
+    _eingebunden(pfade, zeitplan=zeitplan)
+    login = _sitzung(konten["admin"])
+    r = await _verzeichnis(login, await _bestaetigung(login), ziel="/srv/neu")
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"]["grund"] == "zeitplan_beim_timer"
+    assert "Zeitplan im Portal übernehmen" in r.json()["detail"]["meldung"]
+    assert _auftragsdateien(pfade) == []
+    assert not [a for a in await _audit(konten["admin"]) if a.action == "admin.sicherung.verzeichnis_geaendert"]
 
 
 async def test_verzeichnis_nicht_eingebunden_409(konten, pfade):

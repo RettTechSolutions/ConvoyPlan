@@ -1,18 +1,20 @@
 """Pfadregel für lokale Sicherungsverzeichnisse (Einbinden, Verzeichniswechsel).
 
 Dieselbe Regel wie ``_sich_pfad_pruefen`` in ``docker/updater/sicherung.sh`` — sie steht
-dort und hier (und als Zeichensatz im Installer); ``tests/test_sicherung_pfad.py``
-vergleicht beide Umsetzungen Fall für Fall. Wer eine ändert, zieht die andere mit.
+dort, hier und im Installer (``_sicherungsziel_grund`` in ``scripts/install.sh``);
+``tests/test_sicherung_pfad.py`` vergleicht alle drei Umsetzungen Fall für Fall. Wer eine
+ändert, zieht die anderen mit.
 
 Absolut, nur ``[A-Za-z0-9._/@+-]``, keine Segmente ``.``/``..``, kein ``//``, kein ``/`` am
-Ende, nicht ``/``; unter ``VERBOTEN`` liegt nichts; das Ziel ist weder die Installation noch
+Ende, nicht ``/``; unter ``VERBOTEN`` liegt nichts (``/tmp`` und ``/var/tmp`` überleben oft keinen
+Neustart), ``/var`` selbst auch nicht — ``/var/backups/…`` bleibt erlaubt; das Ziel ist weder die Installation noch
 ein Vorfahr von ihr, und innerhalb der Installation ist nur ``<inst>/backups`` (und darunter)
 erlaubt.
 """
 import re
 
-VERBOTEN = ("/proc", "/sys", "/dev", "/etc", "/usr", "/bin", "/sbin", "/lib", "/boot", "/run",
-            "/var/lib/docker")
+VERBOTEN = ("/proc", "/sys", "/dev", "/etc", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/boot", "/run",
+            "/tmp", "/var/tmp", "/var/run", "/var/lib/docker")
 _ZEICHEN = re.compile(r"[A-Za-z0-9._/@+-]+")
 
 
@@ -33,6 +35,8 @@ def pruefen(pfad: str, installation: str | None) -> str | None:
     for v in VERBOTEN:
         if pfad == v or pfad.startswith(v + "/"):
             return f"Unter {v} darf keine Sicherung liegen."
+    if pfad == "/var":
+        return "Nicht /var selbst — ein eigenes Unterverzeichnis wählen (etwa /var/backups/convoyplan)."
     if installation:
         if installation.startswith(pfad + "/"):
             return "Die Sicherung darf nicht das Verzeichnis sein, in dem die Installation liegt."
