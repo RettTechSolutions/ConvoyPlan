@@ -7,9 +7,10 @@
 	import { onDestroy } from 'svelte';
 	import { sicherungApi, type SicherungEintrag, type SicherungStand } from '$lib/api';
 	import { klappbar } from '$lib/klappbar/klappbar';
-	import { groesse, sicherungKopfStatus, SCHUTZ_TEXT, anbieterName, ausloeserName } from './sicherung';
+	import { groesse, sicherungKopfStatus, ausloeserName } from './sicherung';
 	import SicherungEinbindenAssistent from './SicherungEinbinden.svelte';
 	import SicherungVerzeichnis from './SicherungVerzeichnis.svelte';
+	import OffsiteZiele from './OffsiteZiele.svelte';
 	import { nachfrager } from './nachfragen';
 
 	let { stand, neuLaden }: { stand: SicherungStand | null; neuLaden: () => Promise<void> } = $props();
@@ -46,7 +47,12 @@
 	const kopf = $derived(sicherungKopfStatus(stand));
 	const nichtDa = $derived(stand?.zustand === 'nicht_eingebunden' || stand?.zustand === 'updater_alt');
 	const offsite = $derived(stand?.offsite ?? null);
+	const offsiteZiele = $derived(offsite?.ziele ?? []);
 	const offsiteDa = $derived(!!offsite && offsite.zustand !== 'nicht_eingerichtet');
+	// Beginn des jüngsten Laufs über alle Ziele (statt des flachen offsite.letzter_lauf).
+	const offsiteLetzterBeginn = $derived(
+		offsiteZiele.map((z) => z.letzter_lauf?.beginn ?? null).filter((b): b is string => !!b).sort().at(-1) ?? null,
+	);
 	const offsiteStatus = $derived.by((): { text: string; klasse: string } | null => {
 		if (!offsite) return null;
 		if (offsite.laeuft) return { text: 'läuft', klasse: 'badge-update' };
@@ -89,7 +95,7 @@
 
 	$effect(() => {
 		if (!offsiteWartet) return;
-		const beginn = stand?.offsite?.letzter_lauf?.beginn ?? null;
+		const beginn = offsiteLetzterBeginn;
 		if (stand?.offsite?.laeuft || (beginn && beginn !== offsiteVorherBeginn)) offsiteWartenBeenden();
 	});
 
@@ -99,7 +105,7 @@
 		try {
 			await sicherungApi.hochladen();
 			offsiteWartenBeenden();
-			offsiteVorherBeginn = stand?.offsite?.letzter_lauf?.beginn ?? null;
+			offsiteVorherBeginn = offsiteLetzterBeginn;
 			offsiteWartet = true;
 			offsiteNachfrager.start();
 			await neuLaden();
@@ -254,26 +260,8 @@
 					<p class="hint warn" data-testid="offsite-grund">{offsite.grund}</p>
 				{/if}
 			{:else if offsite}
-				{#if offsite.grund && offsite.zustand !== 'ok'}<p class="hint warn">{offsite.grund}</p>{/if}
-				<p class="hint">Ziel: {anbieterName(offsite.anbieter)} · verschlüsselt (rclone crypt)
-					{#if offsite.aufbewahrung_tage != null} · Aufbewahrung {offsite.aufbewahrung_tage} Tage{/if}</p>
-				{#if offsite.modus}
-					<p class="hint" data-testid="offsite-schutz">Schutz: {SCHUTZ_TEXT[offsite.modus]}</p>
-				{/if}
-				{#if offsite.letzter_lauf}
-					<p>
-						Letzte Übertragung: {zeit(offsite.letzter_lauf.ende ?? offsite.letzter_lauf.beginn)} ·
-						{offsite.letzter_lauf.ergebnis === 'ok'
-							? `${offsite.letzter_lauf.ordner_neu ?? 0} Ordner · ${groesse(offsite.letzter_lauf.bytes_neu)}`
-							: 'gescheitert'}
-					</p>
-					{#if offsite.letzter_lauf.ergebnis !== 'ok' && offsite.letzter_lauf.meldung}
-						<p class="hint warn">{offsite.letzter_lauf.meldung}</p>
-					{/if}
-				{/if}
-				{#if offsite.letzte_erfolgreiche}
-					<p class="hint">Letzte erfolgreiche: {zeit(offsite.letzte_erfolgreiche)}</p>
-				{/if}
+				{#if offsite.grund && offsite.zustand !== 'ok' && !offsiteZiele.length}<p class="hint warn">{offsite.grund}</p>{/if}
+				<OffsiteZiele ziele={offsiteZiele} mailversand={stand.mailversand !== false} {neuLaden} />
 			{/if}
 			<p class="hint" data-testid="offsite-schluessel">
 				Schlüssel (crypt-Passwort und Salt) und <code>rclone.conf</code> liegen nur auf dem Server —
