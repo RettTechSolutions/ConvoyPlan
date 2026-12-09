@@ -385,6 +385,15 @@ export interface DemoSessionResult {
     resumed?: boolean;
 }
 
+/** Zweiter Faktor des Kontos (`backend/app/services/zweiter_faktor.py`). */
+export interface ZweiterFaktor {
+	vorhanden: boolean;
+	totp: boolean;
+	passkeys: number;
+	/** Der Dialog „Konto absichern“ soll erscheinen. */
+	hinweis_faellig: boolean;
+}
+
 export interface MeResult {
 	user_id: string;
 	email: string;
@@ -394,6 +403,8 @@ export interface MeResult {
 	org_name: string | null;
 	role: string | null;
 	is_demo: boolean;
+	/** Fehlt bei einem älteren Server — dann kein Hinweis. */
+	zweiter_faktor?: ZweiterFaktor;
 }
 
 export const authApi = {
@@ -405,6 +416,8 @@ export const authApi = {
 	 * zur Anmeldung geschickt werden muss.
 	 */
 	me: (sitzung: Sitzung = 'seite') => api.get<MeResult>('/api/auth/me', sitzung),
+	/** „Später erinnern“ im Dialog „Konto absichern“: sieben Tage Ruhe. */
+	zweiterFaktorSpaeter: () => api.post<void>('/api/auth/zweiter-faktor/spaeter', {}),
 	/** Die Sitzung serverseitig beenden — ein HttpOnly-Cookie kann sich das
 	 *  Portal nicht selbst wegnehmen. */
 	logout: (sitzung: Sitzung = 'seite') =>

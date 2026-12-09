@@ -10,6 +10,7 @@
 		koordinatenText, TRENNER, type Eintraege,
 	} from '$lib/kontextmenue/menue';
 	import PasskeyVerwaltung from '$lib/components/PasskeyVerwaltung.svelte';
+	import TotpEinrichtung from '$lib/components/TotpEinrichtung.svelte';
 	import LocationSearch from '$lib/components/LocationSearch.svelte';
 	import InfoPill from '$lib/components/InfoPill.svelte';
 	import ShareLinkModal from '$lib/components/ShareLinkModal.svelte';
@@ -20,7 +21,7 @@
 	import { activeConvoy, activeRoute, convoys } from '$lib/stores/convoy';
 	import { mapMode } from '$lib/stores/map';
 	import {
-		convoysApi, vehiclesApi, orgsApi, overpassApi, trafficApi, authApi, mfaApi, kartengebietApi,
+		convoysApi, vehiclesApi, orgsApi, overpassApi, trafficApi, authApi, kartengebietApi,
 		type Convoy, type Vehicle, type Organization,
 		type FuelAnalysis, type FuelStation, type Waypoint, type RoadPreference,
 		type KanalwechselEntry, type ConvoyVehicleItem, type DurchfahrtshoeheEntry, type RouteResult, type BrueckenPruefung, type GewichtsgrenzeEntry, type FaehreEntry,
@@ -47,7 +48,6 @@
 	import { einordnen, linienpunkte } from '$lib/route/einfuegen';
 	import HaltVermerk from '$lib/components/HaltVermerk.svelte';
 	import { tutorialStore } from '$lib/stores/tutorial';
-	import QRCode from 'qrcode';
 	import { reiterMerken } from '$lib/reiter-merken.svelte';
 
 	// ── State ──────────────────────────────────────────────────────────
@@ -176,79 +176,14 @@
 		}
 	}
 
-	let mfaEnabled = $state(false);
-	let mfaSetupSecret = $state('');
-	let mfaSetupQrDataUrl = $state('');
-	let mfaSetupStep = $state<'idle' | 'setup' | 'confirm'>('idle');
-	let mfaCode = $state('');
-	let mfaWorking = $state(false);
-	let mfaError = $state('');
-	let mfaSuccess = $state('');
-	let mfaLoaded = $state(false);
-
-	async function loadMfaStatus() {
-		try {
-			const s = await mfaApi.status();
-			mfaEnabled = s.mfa_enabled;
-			mfaLoaded = true;
-		} catch { /* ignore */ }
-	}
-
-	async function startMfaSetup() {
-		mfaWorking = true;
-		mfaError = '';
-		try {
-			const data = await mfaApi.setup();
-			mfaSetupSecret = data.secret;
-			mfaSetupQrDataUrl = await QRCode.toDataURL(data.provisioning_uri, { width: 200, margin: 1 });
-			mfaSetupStep = 'setup';
-		} catch (e: unknown) {
-			mfaError = e instanceof Error ? e.message : 'Fehler beim Setup';
-		} finally { mfaWorking = false; }
-	}
-
-	async function confirmMfa() {
-		if (mfaCode.length < 6) return;
-		mfaWorking = true;
-		mfaError = '';
-		try {
-			await mfaApi.confirm(mfaCode);
-			mfaEnabled = true;
-			mfaSetupStep = 'idle';
-			mfaCode = '';
-			mfaSuccess = 'MFA erfolgreich aktiviert.';
-			setTimeout(() => { mfaSuccess = ''; }, 4000);
-		} catch (e: unknown) {
-			mfaError = e instanceof Error ? e.message : 'Ungültiger Code';
-		} finally { mfaWorking = false; }
-	}
-
-	async function disableMfa() {
-		if (mfaCode.length < 6) return;
-		mfaWorking = true;
-		mfaError = '';
-		try {
-			await mfaApi.disable(mfaCode);
-			mfaEnabled = false;
-			mfaSetupStep = 'idle';
-			mfaCode = '';
-			mfaSuccess = 'MFA deaktiviert.';
-			setTimeout(() => { mfaSuccess = ''; }, 4000);
-		} catch (e: unknown) {
-			mfaError = e instanceof Error ? e.message : 'Ungültiger Code';
-		} finally { mfaWorking = false; }
-	}
-
 	function openKontoTab() {
 		activeTab = 'konto';
-		if (!mfaLoaded) loadMfaStatus();
 	}
 
 	// ── Init ──────────────────────────────────────────────────────────
 	onMount(async () => {
 		pwaStore.init();
 		void loadFlowProvider();
-		if (activeTab === 'konto') loadMfaStatus();
 		await loadData();
 		if (demoSession) {
 			try {
@@ -2068,71 +2003,7 @@
 						<div class="section-header">
 							<strong>Zwei-Faktor-Authentifizierung (MFA)</strong>
 						</div>
-						{#if mfaError}
-							<p class="error-bar">{mfaError}</p>
-						{/if}
-						{#if mfaSuccess}
-							<p class="success-bar">{mfaSuccess}</p>
-						{/if}
-
-						{#if mfaSetupStep === 'idle'}
-							<p>
-								<strong>Status:</strong>
-								{#if mfaEnabled}
-									<span class="tag fuel-tag">Aktiv ✓</span>
-								{:else}
-									<span class="tag">Nicht aktiv</span>
-								{/if}
-							</p>
-
-							{#if mfaEnabled}
-								<p class="hint">MFA ist aktiv. Zum Deaktivieren bitte aktuellen Code aus deiner Authenticator-App eingeben:</p>
-								<div class="inline-form" style="flex-direction:row;gap:.4rem;align-items:center">
-									<input
-										type="text"
-										inputmode="numeric"
-										maxlength="6"
-										placeholder="000000"
-										bind:value={mfaCode}
-										autocomplete="one-time-code"
-										style="flex:1;letter-spacing:.2em;text-align:center"
-									/>
-									<button class="btn-small danger" onclick={disableMfa} disabled={mfaWorking || mfaCode.length < 6}>
-										{mfaWorking ? '…' : 'Deaktivieren'}
-									</button>
-								</div>
-							{:else}
-								<p class="hint">MFA schützt dein Konto mit einem zweiten Faktor (Authenticator-App wie Authy, Google Authenticator).</p>
-								<button onclick={startMfaSetup} disabled={mfaWorking}>
-									{mfaWorking ? '…' : 'MFA einrichten'}
-								</button>
-							{/if}
-
-						{:else if mfaSetupStep === 'setup'}
-							<p class="hint">Scanne den QR-Code mit einer Authenticator-App oder gib den Secret manuell ein.</p>
-							{#if mfaSetupQrDataUrl}
-								<img src={mfaSetupQrDataUrl} alt="MFA QR Code" style="display:block;margin:.5rem auto;background:#fff;padding:.5rem;border-radius:6px" />
-							{/if}
-							<p style="word-break:break-all;font-family:monospace;font-size:var(--text-xs);background:var(--surface-2);padding:.5rem;border-radius:4px">
-								{mfaSetupSecret}
-							</p>
-							<p class="hint">Danach Code eingeben um MFA zu aktivieren:</p>
-							<div class="inline-form" style="flex-direction:row;gap:.4rem;align-items:center">
-								<input
-									type="text"
-									inputmode="numeric"
-									maxlength="6"
-									placeholder="000000"
-									bind:value={mfaCode}
-									autocomplete="one-time-code"
-									style="flex:1;letter-spacing:.2em;text-align:center"
-								/>
-								<button onclick={confirmMfa} disabled={mfaWorking || mfaCode.length < 6}>
-									{mfaWorking ? '…' : 'Bestätigen'}
-								</button>
-								<button class="btn-small" onclick={() => { mfaSetupStep = 'idle'; mfaCode = ''; }}>Abbrechen</button>
-							</div>
-						{/if}
+						<TotpEinrichtung />
 					</div>
 
 					<div class="section" use:klappbar={'plan-passkeys'}>
