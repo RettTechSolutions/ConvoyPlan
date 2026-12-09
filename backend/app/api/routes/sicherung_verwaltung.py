@@ -24,8 +24,12 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin/sicherung", tags=["admin"])
 
 
-def _status() -> dict:
+def _status_lesen() -> dict:
     return sicherung_svc.status(admin_routes._sicherung_spiegel(), datetime.now(timezone.utc))
+
+
+async def _status() -> dict:
+    return await asyncio.to_thread(_status_lesen)
 
 
 def stack_beschaeftigt_grund(st: dict) -> str | None:
@@ -67,14 +71,14 @@ async def einbinden(
     current: User = Depends(require_superadmin),
     db: AsyncSession = Depends(get_db),
 ):
-    st = _status()
+    st = await _status()
     if st["zustand"] != "nicht_eingebunden":
         raise HTTPException(409, st["grund"] if st["zustand"] == "updater_alt" and st["grund"]
                             else "Die Sicherung ist bereits eingebunden.")
     info = st.get("einbinden") or {}
     if not info.get("moeglich"):
         raise HTTPException(409, info.get("grund") or "Einbinden ist hier nicht möglich.")
-    grund = stack_beschaeftigt_grund(st)
+    grund = await asyncio.to_thread(stack_beschaeftigt_grund, st)
     if grund:
         raise HTTPException(409, grund)
     felder: dict[str, str] = {}
@@ -83,13 +87,12 @@ async def einbinden(
         if fehler:
             raise HTTPException(422, fehler)
         felder["ziel"] = daten.ziel
-    # Erst das Audit (record schreibt und committet), dann der Auftrag: es läuft nichts,
-    # was das Protokoll nicht kennt.
+    auftrag = await _ablegen("einbinden", felder)
+    # audit.record fängt eigene Fehler und wirft nie; protokolliert wird nur, was abgelegt ist.
     await audit.record(
         db, audit.SICHERUNG_EINGEBUNDEN, request=request, actor_id=current.id,
         actor_email=current.email, target_type="backup", detail={"ziel": daten.ziel},
     )
-    auftrag = await _ablegen("einbinden", felder)
     return {"auftrag": auftrag}
 
 
@@ -100,22 +103,22 @@ async def zeitplan(
     current: User = Depends(require_superadmin),
     db: AsyncSession = Depends(get_db),
 ):
-    st = _status()
+    st = await _status()
     if st["zustand"] in ("nicht_eingebunden", "updater_alt"):
         raise HTTPException(409, st["grund"] or "Die Sicherung ist nicht verfügbar.")
+    auftrag = await _ablegen("zeitplan", {"uhrzeit": daten.uhrzeit,
+                                          "aufbewahrung_tage": str(daten.aufbewahrung_tage)})
     await audit.record(
         db, audit.SICHERUNG_ZEITPLAN, request=request, actor_id=current.id,
         actor_email=current.email, target_type="backup",
         detail={"uhrzeit": daten.uhrzeit, "aufbewahrung_tage": daten.aufbewahrung_tage},
     )
-    auftrag = await _ablegen("zeitplan", {"uhrzeit": daten.uhrzeit,
-                                          "aufbewahrung_tage": str(daten.aufbewahrung_tage)})
     return {"auftrag": auftrag}
 
 
 @router.get("/auftraege/{auftrag_id}")
 async def auftrag_ergebnis(auftrag_id: str, _: User = Depends(require_superadmin)):
     try:
-        return sicherung_auftrag.ergebnis(auftrag_id, time.time())
+        return await asyncio.to_thread(sicherung_auftrag.ergebnis, auftrag_id, time.time())
     except KeyError as exc:
         raise HTTPException(404, "Auftrag nicht gefunden.") from exc

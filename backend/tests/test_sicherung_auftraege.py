@@ -306,18 +306,20 @@ def test_alle_routen_verlangen_superadmin():
         assert require_superadmin in [d.call for d in route.dependant.dependencies]
 
 
-async def test_audit_zuerst_wirft_es_gibt_keinen_auftrag(pfade, als_superadmin, monkeypatch):
-    from app.services import audit
-
-    async def kaputt(*a, **k):
-        raise RuntimeError("audit")
-
-    monkeypatch.setattr(audit, "record", kaputt)
+async def test_ablage_scheitert_503_ohne_audit(pfade, als_superadmin, monkeypatch):
+    monkeypatch.setattr(os, "makedirs", lambda *a, **k: (_ for _ in ()).throw(PermissionError("ro")))
     _nicht_eingebunden(pfade)
-    with pytest.raises(RuntimeError):
-        await _call("post", "/api/admin/sicherung/einbinden", json={})
+    assert (await _call("post", "/api/admin/sicherung/einbinden", json={})).status_code == 503
     _eingebunden(pfade)
-    with pytest.raises(RuntimeError):
-        await _call("put", "/api/admin/sicherung/zeitplan",
+    r = await _call("put", "/api/admin/sicherung/zeitplan",
                     json={"uhrzeit": "03:15", "aufbewahrung_tage": 14})
-    assert _auftragsdateien(pfade) == []
+    assert r.status_code == 503
+    assert als_superadmin.add.call_count == 0
+
+
+def test_pfad_ausserhalb_des_verzeichnisses_ist_keyerror(pfade):
+    for roh in ("../x", "/etc/passwd", "a/../../b"):
+        with pytest.raises(KeyError):
+            sicherung_auftrag._pfad(roh, ".json")
+    with pytest.raises(KeyError):
+        sicherung_auftrag._pfad("..", "/x")

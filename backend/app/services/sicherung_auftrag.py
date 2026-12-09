@@ -35,7 +35,10 @@ class AblageFehler(Exception):
 
 
 def _pfad(auftrag_id: str, endung: str) -> str:
-    return os.path.join(AUFTRAEGE_DIR, f"{auftrag_id}{endung}")
+    p = os.path.normpath(os.path.join(AUFTRAEGE_DIR, f"{auftrag_id}{endung}"))
+    if not p.startswith(os.path.normpath(AUFTRAEGE_DIR) + os.sep):
+        raise KeyError(auftrag_id)
+    return p
 
 
 def _uuid(auftrag_id: str) -> str:
