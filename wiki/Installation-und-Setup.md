@@ -457,7 +457,7 @@ es prüft sie nur.
 
 Unter **Admin → System → Sicherung → Kopie außer Haus** legt „Ziel hinzufügen“ ein Ziel an. Der Assistent fragt die
 Art — **S3-kompatibel** (Endpoint, Bucket, Region, Zugangsschlüssel), **WebDAV** (Nextcloud, ownCloud oder anderes:
-URL, Benutzer, Passwort), **SFTP** (Host, Port, Benutzer, Passwort oder privater Schlüssel, Pfad; den Host-Key merkt
+URL, Benutzer, Passwort), **SFTP** (Host, Port, Benutzer, Passwort oder privater Schlüssel, Pfad — im Portal geht beides; den Host-Key merkt
 sich ConvoyPlan beim ersten Kontakt und zeigt ihn an) oder **OneDrive** — dann die Daten, danach:
 
 1. **Schlüssel sichern.** ConvoyPlan erzeugt Passwort und Salt der Verschlüsselung und zeigt sie **einmal** an. Sie
@@ -473,8 +473,7 @@ sie nicht in der Datenbank, schreibt sie nicht ins Protokoll und gibt sie nie zu
 `<Installation>/offsite/ziele/<id>/rclone.conf` (Rechte 600).
 
 **24 Stunden Wartezeit.** Ein neues Ziel, geänderte Zugangsdaten, das Umstellen auf „Server löscht“ und das Senken der
-Aufbewahrung am Ziel werden erst nach 24 Stunden wirksam; bis dahin gilt der alte Stand, und die Karte zeigt „wartend
-bis …“. Sofort nach dem Beantragen geht eine E-Mail an **alle** aktiven Superadmins (wer, was, ab wann, an welchen
+Aufbewahrung am Ziel werden erst nach 24 Stunden wirksam; bis dahin gilt der alte Stand, und die Karte zeigt „Wartet bis …“ (bei einem bestehenden Ziel „Änderung wartet bis …“). Sofort nach dem Beantragen geht eine E-Mail an **alle** aktiven Superadmins (wer, was, ab wann, an welchen
 Rechner — keine Zugangsdaten); jeder von ihnen kann die Änderung in der Karte mit „Abbrechen“ stoppen. Die Wartezeit
 soll verhindern, dass ein übernommenes Konto die Sicherungen unbemerkt an ein fremdes Ziel umleitet.
 
@@ -490,7 +489,7 @@ Aufbewahrung erhöhen, der Modus „Anbieter löscht“ (nach bestandener Lösch
 **OneDrive.** Die Anmeldung läuft per Gerätecode: Die Karte zeigt einen Code und eine Adresse von Microsoft, Sie
 melden sich dort an und bestätigen. Das Anmelde-Token sieht Ihr Browser dabei nie. Zwei Einschränkungen: Bis der
 Hersteller die dafür nötige App bei Microsoft registriert hat (`docs/onedrive-entra-app.md`), bietet das Portal
-OneDrive nicht an; dann geht es nur über den Host-Weg (`--art rclone`, unten). Und Firmenkonten können Apps ohne
+OneDrive nicht an; dann geht es am Host mit `--art onedrive` (Client-ID, Laufwerks-ID, Laufwerkstyp und Token, siehe Optionstabelle) oder `--art rclone` (unten). Und Firmenkonten können Apps ohne
 verifizierten Herausgeber sperren — die Karte nennt es, wenn Microsoft die Zustimmung verweigert; dann den
 Administrator des Mandanten bitten oder ein anderes Ziel wählen.
 
@@ -513,7 +512,7 @@ gewinnt); `--help` zeigt alle:
 |---|---|---|
 | `-y`, `--yes` | `OFFSITE_YES=1` | keine Rückfragen; fehlt ein Pflichtwert, bricht es ab |
 | `--dir PFAD` | `CONVOYPLAN_DIR` | Installationsverzeichnis (Standard: das über dem Skript) |
-| `--art s3\|rclone` | `OFFSITE_ART` | `s3` = S3-kompatibel (Standard), `rclone` = anderes rclone-Ziel |
+| `--art s3\|rclone\|webdav\|sftp\|onedrive` | `OFFSITE_ART` | `s3` = S3-kompatibel (Standard), `rclone` = anderes rclone-Ziel (fertige Konfiguration oder `rclone config`), `webdav`, `sftp`, `onedrive` wie benannt |
 | `--loeschen anbieter\|server` | `OFFSITE_LOESCHEN` | wer alte Kopien löscht; `anbieter` nur mit S3 (Standard dort) |
 | `--ziel ID` | `OFFSITE_ZIEL` | Kennung des Ziels (`a–z`, `0–9`, `-`, höchstens 32 Zeichen; Standard `standard`) |
 | `--tage N` | `OFFSITE_AUFBEWAHRUNG_TAGE` | Aufbewahrung in Tagen, bei `anbieter` = Sperrfrist des Buckets (Standard 30) |
@@ -522,9 +521,22 @@ gewinnt); `--help` zeigt alle:
 | `--s3-region REGION` | `OFFSITE_S3_REGION` | optional |
 | – | `OFFSITE_S3_ACCESS_KEY`, `OFFSITE_S3_SECRET_KEY` | Zugangsschlüssel, **nur** über die Umgebung (eine Option stünde in der Prozessliste) |
 | `--remote-konfig DATEI` | `OFFSITE_REMOTE_KONFIG` | fertige rclone-Konfiguration mit genau einem Remote (für `--art rclone`) |
+| `--webdav-url URL` | `OFFSITE_WEBDAV_URL` | WebDAV: Adresse (`https://…`) |
+| `--webdav-vendor ART` | `OFFSITE_WEBDAV_VENDOR` | WebDAV: `nextcloud`, `owncloud` oder `other` (Standard) |
+| `--webdav-user NAME` | `OFFSITE_WEBDAV_USER` | WebDAV: Benutzer |
+| – | `OFFSITE_WEBDAV_PASS` | WebDAV: Passwort, **nur** über die Umgebung oder die Abfrage (ohne Anzeige) |
+| `--sftp-host NAME` | `OFFSITE_SFTP_HOST` | SFTP: Rechnername |
+| `--sftp-port N` | `OFFSITE_SFTP_PORT` | SFTP: Port (Standard 22) |
+| `--sftp-user NAME` | `OFFSITE_SFTP_USER` | SFTP: Benutzer |
+| `--sftp-pfad PFAD` | `OFFSITE_SFTP_PFAD` | SFTP: Ordner am Server (Standard `convoyplan`) |
+| – | `OFFSITE_SFTP_PASS` **oder** `OFFSITE_SFTP_KEY_B64` | SFTP: Passwort oder base64 eines unverschlüsselten privaten Schlüssels (PEM); genau eines von beiden, **nur** über die Umgebung — interaktiv fragt das Skript nur das Passwort ab. Den Host-Key holt es mit `ssh-keyscan` und zeigt den Fingerabdruck (SHA256) zum Vergleich mit dem Server |
+| `--onedrive-client-id ID` | `OFFSITE_ONEDRIVE_CLIENT_ID` | OneDrive: Client-ID der App |
+| `--onedrive-drive-id ID` | `OFFSITE_ONEDRIVE_DRIVE_ID` | OneDrive: Laufwerks-ID |
+| `--onedrive-drive-type TYP` | `OFFSITE_ONEDRIVE_DRIVE_TYPE` | OneDrive: `personal`, `business` oder `documentLibrary` |
+| – | `OFFSITE_ONEDRIVE_TOKEN` | OneDrive: Token als einzeiliges JSON (`access_token`, `refresh_token`, `expiry`), **nur** über die Umgebung oder die Abfrage (ohne Anzeige) |
 | – | `OFFSITE_CRYPT_PASSWORT`, `OFFSITE_CRYPT_SALT` | Passwort und Salt wiederverwenden (mindestens 16 Zeichen, ohne Leerzeichen); liegt am Ziel schon eine Kopie, sind beide Pflicht |
 
-`--art rclone` zusammen mit `--loeschen anbieter` lehnt das Skript ab: Object Lock gibt es nur bei S3.
+Jede Art außer S3 zusammen mit `--loeschen anbieter` lehnt das Skript ab: Object Lock gibt es nur bei S3. Mit `--yes` müssen die Pflichtwerte der gewählten Art als Option oder Umgebung vorliegen; ohne `--yes` fragt das Skript fehlende Werte ab.
 
 Ohne Rückfragen, etwa für S3 mit Object Lock:
 

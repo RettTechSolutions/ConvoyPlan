@@ -298,8 +298,9 @@ Karte (`SicherungKarte.svelte`, `SicherungEinbinden`, `SicherungVerzeichnis`, `O
 - **Geänderte Entscheidung: Zugangsdaten eines Ziels gehen einmal durch das Portal.** Vorher galt „nur auf dem
   Server, nie im Portal“; jetzt Browser → Backend → Auftragsdatei → Updater → `offsite/ziele/<id>/rclone.conf`, **nur
   schreibend**: das Backend speichert sie nicht, loggt sie nicht, gibt sie nie zurück, Audit trägt nur Art und Name
-  (`admin.sicherung.eingebunden`, `…verzeichnis_geaendert`, `admin.offsite.ziel_beantragt`, `…ziel_aktiv`,
-  `…ziel_abgebrochen`, `…ziel_pausiert`, `…ziel_fortgesetzt`, `…ziel_entfernt`). Ein übernommenes Superadmin-Konto
+  (`admin.sicherung.eingebunden`, `…zeitplan_geaendert`, `…verzeichnis_geaendert`, `admin.offsite.ziel_beantragt`,
+  `…ziel_aktiv`, `…ziel_abgebrochen`, `…ziel_pausiert`, `…ziel_fortgesetzt`, `…ziel_entfernt`, `…ziel_geaendert` —
+  die letzte für eine sofort wirksame Änderung ohne Wartezeit; Konstanten in `services/audit.py`). Ein übernommenes Superadmin-Konto
   soll die Datenbank nicht still an ein eigenes Ziel ableiten können — deshalb die Bremsen (nächster Punkt), und
   deshalb bleibt die Schutzstufe `anbieter` an der Löschprobe hängen, nicht am Wunsch. Das neu erzeugte
   crypt-Passwort geht **einmal** an den, der das Ziel anlegt (`POST …/offsite/geheimnis`; der Browser verlangt die
