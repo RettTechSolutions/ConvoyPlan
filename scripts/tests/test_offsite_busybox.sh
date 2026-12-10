@@ -63,6 +63,29 @@ fall() {     # fall <name> <modus> — b (Sicherungen), z (Ziel), k (Konfigurati
 fall server server
 fall anbieter anbieter
 fall sperre server
+# Fall mehrere: zwei Ziele unter ziele/, eines pausiert; die Attrappe legt je Ziel
+# ein eigenes Fake-Ziel an (FAKE_JE_ZIEL).
+fall mehrere server
+rm -f "$TMP/mehrere/k/rclone.conf" "$TMP/mehrere/k/offsite.env"
+for id in a b; do
+    mkdir -p "$TMP/mehrere/k/ziele/$id"
+    cp "$TMP/server/k/rclone.conf" "$TMP/mehrere/k/ziele/$id/rclone.conf"
+    printf 'OFFSITE_NAME=Ziel %s\nOFFSITE_ART=s3\nOFFSITE_LOESCHEN=server\nOFFSITE_AUFBEWAHRUNG_TAGE=30\n' "$id" \
+        > "$TMP/mehrere/k/ziele/$id/ziel.env"
+done
+echo OFFSITE_PAUSIERT=1 >> "$TMP/mehrere/k/ziele/b/ziel.env"
+# Fall streng: a mit AKTIV_AB ohne UTC-Form (wartet), b mit unbekannter Art (Fehler,
+# kein Upload), c stirbt hart vor seinem Stand (Fehler), d laeuft normal.
+fall streng server
+rm -f "$TMP/streng/k/rclone.conf" "$TMP/streng/k/offsite.env"
+for id in a b c d; do
+    mkdir -p "$TMP/streng/k/ziele/$id"
+    cp "$TMP/server/k/rclone.conf" "$TMP/streng/k/ziele/$id/rclone.conf"
+    printf 'OFFSITE_NAME=Ziel %s\nOFFSITE_ART=s3\nOFFSITE_LOESCHEN=server\nOFFSITE_AUFBEWAHRUNG_TAGE=30\n' "$id" \
+        > "$TMP/streng/k/ziele/$id/ziel.env"
+done
+echo OFFSITE_AKTIV_AB=1 >> "$TMP/streng/k/ziele/a/ziel.env"
+echo OFFSITE_ART=ftp >> "$TMP/streng/k/ziele/b/ziel.env"
 
 # Derselbe absolute Pfad im Container, als aufrufender Benutzer (sonst gehoerten die
 # Dateien root, und der Host raeumte sie nicht weg). -i ist zwingend: ohne offenes
@@ -71,7 +94,7 @@ docker run --rm -i --user "$(id -u):$(id -g)" -v "$TMP:$TMP" -e T="$TMP" bash:5.
 set -u
 lauf() {   # lauf <fall> — Exit-Code nach <fall>/rc
     env RCLONE="$T/bin/rclone-attrappe" BACKUP_DIR="$T/$1/b" OFFSITE_KONFIG_DIR="$T/$1/k" \
-        FAKE_ZIEL="$T/$1/z" FAKE_LOG="$T/$1/rclone.log" \
+        FAKE_ZIEL="$T/$1/z" FAKE_LOG="$T/$1/rclone.log" FAKE_JE_ZIEL=1 \
         bash "$T/inst/scripts/offsite.sh" > "$T/$1/out.log" 2>&1
     echo $? > "$T/$1/rc"
 }
@@ -79,6 +102,11 @@ lauf() {   # lauf <fall> — Exit-Code nach <fall>/rc
 readlink -f "$(command -v date)" > "$T/date-pfad"
 lauf server
 lauf anbieter
+lauf mehrere
+env RCLONE="$T/bin/rclone-attrappe" BACKUP_DIR="$T/streng/b" OFFSITE_KONFIG_DIR="$T/streng/k" \
+    FAKE_ZIEL="$T/streng/z" FAKE_LOG="$T/streng/rclone.log" FAKE_JE_ZIEL=1 FAKE_KILL_ZIEL=c \
+    bash "$T/inst/scripts/offsite.sh" > "$T/streng/out.log" 2>&1
+echo $? > "$T/streng/rc"
 # Sperre gehalten: ein zweiter Lauf endet mit 75 und laesst offsite.json unberuehrt.
 : > "$T/sperre/b/.offsite.lock"
 flock "$T/sperre/b/.offsite.lock" sleep 5 &
@@ -92,14 +120,14 @@ check "busybox im Container" "$(cat "$TMP/date-pfad")" /bin/busybox
 F="$TMP/server"
 check "server: Exit 0" "$(cat "$F/rc")" 0
 check "server: offsite.json gültiges JSON" "$(feld "$F/b/offsite.json" 'd["ergebnis"]')" ok
-check "server: zwei Ordner geladen (unvollständig und zu alt nicht)" "$(feld "$F/b/offsite.json" 'd["ordner_neu"]')" 2
-check "server: Größe aus du -sk" "$(feld "$F/b/offsite.json" 'd["bytes_neu"] >= 16384')" True
-check "server: Aufbewahrung gelesen" "$(feld "$F/b/offsite.json" 'd["aufbewahrung_tage"]')" 30
-check "server: Anbieter aus rclone.conf (awk)" "$(feld "$F/b/offsite.json" 'd["anbieter"]')" s3
-check "server: letzte_erfolgreiche = ende" "$(feld "$F/b/offsite.json" 'd["letzte_erfolgreiche"] == d["ende"]')" True
-check "server: Fertig-Marke am Ziel" "$(ja test -f "$F/z/20261202-030000/status.json")" ja
-check "server: zu alter Ordner nicht am Ziel (date -d @)" "$(ja test -e "$F/z/20261001-030000")" nein
-check "server: unvollständiger Ordner nicht am Ziel" "$(ja test -e "$F/z/20261203-030000")" nein
+check "server: zwei Ordner geladen (unvollständig und zu alt nicht)" "$(feld "$F/b/offsite-standard.json" 'd["ordner_neu"]')" 2
+check "server: Größe aus du -sk" "$(feld "$F/b/offsite-standard.json" 'd["bytes_neu"] >= 16384')" True
+check "server: Aufbewahrung gelesen" "$(feld "$F/b/offsite-standard.json" 'd["aufbewahrung_tage"]')" 30
+check "server: Anbieter aus rclone.conf (awk)" "$(feld "$F/b/offsite-standard.json" 'd["anbieter"]')" s3
+check "server: letzte_erfolgreiche = ende" "$(feld "$F/b/offsite-standard.json" 'd["letzte_erfolgreiche"] == d["ende"]')" True
+check "server: Fertig-Marke am Ziel" "$(ja test -f "$F/z/standard/20261202-030000/status.json")" ja
+check "server: zu alter Ordner nicht am Ziel (date -d @)" "$(ja test -e "$F/z/standard/20261001-030000")" nein
+check "server: unvollständiger Ordner nicht am Ziel" "$(ja test -e "$F/z/standard/20261203-030000")" nein
 check "server: aufgeräumt mit --min-age" "$(grep -c -- '^delete convoyplan-offsite: --min-age 30d$' "$F/rclone.log")" 1
 check "server: Laufmarke weg" "$(ja test -e "$F/b/.offsite-laeuft")" nein
 check "server: Rechte 644" "$(stat -c %a "$F/b/offsite.json")" 644
@@ -108,6 +136,24 @@ F="$TMP/anbieter"
 check "anbieter: Exit 0" "$(cat "$F/rc")" 0
 check "anbieter: kein Löschen" "$(grep -c '^delete\|^rmdirs' "$F/rclone.log")" 0
 
+F="$TMP/mehrere"
+check "mehrere: Exit 0" "$(cat "$F/rc")" 0
+check "mehrere: offsite.json einzeilig und gueltig" "$(feld "$F/b/offsite.json" 'd["ergebnis"]')$(wc -l < "$F/b/offsite.json" | tr -d ' ')" ok1
+check "mehrere: a aktiv und ok, b pausiert" \
+    "$(feld "$F/b/offsite.json" '" ".join(z["id"] + ":" + z["status"] + ":" + str(z["ergebnis"]) for z in d["ziele"])')" "a:aktiv:ok b:pausiert:None"
+check "mehrere: a geladen, b nicht" "$(ja test -f "$F/z/a/20261202-030000/status.json")$(ja test -e "$F/z/b")" janein
+check "mehrere: offsite-a.json, keine offsite-b.json" "$(ja test -f "$F/b/offsite-a.json")$(ja test -e "$F/b/offsite-b.json")" janein
+
+F="$TMP/streng"
+check "streng: Exit 1" "$(cat "$F/rc")" 1
+check "streng: a wartend, b und c fehler, d ok" \
+    "$(feld "$F/b/offsite.json" '" ".join(z["id"] + ":" + z["status"] + ":" + str(z["ergebnis"]) for z in d["ziele"])')" \
+    "a:wartend:None b:aktiv:fehler c:aktiv:fehler d:aktiv:ok"
+check "streng: feste Texte für b und c" \
+    "$(feld "$F/b/offsite.json" '"/".join(str(z["meldung"]) for z in d["ziele"][1:3])')" "ziel.env: OFFSITE_ART ist unbekannt/Upload des Ziels abgebrochen"
+check "streng: a und b ohne Upload" "$(ja test -e "$F/z/a")$(ja test -e "$F/z/b")" neinnein
+check "streng: d geladen" "$(ja test -f "$F/z/d/20261202-030000/status.json")" ja
+
 F="$TMP/sperre"
 check "Sperre (busybox flock -n): Exit 75" "$(cat "$F/rc")" 75
 check "Sperre: kein offsite.json geschrieben" "$(ja test -e "$F/b/offsite.json")" nein
@@ -115,6 +161,6 @@ check "Sperre: kein rclone-Aufruf" "$(wc -l < "$F/rclone.log" | tr -d ' ')" 0
 
 if [ "$FAILED" -ne 0 ]; then
     echo "── Ausgaben ──"
-    for f in server anbieter sperre; do echo "[$f]"; cat "$TMP/$f/out.log" 2>/dev/null; done
+    for f in server anbieter mehrere streng sperre; do echo "[$f]"; cat "$TMP/$f/out.log" 2>/dev/null; done
 fi
 exit "$FAILED"

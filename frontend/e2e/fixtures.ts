@@ -248,6 +248,8 @@ export async function mockOrgPortal(
 		route?: object;
 		/** Wegpunkte des Marschverbands; ohne Angabe keine. */
 		wegpunkte?: object[];
+		/** `zweiter_faktor` in `/api/auth/me`; ohne Angabe fehlt das Feld (alter Server). */
+		zweiterFaktor?: object;
 	},
 ): Promise<StaerkeMeldung[]> {
 	// Was an `PATCH …/staerke` hinausging — die Liste wächst im Test mit.
@@ -276,6 +278,7 @@ export async function mockOrgPortal(
 				user_id: 'u2', email: 'planer@example.org', is_superadmin: false,
 				org_id: 'o1', org_slug: opts.slug, org_name: 'THW OV Musterstadt',
 				role: opts.rolle ?? 'planer', is_demo: false,
+				...(opts.zweiterFaktor ? { zweiter_faktor: opts.zweiterFaktor } : {}),
 			},
 		});
 	});

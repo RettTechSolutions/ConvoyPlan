@@ -199,6 +199,14 @@ deinstallieren --yes --dir "$ZIEL" --delete-data
 check "Backups extern: bleiben ohne --delete-backups" "$(ja test -d "$TMP/nas/cp/20261201")" ja
 check "Backups extern: Verzeichnis ganz weg" "$(ja test -e "$ZIEL")" nein
 
+# 4b) SICHERUNG_ZIEL aus der .env geht der Unit vor
+anlegen "$ZIEL"
+mkdir -p "$ZIEL/backups/neu"; echo x > "$ZIEL/backups/neu/f"
+sed -i.bak "s|BACKUP_DIR=.*\"|BACKUP_DIR=/alt\"|" "$TMP/units/convoyplan-backup.service"
+echo "SICHERUNG_ZIEL=$ZIEL/backups/neu" >> "$ZIEL/.env"
+deinstallieren --yes --dir "$ZIEL" --delete-data
+check "SICHERUNG_ZIEL vor Unit: Backups bleiben" "$(ja test -f "$ZIEL/backups/neu/f")" ja
+
 # 5) --keep-images
 anlegen "$ZIEL"
 deinstallieren --yes --dir "$ZIEL" --keep-images

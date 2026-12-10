@@ -12,6 +12,8 @@
     import DatenstandVeroeffentlichen from '$lib/components/DatenstandVeroeffentlichen.svelte';
     import RastplaetzeVerwaltung from '$lib/components/RastplaetzeVerwaltung.svelte';
     import PasskeyVerwaltung from '$lib/components/PasskeyVerwaltung.svelte';
+    import TotpEinrichtung from '$lib/components/TotpEinrichtung.svelte';
+    import ZweiterFaktorDialog from '$lib/components/ZweiterFaktorDialog.svelte';
     import { auth } from '$lib/stores/auth';
     import { versionStore } from '$lib/stores/version.svelte';
     import { kontextmenue, kopieren, TRENNER, type Eintraege } from '$lib/kontextmenue/menue';
@@ -19,7 +21,7 @@
     import TabLeiste from '$lib/components/TabLeiste.svelte';
     import { klappbar } from '$lib/klappbar/klappbar';
     import { getStreamTicket } from '$lib/api/client';
-    import { adminApi, mfaApi, leistellenApi, datenbezugApi, funktionenApi, type Funktionen, datenstandApi, type DatenstandUebersicht, type DatenbezugUebersicht as DatenbezugDaten, licenseApi, mcpAdminApi, orgPlanAdminApi, type AdminOrgPlanRow, orgModuleAdminApi, kartengebietAdminApi, type AdminKartengebietZeile, type KartengebietAuswahl, type OrgModul, type OrgModule, type OrgModulKatalog, type OrgPlanCatalogEntry, regionApi, type AdminUser, type AdminUserCreate, type AdminOrg, type Leitstelle, type LeistelleDetail, type LeitstellenAbgleichStatus, type LicenseStatus, type SmtpConfig, type SmtpConfigResponse, type ImapConfig, type ImapConfigResponse, type EmailSperre, type AltbestandEintrag, type ApiKey, type ApiKeyCreated, type DemoSettings, type DemoStats, type DemoSessionInfo, type DemoLeadInfo, type DemoIpLock, type DemoIpAllowlistEntry, type RegionStatus, type RegionPhase, type McpStatus, type McpClient, type McpConnection, type McpOrgPolicy, feedbackAdminApi, type FeedbackReport, type FeedbackStats, type FeedbackStatus, type FeedbackSeverity, type FeedbackKind } from '$lib/api';
+    import { adminApi, leistellenApi, datenbezugApi, funktionenApi, type Funktionen, datenstandApi, type DatenstandUebersicht, type DatenbezugUebersicht as DatenbezugDaten, licenseApi, mcpAdminApi, orgPlanAdminApi, type AdminOrgPlanRow, orgModuleAdminApi, kartengebietAdminApi, type AdminKartengebietZeile, type KartengebietAuswahl, type OrgModul, type OrgModule, type OrgModulKatalog, type OrgPlanCatalogEntry, regionApi, type AdminUser, type AdminUserCreate, type AdminOrg, type Leitstelle, type LeistelleDetail, type LeitstellenAbgleichStatus, type LicenseStatus, type SmtpConfig, type SmtpConfigResponse, type ImapConfig, type ImapConfigResponse, type EmailSperre, type AltbestandEintrag, type ApiKey, type ApiKeyCreated, type DemoSettings, type DemoStats, type DemoSessionInfo, type DemoLeadInfo, type DemoIpLock, type DemoIpAllowlistEntry, type RegionStatus, type RegionPhase, type McpStatus, type McpClient, type McpConnection, type McpOrgPolicy, feedbackAdminApi, type FeedbackReport, type FeedbackStats, type FeedbackStatus, type FeedbackSeverity, type FeedbackKind } from '$lib/api';
     import { brandingStore, applyBranding, normalizeBranding, BRANDING_DEFAULTS } from '$lib/stores/branding';
     import { brandingApi, type BrandingUpdate } from '$lib/api';
     import { proxyTlsApi, sicherungApi, type ProxyTlsStand, type SicherungStand } from '$lib/api';
@@ -29,7 +31,6 @@
     import SystemOverview from '$lib/components/SystemOverview.svelte';
     import RegionCard from '$lib/components/RegionCard.svelte';
     import { folgtDemEnde, zeilenSammler } from '$lib/terminal';
-    import QRCode from 'qrcode';
     import { benutzerListe, orgsSortiert, umschalten, STANDARD_SORTIERUNG, type BenutzerSortierung, type BenutzerSpalte } from '$lib/admin/benutzerliste';
     import { reiterMerken } from '$lib/reiter-merken.svelte';
     import EmailHinweis from '$lib/email-pruefung/EmailHinweis.svelte';
@@ -321,7 +322,7 @@
         await loadUsers();
         await loadLeitstellen();
         await loadBranding();
-        await Promise.all([loadGithubTokenStatus(), loadTrafficKeys(), loadUpdateStatus(), loadUpdateChannel(), loadUpdateMode(), loadMfaStatus(), loadSmtpSettings(), loadImap(), loadDemoSettings(), loadFeedbackStats(), loadProxyTls(), loadSicherung()]);
+        await Promise.all([loadGithubTokenStatus(), loadTrafficKeys(), loadUpdateStatus(), loadUpdateChannel(), loadUpdateMode(), loadSmtpSettings(), loadImap(), loadDemoSettings(), loadFeedbackStats(), loadProxyTls(), loadSicherung()]);
         await loadRegionStatus();
         startRegionStatusPolling();
     }
@@ -1593,74 +1594,6 @@
         finally { trafficSaving = false; }
     }
 
-
-    // ── MFA ──────────────────────────────────────────────────────────────────
-    let mfaEnabled = $state(false);
-    let mfaSetupSecret = $state('');
-    let mfaSetupQrDataUrl = $state('');
-    let mfaSetupStep = $state<'idle' | 'setup' | 'confirm'>('idle');
-    let mfaCode = $state('');
-    let mfaWorking = $state(false);
-    let mfaError = $state('');
-    let mfaSuccess = $state('');
-
-    async function loadMfaStatus() {
-        try {
-            const s = await mfaApi.status();
-            mfaEnabled = s.mfa_enabled;
-        } catch { /* ignore */ }
-    }
-
-    async function startMfaSetup() {
-        mfaWorking = true;
-        mfaError = '';
-        try {
-            const data = await mfaApi.setup();
-            mfaSetupSecret = data.secret;
-            mfaSetupQrDataUrl = await QRCode.toDataURL(data.provisioning_uri, { width: 200, margin: 1 });
-            mfaSetupStep = 'setup';
-        } catch (e: unknown) {
-            mfaError = e instanceof Error ? e.message : 'Fehler beim Setup';
-        } finally {
-            mfaWorking = false;
-        }
-    }
-
-    async function confirmMfa() {
-        if (mfaCode.length < 6) return;
-        mfaWorking = true;
-        mfaError = '';
-        try {
-            await mfaApi.confirm(mfaCode);
-            mfaEnabled = true;
-            mfaSetupStep = 'idle';
-            mfaCode = '';
-            mfaSuccess = 'MFA erfolgreich aktiviert.';
-            setTimeout(() => { mfaSuccess = ''; }, 4000);
-        } catch (e: unknown) {
-            mfaError = e instanceof Error ? e.message : 'Ungültiger Code';
-        } finally {
-            mfaWorking = false;
-        }
-    }
-
-    async function disableMfa() {
-        if (mfaCode.length < 6) return;
-        mfaWorking = true;
-        mfaError = '';
-        try {
-            await mfaApi.disable(mfaCode);
-            mfaEnabled = false;
-            mfaSetupStep = 'idle';
-            mfaCode = '';
-            mfaSuccess = 'MFA deaktiviert.';
-            setTimeout(() => { mfaSuccess = ''; }, 4000);
-        } catch (e: unknown) {
-            mfaError = e instanceof Error ? e.message : 'Ungültiger Code';
-        } finally {
-            mfaWorking = false;
-        }
-    }
 
     // ── SMTP ─────────────────────────────────────────────────────────────────
     let smtpConfig = $state<SmtpConfigResponse | null>(null);
@@ -5039,73 +4972,7 @@
                 <strong>Zwei-Faktor-Authentifizierung (MFA)</strong>
             </div>
 
-            {#if mfaError}
-                <div class="error-bar">{mfaError} <button onclick={() => mfaError = ''}>✕</button></div>
-            {/if}
-            {#if mfaSuccess}
-                <div class="success-bar">{mfaSuccess}</div>
-            {/if}
-
-            {#if mfaSetupStep === 'idle'}
-                <div class="update-row" style="margin-bottom:.75rem">
-                    <span class="update-label">Status</span>
-                    {#if mfaEnabled}
-                        <span class="badge badge-ok">Aktiv ✓</span>
-                    {:else}
-                        <span class="badge badge-warn">Nicht aktiv</span>
-                    {/if}
-                </div>
-
-                {#if mfaEnabled}
-                    <p class="hint" style="margin-bottom:.75rem">MFA ist aktiv. Zum Deaktivieren bitte Code eingeben:</p>
-                    <div class="mfa-code-row">
-                        <input
-                            type="text"
-                            inputmode="numeric"
-                            maxlength="6"
-                            placeholder="000000"
-                            bind:value={mfaCode}
-                            class="mfa-input"
-                            autocomplete="one-time-code"
-                        />
-                        <button class="btn-small danger" onclick={disableMfa} disabled={mfaWorking || mfaCode.length < 6}>
-                            {mfaWorking ? '…' : 'Deaktivieren'}
-                        </button>
-                    </div>
-                {:else}
-                    <button class="btn-primary" onclick={startMfaSetup} disabled={mfaWorking}>
-                        {mfaWorking ? '…' : 'MFA einrichten'}
-                    </button>
-                {/if}
-
-            {:else if mfaSetupStep === 'setup'}
-                <p class="hint" style="margin-bottom:1rem">Scanne den QR-Code mit einer Authenticator-App (z.B. Authy, Google Authenticator) oder gib den Secret manuell ein.</p>
-                <div class="mfa-setup-qr">
-                    {#if mfaSetupQrDataUrl}
-                        <img src={mfaSetupQrDataUrl} alt="MFA QR Code" class="qr-img" />
-                    {/if}
-                    <div class="mfa-secret-box">
-                        <span class="update-label">Secret (manuell)</span>
-                        <code class="mfa-secret">{mfaSetupSecret}</code>
-                    </div>
-                </div>
-                <p class="hint" style="margin:.75rem 0 .5rem">Danach Code eingeben um MFA zu aktivieren:</p>
-                <div class="mfa-code-row">
-                    <input
-                        type="text"
-                        inputmode="numeric"
-                        maxlength="6"
-                        placeholder="000000"
-                        bind:value={mfaCode}
-                        class="mfa-input"
-                        autocomplete="one-time-code"
-                    />
-                    <button class="btn-primary" onclick={confirmMfa} disabled={mfaWorking || mfaCode.length < 6}>
-                        {mfaWorking ? '…' : 'Bestätigen'}
-                    </button>
-                    <button class="btn-small" onclick={() => { mfaSetupStep = 'idle'; mfaCode = ''; }}>Abbrechen</button>
-                </div>
-            {/if}
+            <TotpEinrichtung />
         </div>
 
         <!-- ── Passkeys ── -->
@@ -5602,6 +5469,9 @@
         {/snippet}
     </LeitstelleDialog>
 {/if}
+
+<!-- Hinweis auf den zweiten Faktor; erst nach der Anmeldung, sonst fragte er ins Leere. -->
+<ZweiterFaktorDialog />
 {:else if $auth.ready}
     <SuperadminLogin onsuccess={handleAuthenticated} />
 {/if}
@@ -5889,12 +5759,6 @@
     .log-done { color: #58a6ff; margin-top: .25rem; }
     .log-cursor { display: inline-block; color: #58a6ff; animation: blink 1s step-start infinite; }
     @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
-    .mfa-code-row { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
-    .mfa-input { width: 120px; padding: .4rem .6rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text-1); font-size: var(--text-base); text-align: center; letter-spacing: .15em; font-family: monospace; }
-    .mfa-setup-qr { display: flex; align-items: flex-start; gap: 1.5rem; flex-wrap: wrap; margin-bottom: .5rem; }
-    .qr-img { border-radius: 6px; border: 4px solid white; }
-    .mfa-secret-box { display: flex; flex-direction: column; gap: .5rem; }
-    .mfa-secret { display: block; font-size: 13px; letter-spacing: .08em; word-break: break-all; background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: .4rem .6rem; }
     .imap-stand { margin-top: .75rem; }
     .imap-liste-titel { margin: 1.25rem 0 .5rem; }
     .altbestand { margin-top: 1rem; }
