@@ -1328,10 +1328,11 @@ Postfächern lebt ewig): nur Titel und Zahlen je Konvoi, höchstens eine Mail je
 Link und `PRESSE_HINWEIS_PAUSE` (15 min), nur wenn etwas Neues wartet; Adressen
 brauchen SMTP (ohne: 422 beim Speichern), und das Log nennt keine Adressen.
 **Betreiber:** Das Token steht im **Pfad** (`/presse/<token>`,
-`/api/presse/<token>/…`). ConvoyPlan schwärzt es in seinem Zugriffslog
-(`_TokenSchwaerzen`), der Caddy der Standardeinrichtung schreibt gar keins — wer
-ein Zugriffslog am Proxy oder CDN einschaltet, hat das Token dort; das gehört in
-jede Betreiberanleitung, die so etwas empfiehlt. Tests:
+`/api/presse/<token>/…`). ConvoyPlan schwärzt es in seinen Logs
+(Backend: `_TokenSchwaerzen` in `routes/aktionsseite_presse.py`; Frontend-Container:
+`ohneGeheimnis` aus `lib/server/schwaerzen.ts` in `hooks.server.ts`), der Caddy
+der Standardeinrichtung schreibt gar kein Zugriffslog — wer eins am Proxy oder
+CDN einschaltet, hat das Token dort; das gehört in jede Betreiberanleitung, die so etwas empfiehlt. Tests:
 `tests/test_aktionsseite_presse*.py`, `frontend/e2e/presse-link.spec.ts`.
 **WhatsApp** (Entwurf wie oben, Teil 2; Wiki `WhatsApp-Fotos-posten`,
 `WhatsApp-einrichten`): zweiter Eingang für Beiträge, die Cloud API von Meta

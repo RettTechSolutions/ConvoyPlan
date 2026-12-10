@@ -127,7 +127,7 @@ Ihr seid die letzte Stelle vor der Öffentlichkeit, und ihr wart nicht dabei.
   gibt „nicht gefunden“.
 - Falsche Links werden je Adresse gezählt und gedrosselt, damit Raten auffällt.
 - **Hinweis für Betreiber:** Das Token steht im Pfad der Adresse. ConvoyPlan
-  schwärzt es in seinem eigenen Zugriffslog. Der mitgelieferte Caddy schreibt
+  schwärzt es in seinen eigenen Logs (Backend und Frontend-Container). Der mitgelieferte Caddy schreibt
   standardmäßig **kein** Zugriffslog — wer es einschaltet, oder ein CDN oder
   einen Proxy davor betreibt, hat das Token dort im Klartext und muss es
   schwärzen oder das Log kurz halten.

@@ -1,5 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { GRUNDLAGE, mockApi } from './kontextmenue-attrappe';
+import { ohneGeheimnis } from '../src/lib/server/schwaerzen';
 
 // Der Presse-Link (Entwurf 2026-12-10, Teil 1). Zusagen, die man einem
 // Bildschirmfoto nicht ansieht:
@@ -97,6 +99,8 @@ test.describe('am Telefon', () => {
 		await expect(karte.getByTestId('quelle')).toHaveText('WhatsApp');
 		// Das Bild kommt von dieser Anwendung, mit dem Token im Pfad.
 		await expect(karte.locator('img').first()).toHaveAttribute('src', new RegExp(`^${API}/bilder/f-1/klein\\.webp$`));
+		// Bis zu 200 Beiträge mit je zehn Bildern am Telefon: erst laden, was ins Bild kommt.
+		await expect(karte.locator('img').first()).toHaveAttribute('loading', 'lazy');
 
 		// Große Knöpfe, eine Spalte, kein seitliches Scrollen.
 		const knopf = karte.getByRole('button', { name: 'Freigeben' });
@@ -162,6 +166,29 @@ test('Presse-Seite lädt nichts von außen und sagt noindex', async ({ page }) =
 		return !['localhost'].includes(url.hostname) && url.protocol !== 'data:' && url.protocol !== 'blob:';
 	});
 	expect(fremd).toEqual([]);
+});
+
+test('Das Token steht nicht im Log des Frontends', () => {
+	// `hooks.server.ts` schreibt je Anfrage eine Zeile; `/presse/<token>` und die API
+	// dahinter laufen beide hindurch.
+	for (const pfad of [`/presse/${TOKEN}`, `${API}/beitraege`, `${API}/bilder/f-1/klein.webp`]) {
+		expect(ohneGeheimnis(pfad)).not.toContain(TOKEN);
+	}
+	expect(ohneGeheimnis(`/presse/${TOKEN}`)).toBe('/presse/…');
+	expect(ohneGeheimnis(`${API}/beitraege/p-1`)).toBe('/api/presse/…/beitraege/p-1');
+	// Andere Pfade bleiben, wie sie sind.
+	expect(ohneGeheimnis('/aktionsseiten/presse/x')).toBe('/aktionsseiten/presse/x');
+	expect(ohneGeheimnis('/api/organizations/o-1')).toBe('/api/organizations/o-1');
+
+	// Und jede Logzeile in den Hooks nimmt den Pfad nur geschwärzt: kein rohes
+	// `${url}` und kein `${event.url.pathname}` ohne `ohneGeheimnis(...)`.
+	const hooks = readFileSync(new URL('../src/hooks.server.ts', import.meta.url), 'utf8');
+	const zeilen = [...hooks.matchAll(/console\.\w+\(([\s\S]*?)\);/g)].map((m) => m[1]);
+	expect(zeilen.length).toBeGreaterThanOrEqual(2);
+	for (const z of zeilen) {
+		expect(z).not.toMatch(/\$\{url\}/);
+		expect(z.replaceAll('ohneGeheimnis(event.url.pathname)', '')).not.toContain('event.url.pathname');
+	}
 });
 
 test.describe('Org-Admin', () => {

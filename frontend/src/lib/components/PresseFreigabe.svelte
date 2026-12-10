@@ -226,7 +226,7 @@
 						title={b.link_url}
 					>
 						{#if b.photos[0]}
-							<img use:geschuetzt={b.photos[0].id} alt="Vorschaubild von {DIENSTNAME[b.link_dienst ?? ''] ?? 'Link'}" />
+							<img loading="lazy" use:geschuetzt={b.photos[0].id} alt="Vorschaubild von {DIENSTNAME[b.link_dienst ?? ''] ?? 'Link'}" />
 						{:else}
 							🔗
 						{/if}
@@ -241,7 +241,7 @@
 						data-testid="beitrag-video"
 						onclick={() => videoOeffnen(b.video!.id)}
 					>
-						<img use:geschuetzt={b.photos[0].id} alt={b.text_public ?? `Video von ${konvoiName(b.convoy_id)}`} />
+						<img loading="lazy" use:geschuetzt={b.photos[0].id} alt={b.text_public ?? `Video von ${konvoiName(b.convoy_id)}`} />
 						<span class="spielen" aria-hidden="true">▶</span>
 						<span class="dauer">{dauer(b.video.seconds)}{b.video.sound ? ' · 🔊' : ''}</span>
 					</button>
@@ -249,7 +249,7 @@
 					<div class="bilder">
 						{#each b.photos as f (f.id)}
 							<button type="button" class="vorschau" title="Groß ansehen" onclick={() => grossOeffnen(f.id)}>
-								<img use:geschuetzt={f.id} alt={b.text_public ?? `Foto von ${konvoiName(b.convoy_id)}`} />
+								<img loading="lazy" use:geschuetzt={f.id} alt={b.text_public ?? `Foto von ${konvoiName(b.convoy_id)}`} />
 							</button>
 						{/each}
 					</div>
@@ -261,6 +261,7 @@
 						onclick={() => grossOeffnen(b.photos[0].id)}
 					>
 						<img
+							loading="lazy"
 							use:geschuetzt={b.photos[0].id}
 							alt={b.text_public ?? `Foto von ${konvoiName(b.convoy_id)}`}
 						/>
