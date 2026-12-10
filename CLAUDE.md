@@ -447,12 +447,14 @@ Das Register der Ziele hat eine eigene Spec (`docs/superpowers/specs/2026-12-09-
   `kerberos_ccache`, `auth_url`, `token_url`, `config_file`, `use_insecure_cipher`) nennt Optionen, die einen Befehl
   ausführen oder eine Datei auf dem Host lesen; sie stehen in **keiner** der beiden Listen — ein übernommenes
   Superadmin-Konto bekäme sonst Code auf dem Host. Darum ist das Dienstkonto bei GCS der Inhalt
-  (`service_account_credentials`), nie die Datei.
+  (`service_account_credentials`), nie die Datei, und nur `type: service_account` ohne `credential_source` (Backend
+  `_dienstkonto`, Skript ebenso): ein `external_account` führte sonst einen Befehl aus, sobald rclone ihn annimmt.
   Der **Auftrag** trägt dazu `rc_typ`, `vorlage`, `rc_optionen` (Zeilen `option=<base64(wert)>`, als Ganzes noch einmal
   base64, `rc_optionen_kodieren` — so übersteht eine SAS-URL oder ein Token-JSON den Weg; am Host beide Stufen mit
   `base64 -w0`, die Hilfe des Skripts zeigt es) und `rc_basis`. Der Updater reicht sie ungedeutet als `OFFSITE_RC_TYP`,
   `OFFSITE_RC_OPTIONEN`, `OFFSITE_RC_BASIS` und `OFFSITE_VORLAGE` weiter (`_ziel_rc_pruefen` prüft nur Form, Typ bekannt
-  und kein `anbieter`, sonst `eingabe`). Das Backend prüft vorher gegen die Vorlage (`rc_felder_pruefen`, Fehler nennen
+  und kein `anbieter`, sonst `eingabe`) und nimmt die entschlüsselten Werte ab 4 Zeichen in den Filter für
+  `auftraege.log` auf (`_ziel_rc_geheim`; sonst stünde nur die äußere Kodierung darin). Das Backend prüft vorher gegen die Vorlage (`rc_felder_pruefen`, Fehler nennen
   nur den Feldnamen), das Skript danach noch einmal gegen seine Positivliste: unbekannte oder doppelte Option,
   Zeilenumbruch, Wagenrücklauf, NUL oder ein Wert außerhalb des Musters ist `eingabe`. JSON-Felder zieht das Backend auf
   eine Zeile. Zugang ändern (im Portal nur `rclone_typ`): der Typ wechselt nicht (422 bzw. `eingabe`), fehlende Optionen
@@ -464,7 +466,9 @@ Das Register der Ziele hat eine eigene Spec (`docs/superpowers/specs/2026-12-09-
   Skript ohne Block oder alter Updater). `fuer_api` (`GET …/offsite/arten`, ohne Prüfmuster) setzt je Eintrag
   `angeboten`/`grund`: ohne `ziel_anlegen` in `auftraege` nichts, ohne den Typ in `offsite.typen` ist ein
   `rclone_typ`-Eintrag ausgegraut („Skripte aktualisieren“) — das Skript kommt vom letzten Release, und eine neue Art darf
-  nicht erst nach der Pflichtmail scheitern.
+  nicht erst nach der Pflichtmail scheitern. Aus demselben Grund **wächst ein vorhandener Typ nie**: `offsite.typen`
+  nennt nur Schlüssel, nicht ihre Optionen, und ein Host mit dem Skript des letzten Releases lehnte eine neue Option
+  erst nach der Mail ab (`eingabe`). Eine weitere Option heißt ein neuer Schlüssel (Kommentar am Block im Skript).
   **Token statt App** (`services/offsite_token.py`, `lesen`): Drive, Dropbox, OneDrive, Box und pCloud nehmen die Ausgabe
   von `rclone authorize "<backend>"` (der Assistent zeigt den Befehl, `befehl` im Register), als JSON oder in der
   base64-Form neuerer rclone-Fassungen. Verlangt werden nur `access_token` und `token_type`; `refresh_token` und `expiry`
@@ -565,6 +569,7 @@ Tests: `backend/tests/test_wiederherstellung.py` (Regeln, dann durch die App), `
 `test_sicherung_status.py`, `scripts/tests/test_backup_status.sh`, `scripts/tests/test_install.sh`,
 `scripts/tests/test_offsite.sh`, `scripts/tests/test_offsite_einrichten.sh` (rclone-Attrappe, ohne Docker),
 `scripts/tests/test_offsite_busybox.sh` (`offsite.sh` in `bash:5.2`, also mit busybox-Werkzeugen wie im Updater),
+`scripts/tests/test_offsite_einrichten_busybox.sh` (`rclone_typ` von `offsite-einrichten.sh` ebenso, unter musl),
 `docker/updater/tests/test_sicherung.sh`, `docker/updater/tests/test_sicherung_busybox.sh` (Updater-Logik unter
 busybox), `backend/tests/test_sicherung_auftraege.py`, `test_sicherung_bestaetigen.py`, `test_sicherung_pfad.py`,
 `test_offsite_ziele_api.py` (auch Token, Laufwerk per gestelltem Graph, 409 vor der Mail), `test_offsite_register.py`
