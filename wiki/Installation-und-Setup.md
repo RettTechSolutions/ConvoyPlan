@@ -430,7 +430,8 @@ Portal ab; dann später erneut versuchen. Kommt der Updater zehn Minuten lang ni
 Die Sicherungen liegen auf demselben Server wie die Instanz. Fällt der Server aus, kündigt der Hoster oder
 verschlüsselt Schadsoftware die Platte, sind sie mit weg. Die **Kopie außer Haus** lädt jede fertige Sicherung
 verschlüsselt an ein Ziel außerhalb des Servers: einen S3-kompatiblen Speicher (etwa IONOS, Hetzner, Backblaze B2,
-Wasabi) oder ein anderes Ziel, das [rclone](https://rclone.org) kennt (OneDrive, Google Drive, SFTP …). Verschlüsselt
+Wasabi), ein Cloud-Laufwerk (Google Drive, Dropbox, OneDrive …), ein NAS oder ein anderes Ziel, das
+[rclone](https://rclone.org) kennt. Das Portal kennt 29 Ziele (Tabelle unten). Verschlüsselt
 wird auf dem Server mit rclone crypt, Datei- und Ordnernamen eingeschlossen; der Anbieter sieht nur Zeichensalat.
 
 Ohne Einrichtung passiert nichts, und es scheitert auch nichts: Das Portal sagt dann nur „Keine Kopie außer Haus
@@ -473,10 +474,10 @@ es prüft sie nur.
 
 ##### Ziele im Portal anlegen und verwalten
 
-Unter **Admin → System → Sicherung → Kopie außer Haus** legt „Ziel hinzufügen“ ein Ziel an. Der Assistent fragt die
-Art — **S3-kompatibel** (Endpoint, Bucket, Region, Zugangsschlüssel), **WebDAV** (Nextcloud, ownCloud oder anderes:
-URL, Benutzer, Passwort), **SFTP** (Host, Port, Benutzer, Passwort oder privater Schlüssel, Pfad — im Portal geht beides; den Host-Key merkt
-sich ConvoyPlan beim ersten Kontakt und zeigt ihn an) oder **OneDrive** — dann die Daten, danach:
+Unter **Admin → System → Sicherung → Kopie außer Haus** legt „Ziel hinzufügen“ ein Ziel an. Der Assistent zeigt die
+Ziele als Kacheln in vier Gruppen, die gebräuchlichen zuerst, mit Suche. Nach der Wahl fragt er genau die Felder dieses
+Ziels ab (bei vielen S3-Anbietern ist der Endpunkt vorbelegt; bei SFTP geht Passwort oder privater Schlüssel, und den
+Host-Key merkt sich ConvoyPlan beim ersten Kontakt und zeigt ihn an), danach:
 
 1. **Schlüssel sichern.** ConvoyPlan erzeugt Passwort und Salt der Verschlüsselung und zeigt sie **einmal** an. Sie
    gehören in einen Passwortmanager, getrennt vom Server; zur Bestätigung geben Sie die letzten vier Zeichen des
@@ -489,6 +490,53 @@ sich ConvoyPlan beim ersten Kontakt und zeigt ihn an) oder **OneDrive** — dann
 Die Zugangsdaten gehen dabei einmal durch das Portal zum Updater und werden **nur geschrieben**: ConvoyPlan speichert
 sie nicht in der Datenbank, schreibt sie nicht ins Protokoll und gibt sie nie zurück; sie liegen danach nur in
 `<Installation>/offsite/ziele/<id>/rclone.conf` (Rechte 600).
+
+**Welche Ziele es gibt.** Der Schlüssel steht in der Konfiguration des Ziels (`OFFSITE_VORLAGE`) und ist bei den
+Zielen der Art `rclone_typ` zugleich der Typ für den Host-Befehl (`--rc-typ`). Zu jedem Ziel kommt ein Ordner am Ziel
+(Bucket, Container oder Freigabe, optional mit Unterordner).
+
+| Eintrag | Schlüssel | Gruppe | Art (rclone-Backend) | Anmeldung |
+|---|---|---|---|---|
+| Amazon S3 | `s3` | Objektspeicher (S3 & Co.) | `s3` | Endpunkt, Bucket, Zugangsschlüssel |
+| Cloudflare R2 | `cloudflare_r2` | Objektspeicher (S3 & Co.) | `s3` | Endpunkt, Bucket, Zugangsschlüssel |
+| Backblaze B2 (S3) | `backblaze_b2_s3` | Objektspeicher (S3 & Co.) | `s3` | Endpunkt, Bucket, Zugangsschlüssel |
+| Wasabi | `wasabi` | Objektspeicher (S3 & Co.) | `s3` | Endpunkt, Bucket, Zugangsschlüssel |
+| DigitalOcean Spaces | `digitalocean_spaces` | Objektspeicher (S3 & Co.) | `s3` | Endpunkt, Bucket, Zugangsschlüssel |
+| IDrive e2 | `idrive_e2` | Objektspeicher (S3 & Co.) | `s3` | Endpunkt, Bucket, Zugangsschlüssel |
+| Scaleway Object Storage | `scaleway` | Objektspeicher (S3 & Co.) | `s3` | Endpunkt, Bucket, Zugangsschlüssel |
+| Storj | `storj` | Objektspeicher (S3 & Co.) | `s3` | Endpunkt, Bucket, Zugangsschlüssel |
+| Hetzner Object Storage | `hetzner_os` | Objektspeicher (S3 & Co.) | `s3` | Endpunkt, Bucket, Zugangsschlüssel |
+| IONOS S3 Object Storage | `ionos_s3` | Objektspeicher (S3 & Co.) | `s3` | Endpunkt, Bucket, Zugangsschlüssel |
+| Backblaze B2 | `b2` | Objektspeicher (S3 & Co.) | `rclone_typ` (`b2`) | Key-ID (keyID), Application Key |
+| Google Cloud Storage | `gcs` | Objektspeicher (S3 & Co.) | `rclone_typ` (`gcs`) | Schlüssel des Dienstkontos (JSON) |
+| Azure Blob Storage (Schlüssel) | `azureblob_key` | Objektspeicher (S3 & Co.) | `rclone_typ` (`azureblob`) | Speicherkonto, Zugriffsschlüssel |
+| Azure Blob Storage (SAS) | `azureblob_sas` | Objektspeicher (S3 & Co.) | `rclone_typ` (`azureblob`) | SAS-URL |
+| Google Drive | `gdrive` | Cloud-Laufwerke | `rclone_typ` (`drive`) | Token aus `rclone authorize "drive"` |
+| Dropbox | `dropbox` | Cloud-Laufwerke | `rclone_typ` (`dropbox`) | Token aus `rclone authorize "dropbox"` |
+| Microsoft OneDrive (Anmeldung) | `onedrive` | Cloud-Laufwerke | `onedrive` | Gerätecode bei Microsoft (erst mit der App des Herstellers) |
+| Microsoft OneDrive / SharePoint (Token) | `onedrive_token` | Cloud-Laufwerke | `rclone_typ` (`onedrive`) | Token aus `rclone authorize "onedrive"` |
+| Box | `box` | Cloud-Laufwerke | `rclone_typ` (`box`) | Token aus `rclone authorize "box"` |
+| pCloud | `pcloud` | Cloud-Laufwerke | `rclone_typ` (`pcloud`) | Token aus `rclone authorize "pcloud"`, Region |
+| MEGA | `mega` | Cloud-Laufwerke | `rclone_typ` (`mega`) | E-Mail-Adresse, Passwort |
+| MinIO | `minio` | Eigener Server & NAS | `s3` | Endpunkt, Bucket, Zugangsschlüssel |
+| Nextcloud | `nextcloud` | Eigener Server & NAS | `webdav` | Adresse, Benutzer, Passwort |
+| ownCloud | `owncloud` | Eigener Server & NAS | `webdav` | Adresse, Benutzer, Passwort |
+| SMB / NAS (Synology, QNAP, TrueNAS) | `smb` | Eigener Server & NAS | `rclone_typ` (`smb`) | Rechner, Benutzer, Passwort |
+| WebDAV | `webdav` | Server-Protokolle | `webdav` | Adresse, Benutzer, Passwort |
+| Hetzner Storage Box | `hetzner_storagebox` | Server-Protokolle | `sftp` | Rechner, Benutzer, Passwort oder privater Schlüssel |
+| SFTP | `sftp` | Server-Protokolle | `sftp` | Rechner, Benutzer, Passwort oder privater Schlüssel |
+| FTP / FTPS | `ftp` | Server-Protokolle | `rclone_typ` (`ftp`) | Rechner, Benutzer, Passwort |
+
+Die Einträge der Art `s3`, `webdav`, `sftp` und `onedrive` sind Voreinstellungen der Arten, die es schon vorher gab;
+sie funktionieren auch, wenn die Skripte auf dem Server älter sind. Die zwölf Einträge der Art `rclone_typ` brauchen ein
+aktuelles `scripts/offsite-einrichten.sh` auf dem Server — fehlt es, steht der Eintrag ausgegraut da mit „Kommt mit dem
+nächsten Update — „Skripte aktualisieren“ in der Karte.“ (siehe unten). „Anbieter löscht“ (Object Lock) gibt es nur
+bei den S3-Einträgen; ob es gilt, entscheidet die Löschprobe. Backblaze B2 über die eigene Schnittstelle, Google Cloud
+Storage und Azure löschen immer selbst („Server löscht“). „Microsoft OneDrive (Anmeldung)“ erscheint erst, wenn der
+Hersteller die App bei Microsoft registriert hat; bis dahin sind 28 Einträge zu sehen.
+
+Zugangsdaten werden nur angenommen, wenn sie keinen Befehl ausführen und keine Datei auf dem Server lesen können: Bei
+Google Cloud Storage fügen Sie den **Inhalt** der JSON-Schlüsseldatei des Dienstkontos ein, nie einen Pfad.
 
 **24 Stunden Wartezeit.** Ein neues Ziel, geänderte Zugangsdaten, das Umstellen auf „Server löscht“ und das Senken der
 Aufbewahrung am Ziel werden erst nach 24 Stunden wirksam; bis dahin gilt der alte Stand, und die Karte zeigt „Wartet bis …“ (bei einem bestehenden Ziel „Änderung wartet bis …“). Sofort nach dem Beantragen geht eine E-Mail an **alle** aktiven Superadmins (wer, was, ab wann, an welchen
@@ -504,12 +552,42 @@ Aufbewahrung erhöhen, der Modus „Anbieter löscht“ (nach bestandener Lösch
 > Karte verweist auf die E-Mail-Einstellungen. Dann bleibt der Weg über den Host-Befehl im nächsten Abschnitt — wer
 > auf dem Server ist, braucht keine Bremse.
 
-**OneDrive.** Die Anmeldung läuft per Gerätecode: Die Karte zeigt einen Code und eine Adresse von Microsoft, Sie
-melden sich dort an und bestätigen. Das Anmelde-Token sieht Ihr Browser dabei nie. Zwei Einschränkungen: Bis der
-Hersteller die dafür nötige App bei Microsoft registriert hat (`docs/onedrive-entra-app.md`), bietet das Portal
-OneDrive nicht an; dann geht es am Host mit `--art onedrive` (Client-ID, Laufwerks-ID, Laufwerkstyp und Token, siehe Optionstabelle) oder `--art rclone` (unten). Und Firmenkonten können Apps ohne
-verifizierten Herausgeber sperren — die Karte nennt es, wenn Microsoft die Zustimmung verweigert; dann den
+**Cloud-Laufwerke per `rclone authorize`.** Google Drive, Dropbox, OneDrive / SharePoint (Token), Box und pCloud
+melden Sie ohne eigene App an: Der Assistent zeigt einen Befehl wie `rclone authorize "drive"` zum Kopieren und einen
+Link zur [Installation von rclone](https://rclone.org/downloads/). Führen Sie ihn auf einem Rechner **mit Browser** aus
+(nicht auf dem Server), melden Sie sich beim Anbieter an und fügen Sie die **ganze Ausgabe** in das Textfeld ein — den
+Rahmentext („Paste the following …“) schneidet ConvoyPlan selbst ab. Übernommen werden nur `access_token`,
+`token_type` und, falls vorhanden, `refresh_token` und `expiry`; das Token gilt wie jedes andere Geheimnis
+(erneut anmelden, 24 Stunden Wartezeit, Mail an alle Superadmins). Bei OneDrive ermittelt ConvoyPlan das Laufwerk
+selbst bei Microsoft; meldet der Assistent „Das Token ist abgelaufen“, führen Sie den Befehl erneut aus und fügen die
+neue Ausgabe ein. Grenzen: Die gemeinsame App von rclone wird bei Google stark gedrosselt — für große Sicherungen bei
+Google Drive oder Dropbox eine eigene OAuth-App anlegen und „Eigene Client-ID“ und „Eigenes Client-Secret“ ausfüllen;
+der Assistent zeigt den Befehl dann mit beiden (`rclone authorize "drive" <ID> <Secret>`), damit Token und App
+zusammenpassen. Firmen-Tenants können die App von rclone sperren. Ein pCloud-Token läuft nicht ab und hat deshalb kein
+`refresh_token`.
+
+**OneDrive per Gerätecode** („Microsoft OneDrive (Anmeldung)“): Die Karte zeigt einen Code und eine Adresse von
+Microsoft, Sie melden sich dort an und bestätigen. Das Anmelde-Token sieht Ihr Browser dabei nie. Zwei Einschränkungen:
+Bis der Hersteller die dafür nötige App bei Microsoft registriert hat (`docs/onedrive-entra-app.md`), bietet das Portal
+diesen Weg nicht an; dann geht OneDrive im Portal per Token (oben) oder am Host mit `--art onedrive` (Client-ID,
+Laufwerks-ID, Laufwerkstyp und Token, siehe Optionstabelle) oder `--art rclone` (unten). Und Firmenkonten können Apps
+ohne verifizierten Herausgeber sperren — die Karte nennt es, wenn Microsoft die Zustimmung verweigert; dann den
 Administrator des Mandanten bitten oder ein anderes Ziel wählen.
+
+**Zugang ändern.** Bei Zielen der Art `rclone_typ` gibt es unter „Ändern“ den Knopf „Zugang ändern“ mit den Feldern des
+Ziels; leer gelassene Felder bleiben, wie sie sind, Passwort und Salt der Verschlüsselung ebenso. Neue Zugangsdaten
+verlangen erneutes Anmelden und warten 24 Stunden. Die Art eines Ziels wechselt dabei nicht — dafür ein neues Ziel
+anlegen.
+
+**Skripte aktualisieren.** Die neuen Ziele brauchen ein aktuelles `scripts/offsite-einrichten.sh` auf dem Server.
+Ist die Sicherung eingebunden und sind die Skripte veraltet oder fehlen ihnen Ziele, zeigt die Karte „Skripte
+aktualisieren“ und nennt, welche Ziele danach dazukommen. Nach erneutem Anmelden lädt der Updater `backup.sh`,
+`offsite.sh`, `offsite-einrichten.sh` und `restore.sh` vom aktuellen Release seines Kanals — alle oder keines — und
+legt sie mit den bisherigen Rechten ins Installationsverzeichnis; keine Wartezeit und keine Mail, denn es fließen keine
+Daten ab, und die Dateien kommen nur vom offiziellen Release. Läuft gerade eine Sicherung, ein Upload, ein
+Regionswechsel oder ein Update, lehnt das Portal ab; dann später erneut versuchen. Die Karte prüft danach alle paar
+Sekunden, bis die neuen Ziele angeboten werden. Ist die Sicherung noch nicht eingebunden, lädt das Einbinden dieselben
+Skripte; ohne den Knopf (älterer Updater, Quellbau-Variante) ist der Installer-Befehl aus der Karte der Weg.
 
 ##### Einrichten auf dem Server
 
@@ -530,7 +608,12 @@ gewinnt); `--help` zeigt alle:
 |---|---|---|
 | `-y`, `--yes` | `OFFSITE_YES=1` | keine Rückfragen; fehlt ein Pflichtwert, bricht es ab |
 | `--dir PFAD` | `CONVOYPLAN_DIR` | Installationsverzeichnis (Standard: das über dem Skript) |
-| `--art s3\|rclone\|webdav\|sftp\|onedrive` | `OFFSITE_ART` | `s3` = S3-kompatibel (Standard), `rclone` = anderes rclone-Ziel (fertige Konfiguration oder `rclone config`), `webdav`, `sftp`, `onedrive` wie benannt |
+| `--art s3\|rclone\|webdav\|sftp\|onedrive\|rclone_typ` | `OFFSITE_ART` | `s3` = S3-kompatibel (Standard), `rclone` = anderes rclone-Ziel (fertige Konfiguration oder `rclone config`), `webdav`, `sftp`, `onedrive` wie benannt, `rclone_typ` = ein Ziel der Tabelle oben mit der Art `rclone_typ` (nur über die Umgebung, siehe unten) |
+| `--vorlage NAME` | `OFFSITE_VORLAGE` | Schlüssel aus der Tabelle oben, nur für die Anzeige im Portal (bei `rclone_typ` Standard: der Typ) |
+| `--typen` | – | nennt die Typen von `rclone_typ`, die dieses Skript kennt, und endet |
+| `--rc-typ TYP` | `OFFSITE_RC_TYP` | `rclone_typ`: Schlüssel des Ziels, z. B. `b2`, `gdrive`, `smb` |
+| – | `OFFSITE_RC_OPTIONEN` | `rclone_typ`: base64 von Zeilen `option=<base64(wert)>`, **nur** über die Umgebung; nur die Optionen des Typs aus der Positivliste im Skript, ohne Zeilenumbruch im Wert |
+| – | `OFFSITE_RC_BASIS` | `rclone_typ`: Ordner am Ziel, z. B. `bucket/convoyplan` (ohne `.` und `..`) |
 | `--loeschen anbieter\|server` | `OFFSITE_LOESCHEN` | wer alte Kopien löscht; `anbieter` nur mit S3 (Standard dort) |
 | `--ziel ID` | `OFFSITE_ZIEL` | Kennung des Ziels (`a–z`, `0–9`, `-`, höchstens 32 Zeichen; Standard `standard`) |
 | `--tage N` | `OFFSITE_AUFBEWAHRUNG_TAGE` | Aufbewahrung in Tagen, bei `anbieter` = Sperrfrist des Buckets (Standard 30) |
@@ -563,6 +646,18 @@ read -rs OFFSITE_S3_SECRET_KEY && export OFFSITE_S3_SECRET_KEY
 export OFFSITE_S3_ACCESS_KEY=…
 /opt/convoyplan/scripts/offsite-einrichten.sh --yes \
   --s3-endpoint https://s3.example.com --s3-bucket convoyplan-kopie --tage 30
+```
+
+Ein Ziel der Art `rclone_typ`, etwa Backblaze B2 über die eigene Schnittstelle: Die Optionen tragen die rclone-Namen
+(bei B2 `account` und `key`), jede einzeln base64-kodiert, die ganze Liste noch einmal. Welche Optionen ein Typ kennt,
+steht in der Positivliste oben im Skript (Block `RC-REGISTER`); alles andere lehnt es ab.
+
+```bash
+b64() { printf '%s' "$1" | base64 -w0; }
+read -rs B2_KEY
+export OFFSITE_RC_OPTIONEN="$(printf 'account=%s\nkey=%s\n' "$(b64 'IhreKeyID')" "$(b64 "$B2_KEY")" | base64 -w0)"
+export OFFSITE_RC_BASIS=mein-bucket/convoyplan
+/opt/convoyplan/scripts/offsite-einrichten.sh --yes --art rclone_typ --rc-typ b2 --ziel b2
 ```
 
 Was das Skript tut, in dieser Reihenfolge:
@@ -599,7 +694,8 @@ auf dem Server und **nicht** in der Sicherung; das Portal und die API zeigen sie
 
 ##### OneDrive und andere rclone-Ziele
 
-Mit `--art rclone` startet das Skript `rclone config` im Container. Dort genau ein Remote anlegen (`n`, Name
+Für die Cloud-Laufwerke der Tabelle oben reicht im Portal das Token aus `rclone authorize` (siehe „Cloud-Laufwerke per
+`rclone authorize`“). Für alle anderen Ziele, die rclone kennt, bleibt der Weg auf dem Server: Mit `--art rclone` startet das Skript `rclone config` im Container. Dort genau ein Remote anlegen (`n`, Name
 beliebig, Typ z. B. `onedrive`) und mit `q` beenden. Hat der Server keinen Browser: bei „Use web browser to
 automatically authenticate?“ mit `n` antworten, auf einem Rechner mit Browser und rclone
 
@@ -631,8 +727,8 @@ Upload steht im Portal sofort als „abgebrochen“, nicht erst nach sechs Stund
 
 ##### Im Portal
 
-Die Karte **Admin → System → Sicherung** hat einen Abschnitt „Kopie außer Haus“: Art des Ziels (z. B. S3,
-OneDrive — nie Bucket, Pfad oder Zugang), Aufbewahrung, die Schutzstufe im Wortlaut oben, die letzte Übertragung und
+Die Karte **Admin → System → Sicherung** hat einen Abschnitt „Kopie außer Haus“: je Ziel der Eintrag aus der Tabelle
+oben (z. B. Wasabi, Google Drive; bei Zielen von vor dem Register die Art, z. B. S3 — nie Bucket, Pfad oder Zugang), Aufbewahrung, die Schutzstufe im Wortlaut oben, die letzte Übertragung und
 die letzte erfolgreiche.
 
 | Anzeige | Bedeutung |

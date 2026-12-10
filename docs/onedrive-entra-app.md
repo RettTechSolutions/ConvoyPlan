@@ -7,6 +7,14 @@ und deren Client-ID im Code steht. **Solange `ONEDRIVE_CLIENT_ID` leer ist, gibt
 `scripts/offsite-einrichten.sh --art rclone` (eigene App, auf dem Server) bleibt davon unberührt.
 Zugangsdaten und Token gehen nie in dieses Repo; die Client-ID ist öffentlich und kein Geheimnis.
 
+**Ohne diese App geht OneDrive trotzdem**, auch im Portal: Der Eintrag „Microsoft OneDrive / SharePoint
+(Token)“ (`onedrive_token` in `backend/app/services/offsite_register.py`, Art `rclone_typ`) nimmt die Ausgabe
+von `rclone authorize "onedrive"`, die der Betreiber auf einem Rechner mit Browser erzeugt — mit der
+gemeinsamen App von rclone, ohne Entra-Mandanten beim Hersteller oder Kunden. Laufwerks-ID und -typ fragt das
+Backend mit dem Token bei Graph ab (`onedrive.laufwerk`). Die App hier macht nur den bequemeren Gerätecode-Weg
+(„Microsoft OneDrive (Anmeldung)“) möglich. Anleitung: Wiki, „Kopie außer Haus“, „Cloud-Laufwerke per
+`rclone authorize`“.
+
 ## Registrieren
 
 1. Entra Admin Center → *App-Registrierungen* → *Neue Registrierung*.
