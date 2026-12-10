@@ -1130,6 +1130,7 @@ echo "Richte ein: Ziel '$ziel'"
 echo "crypt-Passwort: ${OFFSITE_CRYPT_PASSWORT:-}"
 echo "crypt-Salt:     ${OFFSITE_CRYPT_SALT:-}"
 echo "Zugang ${OFFSITE_S3_SECRET_KEY:-} ${OFFSITE_SFTP_PASS:-} ${OFFSITE_ONEDRIVE_TOKEN:-}"
+echo "Optionen ${OFFSITE_RC_OPTIONEN:-} Basis ${OFFSITE_RC_BASIS:-}"
 [ "${OFFSITE_ART:-}" != sftp ] || echo "Host-Key: SHA256:AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCd"
 if [ "$code" = ok ] && [ -z "$nur" ]; then
     d="$inst/offsite/ziele/$ziel"; [ -z "$neu" ] || d="$d/neu"
@@ -1140,6 +1141,8 @@ if [ "$code" = ok ] && [ -z "$nur" ]; then
         echo "OFFSITE_LOESCHEN=${OFFSITE_LOESCHEN:-}"; echo "OFFSITE_AUFBEWAHRUNG_TAGE=${OFFSITE_AUFBEWAHRUNG_TAGE:-30}"
         echo "OFFSITE_PAUSIERT=0"; echo "OFFSITE_AKTIV_AB=$ab"; echo "OFFSITE_ANGELEGT_VON=${OFFSITE_ANGELEGT_VON:-}"
         [ "${OFFSITE_ART:-}" != sftp ] || echo "OFFSITE_HOSTKEY=SHA256:AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCd"
+        [ "${OFFSITE_ART:-}" != rclone_typ ] || echo "OFFSITE_RC_TYP=${OFFSITE_RC_TYP:-}"
+        [ -z "${OFFSITE_VORLAGE:-}" ] || echo "OFFSITE_VORLAGE=$OFFSITE_VORLAGE"
     } > "$d/ziel.env"
     [ "${OFFSITE_ART:-}" != sftp ] || echo "host ssh-ed25519 AAAA" > "$d/known_hosts"
 fi
@@ -1189,9 +1192,9 @@ ziel_auftrag ziel_pausieren ziel_id=za; ziel_los
 spiegel2
 jq_py "$J" "
 z=d['offsite']['ziele']; assert [x['id'] for x in z]==['za','zb'], z
-for x in z: assert set(x)=={'id','name','art','modus','aufbewahrung_tage','pausiert','aktiv_ab','aenderung_ab','hostkey','angelegt_von'}, x
+for x in z: assert set(x)=={'id','name','art','modus','aufbewahrung_tage','pausiert','aktiv_ab','aenderung_ab','hostkey','angelegt_von','vorlage'}, x
 a,b=z
-assert a=={'id':'za','name':'Ziel za','art':'s3','modus':'server','aufbewahrung_tage':30,'pausiert':True,'aktiv_ab':'2026-01-01T00:00:00Z','aenderung_ab':None,'hostkey':'SHA256:AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCd','angelegt_von':'a@b.de'}, a
+assert a=={'id':'za','name':'Ziel za','art':'s3','modus':'server','aufbewahrung_tage':30,'pausiert':True,'aktiv_ab':'2026-01-01T00:00:00Z','aenderung_ab':None,'hostkey':'SHA256:AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCd','angelegt_von':'a@b.de','vorlage':None}, a
 assert b['aenderung_ab']=='2099-01-02T03:04:05Z' and b['pausiert'] is True and b['hostkey'] is None, b
 assert b['aktiv_ab']=='9999-12-31T23:59:59Z', b
 assert d['offsite']['eingerichtet'] is True and d['offsite']['aktiviert']==[], d['offsite']"
@@ -1371,7 +1374,7 @@ ziel_aufbau; ziel z4 OFFSITE_LOESCHEN=anbieter
 ziel_auftrag ziel_aendern ziel_id=z4 loeschen=server; ziel_los
 ziel_code ok True && [ "$(zenv "$ZI2/offsite/ziele/z4/ziel.env" OFFSITE_LOESCHEN)" = anbieter ] && [ "$(zenv "$ZI2/offsite/ziele/z4/neu/ziel.env" OFFSITE_LOESCHEN)" = server ]
 check $? "Modus anbieter→server: wartet in neu/"
-for bad in "aufbewahrung_tage=0" "aufbewahrung_tage=x" "loeschen=immer" 'name=a"b' 'name=a$b' "ziel_art=s3" ""; do
+for bad in "aufbewahrung_tage=0" "aufbewahrung_tage=x" "loeschen=immer" 'name=a"b' 'name=a$b' "ziel_art=s3" "rc_typ=b2" "vorlage=Wasabi" ""; do
     ziel_aufbau; ziel z5; cp "$ZI2/offsite/ziele/z5/ziel.env" "$ZZ/vorher"
     ziel_auftrag ziel_aendern ziel_id=z5 $bad; ziel_los
     ziel_code eingabe False && cmp -s "$ZZ/vorher" "$ZI2/offsite/ziele/z5/ziel.env"; check $? "ziel_aendern '$bad': eingabe, ziel.env unverändert"
@@ -1392,6 +1395,109 @@ check $? "Löschprobe bestanden: anbieter sofort"
 ziel_aufbau; ziel z7 OFFSITE_ART=webdav
 ziel_auftrag ziel_aendern ziel_id=z7 loeschen=anbieter; ziel_los
 ziel_code eingabe False && [ ! -s "$EINR_PROTO" ]; check $? "anbieter bei webdav: eingabe, keine Probe"
+
+echo "  fall_rclone_typ"
+# Block RC-REGISTER wie in scripts/offsite-einrichten.sh: Zeilen mit sechs Feldern,
+# dazwischen _RC_MUSTER-Zeilen (eine davon mit sechs Feldern) und ungueltige Schluessel;
+# eine Zeile mit sechs Feldern ausserhalb der Marken zaehlt nicht.
+rc_register() {
+    local s="$ZI2/scripts/offsite-einrichten.sh"
+    { head -n 1 "$s"; cat <<'R'
+# RC-REGISTER-ANFANG
+declare -A _RC_MUSTER=(
+    [@bool]='^(true|false)$'
+    [@sechs]='^(a|b|c|d|e|f)$'
+)
+_RC_REGISTER="$(cat <<'RC_REGISTER'
+smb|smb|host|@host|0|1
+b2|b2|account|^[A-Za-z0-9]{1,128}$|0|1
+b2|b2|@basis|^[A-Za-z0-9._-]+$|0|1
+gdrive|drive|token|@token|0|1
+Gross|x|y|z|0|1
+zu_wenig|x|y|z|0
+dies_ist_ein_viel_zu_langer_typname_x|x|y|z|0|1
+RC_REGISTER
+)"
+# RC-REGISTER-ENDE
+cat >/dev/null <<'AUSSEN'
+aussen|x|y|z|0|1
+AUSSEN
+R
+    tail -n +2 "$s"; } > "$s.neu" && mv "$s.neu" "$s"
+}
+ziel_aufbau; rc_register; spiegel2
+jq_py "$J" "assert d['offsite']['typen']==['b2','gdrive','smb'], d['offsite']"; check $? "Spiegel: typen aus dem Block RC-REGISTER, sortiert, nur gültige Schlüssel"
+ziel_aufbau; spiegel2
+jq_py "$J" "assert 'typen' in d['offsite'] and d['offsite']['typen'] is None, d['offsite']"; check $? "Spiegel: Skript ohne Block — typen null"
+ziel_aufbau; rm "$ZI2/scripts/offsite-einrichten.sh"; spiegel2
+jq_py "$J" "assert d['offsite']['typen'] is None, d['offsite']"; check $? "Spiegel: ohne Skript — typen null"
+# Am echten Skript: derselbe Inhalt wie dessen --typen (das der Updater nie ausfuehrt).
+ziel_aufbau; cp "$UPDATER_DIR/../../scripts/offsite-einrichten.sh" "$ZI2/scripts/offsite-einrichten.sh"; spiegel2
+bash "$ZI2/scripts/offsite-einrichten.sh" --typen > "$TMP/typen.txt" 2>/dev/null
+jq_py "$J" "t=open('$TMP/typen.txt').read().split(); assert t and d['offsite']['typen']==t, (d['offsite']['typen'], t)"
+check $? "Spiegel: typen am echten Skript gleich dessen --typen"
+ziel_aufbau; rc_register; ziel zv OFFSITE_VORLAGE=wasabi; ziel zw 'OFFSITE_VORLAGE=Bad!'; ziel zx; spiegel2
+jq_py "$J" "z={x['id']:x['vorlage'] for x in d['offsite']['ziele']}; assert z=={'zv':'wasabi','zw':None,'zx':None}, z"
+check $? "Spiegel: vorlage je Ziel (ungültig = null)"
+
+RC_OPT='b3B0PWFiYz0rLw==+/=x'
+ziel_aufbau; rc_register
+ziel_auftrag ziel_anlegen ziel_id=zr name=R ziel_art=rclone_typ loeschen=server crypt_passwort=CRYPTPW-1234567890 crypt_salt=CRYPTSALT-123456789 \
+    rc_typ=b2 "rc_optionen=$RC_OPT" rc_basis=eimer/geheim-basis vorlage=b2
+ziel_los
+ziel_code ok True; check $? "ziel_anlegen rclone_typ: ok"
+grep -Fxq -- "OFFSITE_RC_OPTIONEN=$RC_OPT" "$EINR_ENV" && grep -Fxq OFFSITE_RC_TYP=b2 "$EINR_ENV" && grep -Fxq OFFSITE_RC_BASIS=eimer/geheim-basis "$EINR_ENV" \
+    && grep -Fxq OFFSITE_VORLAGE=b2 "$EINR_ENV" && grep -Fxq OFFSITE_ART=rclone_typ "$EINR_ENV"
+check $? "rclone_typ: rc_typ, rc_optionen (mit = + /), rc_basis und vorlage kommen unverändert an"
+[ "$(zenv "$ZI2/offsite/ziele/zr/ziel.env" OFFSITE_RC_TYP)" = b2 ]; check $? "rclone_typ: OFFSITE_RC_TYP steht in ziel.env (vom Skript geschrieben)"
+for g in "$RC_OPT" geheim-basis; do
+    ! grep -qF -- "$g" "$DOCKER_PROTO" && ! grep -qF -- "$g" "$TMP/status/auftraege.log" && ! grep -qF -- "$g" "$ERG"
+    check $? "rclone_typ: '$g' weder in docker-Argumenten noch auftraege.log noch Ergebnis"
+done
+grep -q 'einrichten: Richte ein' "$TMP/status/auftraege.log"; check $? "rclone_typ: Ausgabe des Skripts sonst im Protokoll"
+for bad in "rc_typ=ftp" "rc_typ=" "rc_typ=b2 loeschen=anbieter" "rc_typ=b2 vorlage=B2" "rc_typ=b2 vorlage=../x"; do
+    ziel_aufbau; rc_register
+    ziel_auftrag ziel_anlegen ziel_id=zr name=R ziel_art=rclone_typ loeschen=server "rc_optionen=$RC_OPT" rc_basis=eimer $bad
+    ziel_los
+    ziel_code eingabe False && [ ! -s "$EINR_PROTO" ] && [ ! -e "$ZI2/offsite/ziele/zr" ]; check $? "ziel_anlegen rclone_typ '$bad': eingabe, nichts gestartet"
+done
+ziel_aufbau; rc_register
+ziel_auftrag ziel_anlegen ziel_id=zr name=R ziel_art=s3 rc_typ=b2 s3_secret_key=GEHEIM-1
+ziel_los
+ziel_code eingabe False && [ ! -s "$EINR_PROTO" ]; check $? "ziel_anlegen: rc_typ zu einer anderen Art — eingabe"
+ziel_aufbau
+ziel_auftrag ziel_anlegen ziel_id=zr name=R ziel_art=rclone_typ rc_typ=b2 "rc_optionen=$RC_OPT" rc_basis=eimer
+ziel_los
+ziel_code eingabe False && [ ! -s "$EINR_PROTO" ]; check $? "ziel_anlegen rclone_typ: Skript ohne Block — eingabe"
+
+# Zugang eines rclone_typ-Ziels ändern
+ZR="$ZI2/offsite/ziele/zr"
+ziel_aufbau; rc_register; ziel zr OFFSITE_ART=rclone_typ OFFSITE_RC_TYP=b2 OFFSITE_VORLAGE=b2
+ziel_auftrag ziel_aendern ziel_id=zr "rc_optionen=$RC_OPT"
+ziel_los
+ziel_code ok True && grep -Fxq OFFSITE_RC_TYP=b2 "$EINR_ENV" && grep -Fxq OFFSITE_ART=rclone_typ "$EINR_ENV" \
+    && grep -Fxq -- "OFFSITE_RC_OPTIONEN=$RC_OPT" "$EINR_ENV" && grep -q -- '--neu --crypt-aus-bestand' "$EINR_PROTO"
+check $? "ziel_aendern rclone_typ ohne rc_typ: Typ aus dem Bestand, Optionen durchgereicht, --neu"
+ziel_aufbau; rc_register; ziel zr OFFSITE_ART=rclone_typ OFFSITE_RC_TYP=b2
+ziel_auftrag ziel_aendern ziel_id=zr rc_typ=b2 rc_basis=eimer/neu
+ziel_los
+ziel_code ok True && grep -Fxq OFFSITE_RC_TYP=b2 "$EINR_ENV" && grep -Fxq OFFSITE_RC_BASIS=eimer/neu "$EINR_ENV"
+check $? "ziel_aendern rclone_typ mit gleichem rc_typ: ok"
+for bad in "rc_typ=smb rc_optionen=$RC_OPT" "rc_typ=ftp rc_optionen=$RC_OPT" "ziel_art=s3 s3_secret_key=GEHEIM-1" "rc_optionen=$RC_OPT vorlage=X-1" "rc_optionen=$RC_OPT loeschen=anbieter"; do
+    ziel_aufbau; rc_register; ziel zr OFFSITE_ART=rclone_typ OFFSITE_RC_TYP=b2; cp "$ZR/ziel.env" "$ZZ/vorher"
+    ziel_auftrag ziel_aendern ziel_id=zr $bad; ziel_los
+    ziel_code eingabe False && [ ! -s "$EINR_PROTO" ] && cmp -s "$ZZ/vorher" "$ZR/ziel.env" && [ ! -e "$ZR/neu" ]
+    check $? "ziel_aendern rclone_typ '${bad//$RC_OPT/OPT}': eingabe, nichts gestartet, ziel.env unverändert"
+done
+ziel_aufbau; ziel zr OFFSITE_ART=rclone_typ OFFSITE_RC_TYP=b2
+ziel_auftrag ziel_aendern ziel_id=zr "rc_optionen=$RC_OPT"; ziel_los
+ziel_code eingabe False && [ ! -s "$EINR_PROTO" ]; check $? "ziel_aendern rclone_typ: Typ nicht mehr im Skript — eingabe"
+ziel_aufbau; ziel zr OFFSITE_ART=rclone_typ OFFSITE_RC_TYP=b2
+ziel_auftrag ziel_aendern ziel_id=zr name=Umbenannt; ziel_los
+ziel_code ok True && [ "$(zenv "$ZR/ziel.env" OFFSITE_NAME)" = Umbenannt ]; check $? "ziel_aendern rclone_typ nur Name: sofort, auch ohne Block"
+ziel_aufbau; rc_register; ziel zs3
+ziel_auftrag ziel_aendern ziel_id=zs3 ziel_art=rclone_typ rc_typ=b2 "rc_optionen=$RC_OPT"; ziel_los
+ziel_code eingabe False && [ ! -s "$EINR_PROTO" ]; check $? "ziel_aendern: Wechsel von s3 zu rclone_typ — eingabe"
 
 echo "  fall_pausieren_entfernen_abbrechen"
 ziel_aufbau; ziel z8; Z8="$ZI2/offsite/ziele/z8"
