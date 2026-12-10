@@ -315,8 +315,8 @@ sudo systemctl start convoyplan-backup.service    # jetzt eins anlegen
 Unter **Admin → System → Sicherung** zeigt ConvoyPlan, ob das Backup läuft, wie es beim letzten Mal ausging,
 wie viel Platz die Sicherungen belegen und was aufbewahrt wird. „Jetzt sichern“ startet ein Backup sofort (dasselbe
 `backup.sh` wie der Timer; es läuft immer nur eines). Das Portal warnt, wenn das letzte Backup scheiterte
-oder die letzte erfolgreiche Sicherung älter als 48 Stunden ist. Den Zeitplan bestimmt weiterhin der
-systemd-Timer.
+oder die letzte erfolgreiche Sicherung älter als 48 Stunden ist. Wann gesichert wird, stellen Sie im Portal ein
+(siehe „Sicherung im Portal einrichten“ unten); ist das noch nicht eingerichtet, bleibt es beim systemd-Timer.
 
 Bewusst **nicht** im Portal: Herunterladen und Wiederherstellen. Die Sicherung enthält die ganze Datenbank,
 und ein Konto mit Portalzugang soll sie nicht herausholen können. Wiederherstellen geht auf dem Server mit
@@ -354,21 +354,89 @@ Exit-Code 75 und legt keine zweite Sicherung an. Die Unit wertet das als Erfolg 
 steht also nicht in `systemctl --failed`. Installationen von vor dieser Änderung bekommen die Zeile mit dem
 nächsten Lauf des Installers.
 
-> **Bestehende Installation, Karte zeigt „nicht eingebunden“?** Den Installer einmal erneut ausführen
-> (Aktualisieren genügt). Er trägt `SICHERUNG_INSTALLATION`, `SICHERUNG_ZIEL` und `BACKUP_RETENTION_DAYS` in die
-> `.env` ein, bringt das aktuelle `backup.sh` mit und schreibt die Backup-Unit neu. Ohne diesen Lauf bleibt
-> das tägliche Backup unverändert in Betrieb — nur das Portal sieht es nicht, und Updates warten nicht darauf.
+> **Bestehende Installation, Karte zeigt „nicht eingebunden“?** Entweder im Portal einbinden (nächster Abschnitt)
+> oder den Installer einmal erneut ausführen (Aktualisieren genügt). Er trägt `SICHERUNG_INSTALLATION`,
+> `SICHERUNG_ZIEL` und `BACKUP_RETENTION_DAYS` in die `.env` ein, bringt das aktuelle `backup.sh` mit und schreibt
+> die Backup-Unit neu. Ohne beides bleibt das tägliche Backup unverändert in Betrieb — nur das Portal sieht es nicht,
+> und Updates warten nicht darauf.
+
+#### Sicherung im Portal einrichten
+
+Alles in diesem Abschnitt gilt für Superadmins unter **Admin → System → Sicherung** und braucht keinen Zugang zum
+Server per Terminal.
+
+**Einbinden.** Zeigt die Karte „nicht eingebunden“ und ist Einbinden möglich, führt ein Assistent in zwei Schritten
+durch: Er zeigt die Pfade (Installationsverzeichnis, Sicherungsverzeichnis — vorbelegt aus der vorhandenen
+Backup-Unit oder `<Installation>/backups`, änderbar), was er tut (aktuelle Skripte laden, ein paar Zeilen in die
+`.env` schreiben, den Updater neu starten) und fragt nach Bestätigung. Danach prüft die Karte alle paar Sekunden,
+ob es geklappt hat. Der Updater schreibt dabei nur über Hilfscontainer auf den Host. Wer lieber auf dem Server
+arbeitet, findet in der Karte denselben Weg als kopierbaren Installer-Befehl:
+
+```bash
+curl -sSL https://convoyplan.de/install.sh | bash -s -- --update --yes --dir /opt/convoyplan
+```
+
+Nur der Installer erneuert auch die systemd-Unit. Das Einbinden im Portal geht nur, wenn die Compose-Datei der
+Installation schon `SICHERUNG_INSTALLATION` kennt; sonst steht in der Karte „erst das nächste Update“, und der
+Installer-Befehl ist der Weg. Die Quellbau-Variante (`update.sh`) bietet es nicht an.
+
+**Uhrzeit und Aufbewahrung.** Nach dem Einbinden führt der **Updater** den Zeitplan: täglich ab der eingestellten
+Uhrzeit (Vorgabe 03:15, Zeitzone `SICHERUNG_TZ`, sonst die des Updaters, sonst Europe/Berlin), einmal je Kalendertag.
+Die Aufbewahrung (1–365 Tage) gilt für jeden Lauf. Vor dem Senken zeigt die Karte, wie viele Sicherungen beim
+nächsten Lauf wegfallen. Beides wirkt ohne Neustart und ohne Wartezeit — es bleibt auf dem Server.
+
+Steht in der Karte „Der Zeitplan liegt noch im systemd-Timer des Hosts“, führt ihn noch der Timer (Installation von
+vor dem Portal). **„Zeitplan übernehmen“** gibt ihn mit der angezeigten Uhrzeit und Aufbewahrung an den Updater ab.
+Sagt die Karte stattdessen, das `backup.sh` auf dem Host sei zu alt, führen Sie zuerst den Installer erneut aus.
+
+**Der systemd-Timer bleibt als Rückfall.** Er beendet sich, wenn in den letzten 26 Stunden eine Sicherung gelungen
+ist, und sichert sonst — immer in dasselbe Verzeichnis wie der Updater. So kostet ein ausgefallener Updater höchstens
+einen Tag, und es gibt nie zwei Sicherungsorte.
+
+> ⚠️ **Alte Unit.** Installationen, deren systemd-Unit noch vom alten Installer stammt, sichern bis zum nächsten
+> Lauf des Installers **zweimal am Tag**: einmal durch den Timer, einmal nach dem Zeitplan des Updaters (beide in
+> dasselbe Verzeichnis). Das schadet nicht, kostet aber Platz. Der Installer-Befehl aus der Karte (`--update`)
+> erneuert die Unit und beendet das.
+
+**Verzeichnis ändern.** Das geht erst, wenn der Updater den Zeitplan führt (siehe oben) — solange der Timer ihn hat,
+sicherte er weiter ins alte Verzeichnis; die Karte sperrt den Knopf und sagt es. Ein neues Sicherungsverzeichnis
+verlangt erneutes Anmelden (Passwort, bei MFA mit Code, oder Passkey). Es muss ein absoluter Pfad aus
+`A–Z a–z 0–9 . _ / @ + -` sein, nicht die Installation selbst oder eines ihrer Elternverzeichnisse, nicht `/var`
+selbst und nicht unter `/proc`, `/sys`, `/dev`, `/etc`, `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`, `/boot`, `/run`,
+`/tmp`, `/var/tmp`, `/var/run` oder `/var/lib/docker` (unter `/tmp` überlebt eine Sicherung oft keinen Neustart).
+`/var/backups/convoyplan` ist erlaubt. Dieselbe Regel prüft der Installer bei `--backup-dir`: Er warnt dann, sichert
+trotzdem, trägt das Verzeichnis aber nicht fürs Portal ein. Auf Wunsch (Standard an) nimmt der Updater die vorhandenen Sicherungen mit: Er
+**kopiert** sie ins neue Verzeichnis, stellt erst dann um und löscht danach die Originale. Das neue Verzeichnis muss
+frei von Sicherungen sein. Läuft gerade eine Sicherung, ein Upload, ein Regionswechsel oder ein Update, lehnt das
+Portal ab; dann später erneut versuchen. Kommt der Updater zehn Minuten lang nicht dazu, verwirft er den Auftrag
+(„verfallen“) statt ihn später überraschend auszuführen.
+
+> **Der Updater starb mitten im Wechsel?** Dann können Kopien im neuen Verzeichnis liegen, ohne dass umgestellt wurde.
+> Ein neuer Versuch meldet „Im neuen Verzeichnis liegen schon Sicherungen“ (intern `ziel_belegt`). Die Originale sind
+> unberührt; die halbe Kopie im neuen Verzeichnis (die Ordner `20…` samt Statusdateien) entfernen Sie von Hand,
+> danach geht der Wechsel erneut.
+>
+> **Nach dem Umstellen liegen im alten Verzeichnis noch Sicherungen?** Mit „mitnehmen“ löscht der Updater die
+> Originale erst, nachdem die `.env` auf das neue Verzeichnis zeigt. Starb er genau dazwischen (oder ließ sich ein
+> Ordner nicht löschen), ist der Wechsel trotzdem vollständig — die Karte zeigt das neue Verzeichnis mit allen
+> Sicherungen. Was im alten liegen blieb, sind Doppel: Prüfen Sie, dass jeder Ordner `20…` auch im neuen Verzeichnis
+> liegt (`ls`), und entfernen Sie die Reste dann als root (`rm -rf /altes/verzeichnis/20*` samt `sicherungen.json`,
+> `letzter-lauf.json` und `offsite*.json`; die leeren Sperrdateien `.lock` und `.offsite.lock` bleiben ohnehin
+> zurück und dürfen mit weg). Der Updater fasst das alte Verzeichnis danach nicht mehr an. Ohne „mitnehmen“ bleiben
+> die alten Sicherungen absichtlich stehen.
 
 #### Kopie außer Haus
 
 Die Sicherungen liegen auf demselben Server wie die Instanz. Fällt der Server aus, kündigt der Hoster oder
 verschlüsselt Schadsoftware die Platte, sind sie mit weg. Die **Kopie außer Haus** lädt jede fertige Sicherung
 verschlüsselt an ein Ziel außerhalb des Servers: einen S3-kompatiblen Speicher (etwa IONOS, Hetzner, Backblaze B2,
-Wasabi) oder ein anderes Ziel, das [rclone](https://rclone.org) kennt (OneDrive, Google Drive, SFTP …). Verschlüsselt
+Wasabi), ein Cloud-Laufwerk (Google Drive, Dropbox, OneDrive …), ein NAS oder ein anderes Ziel, das
+[rclone](https://rclone.org) kennt. Das Portal kennt 29 Ziele (Tabelle unten). Verschlüsselt
 wird auf dem Server mit rclone crypt, Datei- und Ordnernamen eingeschlossen; der Anbieter sieht nur Zeichensalat.
 
 Ohne Einrichtung passiert nichts, und es scheitert auch nichts: Das Portal sagt dann nur „Keine Kopie außer Haus
-eingerichtet“.
+eingerichtet“. Es lassen sich **mehrere Ziele** einrichten (etwa S3 und ein NAS per SFTP); jede Sicherung geht an
+alle aktiven, ein scheiterndes Ziel hält die anderen nicht auf.
 
 **Wer löscht alte Kopien?** Das legt die Einrichtung fest, und davon hängt ab, wovor die Kopie schützt. Das Portal
 nennt die Stufe wörtlich:
@@ -404,11 +472,130 @@ Die Begriffe heißen in der Konsole jedes Anbieters etwas anders; gemeint ist ü
 Ob die Sperre greift, prüft die Einrichtung selbst (Löschprobe, siehe unten). Das Skript setzt die Sperrfrist nicht,
 es prüft sie nur.
 
+##### Ziele im Portal anlegen und verwalten
+
+Unter **Admin → System → Sicherung → Kopie außer Haus** legt „Ziel hinzufügen“ ein Ziel an. Der Assistent zeigt die
+Ziele als Kacheln in vier Gruppen, die gebräuchlichen zuerst, mit Suche. Nach der Wahl fragt er genau die Felder dieses
+Ziels ab (bei vielen S3-Anbietern ist der Endpunkt vorbelegt; bei SFTP geht Passwort oder privater Schlüssel, und den
+Host-Key merkt sich ConvoyPlan beim ersten Kontakt und zeigt ihn an), danach:
+
+1. **Schlüssel sichern.** ConvoyPlan erzeugt Passwort und Salt der Verschlüsselung und zeigt sie **einmal** an. Sie
+   gehören in einen Passwortmanager, getrennt vom Server; zur Bestätigung geben Sie die letzten vier Zeichen des
+   Passworts ein. ConvoyPlan speichert sie nicht. Liegt am Ziel schon eine Kopie, geben Sie stattdessen Passwort und
+   Salt der alten Einrichtung ein.
+2. **Erneut anmelden** (Passwort, bei MFA mit Code, oder Passkey; gilt fünf Minuten).
+3. **Probe.** Der Updater lädt eine kleine Datei hoch und wieder herunter, bei S3 mit `anbieter` zusätzlich die
+   Löschprobe (siehe unten). Scheitert etwas, steht der Grund in der Karte und nichts wird gespeichert.
+
+Die Zugangsdaten gehen dabei einmal durch das Portal zum Updater und werden **nur geschrieben**: ConvoyPlan speichert
+sie nicht in der Datenbank, schreibt sie nicht ins Protokoll und gibt sie nie zurück; sie liegen danach nur in
+`<Installation>/offsite/ziele/<id>/rclone.conf` (Rechte 600).
+
+**Welche Ziele es gibt.** Der Schlüssel steht in der Konfiguration des Ziels (`OFFSITE_VORLAGE`) und ist bei den
+Zielen der Art `rclone_typ` zugleich der Typ für den Host-Befehl (`--rc-typ`). Zu jedem Ziel kommt ein Ordner am Ziel
+(Bucket, Container oder Freigabe, optional mit Unterordner).
+
+| Eintrag | Schlüssel | Gruppe | Art (rclone-Backend) | Anmeldung |
+|---|---|---|---|---|
+| Amazon S3 | `s3` | Objektspeicher (S3 & Co.) | `s3` | Endpunkt, Bucket, Zugangsschlüssel |
+| Cloudflare R2 | `cloudflare_r2` | Objektspeicher (S3 & Co.) | `s3` | Endpunkt, Bucket, Zugangsschlüssel |
+| Backblaze B2 (S3) | `backblaze_b2_s3` | Objektspeicher (S3 & Co.) | `s3` | Endpunkt, Bucket, Zugangsschlüssel |
+| Wasabi | `wasabi` | Objektspeicher (S3 & Co.) | `s3` | Endpunkt, Bucket, Zugangsschlüssel |
+| DigitalOcean Spaces | `digitalocean_spaces` | Objektspeicher (S3 & Co.) | `s3` | Endpunkt, Bucket, Zugangsschlüssel |
+| IDrive e2 | `idrive_e2` | Objektspeicher (S3 & Co.) | `s3` | Endpunkt, Bucket, Zugangsschlüssel |
+| Scaleway Object Storage | `scaleway` | Objektspeicher (S3 & Co.) | `s3` | Endpunkt, Bucket, Zugangsschlüssel |
+| Storj | `storj` | Objektspeicher (S3 & Co.) | `s3` | Endpunkt, Bucket, Zugangsschlüssel |
+| Hetzner Object Storage | `hetzner_os` | Objektspeicher (S3 & Co.) | `s3` | Endpunkt, Bucket, Zugangsschlüssel |
+| IONOS S3 Object Storage | `ionos_s3` | Objektspeicher (S3 & Co.) | `s3` | Endpunkt, Bucket, Zugangsschlüssel |
+| Backblaze B2 | `b2` | Objektspeicher (S3 & Co.) | `rclone_typ` (`b2`) | Key-ID (keyID), Application Key |
+| Google Cloud Storage | `gcs` | Objektspeicher (S3 & Co.) | `rclone_typ` (`gcs`) | Schlüssel des Dienstkontos (JSON) |
+| Azure Blob Storage (Schlüssel) | `azureblob_key` | Objektspeicher (S3 & Co.) | `rclone_typ` (`azureblob`) | Speicherkonto, Zugriffsschlüssel |
+| Azure Blob Storage (SAS) | `azureblob_sas` | Objektspeicher (S3 & Co.) | `rclone_typ` (`azureblob`) | SAS-URL |
+| Google Drive | `gdrive` | Cloud-Laufwerke | `rclone_typ` (`drive`) | Token aus `rclone authorize "drive"` |
+| Dropbox | `dropbox` | Cloud-Laufwerke | `rclone_typ` (`dropbox`) | Token aus `rclone authorize "dropbox"` |
+| Microsoft OneDrive (Anmeldung) | `onedrive` | Cloud-Laufwerke | `onedrive` | Gerätecode bei Microsoft (erst mit der App des Herstellers) |
+| Microsoft OneDrive / SharePoint (Token) | `onedrive_token` | Cloud-Laufwerke | `rclone_typ` (`onedrive`) | Token aus `rclone authorize "onedrive"` |
+| Box | `box` | Cloud-Laufwerke | `rclone_typ` (`box`) | Token aus `rclone authorize "box"` |
+| pCloud | `pcloud` | Cloud-Laufwerke | `rclone_typ` (`pcloud`) | Token aus `rclone authorize "pcloud"`, Region |
+| MEGA | `mega` | Cloud-Laufwerke | `rclone_typ` (`mega`) | E-Mail-Adresse, Passwort |
+| MinIO | `minio` | Eigener Server & NAS | `s3` | Endpunkt, Bucket, Zugangsschlüssel |
+| Nextcloud | `nextcloud` | Eigener Server & NAS | `webdav` | Adresse, Benutzer, Passwort |
+| ownCloud | `owncloud` | Eigener Server & NAS | `webdav` | Adresse, Benutzer, Passwort |
+| SMB / NAS (Synology, QNAP, TrueNAS) | `smb` | Eigener Server & NAS | `rclone_typ` (`smb`) | Rechner, Benutzer, Passwort |
+| WebDAV | `webdav` | Server-Protokolle | `webdav` | Adresse, Benutzer, Passwort |
+| Hetzner Storage Box | `hetzner_storagebox` | Server-Protokolle | `sftp` | Rechner, Benutzer, Passwort oder privater Schlüssel |
+| SFTP | `sftp` | Server-Protokolle | `sftp` | Rechner, Benutzer, Passwort oder privater Schlüssel |
+| FTP / FTPS | `ftp` | Server-Protokolle | `rclone_typ` (`ftp`) | Rechner, Benutzer, Passwort |
+
+Die Einträge der Art `s3`, `webdav`, `sftp` und `onedrive` sind Voreinstellungen der Arten, die es schon vorher gab;
+sie funktionieren auch, wenn die Skripte auf dem Server älter sind. Die zwölf Einträge der Art `rclone_typ` brauchen ein
+aktuelles `scripts/offsite-einrichten.sh` auf dem Server — fehlt es, steht der Eintrag ausgegraut da mit „Kommt mit dem
+nächsten Update — „Skripte aktualisieren“ in der Karte.“ (siehe unten). „Anbieter löscht“ (Object Lock) gibt es nur
+bei den S3-Einträgen; ob es gilt, entscheidet die Löschprobe. Backblaze B2 über die eigene Schnittstelle, Google Cloud
+Storage und Azure löschen immer selbst („Server löscht“). „Microsoft OneDrive (Anmeldung)“ erscheint erst, wenn der
+Hersteller die App bei Microsoft registriert hat; bis dahin sind 28 Einträge zu sehen.
+
+Zugangsdaten werden nur angenommen, wenn sie keinen Befehl ausführen und keine Datei auf dem Server lesen können: Bei
+Google Cloud Storage fügen Sie den **Inhalt** der JSON-Schlüsseldatei des Dienstkontos ein, nie einen Pfad.
+
+**24 Stunden Wartezeit.** Ein neues Ziel, geänderte Zugangsdaten, das Umstellen auf „Server löscht“ und das Senken der
+Aufbewahrung am Ziel werden erst nach 24 Stunden wirksam; bis dahin gilt der alte Stand, und die Karte zeigt „Wartet bis …“ (bei einem bestehenden Ziel „Änderung wartet bis …“). Sofort nach dem Beantragen geht eine E-Mail an **alle** aktiven Superadmins (wer, was, ab wann, an welchen
+Rechner — keine Zugangsdaten); jeder von ihnen kann die Änderung in der Karte mit „Abbrechen“ stoppen. Die Wartezeit
+soll verhindern, dass ein übernommenes Konto die Sicherungen unbemerkt an ein fremdes Ziel umleitet.
+
+Sofort und ohne Wartezeit gehen: Pausieren und Fortsetzen, Entfernen (am Ziel wird dabei nichts gelöscht), die
+Aufbewahrung erhöhen, der Modus „Anbieter löscht“ (nach bestandener Löschprobe), die Uhrzeit und „Jetzt hochladen“
+(lädt an alle aktiven Ziele). Pausieren und Entfernen gehen trotzdem als Mail an alle Superadmins.
+
+> **Ohne Mailversand geht das nicht.** Kann ConvoyPlan keine Mail an alle Superadmins schicken (SMTP nicht
+> eingerichtet, oder eine Zustellung scheitert), lehnt das Portal alles mit Wartezeit ab („kein Mailversand“); die
+> Karte verweist auf die E-Mail-Einstellungen. Dann bleibt der Weg über den Host-Befehl im nächsten Abschnitt — wer
+> auf dem Server ist, braucht keine Bremse.
+
+**Cloud-Laufwerke per `rclone authorize`.** Google Drive, Dropbox, OneDrive / SharePoint (Token), Box und pCloud
+melden Sie ohne eigene App an: Der Assistent zeigt einen Befehl wie `rclone authorize "drive"` zum Kopieren und einen
+Link zur [Installation von rclone](https://rclone.org/downloads/). Führen Sie ihn auf einem Rechner **mit Browser** aus
+(nicht auf dem Server), melden Sie sich beim Anbieter an und fügen Sie die **ganze Ausgabe** in das Textfeld ein — den
+Rahmentext („Paste the following …“) schneidet ConvoyPlan selbst ab. Übernommen werden nur `access_token`,
+`token_type` und, falls vorhanden, `refresh_token` und `expiry`; das Token gilt wie jedes andere Geheimnis
+(erneut anmelden, 24 Stunden Wartezeit, Mail an alle Superadmins). Bei OneDrive ermittelt ConvoyPlan das Laufwerk
+selbst bei Microsoft; meldet der Assistent „Das Token ist abgelaufen“, führen Sie den Befehl erneut aus und fügen die
+neue Ausgabe ein. Grenzen: Die gemeinsame App von rclone wird bei Google stark gedrosselt — für große Sicherungen bei
+Google Drive oder Dropbox eine eigene OAuth-App anlegen und „Eigene Client-ID“ und „Eigenes Client-Secret“ ausfüllen;
+der Assistent zeigt den Befehl dann mit beiden (`rclone authorize "drive" <ID> <Secret>`), damit Token und App
+zusammenpassen. Firmen-Tenants können die App von rclone sperren. Ein pCloud-Token läuft nicht ab und hat deshalb kein
+`refresh_token`.
+
+**OneDrive per Gerätecode** („Microsoft OneDrive (Anmeldung)“): Die Karte zeigt einen Code und eine Adresse von
+Microsoft, Sie melden sich dort an und bestätigen. Das Anmelde-Token sieht Ihr Browser dabei nie. Zwei Einschränkungen:
+Bis der Hersteller die dafür nötige App bei Microsoft registriert hat (`docs/onedrive-entra-app.md`), bietet das Portal
+diesen Weg nicht an; dann geht OneDrive im Portal per Token (oben) oder am Host mit `--art onedrive` (Client-ID,
+Laufwerks-ID, Laufwerkstyp und Token, siehe Optionstabelle) oder `--art rclone` (unten). Und Firmenkonten können Apps
+ohne verifizierten Herausgeber sperren — die Karte nennt es, wenn Microsoft die Zustimmung verweigert; dann den
+Administrator des Mandanten bitten oder ein anderes Ziel wählen.
+
+**Zugang ändern.** Bei Zielen der Art `rclone_typ` gibt es unter „Ändern“ den Knopf „Zugang ändern“ mit den Feldern des
+Ziels; leer gelassene Felder bleiben, wie sie sind, Passwort und Salt der Verschlüsselung ebenso. Neue Zugangsdaten
+verlangen erneutes Anmelden und warten 24 Stunden. Die Art eines Ziels wechselt dabei nicht — dafür ein neues Ziel
+anlegen.
+
+**Skripte aktualisieren.** Die neuen Ziele brauchen ein aktuelles `scripts/offsite-einrichten.sh` auf dem Server.
+Ist die Sicherung eingebunden und sind die Skripte veraltet oder fehlen ihnen Ziele, zeigt die Karte „Skripte
+aktualisieren“ und nennt, welche Ziele danach dazukommen. Nach erneutem Anmelden lädt der Updater `backup.sh`,
+`offsite.sh`, `offsite-einrichten.sh` und `restore.sh` vom aktuellen Release seines Kanals — alle oder keines — und
+legt sie mit den bisherigen Rechten ins Installationsverzeichnis; keine Wartezeit und keine Mail, denn es fließen keine
+Daten ab, und die Dateien kommen nur vom offiziellen Release. Läuft gerade eine Sicherung, ein Upload, ein
+Regionswechsel oder ein Update, lehnt das Portal ab; dann später erneut versuchen. Die Karte prüft danach alle paar
+Sekunden, bis die neuen Ziele angeboten werden. Ist die Sicherung noch nicht eingebunden, lädt das Einbinden dieselben
+Skripte; ohne den Knopf (älterer Updater, Quellbau-Variante) ist der Installer-Befehl aus der Karte der Weg.
+
 ##### Einrichten auf dem Server
 
 Der Installer legt `scripts/offsite-einrichten.sh` und `scripts/offsite.sh` ins Installationsverzeichnis und nennt
-das Einrichten am Ende. Eingerichtet wird einmal, auf dem Server, mit Zugriff auf Docker (rclone läuft als
-Wegwerf-Container, auf dem Host wird nichts installiert):
+das Einrichten am Ende. Wer kein Portal nutzen kann oder will (kein Mailversand, rclone-Ziel wie OneDrive ohne Portal-App), richtet auf dem
+Server ein, mit Zugriff auf Docker (rclone läuft als Wegwerf-Container, auf dem Host wird nichts installiert). Das
+Skript schreibt nach `offsite/ziele/<id>/` (Vorgabe `standard`, mit `--ziel <id>` ein anderes) und das Ziel gilt
+**sofort**, ohne Wartezeit:
 
 ```bash
 /opt/convoyplan/scripts/offsite-einrichten.sh
@@ -421,17 +608,36 @@ gewinnt); `--help` zeigt alle:
 |---|---|---|
 | `-y`, `--yes` | `OFFSITE_YES=1` | keine Rückfragen; fehlt ein Pflichtwert, bricht es ab |
 | `--dir PFAD` | `CONVOYPLAN_DIR` | Installationsverzeichnis (Standard: das über dem Skript) |
-| `--art s3\|rclone` | `OFFSITE_ART` | `s3` = S3-kompatibel (Standard), `rclone` = anderes rclone-Ziel |
+| `--art s3\|rclone\|webdav\|sftp\|onedrive\|rclone_typ` | `OFFSITE_ART` | `s3` = S3-kompatibel (Standard), `rclone` = anderes rclone-Ziel (fertige Konfiguration oder `rclone config`), `webdav`, `sftp`, `onedrive` wie benannt, `rclone_typ` = ein Ziel der Tabelle oben mit der Art `rclone_typ` (nur über die Umgebung, siehe unten) |
+| `--vorlage NAME` | `OFFSITE_VORLAGE` | Schlüssel aus der Tabelle oben, nur für die Anzeige im Portal (bei `rclone_typ` Standard: der Typ) |
+| `--typen` | – | nennt die Typen von `rclone_typ`, die dieses Skript kennt, und endet |
+| `--rc-typ TYP` | `OFFSITE_RC_TYP` | `rclone_typ`: Schlüssel des Ziels, z. B. `b2`, `gdrive`, `smb` |
+| – | `OFFSITE_RC_OPTIONEN` | `rclone_typ`: base64 von Zeilen `option=<base64(wert)>`, **nur** über die Umgebung; nur die Optionen des Typs aus der Positivliste im Skript, ohne Zeilenumbruch im Wert |
+| – | `OFFSITE_RC_BASIS` | `rclone_typ`: Ordner am Ziel, z. B. `bucket/convoyplan` (ohne `.` und `..`) |
 | `--loeschen anbieter\|server` | `OFFSITE_LOESCHEN` | wer alte Kopien löscht; `anbieter` nur mit S3 (Standard dort) |
+| `--ziel ID` | `OFFSITE_ZIEL` | Kennung des Ziels (`a–z`, `0–9`, `-`, höchstens 32 Zeichen; Standard `standard`) |
 | `--tage N` | `OFFSITE_AUFBEWAHRUNG_TAGE` | Aufbewahrung in Tagen, bei `anbieter` = Sperrfrist des Buckets (Standard 30) |
 | `--s3-endpoint URL` | `OFFSITE_S3_ENDPOINT` | Endpoint des Anbieters (leer = AWS) |
 | `--s3-bucket NAME` | `OFFSITE_S3_BUCKET` | Bucket, optional mit Präfix: `bucket/präfix` |
 | `--s3-region REGION` | `OFFSITE_S3_REGION` | optional |
 | – | `OFFSITE_S3_ACCESS_KEY`, `OFFSITE_S3_SECRET_KEY` | Zugangsschlüssel, **nur** über die Umgebung (eine Option stünde in der Prozessliste) |
 | `--remote-konfig DATEI` | `OFFSITE_REMOTE_KONFIG` | fertige rclone-Konfiguration mit genau einem Remote (für `--art rclone`) |
+| `--webdav-url URL` | `OFFSITE_WEBDAV_URL` | WebDAV: Adresse (`https://…`) |
+| `--webdav-vendor ART` | `OFFSITE_WEBDAV_VENDOR` | WebDAV: `nextcloud`, `owncloud` oder `other` (Standard) |
+| `--webdav-user NAME` | `OFFSITE_WEBDAV_USER` | WebDAV: Benutzer |
+| – | `OFFSITE_WEBDAV_PASS` | WebDAV: Passwort, **nur** über die Umgebung oder die Abfrage (ohne Anzeige) |
+| `--sftp-host NAME` | `OFFSITE_SFTP_HOST` | SFTP: Rechnername |
+| `--sftp-port N` | `OFFSITE_SFTP_PORT` | SFTP: Port (Standard 22) |
+| `--sftp-user NAME` | `OFFSITE_SFTP_USER` | SFTP: Benutzer |
+| `--sftp-pfad PFAD` | `OFFSITE_SFTP_PFAD` | SFTP: Ordner am Server (Standard `convoyplan`) |
+| – | `OFFSITE_SFTP_PASS` **oder** `OFFSITE_SFTP_KEY_B64` | SFTP: Passwort oder base64 eines unverschlüsselten privaten Schlüssels (PEM); genau eines von beiden, **nur** über die Umgebung — interaktiv fragt das Skript nur das Passwort ab. Den Host-Key holt es mit `ssh-keyscan` und zeigt den Fingerabdruck (SHA256) zum Vergleich mit dem Server |
+| `--onedrive-client-id ID` | `OFFSITE_ONEDRIVE_CLIENT_ID` | OneDrive: Client-ID der App |
+| `--onedrive-drive-id ID` | `OFFSITE_ONEDRIVE_DRIVE_ID` | OneDrive: Laufwerks-ID |
+| `--onedrive-drive-type TYP` | `OFFSITE_ONEDRIVE_DRIVE_TYPE` | OneDrive: `personal`, `business` oder `documentLibrary` |
+| – | `OFFSITE_ONEDRIVE_TOKEN` | OneDrive: Token als einzeiliges JSON (`access_token`, `refresh_token`, `expiry`), **nur** über die Umgebung oder die Abfrage (ohne Anzeige) |
 | – | `OFFSITE_CRYPT_PASSWORT`, `OFFSITE_CRYPT_SALT` | Passwort und Salt wiederverwenden (mindestens 16 Zeichen, ohne Leerzeichen); liegt am Ziel schon eine Kopie, sind beide Pflicht |
 
-`--art rclone` zusammen mit `--loeschen anbieter` lehnt das Skript ab: Object Lock gibt es nur bei S3.
+Jede Art außer S3 zusammen mit `--loeschen anbieter` lehnt das Skript ab: Object Lock gibt es nur bei S3. Mit `--yes` müssen die Pflichtwerte der gewählten Art als Option oder Umgebung vorliegen; ohne `--yes` fragt das Skript fehlende Werte ab.
 
 Ohne Rückfragen, etwa für S3 mit Object Lock:
 
@@ -440,6 +646,18 @@ read -rs OFFSITE_S3_SECRET_KEY && export OFFSITE_S3_SECRET_KEY
 export OFFSITE_S3_ACCESS_KEY=…
 /opt/convoyplan/scripts/offsite-einrichten.sh --yes \
   --s3-endpoint https://s3.example.com --s3-bucket convoyplan-kopie --tage 30
+```
+
+Ein Ziel der Art `rclone_typ`, etwa Backblaze B2 über die eigene Schnittstelle: Die Optionen tragen die rclone-Namen
+(bei B2 `account` und `key`), jede einzeln base64-kodiert, die ganze Liste noch einmal. Welche Optionen ein Typ kennt,
+steht in der Positivliste oben im Skript (Block `RC-REGISTER`); alles andere lehnt es ab.
+
+```bash
+b64() { printf '%s' "$1" | base64 -w0; }
+read -rs B2_KEY
+export OFFSITE_RC_OPTIONEN="$(printf 'account=%s\nkey=%s\n' "$(b64 'IhreKeyID')" "$(b64 "$B2_KEY")" | base64 -w0)"
+export OFFSITE_RC_BASIS=mein-bucket/convoyplan
+/opt/convoyplan/scripts/offsite-einrichten.sh --yes --art rclone_typ --rc-typ b2 --ziel b2
 ```
 
 Was das Skript tut, in dieser Reihenfolge:
@@ -461,19 +679,23 @@ Was das Skript tut, in dieser Reihenfolge:
    wird sie gleich wieder gelöscht.
 5. Es zeigt **Passwort und Salt einmal** an, dazu den Abschnitt `[convoyplan-offsite]` der `rclone.conf` zum
    Aufheben, und verlangt zur Bestätigung die letzten vier Zeichen des Passworts. Mit `--yes` gibt es beide nur aus.
-6. Erst dann schreibt es `<Installation>/offsite/rclone.conf` und `<Installation>/offsite/offsite.env` (Rechte 600,
-   Verzeichnis 700). Scheitert vorher etwas, bleibt nichts zurück.
+6. Erst dann schreibt es `<Installation>/offsite/ziele/<id>/rclone.conf` und `ziel.env` (Rechte 600, Verzeichnis
+   700). Scheitert vorher etwas, bleibt nichts zurück.
 
-Ist schon eine Kopie eingerichtet, ändert das Skript nichts. Zum Neueinrichten das Verzeichnis `offsite/` beiseite
-legen (umbenennen, nicht löschen).
+Ist unter dieser Kennung schon ein Ziel eingerichtet, ändert das Skript nichts; für ein weiteres Ziel eine andere
+Kennung nehmen. Eine Einrichtung aus der Zeit vor den Zielen (`offsite/rclone.conf` und `offsite.env`) gilt weiter als
+Ziel `standard` und wird beim ersten Aufruf des Skripts oder bei der ersten Änderung im Portal nach `ziele/standard/`
+umgezogen. Zum Neueinrichten das Ziel beiseite legen (umbenennen, nicht löschen).
 
 **Passwort und Salt getrennt vom Server aufbewahren** (Passwortmanager, Tresor), am besten auch die `rclone.conf`.
 Ohne Passwort und Salt ist die Kopie wertlos — gerade dann, wenn der Server weg ist. Die Konfiguration liegt nur
-auf dem Server und **nicht** in der Sicherung, nicht im Portal und nicht in der API.
+auf dem Server und **nicht** in der Sicherung; das Portal und die API zeigen sie nie an (auch nicht die, die Sie
+über das Portal angelegt haben).
 
 ##### OneDrive und andere rclone-Ziele
 
-Mit `--art rclone` startet das Skript `rclone config` im Container. Dort genau ein Remote anlegen (`n`, Name
+Für die Cloud-Laufwerke der Tabelle oben reicht im Portal das Token aus `rclone authorize` (siehe „Cloud-Laufwerke per
+`rclone authorize`“). Für alle anderen Ziele, die rclone kennt, bleibt der Weg auf dem Server: Mit `--art rclone` startet das Skript `rclone config` im Container. Dort genau ein Remote anlegen (`n`, Name
 beliebig, Typ z. B. `onedrive`) und mit `q` beenden. Hat der Server keinen Browser: bei „Use web browser to
 automatically authenticate?“ mit `n` antworten, auf einem Rechner mit Browser und rclone
 
@@ -505,8 +727,8 @@ Upload steht im Portal sofort als „abgebrochen“, nicht erst nach sechs Stund
 
 ##### Im Portal
 
-Die Karte **Admin → System → Sicherung** hat einen Abschnitt „Kopie außer Haus“: Art des Ziels (z. B. S3,
-OneDrive — nie Bucket, Pfad oder Zugang), Aufbewahrung, die Schutzstufe im Wortlaut oben, die letzte Übertragung und
+Die Karte **Admin → System → Sicherung** hat einen Abschnitt „Kopie außer Haus“: je Ziel der Eintrag aus der Tabelle
+oben (z. B. Wasabi, Google Drive; bei Zielen von vor dem Register die Art, z. B. S3 — nie Bucket, Pfad oder Zugang), Aufbewahrung, die Schutzstufe im Wortlaut oben, die letzte Übertragung und
 die letzte erfolgreiche.
 
 | Anzeige | Bedeutung |
@@ -515,7 +737,7 @@ die letzte erfolgreiche.
 | ● ok | Letzte erfolgreiche Übertragung jünger als 48 Stunden |
 | läuft | Ein Upload läuft gerade |
 | veraltet | Noch keine erfolgreiche Übertragung, oder die letzte ist älter als 48 Stunden |
-| gescheitert | Der letzte Upload ist fehlgeschlagen (die Meldung nennt den Schritt), oder ein Upload läuft seit über sechs Stunden nicht mehr |
+| gescheitert | Der letzte Upload ist fehlgeschlagen (die Meldung nennt den Schritt) oder abgebrochen: Er läuft seit über sechs Stunden (`OFFSITE_HOLD_MAX`), oder der Vorgang ist gestorben, etwa weil ein Update den Updater ersetzt hat — dann sofort, und der nächste Lauf holt nach |
 
 „veraltet“ und „gescheitert“ setzen den Hinweis am Reiter System. Die Schutzstufe ist eine Aussage der Einrichtung:
 Das Portal prüft Object Lock nicht erneut, denn jede Probe bliebe für die Dauer der Sperrfrist liegen. Was beim
@@ -584,7 +806,10 @@ noch da. rclone liest mit `--s3-version-at` den Stand eines früheren Zeitpunkts
 
 ##### Gut zu wissen
 
-- **Windows**: Der Installer für Windows richtet weder den Backup-Timer noch die Kopie außer Haus ein.
+- **Windows**: Der Installer für Windows richtet weder den Backup-Timer noch die Kopie außer Haus ein; die
+  Einrichtung im Portal gibt es dort nicht.
+- **Echte Anbieter**: Object Lock und OneDrive sind nur im Betrieb gegen echte Anbieter geprüft, nicht in der
+  automatischen Prüfung des Projekts. Melden Sie, wenn sich ein Anbieter anders verhält.
 - **rclone-Fassung**: Das Image steht in `scripts/offsite.sh` fest, mit Tag und Digest. Es wird nicht automatisch
   aktualisiert, sondern mit einem Release von ConvoyPlan (der Installer bringt das neue `offsite.sh` mit).
 - **Deinstallation** mit `--delete-data` löscht auch `offsite/` samt `rclone.conf`; die Kopie am Ziel bleibt.

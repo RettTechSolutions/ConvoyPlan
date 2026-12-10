@@ -1033,7 +1033,11 @@ jobs:
 
       - name: Zusammenführen und Deduplizierung belegen
         run: |
-          time osmium merge osm/sachsen.osm.pbf osm/dolnoslaskie.osm.pbf -o osm/merged.osm.pbf
+          # Wie merge-extracts.sh: danach je ID nur die neueste Version, sonst
+          # bricht GraphHopper bei einem dazwischen bearbeiteten Knoten ab.
+          time osmium merge osm/sachsen.osm.pbf osm/dolnoslaskie.osm.pbf -o osm/merged-roh.osm.pbf
+          time osmium time-filter osm/merged-roh.osm.pbf -o osm/merged.osm.pbf
+          rm -f osm/merged-roh.osm.pbf
           A=$(osmium fileinfo -e -g data.count.nodes osm/sachsen.osm.pbf)
           B=$(osmium fileinfo -e -g data.count.nodes osm/dolnoslaskie.osm.pbf)
           M=$(osmium fileinfo -e -g data.count.nodes osm/merged.osm.pbf)

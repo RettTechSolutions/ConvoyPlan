@@ -38,8 +38,10 @@ from app.models.vehicle import Vehicle
 from app.schemas.user import AdminUserCreate, AdminUserResponse, AdminUserUpdate, AdminUserOrgInfo
 from app.services import api_key as api_key_svc
 from app.services import audit
+from app.services import onedrive
 from app.services import org_export
 from app.services import sicherung as sicherung_svc
+from app.services import sicherung_mail
 from app.services.update_check import (
     VALID_CHANNELS,
     current_license as _current_license,
@@ -1499,8 +1501,16 @@ def _sicherung_spiegel() -> dict | None:
 
 
 @router.get("/sicherung")
-async def sicherung_status(_: User = Depends(require_superadmin)):
-    return sicherung_svc.status(_sicherung_spiegel(), datetime.now(timezone.utc))
+async def sicherung_status(
+    _: User = Depends(require_superadmin),
+    db: AsyncSession = Depends(get_db),
+):
+    st = sicherung_svc.status(_sicherung_spiegel(), datetime.now(timezone.utc))
+    # Ohne Mailversand nimmt das Backend nichts mit Wartezeit an (Ziele anlegen, Zugang ändern).
+    st["mailversand"] = await sicherung_mail.mailversand_moeglich(db)
+    # OneDrive per Gerätecode nur mit eingetragener Client-ID (services/onedrive.py).
+    st["onedrive_verfuegbar"] = bool(onedrive.ONEDRIVE_CLIENT_ID)
+    return st
 
 
 @router.post("/sicherung/jetzt", status_code=202)

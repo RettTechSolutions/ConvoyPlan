@@ -30,6 +30,8 @@ function stand(extra: Record<string, unknown> = {}) {
 		ziel: '/opt/convoyplan/backups', aufbewahrung_tage: 14,
 		letzte_erfolgreiche: '2026-12-07T02:30:00Z',
 		offsite: offsite(),
+		einbinden: null, zeitplan: { art: 'updater', uhrzeit: '03:15', aufbewahrung_tage: 14, tz: 'Europe/Berlin' },
+		mailversand: true, onedrive_verfuegbar: false,
 		...extra,
 	};
 }
@@ -37,13 +39,13 @@ function stand(extra: Record<string, unknown> = {}) {
 function offsite(extra: Record<string, unknown> = {}) {
 	return {
 		zustand: 'nicht_eingerichtet', grund: null, laeuft: false, modus: null,
-		aufbewahrung_tage: null, anbieter: null, letzte_erfolgreiche: null, letzter_lauf: null,
+		aufbewahrung_tage: null, anbieter: null, letzte_erfolgreiche: null, letzter_lauf: null, ziele: [],
 		...extra,
 	};
 }
 
 function offsiteOk(extra: Record<string, unknown> = {}) {
-	return offsite({
+	const flach = {
 		zustand: 'ok', modus: 'anbieter', aufbewahrung_tage: 30, anbieter: 's3',
 		letzte_erfolgreiche: '2026-12-07T02:41:00Z',
 		letzter_lauf: {
@@ -52,7 +54,15 @@ function offsiteOk(extra: Record<string, unknown> = {}) {
 			anbieter: 's3', meldung: null, ausloeser: 'timer', letzte_erfolgreiche: '2026-12-07T02:41:00Z',
 		},
 		...extra,
-	});
+	};
+	// Die Karte liest je Ziel aus `ziele[]`; die flachen Felder nur noch für den Gesamtzustand.
+	const ziel = {
+		id: 'z-1', name: 'Hauptziel', art: flach.anbieter, modus: flach.modus,
+		aufbewahrung_tage: flach.aufbewahrung_tage, pausiert: false, aktiv_ab: null, aenderung_ab: null,
+		hostkey: null, angelegt_von: null, zustand: flach.zustand, grund: (flach as { grund?: string }).grund ?? null,
+		letzter_lauf: flach.letzter_lauf, letzte_erfolgreiche: flach.letzte_erfolgreiche, anbieter: flach.anbieter,
+	};
+	return offsite({ ...flach, ziele: [ziel] });
 }
 
 const SCHUTZ_ANBIETER = 'Löschen nur durch den Anbieter nach Ablauf der Sperrfrist — schützt auch, wenn der Server übernommen wird.';
@@ -256,7 +266,7 @@ test('kopie außer Haus zeigt Schutzstufe anbieter', async ({ page }) => {
 	const o = offsiteAbschnitt(karte);
 	await expect(o).toContainText('Kopie außer Haus');
 	await expect(o.getByTestId('offsite-schutz')).toContainText(SCHUTZ_ANBIETER);
-	await expect(o).toContainText('Ziel: S3 ·');
+	await expect(o.getByTestId('ziel-art')).toHaveText('S3');
 	await expect(o).toContainText('2 Ordner');
 	await expect(o).toContainText('1,2 GB');
 	await expect(o.getByTestId('offsite-status')).toContainText('ok');
@@ -362,11 +372,11 @@ test('Anbietertyp hübsch, Unbekanntes unverändert', async ({ page }) => {
 	const { karte } = await systemReiter(page, {
 		'GET /api/admin/sicherung': stand({ offsite: offsiteOk({ anbieter: 'onedrive' }) }),
 	});
-	await expect(offsiteAbschnitt(karte)).toContainText('Ziel: OneDrive ·');
+	await expect(offsiteAbschnitt(karte).getByTestId('ziel-art')).toHaveText('OneDrive');
 	const { karte: k2 } = await systemReiter(page, {
 		'GET /api/admin/sicherung': stand({ offsite: offsiteOk({ anbieter: 'exotisch' }) }),
 	});
-	await expect(offsiteAbschnitt(k2)).toContainText('Ziel: exotisch ·');
+	await expect(offsiteAbschnitt(k2).getByTestId('ziel-art')).toHaveText('exotisch');
 });
 
 test('Kopie außer Haus zeigt keine Zielangaben', async ({ page }) => {

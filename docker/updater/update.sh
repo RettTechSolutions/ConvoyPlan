@@ -268,6 +268,8 @@ wait_or_trigger() {
     return 1  # no trigger, interval elapsed
 }
 
+sicherung_ermitteln || true
+
 while true; do
   sicherung_runde
   # Ein manueller Trigger wartet auf ein laufendes Backup (der Deploy tauschte den

@@ -8,7 +8,7 @@ import pyotp
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 import jwt as _jwt
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api import cookies
@@ -16,6 +16,7 @@ from app.api.deps import TokenData, get_current_user, get_token_data, require_su
 from app.config import settings
 from app.database import get_db
 from app.models.organization import Organization, UserOrganization
+from app.models.passkey import Passkey
 from app.models.user import User
 from app.schemas.user import (
     NameFieldsMixin,
@@ -30,6 +31,7 @@ from app.services import audit
 from app.services import demo as demo_svc
 from app.services import email_plausibel
 from app.services import geoip
+from app.services import zweiter_faktor
 from app.services.crypto import decrypt_secret, encrypt_secret
 from app.services.email import build_login_url, send_password_email
 from app.services.password import (
@@ -384,6 +386,16 @@ async def change_password(
     return {"status": "ok", "access_token": new_token}
 
 
+class ZweiterFaktor(BaseModel):
+    """Ob das Konto einen zweiten Faktor hat und ob das Portal darauf hinweist
+    (``services/zweiter_faktor.py``, ``ZweiterFaktorDialog.svelte``)."""
+
+    vorhanden: bool
+    totp: bool
+    passkeys: int
+    hinweis_faellig: bool
+
+
 class MeResponse(BaseModel):
     """Wer gerade angemeldet ist — aus Sicht des Servers.
 
@@ -405,6 +417,7 @@ class MeResponse(BaseModel):
     org_name: str | None = None
     role: str | None = None
     is_demo: bool = False
+    zweiter_faktor: ZweiterFaktor
 
 
 @router.get("/me", response_model=MeResponse)
@@ -446,6 +459,11 @@ async def me(
             )
         role = membership.role
 
+    anzahl_passkeys = await db.scalar(
+        select(func.count()).select_from(Passkey).where(Passkey.user_id == current_user.id)
+    ) or 0
+    vorhanden = zweiter_faktor.vorhanden(current_user.mfa_enabled, anzahl_passkeys)
+
     return MeResponse(
         user_id=str(current_user.id),
         email=current_user.email,
@@ -455,6 +473,17 @@ async def me(
         org_name=org_name,
         role=role,
         is_demo=token_data.is_demo,
+        zweiter_faktor=ZweiterFaktor(
+            vorhanden=vorhanden,
+            totp=bool(current_user.mfa_enabled),
+            passkeys=anzahl_passkeys,
+            hinweis_faellig=zweiter_faktor.hinweis_faellig(
+                vorhanden=vorhanden,
+                is_demo=current_user.is_demo or token_data.is_demo,
+                hinweis_bis=current_user.zweiter_faktor_hinweis_bis,
+                jetzt=datetime.now(timezone.utc),
+            ),
+        ),
     )
 
 
@@ -663,6 +692,29 @@ async def mfa_disable(
 async def mfa_status(current_user: User = Depends(get_current_user)):
     """Return current MFA status for the authenticated user."""
     return {"mfa_enabled": current_user.mfa_enabled}
+
+
+@router.post(
+    "/zweiter-faktor/spaeter",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(rate_limit("zweiter-faktor-spaeter", max_attempts=20, window_seconds=300))],
+)
+async def zweiter_faktor_spaeter(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """„Später erinnern" im Dialog „Konto absichern": für sieben Tage zurück.
+
+    Hängt bewusst nur an ``get_current_user`` und nicht an ``get_org_context``:
+    das ist keine Arbeit an Einsatzdaten und gilt deshalb auch in einer
+    Organisation, deren Plan abgelaufen ist. Demo-Konten bekommen den Hinweis
+    nie; für sie wird nichts geschrieben."""
+    if not current_user.is_demo:
+        current_user.zweiter_faktor_hinweis_bis = zweiter_faktor.zurueckgestellt_bis(
+            datetime.now(timezone.utc)
+        )
+        await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # ── MFA Verify (second login step) ───────────────────────────────────────────

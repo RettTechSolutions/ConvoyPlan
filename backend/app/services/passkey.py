@@ -49,6 +49,8 @@ MAX_PASSKEYS_JE_BENUTZER = 20
 
 LOGIN = "login"
 REGISTRIERUNG = "registrierung"
+BESTAETIGUNG = "bestaetigung"
+"""Erneut anmelden für die Sicherung — an den Benutzer gebunden wie die Registrierung."""
 
 
 def rp_id() -> str:

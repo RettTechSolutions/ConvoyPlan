@@ -8,7 +8,7 @@ from httpx import ASGITransport, AsyncClient
 
 from app.database import get_db
 from app.main import app
-from app.services import sicherung
+from app.services import offsite_register, sicherung
 
 JETZT = datetime(2026, 12, 7, 12, 0, 0, tzinfo=timezone.utc)
 
@@ -227,7 +227,10 @@ async def test_get_unlesbarer_spiegel_ist_kein_500(pfade, als_superadmin):
 async def test_get_liest_spiegel(pfade, als_superadmin):
     (pfade / "sicherung.json").write_text(json.dumps(_spiegel_jetzt(
         index={"ziel": "/b", "aufbewahrung_tage": 14,
-               "sicherungen": [_eintrag(timedelta(hours=1))]},
+               # Gegen die echte Uhr, nicht gegen JETZT: die App bewertet mit
+               # ``datetime.now``, und ein fester Zeitpunkt wurde nach 48 h zur
+               # „warnung" (rot ab 2026-12-09).
+               "sicherungen": [_eintrag(JETZT - datetime.now(timezone.utc) + timedelta(hours=1))]},
         letzter_lauf=None)))
     r = await _call("get", "/api/admin/sicherung")
     assert r.json()["zustand"] == "ok"
@@ -332,8 +335,8 @@ def test_offsite_ok():
 def test_offsite_ohne_zielangaben():
     r = sicherung.status(_mit_off(status=_off_status(
         bucket="geheim", remote="x", pfad="/y")), JETZT)["offsite"]
-    assert set(r) == {"zustand", "grund", "laeuft", "modus", "aufbewahrung_tage", "anbieter",
-                      "letzte_erfolgreiche", "letzter_lauf"}
+    assert set(r) == {"zustand", "grund", "laeuft", "modus", "aufbewahrung_tage", "anbieter", "ziele",
+                      "letzte_erfolgreiche", "letzter_lauf", "typen"}
     assert set(r["letzter_lauf"]) == {
         "ergebnis", "beginn", "ende", "ordner_neu", "bytes_neu", "modus", "aufbewahrung_tage",
         "anbieter", "meldung", "ausloeser"}
@@ -550,3 +553,201 @@ def test_offsite_kleine_uhrenabweichung_wird_toleriert():
     r = sicherung.status(_mit_off(status=_off_status(
         letzte_erfolgreiche=_z(-timedelta(minutes=2)))), JETZT)["offsite"]
     assert r["zustand"] == "ok"
+
+
+# ── Einbinden, Zeitplan, mehrere Ziele ───────────────────────────────────────
+
+def _einb(**kw):
+    e = {"moeglich": True, "grund": None, "installation": "/opt/convoyplan", "ziel": "/opt/convoyplan/backups",
+         "ziel_quelle": "verzeichnis", "skripte_veraltet": False, "timer_gefunden": True,
+         "unit_ohne_ausloeser": False, "befehl": "curl -sSL https://convoyplan.de/install.sh | bash"}
+    e.update(kw)
+    return e
+
+
+def _zielkonf(id="a", **kw):
+    z = {"id": id, "name": id.upper(), "art": "s3", "modus": "anbieter", "aufbewahrung_tage": 30,
+         "pausiert": False, "aktiv_ab": None, "aenderung_ab": None, "hostkey": None, "angelegt_von": "x@y.de"}
+    z.update(kw)
+    return z
+
+
+def _lauf(id="a", alter=timedelta(hours=2), **kw):
+    e = {"id": id, "ergebnis": "ok", "beginn": _z(alter + timedelta(minutes=10)), "ende": _z(alter),
+         "ordner_neu": 1, "bytes_neu": 10, "anbieter": "s3", "meldung": None,
+         "letzte_erfolgreiche": _z(alter)}
+    e.update(kw)
+    return e
+
+
+def _mehrere(konfigs, laeufe, **kw):
+    st = {"ergebnis": "ok", "beginn": _z(timedelta(hours=3)), "ende": _z(timedelta(hours=2)),
+          "ausloeser": "timer", "ziele": laeufe}
+    return sicherung.status(_spiegel(offsite=_off(status=st, ziele=konfigs, **kw)), JETZT)["offsite"]
+
+
+def test_einbinden_block_positivliste():
+    r = sicherung.status(_spiegel(einbinden=_einb(secret="x")), JETZT)
+    assert set(r["einbinden"]) == set(sicherung._EINBINDEN_FELDER)
+    assert "secret" not in json.dumps(r)
+    assert sicherung.status(_spiegel(), JETZT)["einbinden"] is None
+
+
+def test_einbinden_auch_bei_nicht_eingebunden():
+    r = sicherung.status(_spiegel(eingebunden=False, grund="nein", einbinden=_einb(moeglich=False)), JETZT)
+    assert r["zustand"] == "nicht_eingebunden" and r["einbinden"]["moeglich"] is False
+    alt = sicherung.status(_spiegel(einbinden=_einb(), gespiegelt_at=_z(timedelta(hours=1))), JETZT)
+    assert alt["zustand"] == "updater_alt" and alt["einbinden"] is None and alt["zeitplan"] is None
+
+
+def test_zeitplan_block():
+    z = {"art": "updater", "uhrzeit": "02:30", "aufbewahrung_tage": 14, "letzter_start_tag": "2026-12-09",
+         "tz": "Europe/Berlin"}
+    r = sicherung.status(_spiegel(zeitplan=z), JETZT)
+    assert r["zeitplan"] == {"art": "updater", "uebernehmbar": False, "uhrzeit": "02:30",
+                             "aufbewahrung_tage": 14, "tz": "Europe/Berlin"}
+    assert sicherung.status(_spiegel(zeitplan="x"), JETZT)["zeitplan"] is None
+
+
+def test_zeitplan_uebernehmbar_nur_bei_true():
+    for wert, erwartet in ((True, True), (False, False), ("true", False), (1, False), (None, False)):
+        z = {"art": "timer", "uebernehmbar": wert}
+        assert sicherung.status(_spiegel(zeitplan=z), JETZT)["zeitplan"]["uebernehmbar"] is erwartet
+
+
+def test_auftraege_faehigkeiten_aus_dem_spiegel():
+    """Nur bekannte Arten gehen hinaus; ein Updater ohne das Feld ergibt ``None`` (älter)."""
+    r = sicherung.status(_spiegel(auftraege=["ziel_anlegen", "rm_rf", 3, "zeitplan"]), JETZT)
+    assert r["auftraege"] == ["zeitplan", "ziel_anlegen"]
+    assert sicherung.status(_spiegel(), JETZT)["auftraege"] is None
+    assert sicherung.status(_spiegel(auftraege="ziel_anlegen"), JETZT)["auftraege"] is None
+
+
+def test_auftragsarten_gleich_wie_die_ablage():
+    from app.services import sicherung_auftrag
+    assert set(sicherung._AUFTRAG_ARTEN) == sicherung_auftrag.ARTEN
+
+
+def test_ziel_aus_spiegel_vor_index():
+    assert sicherung.status(_spiegel(ziel="/neu"), JETZT)["ziel"] == "/neu"
+    assert sicherung.status(_spiegel(), JETZT)["ziel"] == "/srv/backups"
+
+
+def test_offsite_gesamt_schlechtester_aktiver():
+    r = _mehrere([_zielkonf("a"), _zielkonf("b")],
+                 [_lauf("a"), _lauf("b", ergebnis="fehler", meldung="kaputt")])
+    assert r["zustand"] == "fehler" and r["grund"] == "kaputt"
+    assert [z["zustand"] for z in r["ziele"]] == ["ok", "fehler"]
+    assert r["ziele"][0]["letzte_erfolgreiche"] == _z(timedelta(hours=2))
+    assert r["ziele"][0]["letzter_lauf"]["ausloeser"] == "timer"
+    r = _mehrere([_zielkonf("a"), _zielkonf("b")], [_lauf("a"), _lauf("b", timedelta(hours=60))])
+    assert r["zustand"] == "warnung"
+
+
+def test_pausiert_und_wartend_zaehlen_nicht():
+    zukunft = _z(-timedelta(days=1))
+    r = _mehrere([_zielkonf("a"), _zielkonf("b", pausiert=True), _zielkonf("c", aktiv_ab=zukunft)],
+                 [_lauf("a"), _lauf("b", ergebnis="fehler"), _lauf("c", ergebnis="fehler")])
+    assert r["zustand"] == "ok"
+    assert [z["zustand"] for z in r["ziele"]] == ["ok", "pausiert", "wartend"]
+    assert "Ziel wird am" in r["ziele"][2]["grund"]
+
+
+def test_nur_wartend_ist_nicht_eingerichtet():
+    r = _mehrere([_zielkonf("a", aktiv_ab=_z(-timedelta(days=1)))], [])
+    assert r["zustand"] == "nicht_eingerichtet" and "Ziel wird am" in r["grund"]
+    r = _mehrere([_zielkonf("a", aktiv_ab="9999-12-31T23:59:59Z")], [])
+    assert r["zustand"] == "nicht_eingerichtet"
+
+
+def test_alle_pausiert_ist_warnung():
+    r = _mehrere([_zielkonf("a", pausiert=True), _zielkonf("b", pausiert=True)], [])
+    assert r["zustand"] == "warnung"
+    assert r["grund"] == "Alle Ziele sind pausiert — es wird nichts außer Haus kopiert."
+
+
+def test_keine_ziele_ist_nicht_eingerichtet():
+    assert _mehrere([], [])["zustand"] == "nicht_eingerichtet"
+
+
+def test_ziel_ohne_lauf_ist_warnung_und_abbruch_gilt_gesamt():
+    r = _mehrere([_zielkonf("a")], [])
+    assert r["zustand"] == "warnung" and r["ziele"][0]["letzter_lauf"] is None
+    r = _mehrere([_zielkonf("a")], [_lauf("a")], laeuft={"beginn": _z(timedelta(days=2))})
+    assert r["zustand"] == "fehler" and r["ziele"][0]["zustand"] == "ok"
+
+
+def test_alter_spiegel_wird_ziel_standard():
+    r = sicherung.status(_mit_off(status=_off_status()), JETZT)["offsite"]
+    assert [z["id"] for z in r["ziele"]] == ["standard"]
+    assert r["ziele"][0]["zustand"] == "ok" and r["ziele"][0]["modus"] == "anbieter"
+    assert r["ziele"][0]["anbieter"] == "s3" and r["ziele"][0]["aufbewahrung_tage"] == 30
+
+
+def test_ziel_felder_nur_positivliste():
+    k = _zielkonf("a", secret_access_key="GEHEIM", token="TOKEN", bucket="B")
+    r = sicherung.status(_spiegel(offsite=_off(
+        status={"ergebnis": "ok", "ziele": [_lauf("a", token="T2", bucket="B2")]}, ziele=[k])), JETZT)
+    text = json.dumps(r)
+    for s in ("GEHEIM", "TOKEN", "T2", "B2", '"B"'):
+        assert s not in text
+    assert set(r["offsite"]["ziele"][0]) == set(sicherung._ZIEL_FELDER) | {
+        "zustand", "grund", "letzter_lauf", "letzte_erfolgreiche", "anbieter"}
+
+
+def test_ziel_mit_ungueltiger_id_faellt_weg():
+    r = _mehrere([_zielkonf("../x"), _zielkonf("a")], [_lauf("a")])
+    assert [z["id"] for z in r["ziele"]] == ["a"]
+
+
+# ── Register: Vorlage je Ziel, Typen, Skripte ────────────────────────────────
+
+RC_VORLAGEN = sorted(k for k, v in offsite_register.VORLAGEN.items() if v.weg == "rclone_typ")
+ARTEN_MIT_SKRIPTE = ["einbinden", "skripte", "ziel_anlegen"]
+
+
+def test_ziel_vorlage_und_art_rclone_typ():
+    r = _mehrere([_zielkonf("a", art="rclone_typ", vorlage="smb"), _zielkonf("b", vorlage="B2!"),
+                  _zielkonf("c", vorlage=3), _zielkonf("d")], [])
+    assert [(z["art"], z["vorlage"]) for z in r["ziele"]] == [
+        ("rclone_typ", "smb"), ("s3", None), ("s3", None), ("s3", None)]
+
+
+def test_offsite_typen():
+    assert _mehrere([], [], typen=["b2", "gdrive"])["typen"] == ["b2", "gdrive"]
+    assert _mehrere([], [], typen=["b2", "B2!", 3, "x" * 33])["typen"] == ["b2"]
+    for unplausibel in ("b2", {"b2": 1}, None, 3):
+        assert _mehrere([], [], typen=unplausibel)["typen"] is None
+    assert _mehrere([], [])["typen"] is None
+    # Auch ohne eingerichtetes Ziel meldet der Updater die Typen.
+    r = sicherung.status(_spiegel(offsite={"eingerichtet": False, "grund": "x", "typen": ["b2"]}), JETZT)
+    assert r["offsite"]["typen"] == ["b2"]
+
+
+def test_skripte_block():
+    def skripte(**kw):
+        return sicherung.status(_spiegel(**kw), JETZT)["skripte"]
+
+    alle = skripte(auftraege=ARTEN_MIT_SKRIPTE, einbinden=_einb(), offsite=_off(typen=RC_VORLAGEN))
+    assert alle == {"angeboten": False, "fehlende_typen": [], "veraltet": False}
+    fehlt = skripte(auftraege=ARTEN_MIT_SKRIPTE, einbinden=_einb(),
+                    offsite=_off(typen=[t for t in RC_VORLAGEN if t != "box"]))
+    assert fehlt == {"angeboten": True, "fehlende_typen": ["box"], "veraltet": False}
+    veraltet = skripte(auftraege=ARTEN_MIT_SKRIPTE, einbinden=_einb(skripte_veraltet=True),
+                       offsite=_off(typen=RC_VORLAGEN))
+    assert veraltet == {"angeboten": True, "fehlende_typen": [], "veraltet": True}
+    # Ohne typen (altes Skript): alle rclone_typ-Vorlagen fehlen.
+    ohne = skripte(auftraege=ARTEN_MIT_SKRIPTE, einbinden=_einb(), offsite=_off())
+    assert ohne["fehlende_typen"] == RC_VORLAGEN and ohne["angeboten"] is True
+    # Nur, wenn der Updater den Auftrag kennt und es möglich ist.
+    assert skripte(auftraege=["einbinden"], einbinden=_einb(), offsite=_off())["angeboten"] is False
+    assert skripte(einbinden=_einb(), offsite=_off())["angeboten"] is False
+    assert skripte(auftraege=ARTEN_MIT_SKRIPTE, einbinden=_einb(moeglich=False),
+                   offsite=_off())["angeboten"] is False
+    assert skripte(auftraege=ARTEN_MIT_SKRIPTE, offsite=_off())["angeboten"] is False
+    # Nicht eingebunden: das Einbinden lädt dieselben Skripte.
+    assert skripte(eingebunden=False, grund="nein", auftraege=ARTEN_MIT_SKRIPTE,
+                   einbinden=_einb(skripte_veraltet=True), offsite=_off())["angeboten"] is False
+    alt = sicherung.status(_spiegel(auftraege=ARTEN_MIT_SKRIPTE, einbinden=_einb(skripte_veraltet=True),
+                                    gespiegelt_at=_z(timedelta(hours=1))), JETZT)
+    assert alt["skripte"]["angeboten"] is False and alt["skripte"]["veraltet"] is False
