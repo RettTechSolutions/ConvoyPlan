@@ -40,7 +40,7 @@ from app.models.public_tracker import (
 from app.services import audit, org_module
 from app.services import whatsapp as wa
 from app.services.aktionsseite_telegram import code_erzeugen, code_hash
-from app.services.aktionsseite_whatsapp import nutzlast_lesen, nutzlast_packen  # noqa: F401 — lesen für Tests
+from app.services.aktionsseite_whatsapp import nutzlast_packen
 from app.services.crypto import decrypt_secret, encrypt_secret
 from app.services.whatsapp import WhatsAppFehler
 

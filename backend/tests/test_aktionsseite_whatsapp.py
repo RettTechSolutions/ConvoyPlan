@@ -533,6 +533,35 @@ async def test_profilname_bereinigt(aktion, seite, graph, roh, erwartet):
     assert post.sender_name == erwartet
 
 
+async def test_fehlender_profilname_loescht_den_gespeicherten_nicht(aktion, seite, graph):
+    await _verbunden(aktion, seite, name="Fahrer Fritz")
+    await _lauf(aktion, _bild(graph, sek=10), name=None)
+    [post] = await _beitraege(seite)
+    assert post.sender_name == "Fahrer Fritz"
+    [absender] = await _absender(aktion.org_id)
+    assert absender.profil_name == "Fahrer Fritz"
+
+
+async def test_fehler_nach_teilverarbeitung_steht_im_log(caplog):
+    """Ist die Eingangszeile schon ausgetragen, wiederholt nichts mehr — das Log
+    muss es trotzdem sagen (ohne Nummer)."""
+
+    class Sitzung:
+        async def get(self, *_):
+            return None
+
+    class Lauf:
+        db = Sitzung()
+
+    n = aw._Nachricht(
+        wamid="wamid.x", m={}, nummer=NUMMER, wa_hash="abcdef0123456789", zeit=T0, name=None,
+    )
+    with caplog.at_level(logging.WARNING, logger=aw.logger.name):
+        await aw._fehlgeschlagen(Lauf(), "wamid.x", n, RuntimeError("Audit kaputt"))
+    assert "Teilverarbeitung" in caplog.text and "abcdef01" in caplog.text
+    assert NUMMER not in caplog.text
+
+
 async def test_show_sender_aus_kein_name(aktion, seite, graph):
     async with AsyncSessionLocal() as db:
         await db.execute(update(PublicTracker).where(PublicTracker.id == seite).values(show_sender=False))

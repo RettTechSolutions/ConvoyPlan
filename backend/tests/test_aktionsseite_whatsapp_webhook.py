@@ -16,7 +16,7 @@ from sqlalchemy import select, text
 from app.config import settings
 from app.database import AsyncSessionLocal
 from app.models.public_tracker import PublicTrackerWaEingang, PublicTrackerWhatsApp
-from app.api.routes.aktionsseite_whatsapp import nutzlast_lesen, nutzlast_packen
+from app.services.aktionsseite_whatsapp import nutzlast_lesen, nutzlast_packen
 from app.services import whatsapp as wa
 from tests.aktionsseite_fixtures import (  # noqa: F401 — Fixtures, per Import aktiviert
     aktion,

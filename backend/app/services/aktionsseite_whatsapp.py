@@ -400,7 +400,10 @@ def _code_hash(code: str) -> str:
 
 def _gesehen(absender: PublicTrackerWaAbsender, n: _Nachricht, jetzt: datetime) -> None:
     """Profilname und letzte Nachricht (für das Antwortfenster und das Aufräumen)."""
-    absender.profil_name = aktionsseite_beitrag.name_bereinigen(n.name) if n.name else None
+    # Ohne Namen in dieser Nachricht bleibt der gespeicherte stehen — sonst stünden
+    # neue Beiträge bei ``show_sender`` als „unbekannt“ da.
+    if n.name:
+        absender.profil_name = aktionsseite_beitrag.name_bereinigen(n.name)
     zeit = min(n.zeit, jetzt)
     if absender.letzte_nachricht_at is None or zeit > absender.letzte_nachricht_at:
         absender.letzte_nachricht_at = zeit
@@ -602,6 +605,11 @@ async def _eintrag(lauf: _Lauf, n: _Nachricht) -> None:
 async def _fehlgeschlagen(lauf: _Lauf, wamid: str, n: _Nachricht, e: BaseException) -> None:
     zeile = await lauf.db.get(PublicTrackerWaEingang, wamid)
     if zeile is None:
+        # Schon ausgetragen: Der Fehler kam nach dem inneren Commit (z. B. im Audit
+        # nach dem Verbinden). Keine Wiederholung, keine Antwort — aber eine Zeile.
+        logger.warning(
+            "WhatsApp: Nachricht nach Teilverarbeitung gescheitert (%s, Absender %s)", _grund(e), n.kurz
+        )
         return
     zeile.versuche += 1
     if zeile.versuche >= WA_EINGANG_VERSUCHE:
