@@ -43,7 +43,6 @@ from app.models.public_tracker import (
     PublicTrackerCode,
     PublicTrackerConvoy,
     PublicTrackerPhoto,
-    PublicTrackerPhotoData,
     PublicTrackerPost,
     PublicTrackerPresse,
     PublicTrackerTelegram,
@@ -52,6 +51,7 @@ from app.models.public_tracker import (
 from app.models.user import User
 from app.services import (
     aktionsseite,
+    aktionsseite_beitrag,
     aktionsseite_bild,
     aktionsseite_gruppe,
     aktionsseite_link,
@@ -68,11 +68,12 @@ logger = logging.getLogger(__name__)
 VERBINDEN_GUELTIG = timedelta(minutes=15)
 PRESSE_GUELTIG = timedelta(hours=24)
 # Höchstens so viele Bilder je Gruppe und Tag (Plan § 3.1).
-BILDER_JE_TAG = 300
+BILDER_JE_TAG = aktionsseite_beitrag.BILDER_JE_TAG
 # Und so viele Link-Beiträge (§ 11).
-LINKS_JE_TAG = 100
+LINKS_JE_TAG = aktionsseite_beitrag.LINKS_JE_TAG
 # Und so viele Videos (§ 15) — jedes kostet den Medien-Container eine Minute CPU.
-VIDEOS_JE_TAG = 50
+VIDEOS_JE_TAG = aktionsseite_beitrag.VIDEOS_JE_TAG
+kuerzen = aktionsseite_beitrag.kuerzen  # bleibt hier erreichbar
 # Dieselbe Ansage in derselben Gruppe höchstens so oft (Seite zu, Tagesgrenze).
 ANSAGE_WIEDER = timedelta(hours=24)
 # Videodateien ohne Beitrag (Retention, Konvoi aus der Seite) so oft wegräumen.
@@ -351,16 +352,11 @@ def callback_lesen(daten: str | None) -> tuple[uuid.UUID, str] | None:
         return None
 
 
-def _name(person: dict | None) -> str:
-    if not person:
-        return "unbekannt"
-    teile = [person.get("first_name"), person.get("last_name")]
-    return (" ".join(t for t in teile if t) or person.get("username") or "unbekannt")[:255]
+_name = aktionsseite_beitrag.name_bereinigen
 
 
 def _absender(seite: PublicTracker, von: dict) -> str | None:
-    """Der Name für die Karte — nur, wenn die Seite ihn zeigen soll (§ 14.4)."""
-    return _name(von) if seite.show_sender else None
+    return aktionsseite_beitrag.absender(seite, aktionsseite_beitrag.name_bereinigen(von))
 
 
 def _uhrzeit(t: datetime, bezug: datetime) -> str:
@@ -368,13 +364,6 @@ def _uhrzeit(t: datetime, bezug: datetime) -> str:
     if lokal.date() == bezug.astimezone(ZEITZONE).date():
         return lokal.strftime("%H:%M")
     return lokal.strftime("%d.%m. %H:%M")
-
-
-def kuerzen(text_: str | None) -> str | None:
-    if not text_ or not text_.strip():
-        return None
-    text_ = text_.strip()
-    return text_ if len(text_) <= BEITRAG_TEXT_MAX else text_[: BEITRAG_TEXT_MAX - 1] + "…"
 
 
 def karte(
@@ -770,7 +759,9 @@ async def _beitrag(lauf: _Lauf, nachricht: dict) -> None:
             return
     if post is not None and len(post.photos) >= BILDER_JE_BEITRAG:
         return
-    if await _bilder_heute(lauf, chat_id) >= BILDER_JE_TAG:
+    if await aktionsseite_beitrag.heute(
+        lauf.db, chat.tracker_id, chat.convoy_id, "telegram", "bild", lauf.jetzt
+    ) >= BILDER_JE_TAG:
         logger.info("Telegram: Tagesgrenze für Chat %s erreicht", chat_id)
         await _ansagen(lauf, nachricht, chat, "tagesgrenze",
                        TEXT_TAGESGRENZE.format(was="Fotos", n=BILDER_JE_TAG))
@@ -788,16 +779,14 @@ async def _beitrag(lauf: _Lauf, nachricht: dict) -> None:
     neu = post is None
     if neu:
         von = nachricht.get("from") or {}
-        post = PublicTrackerPost(
-            public_id=secrets.token_urlsafe(16), tracker_id=chat.tracker_id, convoy_id=chat.convoy_id,
-            quelle="telegram", chat_id=chat_id, message_id=nachricht["message_id"],
-            media_group_id=gruppe_id,
+        post = aktionsseite_beitrag.neuer_beitrag(
+            tracker_id=chat.tracker_id, convoy_id=chat.convoy_id, quelle="telegram",
             # message.date, nicht EXIF: das stellt jedes Handy anders und lässt
             # sich frei setzen.
             taken_at=datetime.fromtimestamp(nachricht["date"], timezone.utc),
-            status="wartet", text_raw=unterschrift, text_public=kuerzen(unterschrift),
-            sender_telegram_id=von.get("id"), sender_name=_absender(seite, von),
-            photos=[],
+            text_=unterschrift, sender_name=_absender(seite, von),
+            chat_id=chat_id, message_id=nachricht["message_id"], media_group_id=gruppe_id,
+            sender_telegram_id=von.get("id"),
         )
         lauf.db.add(post)
     elif unterschrift and not post.text_raw:
@@ -805,13 +794,7 @@ async def _beitrag(lauf: _Lauf, nachricht: dict) -> None:
         post.text_raw = unterschrift
         if post.status == "wartet" and not post.text_edited_by_presse:
             post.text_public = kuerzen(unterschrift)
-    foto = PublicTrackerPhoto(
-        public_id=secrets.token_urlsafe(16), position=len(post.photos),
-        width=bild.breite, height=bild.hoehe,
-    )
-    post.photos.append(foto)
-    await lauf.db.flush()
-    lauf.db.add(PublicTrackerPhotoData(photo_id=foto.id, gross=bild.gross, klein=bild.klein))
+    await aktionsseite_beitrag.bild_anhaengen(lauf.db, post, bild)
     try:
         await lauf.db.commit()
     except IntegrityError:
@@ -839,7 +822,9 @@ async def _link_beitrag(
         return
     if nachricht.get("forward_origin") or nachricht.get("forward_date"):
         return
-    if await _links_heute(lauf, chat_id) >= LINKS_JE_TAG:
+    if await aktionsseite_beitrag.heute(
+        lauf.db, chat.tracker_id, chat.convoy_id, "telegram", "link", lauf.jetzt
+    ) >= LINKS_JE_TAG:
         logger.info("Telegram: Tagesgrenze für Links in Chat %s erreicht", chat_id)
         await _ansagen(lauf, nachricht, chat, "linkgrenze",
                        TEXT_TAGESGRENZE.format(was="Links", n=LINKS_JE_TAG))
@@ -860,40 +845,14 @@ async def _link_beitrag(
     von = nachricht.get("from") or {}
     # Vor dem Anlegen: Die Karte soll gleich sagen, ob ein Bild mit hinausgeht.
     vorschau = await aktionsseite_vorschau.holen(link)
-    post = PublicTrackerPost(
-        public_id=secrets.token_urlsafe(16), tracker_id=chat.tracker_id, convoy_id=chat.convoy_id,
-        quelle="telegram", chat_id=chat_id, message_id=nachricht["message_id"],
-        taken_at=zeit, status="wartet", text_raw=text_, text_public=kuerzen(text_),
-        link_url=link.url, link_dienst=link.dienst,
-        sender_telegram_id=von.get("id"), sender_name=_absender(seite, von),
-        photos=[],
+    post = await aktionsseite_beitrag.link_beitrag(
+        lauf.db, tracker_id=chat.tracker_id, convoy_id=chat.convoy_id, quelle="telegram",
+        taken_at=zeit, text_=text_, sender_name=_absender(seite, von), link=link, vorschau=vorschau,
+        chat_id=chat_id, message_id=nachricht["message_id"], sender_telegram_id=von.get("id"),
     )
-    lauf.db.add(post)
-    if vorschau is not None:
-        # Das einzige Bild eines Link-Beitrags ist seine Vorschau (§ 11.2).
-        foto = PublicTrackerPhoto(
-            public_id=secrets.token_urlsafe(16), position=0,
-            width=vorschau.breite, height=vorschau.hoehe,
-        )
-        post.photos.append(foto)
-        await lauf.db.flush()
-        lauf.db.add(PublicTrackerPhotoData(photo_id=foto.id, gross=vorschau.gross, klein=vorschau.klein))
-    try:
-        await lauf.db.commit()
-    except IntegrityError:
-        await lauf.db.rollback()
-        return
+    if post is None:
+        return  # Dieselbe Nachricht zum zweiten Mal.
     await _karte_senden(lauf.db, lauf.api, post, _thema(nachricht), lauf.jetzt)
-
-
-async def _links_heute(lauf: _Lauf, chat_id: int) -> int:
-    return (await lauf.db.execute(
-        select(func.count()).select_from(PublicTrackerPost).where(
-            PublicTrackerPost.chat_id == chat_id,
-            PublicTrackerPost.link_url.is_not(None),
-            PublicTrackerPost.created_at > lauf.jetzt - timedelta(days=1),
-        )
-    )).scalar_one()
 
 
 # Was der Medien-Container dekodiert (``--enable-decoder`` in docker/medien);
@@ -946,77 +905,50 @@ async def _video_beitrag(lauf: _Lauf, nachricht: dict) -> None:
         return
     if nachricht.get("forward_origin") or nachricht.get("forward_date"):
         return
-    if not aktionsseite_video.an():
-        await _ansagen(lauf, nachricht, chat, "video_aus", TEXT_VIDEO_AUS)
-        return
     datei = nachricht.get("video") or nachricht["document"]
     # Was Telegram vorab sagt, spart den Abruf: zu lang, zu groß (und dann
     # vielleicht eine kleinere Fassung).
-    if (datei.get("duration") or 0) > aktionsseite_video.MAX_SEKUNDEN:
+    try:
+        aktionsseite_beitrag.video_vorpruefen(datei.get("duration"))
+    except aktionsseite_beitrag.VideoAus:
+        await _ansagen(lauf, nachricht, chat, "video_aus", TEXT_VIDEO_AUS)
+        return
+    except aktionsseite_beitrag.VideoZuLang:
         await lauf.antworten(nachricht, TEXT_VIDEO_ZU_LANG)
         return
     fassung = video_fassung(datei)
     if fassung is None:
         await lauf.antworten(nachricht, TEXT_VIDEO_ZU_GROSS)
         return
-    if await _videos_heute(lauf, chat_id) >= VIDEOS_JE_TAG:
+    if await aktionsseite_beitrag.heute(
+        lauf.db, chat.tracker_id, chat.convoy_id, "telegram", "video", lauf.jetzt
+    ) >= VIDEOS_JE_TAG:
         logger.info("Telegram: Tagesgrenze für Videos in Chat %s erreicht", chat_id)
         await _ansagen(lauf, nachricht, chat, "videogrenze",
                        TEXT_TAGESGRENZE.format(was="Videos", n=VIDEOS_JE_TAG))
         return
     try:
-        video = await aktionsseite_video.umwandeln(await lauf.api.datei(fassung["file_id"]))
-    except aktionsseite_video.VideoFehler as e:
-        logger.info("Telegram: Video nicht übernommen (%s)", e)
-        await lauf.antworten(nachricht, str(e))
-        return
+        roh = await lauf.api.datei(fassung["file_id"])
     except TelegramFehler as e:
         logger.info("Telegram: Video nicht geholt (%s)", e.beschreibung)
         await lauf.antworten(nachricht, TEXT_VIDEO_ZU_GROSS if e.code == 400 else TEXT_VIDEO_FEHLT)
         return
-
     unterschrift = nachricht.get("caption")
     von = nachricht.get("from") or {}
-    post = PublicTrackerPost(
-        public_id=secrets.token_urlsafe(16), tracker_id=chat.tracker_id, convoy_id=chat.convoy_id,
-        quelle="telegram", chat_id=chat_id, message_id=nachricht["message_id"],
-        taken_at=datetime.fromtimestamp(nachricht["date"], timezone.utc),
-        status="wartet", text_raw=unterschrift, text_public=kuerzen(unterschrift),
-        sender_telegram_id=von.get("id"), sender_name=_absender(seite, von),
-        photos=[],
-    )
-    lauf.db.add(post)
-    foto = PublicTrackerPhoto(
-        public_id=secrets.token_urlsafe(16), position=0,
-        width=video.poster.breite, height=video.poster.hoehe,
-    )
-    post.photos.append(foto)
-    eintrag = PublicTrackerVideo(
-        public_id=secrets.token_urlsafe(16), width=video.breite, height=video.hoehe,
-        seconds=video.sekunden, sound=video.ton, bytes=len(video.mp4),
-    )
-    post.video = eintrag
-    await lauf.db.flush()
-    lauf.db.add(PublicTrackerPhotoData(photo_id=foto.id, gross=video.poster.gross, klein=video.poster.klein))
-    # Erst die Datei, dann die Zeile: Eine Zeile ohne Datei wäre ein Loch auf
-    # der Seite, eine Datei ohne Zeile räumt ``aufraeumen`` weg.
-    aktionsseite_video.ablegen(eintrag.public_id, video.mp4)
     try:
-        await lauf.db.commit()
-    except IntegrityError:
-        await lauf.db.rollback()
-        aktionsseite_video.loeschen(eintrag.public_id)
-        return
-    await _karte_senden(lauf.db, lauf.api, post, _thema(nachricht), lauf.jetzt)
-
-
-async def _videos_heute(lauf: _Lauf, chat_id: int) -> int:
-    return (await lauf.db.execute(
-        select(func.count()).select_from(PublicTrackerVideo).join(PublicTrackerPost).where(
-            PublicTrackerPost.chat_id == chat_id,
-            PublicTrackerPost.created_at > lauf.jetzt - timedelta(days=1),
+        post = await aktionsseite_beitrag.video_beitrag(
+            lauf.db, tracker_id=chat.tracker_id, convoy_id=chat.convoy_id, quelle="telegram",
+            taken_at=datetime.fromtimestamp(nachricht["date"], timezone.utc),
+            text_=unterschrift, sender_name=_absender(seite, von), roh=roh,
+            chat_id=chat_id, message_id=nachricht["message_id"], sender_telegram_id=von.get("id"),
         )
-    )).scalar_one()
+    except aktionsseite_video.VideoFehler as e:
+        logger.info("Telegram: Video nicht übernommen (%s)", e)
+        await lauf.antworten(nachricht, str(e))
+        return
+    if post is None:
+        return  # Dieselbe Nachricht zum zweiten Mal.
+    await _karte_senden(lauf.db, lauf.api, post, _thema(nachricht), lauf.jetzt)
 
 
 async def _ansagen(lauf: _Lauf, nachricht: dict, chat: PublicTrackerChat, grund: str, text_: str) -> None:
@@ -1032,19 +964,6 @@ async def _ansagen(lauf: _Lauf, nachricht: dict, chat: PublicTrackerChat, grund:
     except TelegramFehler as e:
         # Eine Ansage holt niemand nach; das nächste Foto nach der Frist sagt es wieder.
         logger.info("Telegram: Ansage nicht gesendet (%s)", e.beschreibung)
-
-
-async def _bilder_heute(lauf: _Lauf, chat_id: int) -> int:
-    return (await lauf.db.execute(
-        select(func.count()).select_from(PublicTrackerPhoto).join(PublicTrackerPost).where(
-            PublicTrackerPost.chat_id == chat_id,
-            # Vorschaubilder zählen bei den Links (``LINKS_JE_TAG``), nicht hier,
-            # Standbilder bei den Videos (``VIDEOS_JE_TAG``).
-            PublicTrackerPost.link_url.is_(None),
-            ~PublicTrackerPost.video.has(),
-            PublicTrackerPost.created_at > lauf.jetzt - timedelta(days=1),
-        )
-    )).scalar_one()
 
 
 async def _karte(lauf_or_db, post: PublicTrackerPost, jetzt: datetime | None = None):
