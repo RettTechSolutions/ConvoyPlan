@@ -24,6 +24,7 @@ from app.api.routes.aktionsseite import _laden, _require_admin
 from app.database import get_db
 from app.models.public_tracker import (
     BEITRAG_STATUS,
+    PublicTrackerPresseLink,
     PublicTrackerChat,
     PublicTrackerCode,
     BEITRAG_TEXT_MAX,
@@ -39,6 +40,7 @@ from app.services import aktionsseite_telegram as tg
 from app.services import aktionsseite_freigabe as freigabe
 from app.services import aktionsseite_video, audit, org_module
 from app.services.crypto import encrypt_secret
+from app.models.user import User
 from app.services.telegram import TelegramFehler
 
 router = APIRouter(
@@ -355,6 +357,8 @@ class BeitragZeile(BaseModel):
     video: VideoZeile | None = None
     # Termin der Presse (``/ab``): nicht vor diesem Zeitpunkt.
     not_before: datetime | None = None
+    # Wer entschieden hat: Name des Presse-Links, des Kontos oder „Telegram“.
+    geprueft_von: str | None = None
 
 
 class BeitragAenderung(BaseModel):
@@ -362,6 +366,51 @@ class BeitragAenderung(BaseModel):
     text_public: str | None = Field(default=None, max_length=BEITRAG_TEXT_MAX)
     # Wie ``/ab`` in Telegram: später, nie früher; ``null`` nimmt ihn weg.
     not_before: datetime | None = None
+
+
+async def beitraege_laden(db: AsyncSession, tracker_id: uuid.UUID, status: str | None) -> list[BeitragZeile]:
+    """Beiträge einer Seite samt „geprüft von“ — für Admin und Presse-Link."""
+    q = (
+        select(PublicTrackerPost)
+        .where(PublicTrackerPost.tracker_id == tracker_id)
+        .options(selectinload(PublicTrackerPost.photos), selectinload(PublicTrackerPost.video))
+        .order_by(PublicTrackerPost.taken_at.desc())
+        .limit(BEITRAG_LIMIT)
+    )
+    if status:
+        if status not in BEITRAG_STATUS:
+            raise HTTPException(status_code=422, detail="Unbekannter Status")
+        q = q.where(PublicTrackerPost.status == status)
+    posts = (await db.execute(q)).scalars().all()
+    return await zeilen(db, posts)
+
+
+async def zeilen(db: AsyncSession, posts: list[PublicTrackerPost]) -> list[BeitragZeile]:
+    """Zwei Abfragen für alle Namen, nicht eine je Beitrag."""
+    links = {p.reviewed_by_presse_link_id for p in posts if p.reviewed_by_presse_link_id}
+    nutzer = {p.reviewed_by_user_id for p in posts if p.reviewed_by_user_id}
+    link_namen: dict[uuid.UUID, str] = {}
+    nutzer_namen: dict[uuid.UUID, str] = {}
+    if links:
+        link_namen = dict((await db.execute(
+            select(PublicTrackerPresseLink.id, PublicTrackerPresseLink.name)
+            .where(PublicTrackerPresseLink.id.in_(links))
+        )).all())
+    if nutzer:
+        for u in (await db.execute(select(User).where(User.id.in_(nutzer)))).scalars():
+            name = " ".join(x for x in (u.first_name, u.last_name) if x).strip()
+            nutzer_namen[u.id] = name or u.email
+    ergebnis = []
+    for p in posts:
+        z = BeitragZeile.model_validate(p, from_attributes=True)
+        if p.reviewed_by_presse_link_id:
+            z.geprueft_von = link_namen.get(p.reviewed_by_presse_link_id)
+        elif p.reviewed_by_user_id:
+            z.geprueft_von = nutzer_namen.get(p.reviewed_by_user_id)
+        elif p.reviewed_by_telegram_id is not None:
+            z.geprueft_von = "Telegram"
+        ergebnis.append(z)
+    return ergebnis
 
 
 @router.get("/{tracker_id}/beitraege", response_model=list[BeitragZeile])
@@ -374,18 +423,41 @@ async def beitraege(
     _, org, role = ctx
     _require_admin(role)
     await _laden(db, org.id, tracker_id)
-    q = (
-        select(PublicTrackerPost)
-        .where(PublicTrackerPost.tracker_id == tracker_id)
-        .options(selectinload(PublicTrackerPost.photos), selectinload(PublicTrackerPost.video))
-        .order_by(PublicTrackerPost.taken_at.desc())
-        .limit(BEITRAG_LIMIT)
+    return await beitraege_laden(db, tracker_id, status)
+
+
+async def bild_antwort(
+    db: AsyncSession, tracker_id: uuid.UUID, photo_id: uuid.UUID, groesse: str, cache: str
+) -> Response:
+    """Ein Bild — immer über die Seite, nie über die Kennung allein."""
+    daten = (await db.execute(
+        select(PublicTrackerPhotoData)
+        .join(PublicTrackerPhoto, PublicTrackerPhoto.id == PublicTrackerPhotoData.photo_id)
+        .join(PublicTrackerPost, PublicTrackerPost.id == PublicTrackerPhoto.post_id)
+        .where(PublicTrackerPhoto.id == photo_id, PublicTrackerPost.tracker_id == tracker_id)
+    )).scalar_one_or_none()
+    if daten is None:
+        raise HTTPException(status_code=404, detail="Bild nicht gefunden")
+    return Response(
+        content=daten.gross if groesse == "gross" else daten.klein,
+        media_type="image/webp",
+        headers={"Cache-Control": cache},
     )
-    if status:
-        if status not in BEITRAG_STATUS:
-            raise HTTPException(status_code=422, detail="Unbekannter Status")
-        q = q.where(PublicTrackerPost.status == status)
-    return (await db.execute(q)).scalars().all()
+
+
+async def video_antwort(
+    db: AsyncSession, tracker_id: uuid.UUID, video_id: uuid.UUID, cache: str
+) -> FileResponse:
+    """Ein Video — immer über die Seite; Teilabrufe liefert ``FileResponse``."""
+    eintrag = (await db.execute(
+        select(PublicTrackerVideo)
+        .join(PublicTrackerPost, PublicTrackerPost.id == PublicTrackerVideo.post_id)
+        .where(PublicTrackerVideo.id == video_id, PublicTrackerPost.tracker_id == tracker_id)
+    )).scalar_one_or_none()
+    datei = aktionsseite_video.pfad(eintrag.public_id) if eintrag else None
+    if datei is None or not datei.is_file():
+        raise HTTPException(status_code=404, detail="Video nicht gefunden")
+    return FileResponse(datei, media_type="video/mp4", headers={"Cache-Control": cache})
 
 
 @router.get("/{tracker_id}/bilder/{photo_id}/{groesse}.webp")
@@ -400,19 +472,7 @@ async def bild(
     _, org, role = ctx
     _require_admin(role)
     await _laden(db, org.id, tracker_id)
-    daten = (await db.execute(
-        select(PublicTrackerPhotoData)
-        .join(PublicTrackerPhoto, PublicTrackerPhoto.id == PublicTrackerPhotoData.photo_id)
-        .join(PublicTrackerPost, PublicTrackerPost.id == PublicTrackerPhoto.post_id)
-        .where(PublicTrackerPhoto.id == photo_id, PublicTrackerPost.tracker_id == tracker_id)
-    )).scalar_one_or_none()
-    if daten is None:
-        raise HTTPException(status_code=404, detail="Bild nicht gefunden")
-    return Response(
-        content=daten.gross if groesse == "gross" else daten.klein,
-        media_type="image/webp",
-        headers={"Cache-Control": "private, max-age=3600"},
-    )
+    return await bild_antwort(db, tracker_id, photo_id, groesse, "private, max-age=3600")
 
 
 @router.get("/{tracker_id}/videos/{video_id}.mp4")
@@ -426,15 +486,7 @@ async def video(
     _, org, role = ctx
     _require_admin(role)
     await _laden(db, org.id, tracker_id)
-    eintrag = (await db.execute(
-        select(PublicTrackerVideo)
-        .join(PublicTrackerPost, PublicTrackerPost.id == PublicTrackerVideo.post_id)
-        .where(PublicTrackerVideo.id == video_id, PublicTrackerPost.tracker_id == tracker_id)
-    )).scalar_one_or_none()
-    datei = aktionsseite_video.pfad(eintrag.public_id) if eintrag else None
-    if datei is None or not datei.is_file():
-        raise HTTPException(status_code=404, detail="Video nicht gefunden")
-    return FileResponse(datei, media_type="video/mp4", headers={"Cache-Control": "private, max-age=3600"})
+    return await video_antwort(db, tracker_id, video_id, "private, max-age=3600")
 
 
 @router.put("/{tracker_id}/beitraege/{post_id}", response_model=BeitragZeile)
@@ -477,4 +529,4 @@ async def beitrag_aendern(
             org_id=org.id, target_type="aktionsseite_beitrag", target_id=str(post.id), detail=detail,
         )
     await freigabe.nachziehen(db, org.id, seite.slug, post, jetzt)
-    return post
+    return (await zeilen(db, [post]))[0]

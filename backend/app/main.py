@@ -416,6 +416,7 @@ app.include_router(aktionsseite_router.public_router, prefix="/api")
 # Vor org_router: dessen /{tracker_id} finge /telegram sonst ab.
 app.include_router(aktionsseite_telegram_router.router, prefix="/api")
 app.include_router(aktionsseite_presse_router.router, prefix="/api")
+app.include_router(aktionsseite_presse_router.public_router, prefix="/api")
 app.include_router(aktionsseite_router.org_router, prefix="/api")
 app.include_router(geraete_router.geraet_router, prefix="/api")
 app.include_router(geraete_router.org_router, prefix="/api")
