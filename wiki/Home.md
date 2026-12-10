@@ -142,6 +142,9 @@ Retention-Container → periodischer Daten-Purge
 | [Teilen](Teilen) | Tracking-Links ohne Login: Viewer- und Fahrer-Links, Passwortschutz, Widerruf |
 | [Aktionsseite](Aktionsseite) | Konvois öffentlich zeigen: verzögert, vergröbert, über den EventTracker |
 | [Fotos posten (Telegram)](Telegram-Fotos-posten) | Anleitung für die Telegram-Gruppe eines Konvois: was posten, was daraus wird |
+| [Fotos posten (WhatsApp)](WhatsApp-Fotos-posten) | Anleitung für Fahrer ohne Telegram: verbinden, Fotos, Videos, Links schicken |
+| [WhatsApp einrichten](WhatsApp-einrichten) | Für Org-Admins: Meta-App, Webhook, Link und QR-Code je Konvoi |
+| [Presse-Link](Presse-Link) | Für die Pressestelle: Beiträge ohne Konto und ohne Telegram freigeben |
 | [Presse: Beiträge freigeben](Telegram-Presse-Freigabe) | Anleitung für die Pressestelle: eintragen, freigeben, Text ändern, `/ab`, zurückziehen |
 | [Tracker](Tracker) | Feste Ortungsgeräte im Fahrzeug: koppeln, einrichten, Update-Kanäle |
 | [FAQ](FAQ) | Häufige Fragen |

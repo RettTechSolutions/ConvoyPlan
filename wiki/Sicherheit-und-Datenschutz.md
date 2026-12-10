@@ -221,10 +221,60 @@ Organisationsliste.
 - **Nicht enthalten:** Passwort- und Schlüssel-Hashes, MFA-Geheimnisse, die Adressen
   (Slugs) der Tracking-Links, OAuth-Tokens sowie Rückmeldungen an den Betreiber und
   Demo-Kontaktdaten. Von den Beiträgen fehlen Absender und alle Telegram-Kennungen
-  (Gruppe, Nachrichten, Fahrer, Presse) — sie gehören Dritten; ebenso Bot-Token, Codes,
-  die Liste der Presse und die verbundenen Gruppen.
+  (Gruppe, Nachrichten, Fahrer, Presse) und die WhatsApp-Verbindung — sie gehören
+  Dritten; ebenso Bot-Token, WhatsApp-Zugang, Codes, Presse-Links, die Liste der
+  Presse und die verbundenen Gruppen.
 - **Nur mit Anmeldung:** Ein API-Key bekommt keinen Export, auch nicht mit Admin-Rolle.
   Jeder Export steht als `org.exported` im Audit-Log.
+
+---
+
+## WhatsApp: Fotos von unterwegs
+
+Als zweiter Eingang für die [Aktionsseite](Aktionsseite) nimmt ConvoyPlan
+Nachrichten über die Cloud API von Meta an
+([WhatsApp einrichten](WhatsApp-einrichten)). Was dabei mit Daten geschieht:
+
+- **Meta ist Auftragsverarbeiter** der Organisation für diesen Weg: Nachrichten
+  und Medien laufen über Metas Server, die Cloud API wird direkt angesprochen.
+  Ein Auftragsverarbeitungsvertrag mit Meta gehört zur Einrichtung der
+  Organisation, nicht zu ConvoyPlan. Zwischenanbieter wie Twilio
+  oder 360dialog gibt es nicht. Wer das nicht möchte, schaltet WhatsApp ab
+  (`WHATSAPP_ENABLED=false`) oder richtet es gar nicht erst ein.
+- **Telefonnummern** liegen nie im Klartext in der Datenbank. Zur Zuordnung dient
+  ein Hash (HMAC mit dem Instanz-Geheimnis, nur je Organisation eindeutig); zum
+  Antworten steht die Nummer **verschlüsselt** da. Logs nennen höchstens die
+  ersten acht Zeichen des Hashs. Nummern gehen nie an den EventTracker, in den
+  Export oder in die Presse-Ansicht; die Presse sieht höchstens den
+  WhatsApp-Namen, und nur, wenn die Seite *Absender auf den Beiträgen nennen* hat.
+  Die Org-Admin-Ansicht zeigt nur die **Zahl** verbundener Nummern.
+- **Zugang zu Meta:** Systemnutzer-Token und App-Secret sind verschlüsselt
+  gespeichert und werden nie wieder angezeigt, das Prüftoken nur einmal.
+- **Fristen:**
+  - Eine Verbindung endet mit `stopp`, mit dem Entfernen des Konvois aus der Seite
+    oder dem Löschen der Seite und spätestens **14 Tage nach der letzten
+    Nachricht**.
+  - Eingegangene Nachrichten stehen nur Sekunden bis Minuten in einer Zwischentabelle
+    (die Nutzlast verschlüsselt) und werden nach der Verarbeitung gelöscht,
+    hängende nach 24 Stunden. Ein nicht abholbares Medium wird nach etwa 0, 2
+    und 4 Minuten aufgegeben.
+  - Abgelaufene WhatsApp-Codes und Presse-Links, die vor mehr als 30 Tagen
+    gesperrt wurden oder abgelaufen sind, räumt dieselbe Schleife weg — auch bei
+    abgeschaltetem WhatsApp.
+  - Beiträge selbst verfallen wie die aus Telegram (siehe [Aktionsseite](Aktionsseite)).
+- **Webhook:** Jede Nachricht wird vor dem Parsen an der Signatur
+  (`X-Hub-Signature-256`) geprüft; ohne passende Signatur wird nichts
+  angenommen. Medien werden nur von Metas Adressen und ohne Weiterleitung auf
+  fremde Hosts geholt, Größe und Typ vorher geprüft.
+- **Antworten** an Fahrer gehen nur innerhalb von 24 Stunden nach deren letzter
+  Nachricht, ohne Vorlagen. Wer unbekannt ist, bekommt höchstens einmal am Tag
+  eine Antwort, und von ihm wird nichts heruntergeladen.
+- **Export:** Verbindungen, Eingang und Presse-Links bleiben aus dem
+  Organisations-Export heraus (sie gehören Dritten bzw. sind Geheimnisse).
+
+Für die Einordnung als Verantwortlicher gilt wie bei Telegram: Wer Fotos von
+Menschen öffentlich zeigt, entscheidet vorher, ob sie einverstanden sein dürften
+— die Pressestelle prüft jeden Beitrag ([Presse-Link](Presse-Link#vor-dem-freigeben-kurze-prüfung)).
 
 ---
 

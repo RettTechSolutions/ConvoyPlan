@@ -92,7 +92,7 @@ test('Gruppen und Presse: die Knöpfe schicken die Aufrufe der Seite und des Kon
 	await fotos.getByRole('button', { name: 'entfernen' }).click();
 	await expect(fotos).toContainText('Noch niemand.');
 
-	const gesendet = (await aufrufe(page)).filter((a) => !['seite', 'beitraege', 'botSetzen', 'bild'].includes(a[0]));
+	const gesendet = (await aufrufe(page)).filter((a) => !['seite', 'waSeite', 'beitraege', 'botSetzen', 'bild'].includes(a[0]));
 	expect(gesendet).toEqual([
 		['verbindenCode', 'a-1', 'c-bih'],
 		['trennen', 'a-1', 'c-rou'],

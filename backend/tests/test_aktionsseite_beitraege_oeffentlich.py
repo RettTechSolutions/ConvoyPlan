@@ -300,3 +300,21 @@ async def test_beitraege_nur_fuer_org_admins(aktion, client, lage):
     ]:
         r = await client.request(methode, pfad, json=body, headers=h(aktion.fahrer))
         assert r.status_code == 403, (methode, pfad)
+
+
+async def test_whatsapp_fehler_in_der_db_haelt_telegram_nicht_auf(aktion, client, lage, telegram, monkeypatch):
+    """Die WhatsApp-Benachrichtigung läuft auf eigener Sitzung: Scheitert darin eine
+    Abfrage, stünde eine geteilte Sitzung auf „needs rollback“, und die Telegram-Karte
+    und die Privatnachricht danach fielen mit aus."""
+    from sqlalchemy import text
+
+    from app.services import aktionsseite_whatsapp
+
+    async def kaputt(db, seite, posts, jetzt):
+        await db.execute(text("SELECT * FROM gibt_es_nicht"))
+
+    monkeypatch.setattr(aktionsseite_whatsapp, "absender_benachrichtigen", kaputt)
+    await _bot(aktion)
+    assert await tg.oeffentlich_markieren() == 1
+    assert any("Öffentlich seit" in k for k in telegram.karten())
+    assert [n["chat_id"] for n in telegram.privat()] == [4711]

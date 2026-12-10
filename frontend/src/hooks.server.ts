@@ -1,5 +1,6 @@
 import type { Handle } from '@sveltejs/kit/hooks';
 import * as agent from '$lib/server/agent/dispatch';
+import { ohneGeheimnis } from '$lib/server/schwaerzen';
 
 const BACKEND = 'http://backend:8000';
 
@@ -12,7 +13,8 @@ const HOP_BY_HOP = new Set([
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const ua = event.request.headers.get('user-agent') ?? '';
-	console.log(`[req] ${event.request.method} ${event.url.pathname} — ${ua.slice(0, 60)}`);
+	// Ohne Token: `/presse/<token>` steht sonst bei jedem Öffnen im Log.
+	console.log(`[req] ${event.request.method} ${ohneGeheimnis(event.url.pathname)} — ${ua.slice(0, 60)}`);
 
 	// Maschinenlesbare Auskünfte zuerst: llms.txt, die Well-Known-Dokumente,
 	// die Markdown-Zwillinge, /ask und /openapi.json. Der Verteiler prüft den
@@ -41,7 +43,10 @@ export const handle: Handle = async ({ event, resolve }) => {
 				body: body,
 			});
 		} catch (err) {
-			console.error(`[proxy] ${event.request.method} ${url} → fetch error:`, err);
+			console.error(
+				`[proxy] ${event.request.method} ${ohneGeheimnis(event.url.pathname)}${event.url.search} → fetch error:`,
+				err,
+			);
 			return new Response(JSON.stringify({ detail: 'Proxy error' }), { status: 502 });
 		}
 

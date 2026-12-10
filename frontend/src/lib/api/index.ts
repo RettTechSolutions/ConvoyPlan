@@ -2217,6 +2217,64 @@ export const aktionsseitenApi = {
         api.post<AktionsseiteMitToken>(`/api/org/aktionsseiten/${id}/token`, {}),
     delete: (id: string) => api.delete<void>(`/api/org/aktionsseiten/${id}`),
     preview: (id: string) => api.get<AktionsseiteVorschau>(`/api/org/aktionsseiten/${id}/vorschau`),
+    /** Presse-Links der Seite (Entwurf 2026-12-10, Teil 1). */
+    presseLinks: (id: string) => api.get<PresseLink[]>(`/api/org/aktionsseiten/${id}/presse-links`),
+    presseLinkAnlegen: (id: string, daten: PresseLinkDaten) =>
+        api.post<PresseLinkNeu>(`/api/org/aktionsseiten/${id}/presse-links`, daten),
+    presseLinkSperren: (id: string, linkId: string) =>
+        api.delete<void>(`/api/org/aktionsseiten/${id}/presse-links/${linkId}`),
+};
+
+export interface PresseLink {
+    id: string;
+    name: string;
+    expires_at: string;
+    revoked_at: string | null;
+    emails: string[];
+    created_at: string;
+    gueltig: boolean;
+}
+
+export interface PresseLinkDaten {
+    name: string;
+    /** Ohne Angabe (`null`): so lange wie erlaubt. */
+    expires_at: string | null;
+    emails: string[];
+}
+
+/** Antwort auf das Anlegen: `link` steht nur hier, im Klartext. */
+export interface PresseLinkNeu extends PresseLink {
+    link: string;
+}
+
+/**
+ * Die Presse-Seite hinter dem Link. Ohne Konto: das Token steht im Pfad, der
+ * Aufruf hängt weder Organisation noch Sitzung an — und eine 404 heißt „gilt
+ * nicht mehr", nie „anmelden".
+ */
+export interface PresseSeite {
+    title: string;
+    link_name: string;
+    expires_at: string;
+    konvois: { id: string; display_name: string; color: string | null }[];
+    wartend: number;
+}
+
+const presseWeg = (token: string) => `/api/presse/${encodeURIComponent(token)}`;
+
+export const presseApi = {
+    seite: (token: string) => api.get<PresseSeite>(presseWeg(token), null),
+    beitraege: (token: string, status?: BeitragStatus) =>
+        api.get<AktionsseiteBeitrag[]>(
+            `${presseWeg(token)}/beitraege${status ? `?status=${status}` : ''}`,
+            null
+        ),
+    aendern: (token: string, postId: string, aenderung: BeitragAenderung) =>
+        api.put<AktionsseiteBeitrag>(`${presseWeg(token)}/beitraege/${postId}`, aenderung, null),
+    /** Bilder und Videos lädt der Browser selbst: das Token im Pfad genügt. */
+    bildUrl: (token: string, photoId: string, groesse: 'gross' | 'klein') =>
+        `${presseWeg(token)}/bilder/${photoId}/${groesse}.webp`,
+    videoUrl: (token: string, videoId: string) => `${presseWeg(token)}/videos/${videoId}.mp4`,
 };
 
 // Beiträge aus Telegram (Plan 2026-10-13, § 8.3/8.4): Bot einmal je
@@ -2245,6 +2303,52 @@ export interface AktionsseiteTelegram {
     gruppen: { convoy_id: string; chat_title: string | null; thema: boolean }[];
     presse: { telegram_user_id: number; display_name: string; username: string | null; added_at: string }[];
 }
+
+// WhatsApp (Entwurf 2026-12-10, Teil 2): Nummer einmal je Organisation, Link
+// je Konvoi. Token und App-Secret schickt nur `setzen`; das Prüftoken kommt
+// genau einmal zurück, in der Antwort auf das erste Einrichten.
+
+export interface WhatsAppStand {
+    eingerichtet: boolean;
+    /** Aus (`WHATSAPP_ENABLED`): Einrichten geht, angenommen wird nichts. */
+    aktiv?: boolean;
+    phone_number_id?: string | null;
+    anzeige_nummer?: string | null;
+    /** ok · ungeprueft · ungueltig */
+    status?: string | null;
+    last_error?: string | null;
+    checked_at?: string | null;
+    webhook_url?: string | null;
+    verify_token?: string | null;
+}
+
+export interface WhatsAppZugang {
+    phone_number_id: string;
+    waba_id: string;
+    token: string;
+    app_secret: string;
+}
+
+export interface WhatsAppCode {
+    code: string;
+    link: string;
+    gueltig_bis: string;
+}
+
+export interface AktionsseiteWhatsApp {
+    konvois: { convoy_id: string; verbunden: number }[];
+}
+
+export const aktionsseitenWhatsAppApi = {
+    stand: () => api.get<WhatsAppStand>('/api/org/aktionsseiten/whatsapp'),
+    setzen: (zugang: WhatsAppZugang) => api.put<WhatsAppStand>('/api/org/aktionsseiten/whatsapp', zugang),
+    entfernen: () => api.delete<void>('/api/org/aktionsseiten/whatsapp'),
+    seite: (id: string) => api.get<AktionsseiteWhatsApp>(`/api/org/aktionsseiten/${id}/whatsapp`),
+    code: (id: string, convoyId: string) =>
+        api.post<WhatsAppCode>(`/api/org/aktionsseiten/${id}/konvois/${convoyId}/whatsapp-code`, {}),
+    trennen: (id: string, convoyId: string) =>
+        api.delete<void>(`/api/org/aktionsseiten/${id}/konvois/${convoyId}/whatsapp`),
+};
 
 export const aktionsseitenTelegramApi = {
     bot: () => api.get<TelegramBotStand>('/api/org/aktionsseiten/telegram'),
@@ -2290,6 +2394,10 @@ export interface AktionsseiteBeitrag {
     video?: { id: string; width: number; height: number; seconds: number; sound: boolean } | null;
     /** Termin der Presse (`/ab`): nicht vor diesem Zeitpunkt. */
     not_before?: string | null;
+    /** Wer entschieden hat: Name des Presse-Links, des Kontos oder „Telegram". */
+    geprueft_von?: string | null;
+    /** Woher der Beitrag kam — nur für Admin und Presse, geht nie hinaus. */
+    quelle?: 'telegram' | 'whatsapp';
 }
 
 export interface BeitragAenderung {

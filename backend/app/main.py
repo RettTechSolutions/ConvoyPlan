@@ -41,6 +41,8 @@ from app.api.routes import org_module as org_module_router
 from app.api.routes import kartengebiet as kartengebiet_router
 from app.api.routes import aktionsseite as aktionsseite_router
 from app.api.routes import aktionsseite_telegram as aktionsseite_telegram_router
+from app.api.routes import aktionsseite_presse as aktionsseite_presse_router
+from app.api.routes import aktionsseite_whatsapp as aktionsseite_whatsapp_router
 from app.api.routes import geraete as geraete_router
 from app.api.routes import public_meta as public_meta_router
 from app.api.routes import version as version_router
@@ -189,6 +191,8 @@ async def _lifespan(_app: FastAPI):
     from app.services.melder_benachrichtigung import benachrichtigung_loop
     from app.services.anwesenheit import anwesenheit_loop
     from app.services.aktionsseite_telegram import telegram_schleife
+    from app.services.aktionsseite_presse import presse_hinweis_schleife
+    from app.services.aktionsseite_whatsapp import whatsapp_schleife
     from app.services.leitstellen_abgleich_lauf import abgleich_loop
     from app.services.lizenz_meldung_lauf import meldung_loop
     from app.services.lizenz_aktivierung_lauf import abholen_loop
@@ -218,6 +222,13 @@ async def _lifespan(_app: FastAPI):
     # Holt die Beiträge der Aktionsseiten aus Telegram ab — eine Aufgabe je
     # Bot, im Cluster nur eine je Bot (pg_try_advisory_lock).
     telegram_task = asyncio.create_task(telegram_schleife())
+    # Mailt der Presse, dass Beiträge warten — höchstens alle 15 Minuten je Link,
+    # im Cluster nur ein Knoten (aktionsseite_presse.py).
+    presse_hinweis_task = asyncio.create_task(presse_hinweis_schleife())
+    # Verarbeitet, was der WhatsApp-Webhook angenommen hat (nur mit
+    # WHATSAPP_ENABLED) — je Organisation im Cluster nur ein Knoten
+    # (pg_try_advisory_lock); räumt stündlich auf, auch ohne WhatsApp.
+    whatsapp_task = asyncio.create_task(whatsapp_schleife())
     # Selbst gehostet: Leitstellen aus dem Katalog des Hosting-Servers holen —
     # kurz nach dem Start (frische Instanz) und danach täglich.
     abgleich_task = asyncio.create_task(abgleich_loop())
@@ -256,6 +267,8 @@ async def _lifespan(_app: FastAPI):
         melder_task.cancel()
         anwesenheit_task.cancel()
         telegram_task.cancel()
+        presse_hinweis_task.cancel()
+        whatsapp_task.cancel()
         abgleich_task.cancel()
         meldung_task.cancel()
         abholen_task.cancel()
@@ -264,8 +277,8 @@ async def _lifespan(_app: FastAPI):
         erlaubnis_task.cancel()
         outcome = await asyncio.gather(
             notify_task, alert_task, metrics_task, expiry_task, feedback_task, melder_task, anwesenheit_task,
-            telegram_task, abgleich_task, meldung_task, abholen_task, wiederherstellung_task, sicherung_task,
-            erlaubnis_task,
+            telegram_task, presse_hinweis_task, abgleich_task, meldung_task, abholen_task, wiederherstellung_task, sicherung_task,
+            erlaubnis_task, whatsapp_task,
             return_exceptions=True,
         )
         logger.debug("Hintergrund-Tasks beendet: %r", outcome)
@@ -414,6 +427,10 @@ app.include_router(kartengebiet_router.org_router, prefix="/api")
 app.include_router(aktionsseite_router.public_router, prefix="/api")
 # Vor org_router: dessen /{tracker_id} finge /telegram sonst ab.
 app.include_router(aktionsseite_telegram_router.router, prefix="/api")
+app.include_router(aktionsseite_presse_router.router, prefix="/api")
+app.include_router(aktionsseite_whatsapp_router.router, prefix="/api")
+app.include_router(aktionsseite_whatsapp_router.webhook_router, prefix="/api")
+app.include_router(aktionsseite_presse_router.public_router, prefix="/api")
 app.include_router(aktionsseite_router.org_router, prefix="/api")
 app.include_router(geraete_router.geraet_router, prefix="/api")
 app.include_router(geraete_router.org_router, prefix="/api")

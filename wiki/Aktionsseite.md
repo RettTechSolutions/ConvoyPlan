@@ -88,7 +88,8 @@ Die Presse gibt sie dort frei; erst dann erscheinen sie auf der Aktionsseite —
 
 > **Zum Weitergeben:** [Fotos aus dem Konvoi posten](Telegram-Fotos-posten) für
 > alle in der Gruppe, [Presse: Beiträge freigeben](Telegram-Presse-Freigabe) für
-> die Pressestelle. Beide Anleitungen schickt der Bot auch selbst in Kurzform:
+> die Pressestelle in Telegram, [Presse-Link](Presse-Link) für die Freigabe ohne
+> Telegram und ohne Konto. Die Telegram-Anleitungen schickt der Bot auch selbst in Kurzform:
 > als angeheftete Nachricht nach `/verbinden` und als Antwort auf `/presse CODE`.
 
 ### Einrichten
@@ -178,9 +179,53 @@ Die Presse gibt sie dort frei; erst dann erscheinen sie auf der Aktionsseite —
   etwas später, aber sie kommen.
 - Im Org-Admin stehen alle Beiträge mit Zähler („3 warten …") und denselben
   Aktionen — für den Fall, dass in Telegram gerade niemand erreichbar ist.
+- **Presse-Link:** Unter *Fotos von unterwegs → Presse-Links* legt der Admin
+  einen Link an (Name, Ablauf, optional E-Mail-Adressen für den Hinweis). Er
+  steht einmal da, mit Kopieren-Knopf und QR-Code; die Presse speichert ihn als
+  Lesezeichen und gibt damit ohne Konto und ohne Telegram frei — Beiträge aus
+  jedem Kanal. Er gilt bis zur Sperre (wirkt sofort) oder zum Ablauf, höchstens
+  sieben Tage nach „Sichtbar bis“ (ohne Ende 90 Tage), und **auch bei
+  abgeschalteter oder abgelaufener Seite**, damit die Presse zurückziehen kann.
+  Der Hinweis per Mail (höchstens alle 15 Minuten, nur Zahlen, **ohne Link**)
+  braucht den SMTP-Versand der Instanz. **Betreiber:** Das Token steht im Pfad
+  der Adresse; wer ein Zugriffslog am Proxy oder CDN einschaltet (Caddy
+  schreibt standardmäßig keins), hat es dort im Klartext. Alles Weitere:
+  [Presse-Link](Presse-Link).
+- **WhatsApp statt Telegram:** Fahrer ohne Telegram schicken Fotos, Videos
+  und Links an die WhatsApp-Business-Nummer der Organisation (Abschnitt unten).
+  Im Org-Admin trägt jeder Beitrag ein Abzeichen **Telegram** oder **WhatsApp**.
 - **Gruppe trennen** nimmt keine neuen Fotos mehr an; vorhandene Beiträge
   bleiben. Fotos werden nach 45 Tagen gelöscht, abgelehnte und
   zurückgezogene nach 7, nie bearbeitete nach 30 Tagen.
+
+### Fotos von unterwegs (WhatsApp)
+
+Der zweite Eingang neben Telegram, für Fahrer ohne Telegram. Alles Weitere —
+Meta-App, Webhook, Link je Konvoi — steht in [WhatsApp einrichten](WhatsApp-einrichten),
+die Anleitung für Fahrer in [Fotos posten (WhatsApp)](WhatsApp-Fotos-posten).
+
+- **Einrichten:** Karte *WhatsApp für Fotos von unterwegs* oben im Reiter
+  *Aktionsseiten* (Telefonnummer-ID, WABA-ID, Systemnutzer-Token, App-Secret;
+  danach Callback-URL und Verifizierungstoken bei Meta eintragen). Die Instanz
+  muss von außen erreichbar sein; Betreiber können den Eingang mit
+  `WHATSAPP_ENABLED=false` abschalten.
+- **Verbinden:** Je Konvoi *WhatsApp-Link* — Link und QR-Code, 24 Stunden gültig,
+  für mehrere Fahrer. Der Fahrer tippt, schickt `verbinden CODE` und ist
+  verbunden; `stopp` trennt. Der Telegram-Code gilt hier nicht.
+- **Beiträge** durchlaufen dieselbe Verarbeitung wie die aus Telegram (Bilder
+  neu kodiert, Videos durch `medien`, Links bereinigt, Verzögerung, Platzierung).
+  Bilder derselben Nummer innerhalb von 30 Sekunden sind ein Beitrag, die
+  Tagesgrenzen zählen je Konvoi und Kanal.
+- **Freigeben** nur im Browser — im Org-Admin oder mit dem
+  [Presse-Link](Presse-Link). In einer Telegram-Gruppe des Konvois erscheint
+  dafür höchstens alle 15 Minuten eine Zeile mit der Zahl wartender
+  WhatsApp-Beiträge, ohne Inhalt.
+- **Absender:** Wird ein Beitrag öffentlich, sagt die Nummer es dem Fahrer — nur
+  wenn seine letzte Nachricht weniger als 24 Stunden her ist; Vorlagen-Nachrichten
+  gibt es nicht.
+- **Daten:** Nummern nur als Hash und verschlüsselt; eine Verbindung endet
+  spätestens 14 Tage nach der letzten Nachricht
+  ([Sicherheit und Datenschutz](Sicherheit-und-Datenschutz#whatsapp-fotos-von-unterwegs)).
 
 Auf Fotos sind Menschen. Wer freigibt, entscheidet auch, ob die Abgebildeten
 einverstanden sein dürften — Grenzbeamte, Empfänger, Kinder bei der Übergabe.

@@ -21,6 +21,33 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Neu
+
+- **Presse-Link: Beiträge ohne Konto freigeben.** Der Org-Admin legt unter Aktionsseiten → Fotos von unterwegs
+  einen Link mit Namen und Ablauf an (einmal sichtbar, mit Kopieren-Knopf und QR-Code). Wer ihn öffnet, sieht die
+  wartenden Beiträge der Seite — Fotos, Videos, Links aus jedem Kanal — und kann freigeben, ablehnen, den Text ändern,
+  terminieren und zurückziehen, auch am Telefon. Gesperrte Links wirken sofort; der Link gilt auch nach Ende der Seite
+  noch bis zu sieben Tage, damit die Presse zurückziehen kann. Optional meldet eine Mail (höchstens alle 15 Minuten,
+  nur Zahlen je Konvoi, bewusst ohne Link), dass Beiträge warten; sie braucht den SMTP-Versand der Instanz. Betreiber:
+  Das Token steht im Pfad der Adresse und gehört nicht in Zugriffslogs von Proxy oder CDN. Anleitung: Wiki,
+  „Presse-Link".
+- **WhatsApp als zweiter Eingang für Fotos von unterwegs.** Fahrer ohne Telegram schicken Fotos, Videos (bis
+  60 Sekunden) und Links an die WhatsApp-Business-Nummer der Organisation (Cloud API von Meta, direkt, ohne
+  Zwischenanbieter). Der Org-Admin trägt Nummer und Zugang in einer neuen Karte ein, trägt Callback-URL und
+  Prüftoken bei Meta ein und erzeugt je Konvoi einen Link mit QR-Code (24 Stunden gültig, für mehrere Fahrer);
+  der Fahrer tippt, sendet `verbinden CODE` und ist verbunden, `stopp` trennt. Beiträge durchlaufen dieselbe
+  Verarbeitung wie die aus Telegram (Bilder ohne GPS, Videos über `medien`, Links bereinigt, Verzögerung,
+  Platzierung, Tagesgrenzen je Konvoi und Kanal); Bilder innerhalb von 30 Sekunden sind ein Beitrag. Freigegeben
+  wird im Browser (Presse-Link oder Org-Admin), wo jeder Beitrag nun ein Abzeichen „Telegram“ oder „WhatsApp“
+  trägt; in einer Telegram-Gruppe des Konvois nennt der Bot höchstens alle 15 Minuten die Zahl wartender
+  WhatsApp-Beiträge — ohne Foto, Text, Namen oder Knöpfe. Wird ein Beitrag öffentlich, sagt die Nummer es dem
+  Fahrer, sofern seine letzte Nachricht weniger als 24 Stunden her ist (keine Vorlagen-Nachrichten).
+  **Datenschutz:** Meta ist Auftragsverarbeiter; Nummern liegen nur als Hash und verschlüsselt vor, eine
+  Verbindung endet spätestens 14 Tage nach der letzten Nachricht, der Webhook prüft die Signatur vor jedem
+  Parsen. **Betreiber:** Die Instanz muss von außen erreichbar sein; abschaltbar mit `WHATSAPP_ENABLED=false`
+  (das Aufräumen läuft weiter). Die Quelle eines Beitrags geht nicht an den EventTracker. Anleitungen: Wiki,
+  „WhatsApp einrichten“ und „Fotos aus dem Konvoi posten (WhatsApp)“.
+
 ## [2026.12.10] – 2026-12-10
 
 ### Neu

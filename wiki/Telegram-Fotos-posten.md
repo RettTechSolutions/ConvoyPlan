@@ -3,7 +3,8 @@
 Diese Anleitung ist für alle, die in der Telegram-Gruppe eines Konvois sind:
 Fahrerinnen, Fahrer, Beifahrer, Begleitung. Wer die Gruppe einrichtet, findet
 das unter [Aktionsseite](Aktionsseite#fotos-von-unterwegs-telegram); wer
-freigibt, unter [Presse: Beiträge freigeben](Telegram-Presse-Freigabe).
+freigibt, unter [Presse: Beiträge freigeben](Telegram-Presse-Freigabe). Ohne Telegram
+geht es auch per WhatsApp: [Fotos aus dem Konvoi posten (WhatsApp)](WhatsApp-Fotos-posten).
 
 ## Worum es geht
 
