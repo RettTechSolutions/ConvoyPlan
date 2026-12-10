@@ -427,7 +427,7 @@ _update_stack_file() {
 
 # ── Spawn detached helper to recreate the updater container ──────────────────
 # Runs a short-lived sidecar that waits briefly (so this container has time to
-# exit cleanly), then runs `docker compose up -d --force-recreate updater`.
+# exit cleanly), then runs `docker compose up -d --no-deps --force-recreate updater`.
 # Because the helper has its own lifecycle independent of this dying container,
 # the recreate completes successfully even though the orchestrating CLI's
 # original parent is gone.
@@ -439,6 +439,13 @@ _spawn_restart_helper() {
 
     # Forward the current environment so `docker compose` can interpolate all
     # ${VAR} references in the compose file (same vars this updater has).
+    #
+    # --no-deps ist Pflicht: updater haengt an backend, und ohne die Option
+    # erzeugt Compose jede Abhaengigkeit neu, deren Konfiguration abweicht —
+    # interpoliert nur mit DIESER Umgebung, ohne die .env des Hosts. Das Backend
+    # lief danach ohne MFA_ENCRYPTION_KEY und INSTANCE_MODE, konnte den
+    # Instanzschluessel nicht lesen und erzeugte einen neuen; die gebundene
+    # Lizenz galt nicht mehr (2026-12-10, tests/test_restart_helper.sh).
     # Write with a restrictive umask and delete it right after `docker run` has
     # read it, to minimise the window in which secrets sit on disk.
     local env_file=/tmp/updater-restart-env
@@ -451,7 +458,7 @@ _spawn_restart_helper() {
         --env-file "${env_file}" \
         docker:24-cli sh -c "
             sleep 3
-            docker compose -p '${COMPOSE_PROJECT}' -f /compose.yml up -d --no-build --force-recreate updater
+            docker compose -p '${COMPOSE_PROJECT}' -f /compose.yml up -d --no-build --no-deps --force-recreate updater
         " >/dev/null 2>&1
 
     # The CLI has already loaded --env-file into the container config by now.

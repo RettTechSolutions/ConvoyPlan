@@ -161,7 +161,9 @@ seiner eigenen Umgebung, also mit der Liste beim Dienst `updater` in `docker-com
 der fehlten über vierzig Variablen. Jedes Update startete das Backend deshalb mit den Vorgaben:
 `INSTANCE_MODE` stand wieder auf `selfhost`, `MFA_ENCRYPTION_KEY` war leer (2026-12-04). Die Umgebung
 geht in Compose vor die Datei, deshalb gelten Kanal-Tags und Rollback weiter. Den Pfad bekommt
-der Restart-Helper nicht, weil es ihn dort nicht gibt. Eine neue Variable braucht keinen
+der Restart-Helper nicht, weil es ihn dort nicht gibt. Deshalb startet er **nur** den Updater neu
+(`--no-deps`): ohne die Option erzeugte Compose auch das Backend neu, mit der Umgebung des Updaters statt der
+`.env` — ohne `MFA_ENCRYPTION_KEY`, und der Instanzschlüssel entstand neu (2026-12-10, `test_restart_helper.sh`). Eine neue Variable braucht keinen
 Eintrag beim Updater mehr.
 
 ### Automatische Updates warten auf leere Sitzungen
