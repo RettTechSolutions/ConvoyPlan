@@ -1,6 +1,7 @@
 import { api, blobUrl, uploadFile, downloadFile, getStreamTicket, type Sitzung } from './client';
 import type { Feature, Geometry, MultiPolygon } from 'geojson';
 import type { AnmeldeOptionenJSON, ErstellOptionenJSON } from '$lib/passkey';
+import type { ArtenAntwort } from '$lib/admin/sicherung';
 
 export interface Point { lat: number; lon: number }
 
@@ -2549,7 +2550,7 @@ export interface OffsiteLauf {
 }
 
 export type OffsiteZustand = 'nicht_eingerichtet' | 'ok' | 'warnung' | 'fehler';
-export type OffsiteZielArt = 's3' | 'webdav' | 'sftp' | 'onedrive';
+export type OffsiteZielArt = 's3' | 'webdav' | 'sftp' | 'onedrive' | 'rclone_typ';
 export type OffsiteZielZustand = OffsiteZustand | 'pausiert' | 'wartend';
 
 /** Ein Ziel der Kopie außer Haus (`offsite.ziele`); nie Zugangsdaten. */
@@ -2558,6 +2559,8 @@ export interface OffsiteZiel {
     name: string;
     /** `null` bei einer Art, die das Portal nicht kennt (z. B. ein von Hand gebautes rclone-Ziel). */
     art: OffsiteZielArt | 'rclone' | null;
+    /** Eintrag des Registers (`OFFSITE_VORLAGE`); fehlt bei Zielen von vor dem Register. */
+    vorlage?: string | null;
     modus: 'anbieter' | 'server' | null;
     aufbewahrung_tage: number | null;
     pausiert: boolean;
@@ -2645,10 +2648,13 @@ export interface ZielZugang {
     webdav?: { url: string; vendor: 'nextcloud' | 'owncloud' | 'other'; benutzer: string; passwort: string };
     sftp?: { host: string; port?: number; benutzer: string; passwort?: string; schluessel?: string; pfad?: string };
     onedrive?: { paket: string };
+    /** Optionen der Vorlage als Text und der Ordner; beim Ändern heißt fehlend „bleibt“. */
+    rclone_typ?: { felder: Record<string, string>; basis?: string };
 }
 export interface ZielAnlegenBody extends ZielZugang {
     name: string;
     art: OffsiteZielArt;
+    vorlage: string;
     loeschen: 'anbieter' | 'server';
     aufbewahrung_tage?: number;
     crypt_passwort: string;
@@ -2656,6 +2662,8 @@ export interface ZielAnlegenBody extends ZielZugang {
 }
 export interface ZielAendernBody extends ZielZugang {
     name?: string;
+    /** Mit jedem Zugang; bei `rclone_typ` die bisherige. */
+    vorlage?: string;
     loeschen?: 'anbieter' | 'server';
     aufbewahrung_tage?: number;
 }
@@ -2698,6 +2706,8 @@ export const sicherungApi = {
         api.put<{ auftrag: string }>(`${SV}/verzeichnis`, body, 'seite', kopf(bestaetigung)),
     zeitplan: (body: { uhrzeit: string; aufbewahrung_tage: number }) =>
         api.put<{ auftrag: string }>(`${SV}/zeitplan`, body),
+    /** Register der Ziele für den Assistenten, mit `angeboten` je Eintrag. */
+    offsiteArten: () => api.get<ArtenAntwort>(`${SV}/offsite/arten`),
     geheimnis: () => api.post<{ crypt_passwort: string; crypt_salt: string }>(`${SV}/offsite/geheimnis`, {}),
     zielAnlegen: (body: ZielAnlegenBody, bestaetigung: string) =>
         api.post<{ auftrag: string; ziel_id: string; aktiv_ab: string | null }>(

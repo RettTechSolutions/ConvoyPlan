@@ -7,14 +7,19 @@
 	Konfiguration auf dem Server; am Ziel wird nichts gelöscht. Nie ein Download.
 	„Ziel hinzufügen“ öffnet den Assistenten (`OffsiteZielAssistent`); der Knopf steht auch bei
 	leerer Liste da und ist ohne Mailversand oder ohne erreichbaren Updater gesperrt, mit Begründung.
+	Der Name der Art kommt aus dem Register (`vorlage`, `GET …/offsite/arten`); ein Schlüssel, den
+	das Register nicht kennt, steht als er selbst da. „Zugang ändern“ gibt es für `rclone_typ` mit den
+	Feldern der Vorlage: leer heißt „bleibt“, Passwort und Salt der Verschlüsselung bleiben ohnehin.
 -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { sicherungApi, type OffsiteZiel, type ZielAendernBody } from '$lib/api';
 	import ErneutAnmelden from './ErneutAnmelden.svelte';
 	import OffsiteZielAssistent from './OffsiteZielAssistent.svelte';
+	import OffsiteZielFelder from './OffsiteZielFelder.svelte';
 	import {
-		anbieterName, auftragAbwarten, fehlerGrund, fehlerText, groesse, SCHUTZ_TEXT,
+		auftragAbwarten, fehlerGrund, fehlerText, GRUND_NICHT_ANGEBOTEN, groesse, SCHUTZ_TEXT, zielBody, zielName,
+		type Vorlage,
 	} from './sicherung';
 
 	let { ziele, mailversand = true, updaterDa = true, onedriveVerfuegbar = false, neuLaden }: {
@@ -40,8 +45,51 @@
 	let modus = $state<'anbieter' | 'server'>('server');
 	let anmeldung = $state<{ id: string; body: ZielAendernBody } | null>(null);
 	let assistentOffen = $state(false);
+	/** Register der Ziele (Namen, Felder für „Zugang ändern“); `null`, solange nicht geladen. */
+	let vorlagen = $state<Vorlage[] | null>(null);
+	let vorlagenAngefragt = false;
+	/** Zugang ändern (nur `rclone_typ`): Werte sind Zugangsdaten, sie leben nur hier und werden geleert. */
+	let zugangOffen = $state(false);
+	let zugangWerte = $state<Record<string, string>>({});
+	let zugangTokenFehler = $state('');
 	let weg = false;
-	onDestroy(() => { weg = true; });
+	onDestroy(() => { weg = true; zugangLeeren(); });
+
+	$effect(() => {
+		if (vorlagenAngefragt || !ziele.some((z) => z.vorlage || z.art === 'rclone_typ')) return;
+		vorlagenAngefragt = true;
+		sicherungApi.offsiteArten()
+			.then((a) => { if (!weg) vorlagen = a.vorlagen; })
+			.catch(() => { /* ohne Register stehen die Schlüssel da */ });
+	});
+
+	/** Die Vorlage eines `rclone_typ`-Ziels, deren Felder „Zugang ändern“ zeigt. */
+	function zugangVorlage(z: OffsiteZiel): Vorlage | null {
+		if (z.art !== 'rclone_typ' || !z.vorlage) return null;
+		return vorlagen?.find((v) => v.schluessel === z.vorlage && v.weg === 'rclone_typ') ?? null;
+	}
+
+	function zugangOeffnen(v: Vorlage) {
+		zugangWerte = Object.fromEntries([...v.felder, ...(v.basis ? [v.basis] : [])].map((f) => [f.schluessel, '']));
+		zugangTokenFehler = '';
+		zugangOffen = true;
+	}
+
+	function zugangLeeren() {
+		zugangOffen = false;
+		zugangWerte = {};
+		zugangTokenFehler = '';
+		if (anmeldung?.body.rclone_typ) anmeldung = null;
+	}
+
+	/** Zugang ändern: genau die Felder der Vorlage, leere weggelassen, immer mit `vorlage`. */
+	function zugangAenderung(v: Vorlage): ZielAendernBody {
+		const { art: _art, ...zugang } = zielBody(v, zugangWerte, v.basis ? zugangWerte[v.basis.schluessel] : undefined);
+		return zugang;
+	}
+
+	const zugangLeer = (v: Vorlage) => Object.keys(zugangAenderung(v).rclone_typ?.felder ?? {}).length === 0
+		&& !zugangAenderung(v).rclone_typ?.basis;
 
 	const mailHinweis = $derived(!mailversand || kein_mailversand);
 
@@ -102,6 +150,7 @@
 	}
 
 	function aendernOeffnen(z: OffsiteZiel) {
+		zugangLeeren();
 		aendernId = z.id;
 		tage = z.aufbewahrung_tage != null ? String(z.aufbewahrung_tage) : '';
 		modus = z.modus ?? 'server';
@@ -119,10 +168,12 @@
 
 	const tageGueltig = (n: string) => n.trim() !== '' && Number.isInteger(Number(n)) && Number(n) > 0;
 
-	async function speichern(z: OffsiteZiel, bestaetigung?: string) {
-		const body = anmeldung?.id === z.id && bestaetigung ? anmeldung.body : aenderung(z);
+	async function speichern(z: OffsiteZiel, bestaetigung?: string, neu?: ZielAendernBody) {
+		const body = anmeldung?.id === z.id && bestaetigung ? anmeldung.body : (neu ?? aenderung(z));
 		if (Object.keys(body).length === 0) return;
+		const mitZugang = !!body.rclone_typ;
 		fehler = '';
+		zugangTokenFehler = '';
 		hinweis = '';
 		kein_mailversand = false;
 		beschaeftigt = z.id;
@@ -130,6 +181,7 @@
 			const antwort = await sicherungApi.zielAendern(z.id, body, bestaetigung);
 			anmeldung = null;
 			aendernId = null;
+			if (mitZugang) zugangLeeren();
 			if (antwort.wartend) {
 				hinweis = `Die Änderung wartet bis ${zeit(antwort.aktiv_ab)}.`;
 			}
@@ -146,6 +198,10 @@
 				anmeldung = { id: z.id, body };
 			} else if (grund === 'kein_mailversand') {
 				kein_mailversand = true;
+			} else if (mitZugang && grund && ['token_abgelaufen', 'onedrive', 'onedrive_laufwerk'].includes(grund)) {
+				anmeldung = null;
+				zugangWerte.token = '';
+				zugangTokenFehler = fehlerText(e, 'Das Token wurde nicht angenommen.');
 			} else {
 				fehler = fehlerText(e, 'Die Änderung ist fehlgeschlagen.');
 				try { await neuLaden(); } catch { /* Stand bleibt */ }
@@ -169,10 +225,11 @@
 	<ul class="ziele">
 		{#each ziele as z (z.id)}
 			{@const badge = zustandBadge(z)}
+			{@const zv = zugangVorlage(z)}
 			<li class="ziel" data-testid="offsite-ziel" data-ziel-id={z.id}>
 				<div class="ziel-kopf">
 					<strong>{z.name}</strong>
-					<span class="hint" data-testid="ziel-art">{anbieterName(z.art ?? z.anbieter)}</span>
+					<span class="hint" data-testid="ziel-art">{zielName(z, vorlagen)}</span>
 					<span class="badge {badge.klasse}" data-testid="ziel-zustand">{badge.text}</span>
 				</div>
 				{#if z.grund && z.zustand !== 'ok'}<p class="hint warn">{z.grund}</p>{/if}
@@ -237,6 +294,29 @@
 								<option value="server">durch den Server</option>
 							</select>
 						</label>
+						{#if zv && !anmeldung}
+							{#if !zugangOffen}
+								<button class="btn-small" onclick={() => zugangOeffnen(zv)} disabled={beschaeftigt !== null}
+									data-testid="zugang-aendern">Zugang ändern</button>
+							{:else}
+								<div class="zugang" data-testid="zugang-formular">
+									<p class="hint">
+										Zugang zu {zv.name}: leer gelassene Felder bleiben, wie sie sind. Passwort und Salt der
+										Verschlüsselung bleiben ebenfalls.
+									</p>
+									{#if !zv.angeboten}<p class="hint warn" data-testid="zugang-grund">{zv.grund || GRUND_NICHT_ANGEBOTEN}</p>{/if}
+									<OffsiteZielFelder vorlage={zv} bind:werte={zugangWerte} aendern tokenFehler={zugangTokenFehler} />
+									<div class="knoepfe">
+										<button class="btn-small" onclick={() => speichern(z, undefined, zugangAenderung(zv))}
+											disabled={beschaeftigt !== null || !zv.angeboten || zugangLeer(zv)}
+											data-testid="zugang-speichern">Zugang speichern</button>
+										<button class="btn-small" onclick={zugangLeeren}>Verwerfen</button>
+									</div>
+								</div>
+							{/if}
+						{:else if z.art === 'rclone_typ' && vorlagen && !zv}
+							<p class="hint" data-testid="zugang-am-host">Den Zugang dieses Ziels ändern Sie auf dem Server mit <code>scripts/offsite-einrichten.sh</code>.</p>
+						{/if}
 						{#if anmeldung?.id === z.id}
 							<p class="hint warn" data-testid="ziel-24h-hinweis">
 								Diese Änderung wird erst nach 24 Stunden wirksam; alle Superadmins bekommen eine Mail.
@@ -247,7 +327,7 @@
 						{:else}
 							<button class="btn-small" onclick={() => speichern(z)}
 								disabled={beschaeftigt !== null || !tageGueltig(tage) || Object.keys(aenderung(z)).length === 0}>Speichern</button>
-							<button class="btn-small" onclick={() => (aendernId = null)}>Schließen</button>
+							<button class="btn-small" onclick={() => { zugangLeeren(); aendernId = null; }}>Schließen</button>
 						{/if}
 					</div>
 				{/if}
@@ -278,7 +358,8 @@
 	.ziel p { margin: .15rem 0; }
 	.ziel-kopf { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; color: var(--text-1); }
 	.knoepfe { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin-top: .4rem; }
-	.rueckfrage, .aendern { margin-top: .5rem; padding: .5rem; background: var(--surface-2); border-radius: 4px; display: flex; flex-direction: column; gap: .4rem; align-items: flex-start; }
+	.rueckfrage, .aendern, .zugang { margin-top: .5rem; padding: .5rem; background: var(--surface-2); border-radius: 4px; display: flex; flex-direction: column; gap: .4rem; align-items: flex-start; }
+	.zugang { padding: 0; width: 100%; }
 	.aendern label { display: flex; flex-direction: column; font-size: var(--text-xs); color: var(--text-muted); gap: .15rem; }
 	.btn-small { padding: .2rem .5rem; font-size: var(--text-xs); border-radius: 3px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); cursor: pointer; }
 	.btn-small:disabled { opacity: .5; cursor: default; }

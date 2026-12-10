@@ -1,9 +1,11 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { mockApi, GRUNDLAGE, BENUTZER, ORGS } from './kontextmenue-attrappe';
+import { arten, artenAusliefern } from './offsite-arten-attrappe';
 
 /**
  * Die Zusagen des OneDrive-Schritts im Assistenten „Ziel hinzufügen“:
- * - ohne `onedrive_verfuegbar` gibt es keine Kachel;
+ * - ohne `onedrive_verfuegbar` gibt es keine Gerätecode-Kachel, auch wenn das Register sie nennt —
+ *   OneDrive per Token steht unabhängig davon da;
  * - der Code steht groß da, der Link geht in einen neuen Tab, und gefragt wird im Takt von `interval`,
  *   bei `slow_down` (neues `paket`, größeres `interval`) mit dem neuen Paket und dem neuen Abstand;
  * - nach `fertig` steht das Konto da, und `zielAnlegen` trägt als Zugang nur `onedrive: {paket}` —
@@ -54,6 +56,8 @@ async function start(page: Page, opts: Opts = {}) {
 		[`POST ${SZ}/bestaetigen`]: { bestaetigung: 'tok-300', gueltig_bis: '2026-12-09T12:00:00Z' },
 		[`GET ${SZ}/auftraege/a-1`]: { status: 'fertig', ok: true, aktiv_ab: '2026-12-10T12:00:00Z' },
 	} as never);
+	// Das Register nennt die Gerätecode-Kachel immer: ob sie erscheint, sagt `onedrive_verfuegbar`.
+	await artenAusliefern(page, arten({ onedrive: true }));
 	const starts: number[] = [];
 	const pruefungen: { paket: string; um: number }[] = [];
 	const angelegt: { koerper: Record<string, unknown>; bestaetigung: string | undefined }[] = [];
@@ -103,6 +107,7 @@ for (const [titel, s] of [
 		const a = karte.getByTestId('ziel-assistent');
 		await expect(a.getByTestId('art-s3')).toBeVisible();
 		await expect(a.getByTestId('art-onedrive')).toHaveCount(0);
+		await expect(a.getByTestId('art-onedrive_token')).toBeVisible();
 	});
 }
 
@@ -180,7 +185,7 @@ test('fertig: Konto sichtbar, Anlegen schickt nur das Paket', async ({ page }) =
 	expect(angelegt).toHaveLength(1);
 	expect(angelegt[0].bestaetigung).toBe('tok-300');
 	expect(angelegt[0].koerper).toEqual({
-		name: 'Mein OneDrive', art: 'onedrive', loeschen: 'server', aufbewahrung_tage: 21,
+		name: 'Mein OneDrive', art: 'onedrive', vorlage: 'onedrive', loeschen: 'server', aufbewahrung_tage: 21,
 		crypt_passwort: CRYPT_PW, crypt_salt: CRYPT_SALT,
 		onedrive: { paket: PAKET_FERTIG },
 	});
