@@ -23,16 +23,23 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
+# Die Warnung ohne ``MFA_ENCRYPTION_KEY`` einmal je Prozess, nicht je Aufruf —
+# ``kennung_hash`` läuft in der WhatsApp-Schleife für jede Zeile alle 5 s.
+_gewarnt = False
+
 
 def _fernet_key_bytes() -> bytes:
+    global _gewarnt
     key = settings.mfa_encryption_key.strip()
     if key:
         return key.encode()
-    logger.warning(
-        "MFA_ENCRYPTION_KEY is not set. MFA secrets are encrypted with a key "
-        "derived from JWT_SECRET (SHA-256, no salt). Set MFA_ENCRYPTION_KEY to "
-        "an independent Fernet key for proper separation of secrets."
-    )
+    if not _gewarnt:
+        _gewarnt = True
+        logger.warning(
+            "MFA_ENCRYPTION_KEY is not set. MFA secrets are encrypted with a key "
+            "derived from JWT_SECRET (SHA-256, no salt). Set MFA_ENCRYPTION_KEY to "
+            "an independent Fernet key for proper separation of secrets."
+        )
     digest = hashlib.sha256(settings.jwt_secret.encode()).digest()
     return base64.urlsafe_b64encode(digest)
 

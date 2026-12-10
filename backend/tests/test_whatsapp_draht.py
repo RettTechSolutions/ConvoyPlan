@@ -1,5 +1,7 @@
 """WhatsApp Cloud API: der Draht, gegen ``httpx.MockTransport``."""
+import asyncio
 import hashlib
+import logging
 import hmac
 import json
 
@@ -138,12 +140,70 @@ async def test_medium_fremder_host(url):
 
 
 async def test_medium_weiterleitung_ist_fehler():
-    api, _ = _medien(
-        "https://lookaside.fbsbx.com/a",
-        folge=lambda r: httpx.Response(302, headers={"location": "https://evil.example.com/"}),
-    )
-    with pytest.raises(WhatsAppFehler):
+    # Eine Weiterleitung wird nicht verfolgt: Sie führte mit dem Token im Kopf an
+    # einen beliebigen Host.
+    def folge(r: httpx.Request):
+        if r.url.host == "evil.example":
+            return httpx.Response(200, content=b"x" * 10)
+        return httpx.Response(302, headers={"location": "https://evil.example/x"})
+
+    api, aufrufe = _medien("https://lookaside.fbsbx.com/a", folge=folge)
+    with pytest.raises(WhatsAppFehler) as e:
         await api.medium("M1")
+    assert e.value.code == 302
+    assert [r.url.host for r in aufrufe] == ["graph.facebook.com", "lookaside.fbsbx.com"]
+    assert not any(r.url.host == "evil.example" for r in aufrufe)
+
+
+@pytest.mark.parametrize("kennung", ["١٢٣", "M１", "M1/../x", "M1?x=1", ""])
+async def test_medium_kennung_nur_ascii(kennung):
+    api, aufrufe = _medien("https://lookaside.fbsbx.com/a")
+    with pytest.raises(WhatsAppFehler) as e:
+        await api.medium(kennung)
+    assert e.value.code == 400
+    assert aufrufe == []
+
+
+@pytest.mark.parametrize(
+    "ausnahme", [httpx.InvalidURL("ungültig: https://graph.facebook.com/x"), httpx.StreamClosed()]
+)
+async def test_httpx_fehler_ausserhalb_von_httperror_werden_whatsappfehler(ausnahme):
+    # ``InvalidURL`` und ``StreamError`` erben nicht von ``httpx.HTTPError``.
+    assert not isinstance(ausnahme, httpx.HTTPError)
+
+    def h(r):
+        raise ausnahme
+
+    api = WhatsAppApi(TOKEN, PID, httpx.MockTransport(h))
+    with pytest.raises(WhatsAppFehler) as e:
+        await api.text(NUMMER, "x")
+    assert e.value.code == 0
+    assert e.value.beschreibung == type(ausnahme).__name__
+    assert "graph.facebook" not in str(e.value) and e.value.__cause__ is None
+
+    def beim_laden(r):
+        raise ausnahme
+
+    api, _ = _medien("https://lookaside.fbsbx.com/a", folge=beim_laden)
+    with pytest.raises(WhatsAppFehler) as e:
+        await api.medium("M1")
+    assert e.value.code == 0
+
+
+async def test_medium_gesamtfrist(monkeypatch):
+    # ``read`` gilt je Lesevorgang; ein tröpfelnder Strom endet trotzdem.
+    monkeypatch.setattr("app.services.whatsapp.MEDIEN_GESAMT_S", 0.2)
+
+    class Troepfeln(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            while True:
+                await asyncio.sleep(0.05)
+                yield b"x"
+
+    api, _ = _medien("https://lookaside.fbsbx.com/a", folge=lambda r: httpx.Response(200, stream=Troepfeln()))
+    with pytest.raises(WhatsAppFehler) as e:
+        await api.medium("M1")
+    assert (e.value.code, e.value.beschreibung) == (0, "Zeitüberschreitung")
 
 
 async def test_fehler_ohne_token():
@@ -189,3 +249,14 @@ def test_kennung_hash_stabil_und_zweckgebunden(monkeypatch):
     b = crypto.kennung_hash("4915112345678", "wa-nummer")
     monkeypatch.setattr(settings, "jwt_secret", "y" * 40)
     assert b != crypto.kennung_hash("4915112345678", "wa-nummer")
+
+
+def test_ohne_eigenen_schluessel_warnt_es_einmal(monkeypatch, caplog):
+    # ``kennung_hash`` läuft in der WhatsApp-Schleife je Zeile alle 5 s.
+    monkeypatch.setattr(settings, "mfa_encryption_key", "")
+    monkeypatch.setattr(crypto, "_gewarnt", False)
+    with caplog.at_level(logging.WARNING, logger="app.services.crypto"):
+        for _ in range(5):
+            crypto.kennung_hash("4915112345678", "wa-nummer")
+        crypto.encrypt_secret("x")
+    assert sum("MFA_ENCRYPTION_KEY is not set" in r.getMessage() for r in caplog.records) == 1

@@ -8,6 +8,7 @@ Fehlermeldung landen — ``WhatsAppFehler`` trägt nur Metas Beschreibung, nie
 Adresse, Token oder Empfängernummer, und httpx-Ausnahmen werden ohne ihre
 Anfrage weitergereicht.
 """
+import asyncio
 import hashlib
 import hmac
 from urllib.parse import urlsplit
@@ -22,7 +23,12 @@ MEDIEN_MAX_BYTES = 100 * 1024 * 1024
 # Woher Meta Medien ausliefert: dieser Host genau, dazu alles unter diesen Domains.
 MEDIEN_HOST = "lookaside.fbsbx.com"
 MEDIEN_HOST_ENDUNGEN = (".whatsapp.net", ".fbcdn.net")
-MEDIEN_HOSTS = (MEDIEN_HOST, *MEDIEN_HOST_ENDUNGEN)
+# Gesamtfrist für einen Download: ``TIMEOUT`` gilt je Lesevorgang, ein Strom, der
+# tröpfelt, hielte sonst beliebig lange (und mit ihm die Organisation gesperrt).
+MEDIEN_GESAMT_S = 120
+# Alles, was httpx wirft. ``InvalidURL``, ``CookieConflict`` und die ``StreamError``
+# erben nicht von ``HTTPError``; ihr Text kann die Adresse tragen.
+_HTTPX_FEHLER = (httpx.HTTPError, httpx.InvalidURL, httpx.StreamError, httpx.CookieConflict)
 
 
 class WhatsAppFehler(Exception):
@@ -93,7 +99,7 @@ class WhatsAppApi:
         try:
             async with self._client() as c:
                 r = await c.request(methode, f"{self._basis}/{pfad}", **kw)
-        except httpx.HTTPError as e:
+        except _HTTPX_FEHLER as e:
             # Nur der Typ: ``str(e)`` kann die Adresse enthalten.
             raise WhatsAppFehler(0, type(e).__name__) from None
         if r.status_code != 200:
@@ -128,7 +134,8 @@ class WhatsAppApi:
 
     async def medium(self, media_id: str) -> tuple[bytes, str]:
         # Die Kennung landet im Pfad: nichts durchlassen, was ihn verlässt.
-        if not media_id.isalnum():
+        # ``isascii``: ``isalnum`` allein ließe z. B. arabisch-indische Ziffern durch.
+        if not (media_id.isascii() and media_id.isalnum()):
             raise WhatsAppFehler(400, "ungültige Medienkennung")
         info = await self._json("GET", media_id)
         groesse = info.get("file_size")
@@ -139,7 +146,7 @@ class WhatsAppApi:
             raise WhatsAppFehler(400, "Medienadresse nicht erlaubt")
         mime = str(info.get("mime_type") or "")
         try:
-            async with self._client() as c, c.stream("GET", url) as r:
+            async with asyncio.timeout(MEDIEN_GESAMT_S), self._client() as c, c.stream("GET", url) as r:
                 if r.status_code != 200:
                     raise WhatsAppFehler(r.status_code, "Medium nicht abrufbar")
                 teile: list[bytes] = []
@@ -149,7 +156,9 @@ class WhatsAppApi:
                     if summe > MEDIEN_MAX_BYTES:
                         raise WhatsAppFehler(413, "Medium zu groß")
                     teile.append(teil)
-        except httpx.HTTPError as e:
+        except TimeoutError:
+            raise WhatsAppFehler(0, "Zeitüberschreitung") from None
+        except _HTTPX_FEHLER as e:
             raise WhatsAppFehler(0, type(e).__name__) from None
         return b"".join(teile), mime
 
