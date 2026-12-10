@@ -4,7 +4,9 @@ Diese Anleitung ist für die Pressestelle — und für alle, die ihr den Zugang
 geben. Mit dem **Presse-Link** gebt ihr Beiträge einer Aktionsseite frei,
 ohne Konto und ohne Telegram: Link öffnen, Beiträge ansehen, freigeben.
 Beiträge kommen aus jedem Kanal (Telegram, WhatsApp); wie sie entstehen, steht
-in [Fotos aus dem Konvoi posten](Telegram-Fotos-posten). Die Freigabe in
+in [Fotos aus dem Konvoi posten (Telegram)](Telegram-Fotos-posten) und
+[(WhatsApp)](WhatsApp-Fotos-posten). **Beiträge aus WhatsApp gebt ihr nur hier
+oder im Org-Admin frei** — in WhatsApp selbst gibt es keine Freigabe. Die Freigabe in
 Telegram selbst beschreibt [Presse: Beiträge aus Telegram freigeben](Telegram-Presse-Freigabe).
 
 ## Was ihr entscheidet — und was nicht
@@ -33,7 +35,9 @@ Weitergeben an die Presse mit dem Hinweis: **als Lesezeichen speichern** oder
 den QR-Code auf dem Telefon aufnehmen. Wer den Link hat, kann freigeben — also
 nicht in öffentliche Kanäle stellen.
 
-**Sperren** nimmt dem Link sofort die Wirkung; gelöscht wird beim Aufräumen.
+**Sperren** nimmt dem Link sofort die Wirkung. Gelöscht wird er beim Aufräumen
+(stündlich, auch bei ausgeschaltetem WhatsApp), **30 Tage nachdem er gesperrt
+oder abgelaufen ist** — bis dahin bleibt er im Org-Admin sichtbar.
 
 ### Wann der Link gilt
 
@@ -70,10 +74,11 @@ Telefon: eine Spalte, große Knöpfe, Videos mit Bedienelementen, ohne Autoplay.
 Oben steht, wie viele Beiträge warten; darunter ein Filter nach Zustand
 (zuerst „wartend“) und Konvoi.
 
-Zu jedem Beitrag seht ihr Bilder, Video oder Link, den **Originaltext** und —
+Zu jedem Beitrag seht ihr Bilder, Video oder Link, ein Abzeichen **Telegram**
+oder **WhatsApp** (woher er kam), den **Originaltext** und —
 nur wenn die Organisation *Absender auf den Beiträgen nennen* eingeschaltet hat
 — den **Namen des Absenders**. Telefonnummern und Telegram-Kennungen seht ihr
-nie. Entschiedene Beiträge tragen „geprüft von …“: der Name des Presse-Links, bei
+nie — auch nicht bei Beiträgen aus WhatsApp. Entschiedene Beiträge tragen „geprüft von …“: der Name des Presse-Links, bei
 einer Entscheidung im Org-Admin der Name des Kontos (ohne Namen „Organisation“,
 nie die E-Mail-Adresse), bei einer Entscheidung in Telegram „Presse“. Im
 Org-Admin steht dort statt „Presse“ „Telegram“.

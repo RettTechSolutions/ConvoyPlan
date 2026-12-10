@@ -100,6 +100,28 @@ schon öffentlich ist. Löschen in Telegram reicht dafür **nicht** — davon
 erfährt der Bot nichts. Bittet euch jemand aus der Gruppe, ein Foto
 herauszunehmen, ist das euer Knopf.
 
+## Beiträge per WhatsApp: der Hinweis in der Gruppe
+
+Hat ein Konvoi neben der Telegram-Gruppe auch Fahrer, die per
+[WhatsApp](WhatsApp-Fotos-posten) posten, bekommen deren Beiträge **keine Karte in
+Telegram**: Sie werden nur im Browser freigegeben, mit dem
+[Presse-Link](Presse-Link) oder im Org-Admin. Damit ihr sie nicht übersieht,
+schreibt der Bot in die Gruppe (oder das Thema) eine Zeile:
+
+```
+📱 2 Beiträge per WhatsApp warten auf Presse — freigeben im Presse-Link.
+```
+
+- Die Zeile nennt **nur die Zahl**: kein Foto, kein Text, kein Name, keine
+  Knöpfe, auch keinen Link — die Gruppe ist größer als die Presse, und ein
+  Absender, der nicht in der Gruppe ist, wird dort nicht genannt.
+- Sie kommt **höchstens alle 15 Minuten** je Gruppe und nur, wenn seit der
+  letzten Zeile ein **neuer** WhatsApp-Beitrag wartet. Ist alles entschieden,
+  kommt keine.
+- Den Presse-Link bekommt ihr wie sonst von der Organisation; er steht nicht in
+  der Gruppe.
+- Beiträge aus Telegram laufen weiter wie oben beschrieben, mit Karte und Knöpfen.
+
 ## Vor dem Freigeben: kurze Prüfung
 
 Ihr seid die letzte Stelle vor der Öffentlichkeit, und ihr wart nicht dabei. Die
@@ -113,7 +135,7 @@ Sie gilt für jeden Weg der Freigabe, auch für Telegram.
 - **Der Absender** steht auf der Karte nur für euch („von Jonas“), auf der Seite
   nie. Hat die Organisation das abgeschaltet, steht dort kein Name.
 - **Ohne Telegram**: Mit dem [Presse-Link](Presse-Link) gebt ihr ohne Konto und
-  ohne Telegram frei, am Telefon wie am Rechner. Im Org-Admin unter
+  ohne Telegram frei — und nur dort (oder im Org-Admin) die Beiträge aus WhatsApp, am Telefon wie am Rechner. Im Org-Admin unter
   *Aktionsseiten* stehen dieselben Beiträge mit denselben Aktionen — für alle,
   die dort ein Konto haben.
 - **Liegengebliebenes** verfällt: Nie bearbeitete Beiträge werden nach 30 Tagen

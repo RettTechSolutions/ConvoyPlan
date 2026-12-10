@@ -1333,6 +1333,51 @@ brauchen SMTP (ohne: 422 beim Speichern), und das Log nennt keine Adressen.
 ein Zugriffslog am Proxy oder CDN einschaltet, hat das Token dort; das gehört in
 jede Betreiberanleitung, die so etwas empfiehlt. Tests:
 `tests/test_aktionsseite_presse*.py`, `frontend/e2e/presse-link.spec.ts`.
+**WhatsApp** (Entwurf wie oben, Teil 2; Wiki `WhatsApp-Fotos-posten`,
+`WhatsApp-einrichten`): zweiter Eingang für Beiträge, die Cloud API von Meta
+direkt, ohne Zwischenanbieter. **Webhook statt Polling** — die Ausnahme zur
+Telegram-Regel, weil WhatsApp nur per Webhook liefert und die Instanz dafür
+(Cloudflare-Tunnel) von außen erreichbar sein muss. Eine Adresse je
+Organisation, `/api/whatsapp/webhook/{webhook_schluessel}` (der Schlüssel ordnet
+nur zu, er ist kein Geheimnis): So steht das App-Geheimnis fest, **bevor** der
+Körper gelesen wird; `X-Hub-Signature-256` wird vor jedem Parsen geprüft (401
+ohne, Logeintrag ohne Körper), unbekannter Schlüssel 404, fremde
+`phone_number_id` 200 und verworfen. **Eingang über eine Tabelle**
+(`public_tracker_wa_eingang`, unique `wamid`): Die Route schreibt und
+quittiert, die Schleife (`whatsapp_schleife` im `_lifespan`, `pg_try_advisory_lock`
+je Organisation) lädt Medien und legt Beiträge an. Fehlgeschlagenes Abholen
+wird gestaffelt wiederholt (0/2/4 Minuten), dann verworfen und dem Absender
+gesagt; Eingangszeilen verfallen nach 24 h. `aufraeumen` läuft **immer**, auch
+mit `WHATSAPP_ENABLED=false` (nur die Verarbeitung hängt daran): 14-Tage-Frist
+der Verbindungen, hängender Eingang, abgelaufene WhatsApp-Codes, Presse-Links
+30 Tage nach Sperre/Ablauf. **Nummern nur als `kennung_hash` (Zweck
+`wa-nummer`) und `encrypt_secret`** — nie im Klartext in Datenbank, Log
+(höchstens `wa_hash[:8]`), Export, Presse-Ansicht oder beim EventTracker.
+**Der Code `whatsapp`** (`PublicTrackerCode.art`, 24 h, mehrfach nutzbar, als
+`wa.me`-Link und QR-Code) ist **getrennt von `verbinden`** (Telegram, 15 min,
+einmalig): jeder gilt nur auf seinem Kanal, `_verbinden` in Telegram bleibt
+unangetastet. Befehle `verbinden CODE`, `stopp`/`stop`, `hilfe` (ohne `/`, ohne
+Rücksicht auf Groß und klein); die Antworten `TEXT_WA_VERBUNDEN`/`TEXT_WA_HILFE`
+sind Kurzfassungen von `wiki/WhatsApp-Fotos-posten.md` — beides zusammen ändern
+(Test `test_kurzfassungen_sagen_das_noetige`). **Keine Vorlagen-Nachrichten:**
+ConvoyPlan schreibt Fahrern nur innerhalb von 24 h nach deren letzter Nachricht
+(`WA_ANTWORTFENSTER`), sonst schweigt es. Weitergeleitetes wird verworfen, der
+Zeitpunkt ist der der Nachricht, nie EXIF, Alben sind Bilder innerhalb von 30 s
+(`ALBUM_FENSTER`). **`aktionsseite_beitrag` ist der einzige Weg zu neuen
+Beiträgen** — beide Kanäle rufen es auf (Tagesgrenzen je Konvoi **und Kanal**,
+`_absender`, Benachrichtigung der Presse-Links); ein dritter Weg an
+`PublicTrackerPost` vorbei umgeht Grenzen und Verzögerung. WhatsApp-Beiträge
+bekommen **keine Karte in Telegram** (`_karte_senden`/`karte_aktualisieren`
+bleiben unberührt, sie werden im Browser freigegeben). Stattdessen die
+**Hinweiszeile** in der Telegram-Gruppe (`telegram_hinweis`): höchstens eine je
+Gruppe und `PRESSE_HINWEIS_PAUSE`, nur wenn seit der letzten etwas Neues wartet,
+mit eigener Spalte `wa_hinweis_at` (nicht `ansage_at` — sonst unterdrückte sie
+eine anstehende Ansage wie „Seite zu“), und **ohne Inhalt**: kein Foto, kein
+Text, kein Name, keine Knöpfe, kein Link. `quelle` (`telegram`/`whatsapp`)
+steht in `BeitragZeile` für Admin und Presse (Abzeichen in `PresseFreigabe.svelte`),
+geht aber **nie hinaus** — die Positivliste (`tests/test_aktionsseite_felder.py`)
+und der EventTracker kennen es nicht. Tests: `tests/test_aktionsseite_whatsapp*.py`
+(gestellte Graph API).
 **Link-Beiträge** (Instagram, YouTube, Facebook, TikTok): `services/aktionsseite_link.py`
 erkennt und bereinigt (https, ohne Abfrage außer YouTubes `v`/`t`, keine ähnlich
 klingenden Domains), der CHECK in `0070` kennt dieselben Dienste (`LINK_DIENSTE`).

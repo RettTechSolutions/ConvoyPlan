@@ -252,6 +252,8 @@ async def test_keine_kennungen(client, aufbau):
         await db.commit()
     for pfad in ("", "/beitraege"):
         text = (await client.get(f"/api/presse/{token}{pfad}")).text.lower()
+        # Der Kanal („quelle“) ist gewollt sichtbar, Telegram-Kennungen nicht.
+        text = text.replace('"quelle":"telegram"', "").replace('"quelle":"whatsapp"', "")
         assert "telegram" not in text
         assert "wa_" not in text
         assert "4711" not in text

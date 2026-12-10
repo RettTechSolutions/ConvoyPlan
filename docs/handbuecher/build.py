@@ -56,7 +56,8 @@ BOOKS = [
             ("Einstieg", [W+"Home.md", W+"Funktionsumfang.md", W+"Erste-Schritte.md"]),
             ("Bedienung", [W+"Benutzerhandbuch.md", W+"Konvoi-Planung.md", W+"Fahrzeuge.md",
                            W+"Live-Tracking.md", W+"Marschbefehl-Export.md", W+"Teilen.md",
-                           W+"Aktionsseite.md", W+"Telegram-Fotos-posten.md",
+                           W+"Aktionsseite.md", W+"Telegram-Fotos-posten.md", W+"WhatsApp-Fotos-posten.md",
+                           W+"WhatsApp-einrichten.md",
                            W+"Telegram-Presse-Freigabe.md", W+"Presse-Link.md", W+"Tracker.md", W+"Rollen.md", W+"Meldungen.md"]),
             ("Fragen & Antworten", [W+"FAQ.md"]),
          ]),
@@ -100,6 +101,7 @@ BOOKS = [
          subtitle="Öffentliche, verzögerte Konvoi-Karte für Presse, Spender und Veranstaltungen",
          product="Convoyplan-EventTracker", parts=[
             ("Aktionsseite in ConvoyPlan", [W+"Aktionsseite.md", W+"Telegram-Fotos-posten.md",
+                                            W+"WhatsApp-Fotos-posten.md", W+"WhatsApp-einrichten.md",
                                             W+"Telegram-Presse-Freigabe.md", W+"Presse-Link.md"]),
             ("EventTracker betreiben", [E+"README.md", E+"RELEASING.md"]),
          ]),

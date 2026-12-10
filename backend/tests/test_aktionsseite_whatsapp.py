@@ -755,3 +755,24 @@ async def test_aufraeumen_presse_links(aktion, seite, graph):
             select(PublicTrackerPresseLink.name).where(PublicTrackerPresseLink.tracker_id == seite)
         )).scalars())
     assert namen == ["abgelaufen-frisch", "aktiv", "gesperrt-frisch"]
+
+
+def test_kurzfassungen_sagen_das_noetige():
+    """Die Antworten an Fahrer sind Kurzfassungen von wiki/WhatsApp-Fotos-posten.md;
+    was ein Fahrer wissen muss, steht darin."""
+    verbunden = aw.TEXT_WA_VERBUNDEN.format(konvoi="Konvoi Albanien", seite="Aktion", minuten=120)
+    assert "120 Minuten" in verbunden and "verzögert" in verbunden
+    assert "Presse" in verbunden
+    assert "stopp" in verbunden and "hilfe" in verbunden
+    hilfe = aw.TEXT_WA_HILFE
+    assert "Fotos" in hilfe
+    assert "Videos bis 60 Sekunden" in hilfe
+    assert "Links" in hilfe
+    assert "stopp" in hilfe and "Verzögerung" in hilfe
+
+
+def test_beitragszeile_nennt_die_quelle():
+    """Die Presse-Ansicht zeigt, woher ein Beitrag kam; an den EventTracker geht es nicht."""
+    from app.api.routes.aktionsseite_telegram import BeitragZeile
+
+    assert "quelle" in BeitragZeile.model_fields

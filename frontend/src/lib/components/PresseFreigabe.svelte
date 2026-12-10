@@ -270,6 +270,7 @@
 				<div class="inhalt">
 					<p class="kopf">
 						<strong>{konvoiName(b.convoy_id)}</strong> · {zeit(b.taken_at)}
+						<span class="quelle {b.quelle ?? 'telegram'}" data-testid="quelle">{b.quelle === 'whatsapp' ? 'WhatsApp' : 'Telegram'}</span>
 						{#if b.sender_name}<span class="hint">· von {b.sender_name}</span>{/if}
 						<span class="status {b.status}">
 							{b.status === 'freigegeben' && b.public_since ? `öffentlich seit ${zeit(b.public_since)}` : STATUS_TEXT[b.status]}
@@ -358,6 +359,7 @@
 	.anzahl { position: absolute; top: -.35rem; right: -.35rem; background: var(--color-primary); color: #fff; font-size: var(--text-xs); font-weight: 700; border-radius: 999px; padding: 0 .35rem; }
 	.inhalt { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: .2rem; }
 	.kopf, .text { margin: 0; overflow-wrap: anywhere; }
+	.quelle { margin-left: .25rem; font-size: var(--text-xs); padding: .05rem .4rem; border-radius: 4px; border: 1px solid var(--border); color: var(--text-muted, inherit); }
 	.status { margin-left: .25rem; font-size: var(--text-xs); padding: .05rem .4rem; border-radius: 999px; border: 1px solid var(--border); }
 	.status.wartet { border-color: #d4a017; color: #b26a00; }
 	.status.freigegeben { border-color: #2e7d32; color: #2e7d32; }

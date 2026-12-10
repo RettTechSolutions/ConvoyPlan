@@ -359,6 +359,8 @@ class BeitragZeile(BaseModel):
     not_before: datetime | None = None
     # Wer entschieden hat: Name des Presse-Links, des Kontos oder „Telegram“.
     geprueft_von: str | None = None
+    # Woher er kam („telegram“ oder „whatsapp“) — nur für Admin und Presse, geht nie hinaus.
+    quelle: Literal["telegram", "whatsapp"] = "telegram"
 
 
 class BeitragAenderung(BaseModel):

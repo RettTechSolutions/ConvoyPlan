@@ -32,13 +32,13 @@ function beitraege(): Beitrag[] {
 			id: 'p-wartet', convoy_id: 'c-alb', taken_at: '2026-12-27T13:03:00Z', status: 'wartet',
 			text_public: 'Grenze nach Kroatien geschafft', text_raw: null, sender_name: 'Jonas',
 			reviewed_at: null, public_since: null, photos: [foto('f-1'), { ...foto('f-2'), position: 1 }],
-			not_before: null, geprueft_von: null,
+			not_before: null, geprueft_von: null, quelle: 'whatsapp',
 		},
 		{
 			id: 'p-frei', convoy_id: 'c-bih', taken_at: '2026-12-27T11:00:00Z', status: 'freigegeben',
 			text_public: 'Rast in Zagreb', text_raw: null, sender_name: null,
 			reviewed_at: '2026-12-27T11:30:00Z', public_since: '2026-12-27T13:30:00Z', photos: [foto('f-3')],
-			not_before: null, geprueft_von: 'Pressestelle Kreisverband',
+			not_before: null, geprueft_von: 'Pressestelle Kreisverband', quelle: 'telegram',
 		},
 	];
 }
@@ -93,6 +93,8 @@ test.describe('am Telefon', () => {
 		await expect(karte).toContainText('Konvoi Albanien');
 		await expect(karte).toContainText('„Grenze nach Kroatien geschafft"');
 		await expect(karte).toContainText('von Jonas');
+		// Woher der Beitrag kam, steht als Abzeichen da.
+		await expect(karte.getByTestId('quelle')).toHaveText('WhatsApp');
 		// Das Bild kommt von dieser Anwendung, mit dem Token im Pfad.
 		await expect(karte.locator('img').first()).toHaveAttribute('src', new RegExp(`^${API}/bilder/f-1/klein\\.webp$`));
 

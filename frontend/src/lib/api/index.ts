@@ -2396,6 +2396,8 @@ export interface AktionsseiteBeitrag {
     not_before?: string | null;
     /** Wer entschieden hat: Name des Presse-Links, des Kontos oder „Telegram". */
     geprueft_von?: string | null;
+    /** Woher der Beitrag kam — nur für Admin und Presse, geht nie hinaus. */
+    quelle?: 'telegram' | 'whatsapp';
 }
 
 export interface BeitragAenderung {
