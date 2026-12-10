@@ -177,6 +177,28 @@ def _fehler(v, felder, basis="convoyplan", aendern=False) -> str:
     return str(e.value)
 
 
+def test_leerraum_am_rand_wie_im_formular():
+    """Was das Formular am Rand beschneidet, beschneidet auch das Backend; Geheimes nie."""
+    smb = VORLAGEN["smb"]
+    werte = offsite_register.rc_felder_pruefen(
+        smb, {"host": "  nas.example.org ", "user": " backup\t", "pass": " geheim mit rand "}, "share/cp",
+        aendern=False)
+    assert werte["host"] == "nas.example.org" and werte["user"] == "backup"
+    assert werte["pass"] == " geheim mit rand "
+    # Nur Leerraum heißt nicht angegeben: Pflichtfeld fehlt.
+    assert "host" in _fehler(smb, {"host": "   ", "user": "u", "pass": "p"})
+    from app.schemas.sicherung import RcloneTypZugang, S3Zugang, SftpZugang, WebdavZugang
+    assert RcloneTypZugang(basis=" share/cp ").basis == "share/cp"
+    s3 = S3Zugang(endpoint=" s3.example.org ", bucket=" eimer ", region=" eu ", access_key=" AK ",
+                  secret_key="SK")
+    assert (s3.endpoint, s3.bucket, s3.region, s3.access_key) == ("s3.example.org", "eimer", "eu", "AK")
+    assert s3.secret_key == "SK"
+    w = WebdavZugang(url=" https://cloud.example.org/dav ", vendor="other", benutzer=" u ", passwort=" p ")
+    assert (w.url, w.benutzer, w.passwort) == ("https://cloud.example.org/dav", "u", " p ")
+    f = SftpZugang(host=" sftp.example.org ", benutzer=" u ", passwort=" p ", pfad=" cp ")
+    assert (f.host, f.benutzer, f.pfad, f.passwort) == ("sftp.example.org", "u", "cp", " p ")
+
+
 def test_rc_felder_pruefen():
     b2 = VORLAGEN["b2"]
     werte = offsite_register.rc_felder_pruefen(b2, {"account": "0012ab", "key": "K001/x+y="}, "bucket/cp",

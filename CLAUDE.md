@@ -453,7 +453,7 @@ Das Register der Ziele hat eine eigene Spec (`docs/superpowers/specs/2026-12-09-
   base64, `rc_optionen_kodieren` — so übersteht eine SAS-URL oder ein Token-JSON den Weg; am Host beide Stufen mit
   `base64 -w0`, die Hilfe des Skripts zeigt es) und `rc_basis`. Der Updater reicht sie ungedeutet als `OFFSITE_RC_TYP`,
   `OFFSITE_RC_OPTIONEN`, `OFFSITE_RC_BASIS` und `OFFSITE_VORLAGE` weiter (`_ziel_rc_pruefen` prüft nur Form, Typ bekannt
-  und kein `anbieter`, sonst `eingabe`) und nimmt die entschlüsselten Werte ab 4 Zeichen in den Filter für
+  und kein `anbieter`, sonst `eingabe`) und nimmt die entschlüsselten Werte ab 4 Zeichen (ohne `true`/`false` und reine Zahlen) in den Filter für
   `auftraege.log` auf (`_ziel_rc_geheim`; sonst stünde nur die äußere Kodierung darin). Das Backend prüft vorher gegen die Vorlage (`rc_felder_pruefen`, Fehler nennen
   nur den Feldnamen), das Skript danach noch einmal gegen seine Positivliste: unbekannte oder doppelte Option,
   Zeilenumbruch, Wagenrücklauf, NUL oder ein Wert außerhalb des Musters ist `eingabe`. JSON-Felder zieht das Backend auf
