@@ -195,4 +195,69 @@ def test_hinweis_mail_escaped_titel():
     seite = PublicTracker(title="A <b>&</b>")
     betreff, html = presse.hinweis_mail(seite, {"K <i>": 1})
     assert "<b>" not in html and "<i>" not in html
-    assert betreff.startswith("„1 Beiträge warten auf Freigabe – ")
+    assert betreff.startswith("„1 Beitrag wartet auf Freigabe – ")
+
+
+def test_hinweis_mail_einzahl_und_mehrzahl():
+    seite = PublicTracker(title="Seite")
+    betreff, html = presse.hinweis_mail(seite, {"Konvoi A": 1})
+    assert betreff == "„1 Beitrag wartet auf Freigabe – Seite“"
+    assert "Konvoi A: 1" in html and "um ihn freizugeben" in html
+    betreff, html = presse.hinweis_mail(seite, {"Konvoi A": 1, "Konvoi B": 1})
+    assert betreff == "„2 Beiträge warten auf Freigabe – Seite“"
+    assert "um sie freizugeben" in html
+
+
+async def test_schleife_ueberlebt_datenbankfehler(monkeypatch):
+    import asyncio
+
+    aufrufe = {"connect": 0, "senden": 0}
+
+    class _Kaputt:
+        def connect(self):
+            aufrufe["connect"] += 1
+            raise OSError("DB weg")
+
+    monkeypatch.setattr(presse, "engine", _Kaputt())
+
+    async def _senden(jetzt=None):
+        aufrufe["senden"] += 1
+        return 0
+
+    monkeypatch.setattr(presse, "hinweise_senden", _senden)
+    task = asyncio.create_task(presse.presse_hinweis_schleife(intervall=0.01))
+    await asyncio.sleep(0.1)
+    assert not task.done()
+    assert aufrufe["connect"] >= 2
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+async def test_schleife_sendet_nach_einmaligem_fehler(monkeypatch):
+    import asyncio
+
+    from app.database import engine as echt
+
+    aufrufe = {"connect": 0, "senden": 0}
+
+    class _Einmal:
+        def connect(self):
+            aufrufe["connect"] += 1
+            if aufrufe["connect"] == 1:
+                raise OSError("DB-Schluckauf")
+            return echt.connect()
+
+    monkeypatch.setattr(presse, "engine", _Einmal())
+
+    async def _senden(jetzt=None):
+        aufrufe["senden"] += 1
+        return 0
+
+    monkeypatch.setattr(presse, "hinweise_senden", _senden)
+    task = asyncio.create_task(presse.presse_hinweis_schleife(intervall=0.01))
+    await asyncio.sleep(0.3)
+    assert aufrufe["senden"] >= 1
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task

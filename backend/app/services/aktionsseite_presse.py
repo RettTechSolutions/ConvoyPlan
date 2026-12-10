@@ -119,11 +119,16 @@ def hinweis_mail(seite: PublicTracker, wartend: dict[str, int]) -> tuple[str, st
     kein Text, kein Absender."""
     n = sum(wartend.values())
     titel = _STEUER.sub(" ", seite.title)
-    betreff = f"„{n} Beiträge warten auf Freigabe – {titel}“"
+    if n == 1:
+        betreff = f"„1 Beitrag wartet auf Freigabe – {titel}“"
+        freigeben = "ihn"
+    else:
+        betreff = f"„{n} Beiträge warten auf Freigabe – {titel}“"
+        freigeben = "sie"
     zeilen = "".join(f"<li>{html.escape(name)}: {zahl}</li>" for name, zahl in wartend.items())
     body = (
         f"<p>{html.escape(seite.title)}</p><ul>{zeilen}</ul>"
-        "<p>Öffne deinen Presse-Link (Lesezeichen oder QR-Code), um sie freizugeben. "
+        f"<p>Öffne deinen Presse-Link (Lesezeichen oder QR-Code), um {freigeben} freizugeben. "
         "Abbestellen: beim Org-Admin melden.</p>"
     )
     return betreff, body
@@ -224,18 +229,23 @@ def _hinweis_sperrschluessel() -> int:
 async def presse_hinweis_schleife(intervall: float = 60.0) -> None:
     """Prüft jede Minute, ob Presse-Links einen Hinweis brauchen — im Cluster
     nur auf einem Knoten (``pg_try_advisory_lock``, ein Schlüssel für alles).
-    Ein Knoten ohne Sperre fragt jede Runde neu, falls der andere ausfällt."""
+    Ein Knoten ohne Sperre fragt jede Runde neu, falls der andere ausfällt.
+    Ein Datenbankfehler beendet die Schleife nicht; Abbruch (CancelledError)
+    geht durch."""
     schluessel = _hinweis_sperrschluessel()
     while True:
-        async with engine.connect() as conn:
-            if await conn.scalar(text("SELECT pg_try_advisory_lock(:k)"), {"k": schluessel}):
-                try:
-                    while True:
-                        try:
-                            await hinweise_senden()
-                        except Exception:
-                            logger.exception("Presse-Hinweis: Durchgang gescheitert")
-                        await asyncio.sleep(intervall)
-                finally:
-                    await conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": schluessel})
+        try:
+            async with engine.connect() as conn:
+                if await conn.scalar(text("SELECT pg_try_advisory_lock(:k)"), {"k": schluessel}):
+                    try:
+                        while True:
+                            try:
+                                await hinweise_senden()
+                            except Exception:
+                                logger.exception("Presse-Hinweis: Durchgang gescheitert")
+                            await asyncio.sleep(intervall)
+                    finally:
+                        await conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": schluessel})
+        except Exception:
+            logger.exception("Presse-Hinweis: Sperre oder Verbindung gescheitert")
         await asyncio.sleep(intervall)
