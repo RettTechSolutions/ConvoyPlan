@@ -1,4 +1,4 @@
-# Kopie außer Haus: Ziel-Register mit 26 Zielen
+# Kopie außer Haus: Ziel-Register mit 29 Einträgen
 
 Stand 2026-12-09. Baut auf „Sicherung im Portal einrichten und verwalten“ auf
 (`docs/superpowers/specs/2026-12-09-sicherung-einbinden-design.md`, PR #867) und setzt dessen
@@ -104,7 +104,7 @@ Die übrigen brauchen ein anderes rclone-Backend und laufen über die **neue Art
 | SMB / NAS (Synology, QNAP, TrueNAS) | `smb` | Host, Port, Benutzer, Passwort, Domäne, Freigabe |
 | FTP / FTPS | `ftp` | Host, Port, Benutzer, Passwort, TLS implizit/explizit |
 
-Zusammen 26 Einträge (Azure zählt doppelt, weil die Anmeldung zwei Formen hat; der Freigabelink fehlt). Wer weitere S3-Anbieter will, ergänzt die erste Tabelle.
+Zusammen 29 Einträge (17 Voreinstellungen bestehender Arten, 12 neue; Azure zählt doppelt, weil die Anmeldung zwei Formen hat; der Freigabelink fehlt). Ohne `ONEDRIVE_CLIENT_ID` sind 28 sichtbar. Wer weitere S3-Anbieter will, ergänzt die erste Tabelle.
 
 ### Die Tabelle und ihre Positivliste
 
