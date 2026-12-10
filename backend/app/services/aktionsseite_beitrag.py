@@ -11,7 +11,9 @@ macht. Das Verzögern und Platzieren geschieht nicht hier, sondern beim Ausliefe
 Grenzen gelten je Konvoi und Kanal (``quelle``): Wer in Telegram sein Tageslimit
 erreicht, nimmt WhatsApp nichts weg.
 """
+import re
 import secrets
+import unicodedata
 from datetime import datetime, timedelta
 from typing import Literal
 
@@ -42,15 +44,27 @@ class VideoZuLang(Exception):
     """Länger als ``aktionsseite_video.MAX_SEKUNDEN``."""
 
 
+# Richtungswechsel (bidi) und Zeilentrenner: Sie verdrehen oder zerreißen die
+# Karte und die Presse-Ansicht. Der Verbinder in Emoji (U+200D) bleibt.
+_NAME_WEG = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\u2028\u2029]")
+
+
+def _sauber(name: str) -> str:
+    """Steuerzeichen und Richtungswechsel zu Leerzeichen, Leerraum zusammengefasst."""
+    name = "".join(" " if unicodedata.category(c) == "Cc" else c for c in name)
+    return " ".join(_NAME_WEG.sub(" ", name).split())
+
+
 def name_bereinigen(person: dict | str | None) -> str:
     """Anzeigename aus einem Telegram-``from`` (Vor-, Nachname, Benutzername)
-    oder einem Klartext-Namen; nie leer, höchstens 255 Zeichen."""
+    oder einem Klartext-Namen (WhatsApp-Profil); ohne Steuerzeichen, nie leer,
+    höchstens 255 Zeichen."""
     if isinstance(person, str):
-        return person.strip()[:255] or "unbekannt"
+        return _sauber(person)[:255] or "unbekannt"
     if not person:
         return "unbekannt"
-    teile = [person.get("first_name"), person.get("last_name")]
-    return (" ".join(t for t in teile if t) or person.get("username") or "unbekannt")[:255]
+    teile = [_sauber(t) for t in (person.get("first_name"), person.get("last_name")) if t]
+    return (" ".join(t for t in teile if t) or _sauber(person.get("username") or "") or "unbekannt")[:255]
 
 
 def absender(seite: PublicTracker, name: str | None) -> str | None:

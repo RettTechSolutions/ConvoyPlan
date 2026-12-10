@@ -40,6 +40,7 @@ from app.models.public_tracker import (
 from app.services import audit, org_module
 from app.services import whatsapp as wa
 from app.services.aktionsseite_telegram import code_erzeugen, code_hash
+from app.services.aktionsseite_whatsapp import nutzlast_lesen, nutzlast_packen  # noqa: F401 — lesen für Tests
 from app.services.crypto import decrypt_secret, encrypt_secret
 from app.services.whatsapp import WhatsAppFehler
 
@@ -330,17 +331,6 @@ async def _zugang(db: AsyncSession, schluessel: str) -> PublicTrackerWhatsApp:
     if z is None:
         raise HTTPException(404, "Nicht gefunden")
     return z
-
-
-def nutzlast_packen(message: dict, contact: dict | None) -> dict:
-    """Nachricht und Kontakt enthalten Telefonnummern: nur verschlüsselt ablegen."""
-    roh = json.dumps({"message": message, "contact": contact}, separators=(",", ":"))
-    return {"enc": encrypt_secret(roh)}
-
-
-def nutzlast_lesen(nutzlast: dict) -> dict:
-    """Gegenstück zu ``nutzlast_packen``: ``{"message": ..., "contact": ...}``."""
-    return json.loads(decrypt_secret(nutzlast["enc"]))
 
 
 @webhook_router.get("/{schluessel}")

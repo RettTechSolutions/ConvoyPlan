@@ -192,6 +192,7 @@ async def _lifespan(_app: FastAPI):
     from app.services.anwesenheit import anwesenheit_loop
     from app.services.aktionsseite_telegram import telegram_schleife
     from app.services.aktionsseite_presse import presse_hinweis_schleife
+    from app.services.aktionsseite_whatsapp import whatsapp_schleife
     from app.services.leitstellen_abgleich_lauf import abgleich_loop
     from app.services.lizenz_meldung_lauf import meldung_loop
     from app.services.lizenz_aktivierung_lauf import abholen_loop
@@ -224,6 +225,9 @@ async def _lifespan(_app: FastAPI):
     # Mailt der Presse, dass Beiträge warten — höchstens alle 15 Minuten je Link,
     # im Cluster nur ein Knoten (aktionsseite_presse.py).
     presse_hinweis_task = asyncio.create_task(presse_hinweis_schleife())
+    # Verarbeitet, was der WhatsApp-Webhook angenommen hat — je Organisation im
+    # Cluster nur ein Knoten (pg_try_advisory_lock); räumt stündlich auf.
+    whatsapp_task = asyncio.create_task(whatsapp_schleife()) if settings.whatsapp_enabled else None
     # Selbst gehostet: Leitstellen aus dem Katalog des Hosting-Servers holen —
     # kurz nach dem Start (frische Instanz) und danach täglich.
     abgleich_task = asyncio.create_task(abgleich_loop())
@@ -263,6 +267,8 @@ async def _lifespan(_app: FastAPI):
         anwesenheit_task.cancel()
         telegram_task.cancel()
         presse_hinweis_task.cancel()
+        if whatsapp_task is not None:
+            whatsapp_task.cancel()
         abgleich_task.cancel()
         meldung_task.cancel()
         abholen_task.cancel()
@@ -272,7 +278,7 @@ async def _lifespan(_app: FastAPI):
         outcome = await asyncio.gather(
             notify_task, alert_task, metrics_task, expiry_task, feedback_task, melder_task, anwesenheit_task,
             telegram_task, presse_hinweis_task, abgleich_task, meldung_task, abholen_task, wiederherstellung_task, sicherung_task,
-            erlaubnis_task,
+            erlaubnis_task, *([whatsapp_task] if whatsapp_task is not None else []),
             return_exceptions=True,
         )
         logger.debug("Hintergrund-Tasks beendet: %r", outcome)
