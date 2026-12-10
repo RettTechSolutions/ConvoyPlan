@@ -8,8 +8,8 @@ beliebigem Rahmentext („Paste the following …“, CRLF aus Windows-Terminals
 * die base64-Form neuerer Fassungen: ein JSON mit ``token`` als String (darin das Token)
   und weiteren Angaben wie ``drive_id``/``drive_type`` — diese landen in ``extra``.
 
-Durch geht **nur** ``access_token``, ``token_type``, ``refresh_token`` und ``expiry``, kompakt
-auf einer Zeile. Ein Fehler heißt immer ``ValueError("token")`` — nie mit Teilen der Eingabe.
+Verlangt werden ``access_token`` und ``token_type``; ``refresh_token`` und ``expiry`` gehen mit,
+wenn vorhanden. Durch geht **nur** diese vier, kompakt auf einer Zeile. Ein Fehler heißt immer ``ValueError("token")`` — nie mit Teilen der Eingabe.
 """
 from __future__ import annotations
 
@@ -21,7 +21,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Iterator
 
-PFLICHT = ("access_token", "token_type", "refresh_token", "expiry")
+PFLICHT = ("access_token", "token_type")
+SCHLUESSEL = (*PFLICHT, "refresh_token", "expiry")
 MAX_EINGABE = 65536
 MAX_TOKEN = 16384
 _BASE64_WORT = re.compile(r"[A-Za-z0-9+/_-]{16,}={0,2}")
@@ -79,7 +80,10 @@ def _auswerten(d: Any) -> TokenAuszug | None:
         return None
     if not all(isinstance(inner.get(k), str) and inner[k] for k in PFLICHT):
         return None
-    token = json.dumps({k: inner[k] for k in PFLICHT}, separators=(",", ":"))
+    # refresh_token und expiry nur, wenn vorhanden: pCloud-Token laufen nicht ab und haben
+    # keins, ebenso alte langlebige Dropbox-Token.
+    token = json.dumps({k: inner[k] for k in SCHLUESSEL if isinstance(inner.get(k), str)},
+                       separators=(",", ":"))
     if len(token) > MAX_TOKEN:
         return None
     return TokenAuszug(token=token, extra=extra)

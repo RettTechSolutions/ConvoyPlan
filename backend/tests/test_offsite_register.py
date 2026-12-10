@@ -131,11 +131,27 @@ def test_token_formen():
     # Zusätzliche Schlüssel im Token gehen nicht durch.
     auszug = offsite_token.lesen(json.dumps(_token_json(scope="drive", geheim="x")))
     assert auszug.token == KOMPAKT
-    for kaputt in ("", "kein token", json.dumps({k: v for k, v in _token_json().items() if k != "refresh_token"}),
-                   json.dumps(_token_json(expiry=5)), "{\"access_token\": ", "eyJ0b2tlbiI6IDF9"):
+    for kaputt in ("", "kein token", json.dumps({k: v for k, v in _token_json().items() if k != "access_token"}),
+                   json.dumps({k: v for k, v in _token_json().items() if k != "token_type"}),
+                   json.dumps(_token_json(access_token="")), "{\"access_token\": ", "eyJ0b2tlbiI6IDF9"):
         with pytest.raises(ValueError) as e:
             offsite_token.lesen(kaputt)
         assert str(e.value) == "token"
+
+
+def test_token_ohne_refresh_token():
+    """pCloud-Token laufen nicht ab: ohne refresh_token, expiry als Nullzeit."""
+    pcloud = {"access_token": "abcDEF123", "token_type": "bearer", "expiry": "0001-01-01T00:00:00Z"}
+    auszug = offsite_token.lesen("Paste the following --->\r\n" + json.dumps(pcloud) + "\r\n<---End paste")
+    assert auszug.token == json.dumps(pcloud, separators=(",", ":"))
+    _, benannt = _skript_register()
+    assert re.fullmatch(benannt["@token"], auszug.token)
+    # Ohne expiry und mit Fremdschlüssel: nur, was da ist; expiry als Zahl fällt weg.
+    auszug = offsite_token.lesen(json.dumps({"access_token": "a", "token_type": "Bearer", "expiry": 0, "x": "y"}))
+    assert auszug.token == '{"access_token":"a","token_type":"Bearer"}'
+    werte = offsite_register.rc_felder_pruefen(VORLAGEN["pcloud"], {"token": json.dumps(pcloud),
+                                               "hostname": "eapi.pcloud.com"}, "cp", aendern=False)
+    assert json.loads(werte["token"]) == pcloud
 
 
 def _fehler(v, felder, basis="convoyplan", aendern=False) -> str:
