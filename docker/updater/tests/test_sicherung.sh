@@ -1224,6 +1224,11 @@ echo "crypt-Passwort: ${OFFSITE_CRYPT_PASSWORT:-}"
 echo "crypt-Salt:     ${OFFSITE_CRYPT_SALT:-}"
 echo "Zugang ${OFFSITE_S3_SECRET_KEY:-} ${OFFSITE_SFTP_PASS:-} ${OFFSITE_ONEDRIVE_TOKEN:-}"
 echo "Optionen ${OFFSITE_RC_OPTIONEN:-} Basis ${OFFSITE_RC_BASIS:-}"
+# rclone gibt Werte einzelner Optionen aus (Benutzer, Rechner, SAS-URL): entschluesselt.
+if [ -n "${OFFSITE_RC_OPTIONEN:-}" ]; then
+    { printf '%s' "$OFFSITE_RC_OPTIONEN" | base64 -d | while IFS= read -r z || [ -n "$z" ]; do
+        echo "rclone: Fehler bei Wert $(printf '%s' "${z#*=}" | base64 -d)"; done; } 2>/dev/null || true
+fi
 [ "${OFFSITE_ART:-}" != sftp ] || echo "Host-Key: SHA256:AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCd"
 if [ "$code" = ok ] && [ -z "$nur" ]; then
     d="$inst/offsite/ziele/$ziel"; [ -z "$neu" ] || d="$d/neu"
@@ -1548,6 +1553,17 @@ for g in "$RC_OPT" geheim-basis; do
     check $? "rclone_typ: '$g' weder in docker-Argumenten noch auftraege.log noch Ergebnis"
 done
 grep -q 'einrichten: Richte ein' "$TMP/status/auftraege.log"; check $? "rclone_typ: Ausgabe des Skripts sonst im Protokoll"
+# Entschluesselte Werte aus rc_optionen, die rclone ausgibt, filtert das Protokoll ebenso.
+# (Ein Wert unter 4 Zeichen bleibt ungefiltert: so ist belegt, dass die Ausgabe ankam.)
+RC_OPT2="$(printf 'account=%s\nkey=%s\nkurz=%s\n' "$(printf KontoGeheim77 | base64 -w0)" "$(printf 'K001/Schluessel+9=' | base64 -w0)" \
+    "$(printf ab | base64 -w0)" | base64 -w0)"
+ziel_aufbau; rc_register
+ziel_auftrag ziel_anlegen ziel_id=zr name=R ziel_art=rclone_typ loeschen=server crypt_passwort=CRYPTPW-1234567890 crypt_salt=CRYPTSALT-123456789 \
+    rc_typ=b2 "rc_optionen=$RC_OPT2" rc_basis=eimer vorlage=b2
+ziel_los
+ziel_code ok True; check $? "rclone_typ mit echten Optionen: ok"
+! grep -qF -e KontoGeheim77 -e 'K001/Schluessel+9=' "$TMP/status/auftraege.log" && grep -q 'einrichten: rclone: Fehler bei Wert ab$' "$TMP/status/auftraege.log"
+check $? "rclone_typ: entschlüsselte Optionswerte aus der rclone-Ausgabe nicht in auftraege.log"
 for bad in "rc_typ=ftp" "rc_typ=" "rc_typ=b2 loeschen=anbieter" "rc_typ=b2 vorlage=B2" "rc_typ=b2 vorlage=../x"; do
     ziel_aufbau; rc_register
     ziel_auftrag ziel_anlegen ziel_id=zr name=R ziel_art=rclone_typ loeschen=server "rc_optionen=$RC_OPT" rc_basis=eimer $bad
