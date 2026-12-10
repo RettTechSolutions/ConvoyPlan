@@ -35,6 +35,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.config import settings
 from app.database import AsyncSessionLocal, engine
 from app.models.public_tracker import (
     BILDER_JE_BEITRAG,
@@ -71,6 +72,9 @@ WA_VERBINDUNG_MAX_RUHE = timedelta(days=14)
 WA_ANTWORTFENSTER = timedelta(hours=24)
 # So oft wird ein Eintrag versucht, dann verworfen.
 WA_EINGANG_VERSUCHE = 3
+# Abstand zwischen den Versuchen, je Fehlversuch einmal mehr (0, 2, 4 min):
+# Eine kurze Störung bei Meta kostet so kein Foto.
+WA_WIEDERHOLEN_NACH = timedelta(minutes=2)
 # Dieselbe Ansage (Seite zu, Tagesgrenze, nicht unterstützt) je Nummer höchstens so oft.
 ANSAGE_WIEDER = timedelta(hours=24)
 # Eine unbekannte Nummer bekommt höchstens so oft eine Antwort.
@@ -616,13 +620,13 @@ async def _durchgang(org_id: uuid.UUID, jetzt: datetime, transport) -> int:
             select(PublicTrackerWaEingang).where(PublicTrackerWaEingang.organization_id == org_id)
             .order_by(PublicTrackerWaEingang.created_at, PublicTrackerWaEingang.wamid)
         )).scalars().all()
-        eintraege: list[tuple[str, datetime, _Nachricht | None]] = []
+        eintraege: list[tuple[str, datetime, _Nachricht | None, int]] = []
         for z in zeilen:
             try:
                 n = _lesen(z.wamid, nutzlast_lesen(z.nutzlast), z.created_at)
             except Exception:  # noqa: BLE001 — unlesbar (Schlüssel gewechselt, kaputt)
                 n = None
-            eintraege.append((z.wamid, z.created_at, n))
+            eintraege.append((z.wamid, z.created_at, n, z.versuche))
         # Ein Webhook trägt mehrere Nachrichten mit gleichem ``created_at``:
         # dann zählt ihre eigene Zeit.
         eintraege.sort(key=lambda e: (e[1], e[2].zeit if e[2] is not None else e[1]))
@@ -631,7 +635,7 @@ async def _durchgang(org_id: uuid.UUID, jetzt: datetime, transport) -> int:
         # Durchgang — sonst käme ein „verbinden“ vor einem Bild davor an die Reihe.
         warten: set[str] = set()
         erledigt = 0
-        for wamid, _, n in eintraege:
+        for wamid, eingang, n, versuche in eintraege:
             if n is None:
                 await db.execute(delete(PublicTrackerWaEingang).where(PublicTrackerWaEingang.wamid == wamid))
                 await db.commit()
@@ -639,6 +643,10 @@ async def _durchgang(org_id: uuid.UUID, jetzt: datetime, transport) -> int:
                 erledigt += 1
                 continue
             if n.wa_hash in warten:
+                continue
+            if versuche and jetzt < eingang + versuche * WA_WIEDERHOLEN_NACH:
+                # Noch nicht wieder dran — und die Nummer wartet mit, der Reihe wegen.
+                warten.add(n.wa_hash)
                 continue
             weg = delete(PublicTrackerWaEingang).where(PublicTrackerWaEingang.wamid == wamid)
             try:
@@ -710,12 +718,12 @@ async def aufraeumen(jetzt: datetime | None = None) -> None:
         )
 
 
-async def whatsapp_schleife(intervall: float = 5.0) -> None:
-    """Arbeitet je Organisation mit Zugang und wartenden Einträgen den Eingang
-    ab; räumt höchstens einmal je ``AUFRAEUMEN_ALLE`` auf. Ein Fehler beendet
-    nie die Schleife."""
-    zuletzt_aufgeraeumt = 0.0
-    while True:
+async def schleifen_runde(zuletzt_aufgeraeumt: float) -> float:
+    """Eine Runde der Schleife; gibt den Zeitpunkt des letzten Aufräumens zurück.
+
+    Verarbeitet wird nur mit ``WHATSAPP_ENABLED``; aufgeräumt wird immer — auch
+    wer WhatsApp abschaltet, behält keine Verbindungen über die Frist hinaus."""
+    if settings.whatsapp_enabled:
         try:
             async with AsyncSessionLocal() as db:
                 orgs = (await db.execute(
@@ -731,11 +739,22 @@ async def whatsapp_schleife(intervall: float = 5.0) -> None:
                     logger.exception("WhatsApp: Durchgang für Organisation %s gescheitert", org_id)
         except Exception:
             logger.exception("WhatsApp-Schleife: Durchgang gescheitert")
-        if time.monotonic() - zuletzt_aufgeraeumt > AUFRAEUMEN_ALLE:
-            zuletzt_aufgeraeumt = time.monotonic()
-            try:
-                await aufraeumen()
-            except Exception:
-                logger.exception("WhatsApp-Schleife: Aufräumen gescheitert")
-        await asyncio.sleep(intervall)
+    if time.monotonic() - zuletzt_aufgeraeumt > AUFRAEUMEN_ALLE:
+        zuletzt_aufgeraeumt = time.monotonic()
+        try:
+            await aufraeumen()
+        except Exception:
+            logger.exception("WhatsApp-Schleife: Aufräumen gescheitert")
+    return zuletzt_aufgeraeumt
 
+
+async def whatsapp_schleife(intervall: float = 5.0) -> None:
+    """Läuft immer (Aufräumen); verarbeitet nur mit ``WHATSAPP_ENABLED``. Ein
+    Fehler beendet nie die Schleife."""
+    zuletzt_aufgeraeumt = 0.0
+    while True:
+        try:
+            zuletzt_aufgeraeumt = await schleifen_runde(zuletzt_aufgeraeumt)
+        except Exception:
+            logger.exception("WhatsApp-Schleife: Runde gescheitert")
+        await asyncio.sleep(intervall)

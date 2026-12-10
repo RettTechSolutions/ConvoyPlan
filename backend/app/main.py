@@ -225,9 +225,10 @@ async def _lifespan(_app: FastAPI):
     # Mailt der Presse, dass Beiträge warten — höchstens alle 15 Minuten je Link,
     # im Cluster nur ein Knoten (aktionsseite_presse.py).
     presse_hinweis_task = asyncio.create_task(presse_hinweis_schleife())
-    # Verarbeitet, was der WhatsApp-Webhook angenommen hat — je Organisation im
-    # Cluster nur ein Knoten (pg_try_advisory_lock); räumt stündlich auf.
-    whatsapp_task = asyncio.create_task(whatsapp_schleife()) if settings.whatsapp_enabled else None
+    # Verarbeitet, was der WhatsApp-Webhook angenommen hat (nur mit
+    # WHATSAPP_ENABLED) — je Organisation im Cluster nur ein Knoten
+    # (pg_try_advisory_lock); räumt stündlich auf, auch ohne WhatsApp.
+    whatsapp_task = asyncio.create_task(whatsapp_schleife())
     # Selbst gehostet: Leitstellen aus dem Katalog des Hosting-Servers holen —
     # kurz nach dem Start (frische Instanz) und danach täglich.
     abgleich_task = asyncio.create_task(abgleich_loop())
@@ -267,8 +268,7 @@ async def _lifespan(_app: FastAPI):
         anwesenheit_task.cancel()
         telegram_task.cancel()
         presse_hinweis_task.cancel()
-        if whatsapp_task is not None:
-            whatsapp_task.cancel()
+        whatsapp_task.cancel()
         abgleich_task.cancel()
         meldung_task.cancel()
         abholen_task.cancel()
@@ -278,7 +278,7 @@ async def _lifespan(_app: FastAPI):
         outcome = await asyncio.gather(
             notify_task, alert_task, metrics_task, expiry_task, feedback_task, melder_task, anwesenheit_task,
             telegram_task, presse_hinweis_task, abgleich_task, meldung_task, abholen_task, wiederherstellung_task, sicherung_task,
-            erlaubnis_task, *([whatsapp_task] if whatsapp_task is not None else []),
+            erlaubnis_task, whatsapp_task,
             return_exceptions=True,
         )
         logger.debug("Hintergrund-Tasks beendet: %r", outcome)

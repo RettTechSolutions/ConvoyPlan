@@ -558,12 +558,14 @@ async def test_fehler_dreimal_dann_weg(aktion, seite, graph, caplog):
     m = _bild(graph, sek=10)
     graph.kaputt.add(m["image"]["id"])
     await _eingang(aktion.org_id, m)
+    jetzt = datetime.now(timezone.utc)
     for versuch in range(1, aw.WA_EINGANG_VERSUCHE):
-        assert await aw.einmal_verarbeiten(aktion.org_id) == 0
+        assert await aw.einmal_verarbeiten(aktion.org_id, jetzt) == 0
         [zeile] = await _eingaenge(aktion.org_id)
         assert zeile.versuche == versuch
+        jetzt += aw.WA_WIEDERHOLEN_NACH * versuch
     with caplog.at_level(logging.INFO):
-        await aw.einmal_verarbeiten(aktion.org_id)
+        await aw.einmal_verarbeiten(aktion.org_id, jetzt)
     assert await _eingaenge(aktion.org_id) == []
     assert await _beitraege(seite) == []
     assert kennung_hash(NUMMER, aw.ZWECK_NUMMER)[:8] in caplog.text
@@ -579,9 +581,83 @@ async def test_fehler_haelt_spaetere_nicht_auf_und_reihenfolge_bleibt(aktion, se
     assert [p.sender_wa_id is not None for p in await _beitraege(seite)] == [True]
     assert len(await _eingaenge(aktion.org_id)) == 2
     graph.kaputt.clear()
-    await aw.einmal_verarbeiten(aktion.org_id)
+    await aw.einmal_verarbeiten(aktion.org_id, datetime.now(timezone.utc) + aw.WA_WIEDERHOLEN_NACH)
     posts = await _beitraege(seite)
     assert len(posts) == 2 and len(posts[1].photos) == 2
+
+
+async def test_wiederholung_gestaffelt(aktion, seite, graph):
+    """Nach einem Fehlversuch nicht gleich wieder, sondern erst nach
+    ``versuche × WA_WIEDERHOLEN_NACH`` — und spätere Nachrichten derselben Nummer warten mit."""
+    await _verbunden(aktion, seite)
+    m = _bild(graph, sek=10)
+    graph.kaputt.add(m["image"]["id"])
+    await _eingang(aktion.org_id, m, _bild(graph, sek=11))
+    jetzt = datetime.now(timezone.utc)
+    assert await aw.einmal_verarbeiten(aktion.org_id, jetzt) == 0
+    graph.kaputt.clear()
+    abrufe = len(graph.abrufe)
+    # Gleich danach: nicht dran, und das zweite Bild wartet mit.
+    assert await aw.einmal_verarbeiten(aktion.org_id, jetzt + timedelta(seconds=10)) == 0
+    assert len(graph.abrufe) == abrufe and len(await _eingaenge(aktion.org_id)) == 2
+    # Nach der Pause: beide, in der Reihe, als ein Beitrag.
+    assert await aw.einmal_verarbeiten(aktion.org_id, jetzt + aw.WA_WIEDERHOLEN_NACH + timedelta(seconds=5)) == 2
+    [post] = await _beitraege(seite)
+    assert len(post.photos) == 2
+
+
+async def test_runde_ohne_whatsapp_raeumt_auf(monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "whatsapp_enabled", False)
+    aufgeraeumt, verarbeitet = [], []
+
+    async def aufraeumen(jetzt=None):
+        aufgeraeumt.append(1)
+
+    async def verarbeiten(org_id, *a, **kw):
+        verarbeitet.append(org_id)
+        return 0
+
+    monkeypatch.setattr(aw, "aufraeumen", aufraeumen)
+    monkeypatch.setattr(aw, "einmal_verarbeiten", verarbeiten)
+    zuletzt = await aw.schleifen_runde(0.0)
+    assert aufgeraeumt == [1] and verarbeitet == []
+    # Höchstens stündlich.
+    assert await aw.schleifen_runde(zuletzt) == zuletzt and aufgeraeumt == [1]
+
+
+async def test_runde_uebersteht_fehler_einer_organisation(aktion, seite, graph, monkeypatch):
+    """Scheitert der Durchgang einer Organisation, laufen die anderen weiter."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "whatsapp_enabled", True)
+    await _eingang(aktion.org_id, _text("hallo"))
+    aufrufe = []
+
+    async def kaputt(org_id, *a, **kw):
+        aufrufe.append(org_id)
+        raise RuntimeError("kaputt")
+
+    monkeypatch.setattr(aw, "einmal_verarbeiten", kaputt)
+    await aw.schleifen_runde(1e18)  # ohne Aufräumen; wirft nicht
+    assert aktion.org_id in aufrufe
+
+    # Und die Schleife selbst endet nicht an einer kaputten Runde.
+    runden = []
+
+    async def runde(zuletzt):
+        runden.append(1)
+        if len(runden) == 1:
+            raise RuntimeError("kaputt")
+        if len(runden) == 3:
+            raise asyncio.CancelledError
+        return zuletzt
+
+    monkeypatch.setattr(aw, "schleifen_runde", runde)
+    with pytest.raises(asyncio.CancelledError):
+        await aw.whatsapp_schleife(intervall=0)
+    assert len(runden) == 3
 
 
 async def test_nummer_nie_im_klartext(aktion, seite, graph, caplog):
@@ -591,8 +667,10 @@ async def test_nummer_nie_im_klartext(aktion, seite, graph, caplog):
     graph.kaputt.add(kaputt["image"]["id"])
     await _lauf(aktion, _bild(graph, "Hallo", sek=10), _text("https://www.instagram.com/p/Abc/", sek=60))
     await _lauf(aktion, _text("hallo", von=ANDERE))
-    for _ in range(aw.WA_EINGANG_VERSUCHE):
-        await _lauf(aktion, kaputt) if _ == 0 else await aw.einmal_verarbeiten(aktion.org_id)
+    await _eingang(aktion.org_id, kaputt)
+    for versuch in range(aw.WA_EINGANG_VERSUCHE):
+        spaeter = datetime.now(timezone.utc) + aw.WA_WIEDERHOLEN_NACH * versuch * 2
+        await aw.einmal_verarbeiten(aktion.org_id, spaeter)
     assert len(await _beitraege(seite)) == 2
     for nummer in (NUMMER, ANDERE):
         assert nummer not in caplog.text
