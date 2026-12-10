@@ -1321,8 +1321,13 @@ async def oeffentlich_markieren(jetzt: datetime | None = None) -> int:
             if posts:
                 # Hier werden Beiträge öffentlich, gleich auf welchem Weg sie freigegeben
                 # wurden (Telegram-Knopf, Admin, Presse-Link) — und auch ohne Bot.
+                # Eigene Sitzung: Ein DB-Fehler darin ließe sonst `db` auf „needs
+                # rollback“ stehen, und Telegram-Karten und jede folgende Seite dieser
+                # Runde scheiterten. Ein Rollback auf `db` ginge nicht — er machte `posts`
+                # ungültig. Gelesen werden von `seite`/`posts` nur geladene Attribute.
                 try:
-                    await aktionsseite_whatsapp.absender_benachrichtigen(db, seite, posts, jetzt)
+                    async with AsyncSessionLocal() as wa_db:
+                        await aktionsseite_whatsapp.absender_benachrichtigen(wa_db, seite, posts, jetzt)
                 except Exception:
                     logger.exception("WhatsApp: Absender nicht benachrichtigt")
             if posts and bot is not None and bot.status != "ungueltig" and settings.telegram_enabled:
