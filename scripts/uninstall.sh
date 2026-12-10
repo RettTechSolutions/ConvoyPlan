@@ -131,6 +131,21 @@ _backup_dir_aus_unit() {
   sed -nE 's/^Environment="BACKUP_DIR=(.*)"$/\1/p' "$1" 2>/dev/null | head -n1
 }
 
+# _backup_dir_ermitteln DIR — Backup-Verzeichnis: SICHERUNG_ZIEL aus der .env
+# (absolut), dann BACKUP_DIR der eigenen Unit, dann DIR/backups (nur falls da).
+_backup_dir_ermitteln() {
+  local dir="$1" b
+  b=$(_env_wert "$dir/.env" SICHERUNG_ZIEL)
+  if [[ "$b" == /* ]]; then echo "$b"; return 0; fi
+  if [[ -f "$SYSTEMD_DIR/convoyplan-backup.service" ]] \
+     && _unit_gehoert_zu "$SYSTEMD_DIR/convoyplan-backup.service" "$dir"; then
+    b=$(_backup_dir_aus_unit "$SYSTEMD_DIR/convoyplan-backup.service")
+    if [[ -n "$b" ]]; then echo "$b"; return 0; fi
+  fi
+  [[ -d "$dir/backups" ]] && echo "$dir/backups"
+  return 0
+}
+
 # _hosts_ohne_eintrag DATEI DOMAIN — gibt die Datei ohne die Zeile aus, die
 # der Installer für DOMAIN geschrieben hat (erkannt an der Marke). Andere
 # Einträge, auch von Hand gesetzte für dieselbe Domain, bleiben.
@@ -378,10 +393,7 @@ main() {
 
   # Bestandsaufnahme
   local bdir="" u units_da="" container vols
-  [[ -f "$SYSTEMD_DIR/convoyplan-backup.service" ]] \
-    && _unit_gehoert_zu "$SYSTEMD_DIR/convoyplan-backup.service" "$dir" \
-    && bdir=$(_backup_dir_aus_unit "$SYSTEMD_DIR/convoyplan-backup.service")
-  [[ -z "$bdir" && -d "$dir/backups" ]] && bdir="$dir/backups"
+  bdir=$(_backup_dir_ermitteln "$dir")
   for u in $UNITS; do
     [[ -f "$SYSTEMD_DIR/$u.service" ]] && _unit_gehoert_zu "$SYSTEMD_DIR/$u.service" "$dir" \
       && units_da="${units_da:+$units_da, }$u"

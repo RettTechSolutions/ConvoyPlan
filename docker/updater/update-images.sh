@@ -350,6 +350,44 @@ _latest_release_tag() {
     } | grep -m1 '"tag_name"' | cut -d'"' -f4 || true
 }
 
+# Ref (Tag oder Branch), von dem Dateien des Hosts (Compose-Datei, Skripte) kommen
+# sollen: je Kanal stable → Release-Tag, beta → Prerelease-Tag, lts → Release-Tag
+# der LTS-Linie, nightly → main (explizites Opt-in auf jeden Commit). Ergebnis in
+# RELEASE_REF (nicht auf stdout: log() schreibt dorthin). Exit 1 mit Warnung, wenn
+# das Ref nicht ermittelbar ist; $1 haengt die Folge an die Warnung.
+RELEASE_REF=""
+_release_ref_kanal() {
+    local folge="${1:+ — $1}"
+    RELEASE_REF=""
+    case "$(read_channel)" in
+        nightly)
+            RELEASE_REF="main"
+            ;;
+        lts)
+            RELEASE_REF="$(_lts_release_tag)"
+            if [ -z "${RELEASE_REF}" ]; then
+                log "WARNUNG: LTS-Release-Tag nicht ermittelbar${folge}"
+                return 1
+            fi
+            ;;
+        beta)
+            RELEASE_REF="$(_latest_prerelease_tag)"
+            if [ -z "${RELEASE_REF}" ]; then
+                log "WARNUNG: neuesten Prerelease-Tag nicht ermittelbar${folge}"
+                return 1
+            fi
+            ;;
+        *)
+            RELEASE_REF="$(_latest_release_tag)"
+            if [ -z "${RELEASE_REF}" ]; then
+                log "WARNUNG: neuesten Release-Tag nicht ermittelbar${folge}"
+                return 1
+            fi
+            ;;
+    esac
+    return 0
+}
+
 # Set to 1 by _update_stack_file when the host compose file actually changed —
 # do_update uses this to decide whether the updater container must restart.
 STACK_FILE_CHANGED=0
@@ -359,36 +397,8 @@ _update_stack_file() {
     [ -z "${STACK_FILE_PATH:-}" ] && return 0
 
     local repo="${GITHUB_REPO:-RettTechSolutions/ConvoyPlan}"
-    # Compose-Datei-Quelle je Kanal: stable → Release-Tag, beta → Prerelease-Tag,
-    # lts → Release-Tag der LTS-Linie, nightly → main (explizites Opt-in auf
-    # jeden Commit).
-    local ref
-    case "$(read_channel)" in
-        nightly)
-            ref="main"
-            ;;
-        lts)
-            ref="$(_lts_release_tag)"
-            if [ -z "${ref}" ]; then
-                log "WARNUNG: LTS-Release-Tag nicht ermittelbar — Stack-Datei nicht aktualisiert"
-                return 0
-            fi
-            ;;
-        beta)
-            ref="$(_latest_prerelease_tag)"
-            if [ -z "${ref}" ]; then
-                log "WARNUNG: neuesten Prerelease-Tag nicht ermittelbar — Stack-Datei nicht aktualisiert"
-                return 0
-            fi
-            ;;
-        *)
-            ref="$(_latest_release_tag)"
-            if [ -z "${ref}" ]; then
-                log "WARNUNG: neuesten Release-Tag nicht ermittelbar — Stack-Datei nicht aktualisiert"
-                return 0
-            fi
-            ;;
-    esac
+    _release_ref_kanal "Stack-Datei nicht aktualisiert" || return 0
+    local ref="${RELEASE_REF}"
 
     local tmp=/tmp/dc-new.yml
     if ! curl -sf --max-time 15 "https://raw.githubusercontent.com/${repo}/${ref}/docker-compose.yml" -o "${tmp}" || [ ! -s "${tmp}" ]; then
@@ -853,6 +863,8 @@ check_target_and_update() {
         echo "${target}" > "${LAST_DEPLOYED_FILE}"
     fi
 }
+
+sicherung_ermitteln || true
 
 while true; do
     _env_kanal_pruefen

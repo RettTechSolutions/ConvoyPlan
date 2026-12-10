@@ -181,7 +181,9 @@ async function toApiError(res: Response, fallback: string): Promise<ApiError> {
 			? raw
 			: typeof data?.message === 'string'
 				? (data.message as string)
-				: null;
+				: typeof data?.meldung === 'string'
+					? (data.meldung as string)
+					: null;
 	// Ohne JSON (Fehlerseite eines vorgeschalteten Proxys) und ohne statusText
 	// (HTTP/2) bliebe nur „Request failed" — der Status sagt dann wenigstens,
 	// wo man suchen muss.
@@ -218,14 +220,15 @@ async function request<T>(
  */
 export const api = {
 	get: <T>(path: string, sitzung: Sitzung = 'seite', signal?: AbortSignal) => request<T>(path, { signal }, sitzung),
-	post: <T>(path: string, body: unknown, sitzung: Sitzung = 'seite') =>
-		request<T>(path, { method: 'POST', body: JSON.stringify(body) }, sitzung),
-	put: <T>(path: string, body: unknown, sitzung: Sitzung = 'seite') =>
-		request<T>(path, { method: 'PUT', body: JSON.stringify(body) }, sitzung),
-	patch: <T>(path: string, body: unknown, sitzung: Sitzung = 'seite') =>
-		request<T>(path, { method: 'PATCH', body: JSON.stringify(body) }, sitzung),
-	delete: <T = void>(path: string, sitzung: Sitzung = 'seite') =>
-		request<T>(path, { method: 'DELETE' }, sitzung),
+	// `kopf`: zusätzliche Kopfzeilen für diesen einen Aufruf (z. B. eine Bestätigung).
+	post: <T>(path: string, body: unknown, sitzung: Sitzung = 'seite', kopf?: Record<string, string>) =>
+		request<T>(path, { method: 'POST', body: JSON.stringify(body), headers: kopf }, sitzung),
+	put: <T>(path: string, body: unknown, sitzung: Sitzung = 'seite', kopf?: Record<string, string>) =>
+		request<T>(path, { method: 'PUT', body: JSON.stringify(body), headers: kopf }, sitzung),
+	patch: <T>(path: string, body: unknown, sitzung: Sitzung = 'seite', kopf?: Record<string, string>) =>
+		request<T>(path, { method: 'PATCH', body: JSON.stringify(body), headers: kopf }, sitzung),
+	delete: <T = void>(path: string, sitzung: Sitzung = 'seite', kopf?: Record<string, string>) =>
+		request<T>(path, { method: 'DELETE', headers: kopf }, sitzung),
 };
 
 /**

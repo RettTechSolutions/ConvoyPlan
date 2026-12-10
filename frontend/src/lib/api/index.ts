@@ -2549,6 +2549,62 @@ export interface OffsiteLauf {
 }
 
 export type OffsiteZustand = 'nicht_eingerichtet' | 'ok' | 'warnung' | 'fehler';
+export type OffsiteZielArt = 's3' | 'webdav' | 'sftp' | 'onedrive';
+export type OffsiteZielZustand = OffsiteZustand | 'pausiert' | 'wartend';
+
+/** Ein Ziel der Kopie außer Haus (`offsite.ziele`); nie Zugangsdaten. */
+export interface OffsiteZiel {
+    id: string;
+    name: string;
+    /** `null` bei einer Art, die das Portal nicht kennt (z. B. ein von Hand gebautes rclone-Ziel). */
+    art: OffsiteZielArt | 'rclone' | null;
+    modus: 'anbieter' | 'server' | null;
+    aufbewahrung_tage: number | null;
+    pausiert: boolean;
+    aktiv_ab: string | null;
+    aenderung_ab: string | null;
+    hostkey: string | null;
+    angelegt_von: string | null;
+    zustand: OffsiteZielZustand;
+    grund: string | null;
+    letzter_lauf: OffsiteLauf | null;
+    letzte_erfolgreiche: string | null;
+    anbieter: string | null;
+}
+
+/** Was der Updater zum Einbinden meldet (`_EINBINDEN_FELDER`); nur bei `nicht_eingebunden` relevant. */
+export interface SicherungEinbinden {
+    moeglich: boolean;
+    grund: string | null;
+    installation: string | null;
+    ziel: string | null;
+    /** Woher das vorbelegte Ziel stammt (z. B. `.env`, systemd-Unit, Vorgabe). */
+    ziel_quelle: string | null;
+    skripte_veraltet: boolean;
+    timer_gefunden: boolean;
+    unit_ohne_ausloeser: boolean;
+    /** Installer-Aufruf für den Host; kann fehlen. */
+    befehl: string | null;
+}
+
+export interface SicherungZeitplan {
+    art: string | null;
+    uhrzeit: string | null;
+    aufbewahrung_tage: number | null;
+    tz: string | null;
+    /** Liegt er beim Timer: kann das Portal ihn übernehmen (backup.sh kennt BACKUP_ZEITPLAN)? */
+    uebernehmbar?: boolean | null;
+}
+
+/** Stand eines Auftrags an den Updater (`GET …/auftraege/{id}`). */
+export interface AuftragStand {
+    status: 'offen' | 'fertig' | 'verfallen';
+    ok?: boolean;
+    code?: string;
+    meldung?: string;
+    aktiv_ab?: string;
+    hostkey?: string;
+}
 
 /** Kopie außer Haus: nur der Anbietertyp, nie Remote, Bucket oder Pfad. */
 export interface OffsiteStand {
@@ -2560,6 +2616,8 @@ export interface OffsiteStand {
     anbieter: string | null;
     letzte_erfolgreiche: string | null;
     letzter_lauf: OffsiteLauf | null;
+    /** Neue Typen halten sich an diese Liste; die flachen Felder oben bleiben übergangsweise. */
+    ziele?: OffsiteZiel[];
 }
 
 export type SicherungZustand = 'nicht_eingebunden' | 'updater_alt' | 'ok' | 'warnung' | 'fehler';
@@ -2574,15 +2632,89 @@ export interface SicherungStand {
     aufbewahrung_tage: number | null;
     letzte_erfolgreiche: string | null;
     offsite?: OffsiteStand | null;
+    einbinden?: SicherungEinbinden | null;
+    zeitplan?: SicherungZeitplan | null;
+    /** Kann das Portal selbst Mails schicken (Voraussetzung für Ziele ändern). */
+    mailversand?: boolean;
+    onedrive_verfuegbar?: boolean;
 }
+
+/** Angaben zu einem Zugang; genau einer je Ziel (`schemas/sicherung.py`). */
+export interface ZielZugang {
+    s3?: { endpoint?: string | null; bucket: string; region?: string | null; access_key: string; secret_key: string };
+    webdav?: { url: string; vendor: 'nextcloud' | 'owncloud' | 'other'; benutzer: string; passwort: string };
+    sftp?: { host: string; port?: number; benutzer: string; passwort?: string; schluessel?: string; pfad?: string };
+    onedrive?: { paket: string };
+}
+export interface ZielAnlegenBody extends ZielZugang {
+    name: string;
+    art: OffsiteZielArt;
+    loeschen: 'anbieter' | 'server';
+    aufbewahrung_tage?: number;
+    crypt_passwort: string;
+    crypt_salt: string;
+}
+export interface ZielAendernBody extends ZielZugang {
+    name?: string;
+    loeschen?: 'anbieter' | 'server';
+    aufbewahrung_tage?: number;
+}
+export type BestaetigenBody =
+    | { passwort: string; code?: string }
+    | { challenge_id: string; credential: Record<string, unknown> };
+export interface BestaetigungAntwort { bestaetigung: string; gueltig_bis: string }
+export interface OnedriveStart {
+    user_code: string; verification_uri: string; expires_in: number; interval: number; paket: string;
+}
+/** `paket` steht bei `wartet` nur, wenn die Frist langsamer gestellt wurde — dann das neue verwenden. */
+export interface OnedrivePruefung {
+    status: 'wartet' | 'fertig' | 'abgelaufen' | 'abgelehnt' | 'zustimmung' | 'fehler';
+    interval?: number;
+    paket?: string;
+    meldung?: string;
+    drive_type?: string;
+    konto?: string;
+}
+
+const BESTAETIGUNG = 'X-Sicherung-Bestaetigung';
+const kopf = (bestaetigung?: string) => (bestaetigung ? { [BESTAETIGUNG]: bestaetigung } : undefined);
+const SV = '/api/admin/sicherung';
 
 /** Instanz-Backup (Task 9): nur Anzeige und Anstoßen, nie ein Download. */
 export const sicherungApi = {
-    status: () => api.get<SicherungStand>('/api/admin/sicherung'),
+    status: () => api.get<SicherungStand>(SV),
     /** Wirft mit der Begründung im `detail` bei 409 (läuft schon / nicht eingebunden) und 503. */
-    jetzt: () => api.post<unknown>('/api/admin/sicherung/jetzt', undefined),
+    jetzt: () => api.post<unknown>(`${SV}/jetzt`, undefined),
     /** Kopie außer Haus anstoßen; 409 mit Grund (läuft, offen, nicht eingerichtet), 503. */
-    hochladen: () => api.post<unknown>('/api/admin/sicherung/hochladen', undefined),
+    hochladen: () => api.post<unknown>(`${SV}/hochladen`, undefined),
+    /** Ohne `ziel` nimmt der Updater das ermittelte. */
+    einbinden: (ziel?: string) => api.post<{ auftrag: string }>(`${SV}/einbinden`, ziel ? { ziel } : {}),
+    auftrag: (id: string) => api.get<AuftragStand>(`${SV}/auftraege/${encodeURIComponent(id)}`),
+    /** Erneut anmelden; die Antwort geht als Bestätigung in die Folgeaufrufe. */
+    bestaetigen: (body: BestaetigenBody) => api.post<BestaetigungAntwort>(`${SV}/bestaetigen`, body),
+    bestaetigenPasskey: () =>
+        api.post<{ challenge_id: string; options: Record<string, unknown> }>(`${SV}/bestaetigen/passkey`, {}),
+    verzeichnis: (body: { ziel: string; mitnehmen?: boolean }, bestaetigung: string) =>
+        api.put<{ auftrag: string }>(`${SV}/verzeichnis`, body, 'seite', kopf(bestaetigung)),
+    zeitplan: (body: { uhrzeit: string; aufbewahrung_tage: number }) =>
+        api.put<{ auftrag: string }>(`${SV}/zeitplan`, body),
+    geheimnis: () => api.post<{ crypt_passwort: string; crypt_salt: string }>(`${SV}/offsite/geheimnis`, {}),
+    zielAnlegen: (body: ZielAnlegenBody, bestaetigung: string) =>
+        api.post<{ auftrag: string; ziel_id: string; aktiv_ab: string | null }>(
+            `${SV}/offsite/ziele`, body, 'seite', kopf(bestaetigung)),
+    zielAendern: (id: string, body: ZielAendernBody, bestaetigung?: string) =>
+        api.patch<{ auftrag: string; wartend: boolean; aktiv_ab: string | null }>(
+            `${SV}/offsite/ziele/${encodeURIComponent(id)}`, body, 'seite', kopf(bestaetigung)),
+    zielPausieren: (id: string) =>
+        api.post<{ auftrag: string }>(`${SV}/offsite/ziele/${encodeURIComponent(id)}/pausieren`, {}),
+    zielFortsetzen: (id: string) =>
+        api.post<{ auftrag: string }>(`${SV}/offsite/ziele/${encodeURIComponent(id)}/fortsetzen`, {}),
+    zielAbbrechen: (id: string) =>
+        api.post<{ auftrag: string }>(`${SV}/offsite/ziele/${encodeURIComponent(id)}/abbrechen`, {}),
+    zielEntfernen: (id: string) =>
+        api.delete<{ auftrag: string }>(`${SV}/offsite/ziele/${encodeURIComponent(id)}`),
+    onedriveStart: () => api.post<OnedriveStart>(`${SV}/offsite/onedrive/start`, {}),
+    onedrivePruefen: (paket: string) => api.post<OnedrivePruefung>(`${SV}/offsite/onedrive/pruefen`, { paket }),
 };
 
 export const proxyTlsApi = {

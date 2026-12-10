@@ -13,6 +13,7 @@ Generate one with: python -c "from cryptography.fernet import Fernet; print(Fern
 
 import base64
 import hashlib
+import json
 import logging
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -50,3 +51,26 @@ def decrypt_secret(token: str) -> str:
         return _fernet().decrypt(token.encode()).decode()
     except (InvalidToken, ValueError):
         return token
+
+
+class UngueltigesPaket(ValueError):
+    """Ein Paket ist nicht von dieser Instanz, abgelaufen, verändert oder kein JSON-Objekt."""
+
+
+def paket_verschluesseln(daten: dict) -> str:
+    """Verschlüsseltes, zeitgestempeltes JSON für einen Umweg über den Browser."""
+    return _fernet().encrypt(json.dumps(daten, separators=(",", ":")).encode()).decode()
+
+
+def paket_entschluesseln(token: str, ttl_s: int) -> dict:
+    """Gegenstück zu ``paket_verschluesseln``. Anders als ``decrypt_secret`` geht hier
+    nichts im Klartext durch: was nicht entschlüsselt, älter als ``ttl_s`` oder kein
+    JSON-Objekt ist, wirft ``UngueltigesPaket``."""
+    try:
+        roh = _fernet().decrypt(token.encode(), ttl=ttl_s)
+        daten = json.loads(roh)
+    except (InvalidToken, ValueError, TypeError, AttributeError):
+        raise UngueltigesPaket from None
+    if not isinstance(daten, dict):
+        raise UngueltigesPaket
+    return daten
