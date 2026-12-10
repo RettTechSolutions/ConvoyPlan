@@ -156,6 +156,25 @@ async def test_pruefung_fehlgeschlagen_speichert_fehler(client, aktion, graph):
     assert g.json()["status"] == "ungueltig" and g.json()["anzeige_nummer"] is None
 
 
+async def test_abgelaufener_token_beim_lesen_steht_in_der_karte(client, aktion, graph):
+    await _einrichten(client, aktion)
+    # Ein Netzfehler sagt nichts über den Token.
+    graph.fehler = None
+    alt = wa.transport
+    wa.transport = httpx.MockTransport(lambda r: (_ for _ in ()).throw(httpx.ConnectError("weg")))
+    g = await client.get("/api/org/aktionsseiten/whatsapp", headers=h(aktion.admin))
+    wa.transport = alt
+    assert g.json()["status"] == "ok" and g.json()["anzeige_nummer"] is None
+
+    graph.fehler = (190, "Session has expired")
+    g = await client.get("/api/org/aktionsseiten/whatsapp", headers=h(aktion.admin))
+    assert g.status_code == 200
+    assert g.json()["status"] == "ungueltig" and g.json()["anzeige_nummer"] is None
+    z = await _zeile(aktion)
+    assert z.status == "ungueltig" and z.last_error == "Session has expired" and z.checked_at is not None
+    assert decrypt_secret(z.token_enc) == TOKEN
+
+
 async def test_entfernen_dann_neue_schluessel(client, aktion, graph):
     erste = await _einrichten(client, aktion)
     alt = (await _zeile(aktion)).webhook_schluessel

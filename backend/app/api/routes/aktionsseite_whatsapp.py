@@ -123,11 +123,18 @@ def _stand(
     }
 
 
-async def _anzeige_nummer(z: PublicTrackerWhatsApp) -> str | None:
-    """Die Nummer, wie Meta sie anzeigt; ``None``, wenn nicht abrufbar. Ändert nichts."""
+async def _anzeige_nummer(db: AsyncSession, z: PublicTrackerWhatsApp) -> str | None:
+    """Die Nummer, wie Meta sie anzeigt; ``None``, wenn nicht abrufbar. Lehnt Meta
+    den Zugang ab (abgelaufener Token, Code ≠ 0), steht das danach in der Karte —
+    wie beim Telegram-Bot; ein Netzfehler ändert nichts."""
     try:
         info = await wa.api_fuer(decrypt_secret(z.token_enc), z.phone_number_id).nummer()
-    except WhatsAppFehler:
+    except WhatsAppFehler as e:
+        if e.code != 0:
+            z.status = "ungueltig"
+            z.last_error = e.beschreibung
+            z.checked_at = datetime.now(timezone.utc)
+            await db.commit()
         return None
     nummer = info.get("display_phone_number")
     return nummer if isinstance(nummer, str) and nummer else None
@@ -140,7 +147,7 @@ async def lesen(
     _, org, role = ctx
     _require_admin(role)
     z = await db.get(PublicTrackerWhatsApp, org.id)
-    anzeige = await _anzeige_nummer(z) if z is not None and z.status == "ok" else None
+    anzeige = await _anzeige_nummer(db, z) if z is not None and z.status == "ok" else None
     return _stand(z, request, anzeige)
 
 
@@ -258,7 +265,7 @@ async def verbinden_code(
     z = await db.get(PublicTrackerWhatsApp, org.id)
     if z is None:
         raise HTTPException(status_code=409, detail="WhatsApp ist nicht eingerichtet")
-    nummer = re.sub(r"\D", "", await _anzeige_nummer(z) or "") if z.status == "ok" else ""
+    nummer = re.sub(r"\D", "", await _anzeige_nummer(db, z) or "") if z.status == "ok" else ""
     if not nummer:
         raise HTTPException(status_code=409, detail="WhatsApp-Nummer nicht abrufbar")
     code = code_erzeugen()

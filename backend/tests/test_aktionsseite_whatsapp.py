@@ -73,6 +73,7 @@ class FalscheGraph:
         self.abrufe: list[str] = []
         self.medien: dict[str, tuple[bytes, str]] = {}
         self.kaputt: set[str] = set()
+        self.fehlercode = 2
         self.verzoegerung = 0.0
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -89,6 +90,8 @@ class FalscheGraph:
         mid = teile[-1]
         self.abrufe.append(mid)
         if mid in self.kaputt:
+            if self.fehlercode != 2:
+                return httpx.Response(401, json={"error": {"code": self.fehlercode, "message": "Session has expired"}})
             return httpx.Response(500, json={"error": {"code": 2, "message": "Service temporarily unavailable"}})
         daten, mime = self.medien[mid]
         return httpx.Response(200, json={
@@ -600,6 +603,32 @@ async def test_fehler_dreimal_dann_weg(aktion, seite, graph, caplog):
     assert kennung_hash(NUMMER, aw.ZWECK_NUMMER)[:8] in caplog.text
 
 
+async def test_abgelaufener_token_steht_in_der_karte(aktion, seite, graph):
+    """Lehnt Meta den Token ab (190), sieht der Admin es — die Annahme läuft weiter."""
+    await _verbunden(aktion, seite)
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(PublicTrackerWhatsApp).values(status="ok", last_error=None))
+        await db.commit()
+    m = _bild(graph, sek=10)
+    graph.kaputt.add(m["image"]["id"])
+    graph.fehlercode = 190
+    assert await _lauf(aktion, m) == 0
+    async with AsyncSessionLocal() as db:
+        z = await db.get(PublicTrackerWhatsApp, aktion.org_id)
+    assert (z.status, z.last_error) == ("ungueltig", "Session has expired")
+    [zeile] = await _eingaenge(aktion.org_id)
+    assert zeile.versuche == 1
+
+    # Ein vorübergehender Fehler (Code 2) ändert am Status nichts.
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(PublicTrackerWhatsApp).values(status="ok", last_error=None))
+        await db.commit()
+    graph.fehlercode = 2
+    await aw.einmal_verarbeiten(aktion.org_id, datetime.now(timezone.utc) + aw.WA_WIEDERHOLEN_NACH)
+    async with AsyncSessionLocal() as db:
+        assert (await db.get(PublicTrackerWhatsApp, aktion.org_id)).status == "ok"
+
+
 async def test_fehler_haelt_spaetere_nicht_auf_und_reihenfolge_bleibt(aktion, seite, graph):
     """Scheitert ein Bild, wartet der Rest desselben Absenders; andere laufen weiter."""
     await _verbunden(aktion, seite)
@@ -650,7 +679,7 @@ async def test_runde_ohne_whatsapp_raeumt_auf(monkeypatch):
 
     monkeypatch.setattr(aw, "aufraeumen", aufraeumen)
     monkeypatch.setattr(aw, "einmal_verarbeiten", verarbeiten)
-    zuletzt = await aw.schleifen_runde(0.0)
+    zuletzt = await aw.schleifen_runde(float("-inf"))
     assert aufgeraeumt == [1] and verarbeitet == []
     # Höchstens stündlich.
     assert await aw.schleifen_runde(zuletzt) == zuletzt and aufgeraeumt == [1]

@@ -611,6 +611,14 @@ async def _fehlgeschlagen(lauf: _Lauf, wamid: str, n: _Nachricht, e: BaseExcepti
             "WhatsApp: Nachricht nach Teilverarbeitung gescheitert (%s, Absender %s)", _grund(e), n.kurz
         )
         return
+    if isinstance(e, wa.WhatsAppFehler) and e.code in (190, 401):
+        # Token abgelaufen oder entzogen: In der Admin-Karte sichtbar machen. Die
+        # Annahme läuft weiter; erst neues Speichern setzt den Status zurück.
+        zugang = await lauf.db.get(PublicTrackerWhatsApp, lauf.org_id)
+        if zugang is not None:
+            zugang.status = "ungueltig"
+            zugang.last_error = _ZIFFERN.sub("…", e.beschreibung)
+            zugang.checked_at = lauf.jetzt
     zeile.versuche += 1
     if zeile.versuche >= WA_EINGANG_VERSUCHE:
         await lauf.db.delete(zeile)
@@ -916,7 +924,9 @@ async def schleifen_runde(zuletzt_aufgeraeumt: float) -> float:
 async def whatsapp_schleife(intervall: float = 5.0) -> None:
     """Läuft immer (Aufräumen); verarbeitet nur mit ``WHATSAPP_ENABLED``. Ein
     Fehler beendet nie die Schleife."""
-    zuletzt_aufgeraeumt = 0.0
+    # ``-inf`` statt 0: ``time.monotonic()`` zählt ab Systemstart, kurz nach einem
+    # Neustart des Rechners fiele das erste Aufräumen sonst bis zu einer Stunde aus.
+    zuletzt_aufgeraeumt = float("-inf")
     while True:
         try:
             zuletzt_aufgeraeumt = await schleifen_runde(zuletzt_aufgeraeumt)
