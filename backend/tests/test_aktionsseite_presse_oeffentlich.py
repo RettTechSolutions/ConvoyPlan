@@ -245,11 +245,17 @@ async def test_kopfzeilen(client, aufbau):
 
 async def test_keine_kennungen(client, aufbau):
     seite, sid, link_id, token, post_id, _ = aufbau
+    async with AsyncSessionLocal() as db:
+        p = await db.get(PublicTrackerPost, post_id)
+        p.status = "freigegeben"
+        p.reviewed_by_telegram_id = 987654321
+        await db.commit()
     for pfad in ("", "/beitraege"):
         text = (await client.get(f"/api/presse/{token}{pfad}")).text.lower()
         assert "telegram" not in text
         assert "wa_" not in text
         assert "4711" not in text
+        assert "987654321" not in text
         assert token not in text
 
 
@@ -302,3 +308,30 @@ def test_zugriffslog_schwaerzt_das_token():
     zeile = r.getMessage()
     assert "GEHEIMES" not in zeile
     assert "/api/presse/…/beitraege?status=wartet" in zeile
+
+
+async def test_keine_email_fuer_die_presse(client, aktion, aufbau):
+    seite, sid, link_id, token, post_id, _ = aufbau
+    from app.models.user import User
+
+    async with AsyncSessionLocal() as db:
+        admin = await db.get(User, aktion.users[0])
+        admin.first_name = admin.last_name = None
+        p = await db.get(PublicTrackerPost, post_id)
+        p.status = "freigegeben"
+        p.reviewed_by_user_id = admin.id
+        await db.commit()
+        email = admin.email
+    r = await client.get(f"/api/presse/{token}/beitraege")
+    assert r.json()[0]["geprueft_von"] == "Organisation"
+    assert "@" not in r.text
+    r = await client.put(f"/api/presse/{token}/beitraege/{post_id}", json={"aktion": "zurueck"})
+    assert r.status_code == 200 and "@" not in r.text
+    # Der Admin sieht weiter, wer es war.
+    async with AsyncSessionLocal() as db:
+        p = await db.get(PublicTrackerPost, post_id)
+        p.reviewed_by_presse_link_id = None
+        p.reviewed_by_user_id = aktion.users[0]
+        await db.commit()
+    [z] = (await client.get(f"/api/org/aktionsseiten/{sid}/beitraege", headers=h(aktion.admin))).json()
+    assert z["geprueft_von"] == email

@@ -368,7 +368,9 @@ class BeitragAenderung(BaseModel):
     not_before: datetime | None = None
 
 
-async def beitraege_laden(db: AsyncSession, tracker_id: uuid.UUID, status: str | None) -> list[BeitragZeile]:
+async def beitraege_laden(
+    db: AsyncSession, tracker_id: uuid.UUID, status: str | None, *, fuer_presse: bool = False
+) -> list[BeitragZeile]:
     """Beiträge einer Seite samt „geprüft von“ — für Admin und Presse-Link."""
     q = (
         select(PublicTrackerPost)
@@ -382,11 +384,14 @@ async def beitraege_laden(db: AsyncSession, tracker_id: uuid.UUID, status: str |
             raise HTTPException(status_code=422, detail="Unbekannter Status")
         q = q.where(PublicTrackerPost.status == status)
     posts = (await db.execute(q)).scalars().all()
-    return await zeilen(db, posts)
+    return await zeilen(db, posts, fuer_presse=fuer_presse)
 
 
-async def zeilen(db: AsyncSession, posts: list[PublicTrackerPost]) -> list[BeitragZeile]:
-    """Zwei Abfragen für alle Namen, nicht eine je Beitrag."""
+async def zeilen(
+    db: AsyncSession, posts: list[PublicTrackerPost], *, fuer_presse: bool = False
+) -> list[BeitragZeile]:
+    """Zwei Abfragen für alle Namen, nicht eine je Beitrag. Für die Presse (externe
+    Empfänger) nie eine E-Mail-Adresse: ohne Namen „Organisation“."""
     links = {p.reviewed_by_presse_link_id for p in posts if p.reviewed_by_presse_link_id}
     nutzer = {p.reviewed_by_user_id for p in posts if p.reviewed_by_user_id}
     link_namen: dict[uuid.UUID, str] = {}
@@ -399,7 +404,7 @@ async def zeilen(db: AsyncSession, posts: list[PublicTrackerPost]) -> list[Beitr
     if nutzer:
         for u in (await db.execute(select(User).where(User.id.in_(nutzer)))).scalars():
             name = " ".join(x for x in (u.first_name, u.last_name) if x).strip()
-            nutzer_namen[u.id] = name or u.email
+            nutzer_namen[u.id] = name or ("Organisation" if fuer_presse else u.email)
     ergebnis = []
     for p in posts:
         z = BeitragZeile.model_validate(p, from_attributes=True)
@@ -408,7 +413,7 @@ async def zeilen(db: AsyncSession, posts: list[PublicTrackerPost]) -> list[Beitr
         elif p.reviewed_by_user_id:
             z.geprueft_von = nutzer_namen.get(p.reviewed_by_user_id)
         elif p.reviewed_by_telegram_id is not None:
-            z.geprueft_von = "Telegram"
+            z.geprueft_von = "Presse" if fuer_presse else "Telegram"
         ergebnis.append(z)
     return ergebnis
 

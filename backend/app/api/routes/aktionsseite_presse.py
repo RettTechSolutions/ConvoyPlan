@@ -307,7 +307,7 @@ async def presse_beitraege(
     token: str, request: Request, status: str | None = None, db: AsyncSession = Depends(get_db)
 ):
     _, seite = await _link(request, db, token)
-    return await beitraege_laden(db, seite.id, status)
+    return await beitraege_laden(db, seite.id, status, fuer_presse=True)
 
 
 @public_router.get("/{token}/bilder/{photo_id}/{groesse}.webp")
@@ -370,4 +370,4 @@ async def presse_beitrag_aendern(
             detail={**detail, "presse_link": link_name, "presse_link_id": str(link_id)},
         )
     await freigabe.nachziehen(db, org_id, slug, post, jetzt)
-    return (await zeilen(db, [post]))[0]
+    return (await zeilen(db, [post], fuer_presse=True))[0]
