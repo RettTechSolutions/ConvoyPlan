@@ -31,6 +31,11 @@ MEDIEN_GESAMT_S = 120
 _HTTPX_FEHLER = (httpx.HTTPError, httpx.InvalidURL, httpx.StreamError, httpx.CookieConflict)
 
 
+# Meta lehnt den Token selbst ab (abgelaufen, entzogen). Nur das macht den Zugang
+# „ungültig“; andere Codes (1/2 Dienst gestört, 4/80007 Drossel) gehen vorüber.
+TOKEN_ABGELEHNT = frozenset({190, 401})
+
+
 class WhatsAppFehler(Exception):
     """Meta hat abgelehnt oder war nicht erreichbar (``code`` 0 bei Netzfehlern)."""
 

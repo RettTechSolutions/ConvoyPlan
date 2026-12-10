@@ -166,12 +166,19 @@ async def test_abgelaufener_token_beim_lesen_steht_in_der_karte(client, aktion, 
     wa.transport = alt
     assert g.json()["status"] == "ok" and g.json()["anzeige_nummer"] is None
 
-    graph.fehler = (190, "Session has expired")
+    # Störung und Drossel gehen vorüber: Die Karte bleibt „ok“, der Code-Link geht danach.
+    for code in (1, 2, 4, 80007):
+        graph.fehler = (code, "Service temporarily unavailable")
+        g = await client.get("/api/org/aktionsseiten/whatsapp", headers=h(aktion.admin))
+        assert g.json()["status"] == "ok", code
+    assert (await _zeile(aktion)).status == "ok"
+
+    graph.fehler = (190, "Session has expired for 4915112345678")
     g = await client.get("/api/org/aktionsseiten/whatsapp", headers=h(aktion.admin))
     assert g.status_code == 200
     assert g.json()["status"] == "ungueltig" and g.json()["anzeige_nummer"] is None
     z = await _zeile(aktion)
-    assert z.status == "ungueltig" and z.last_error == "Session has expired" and z.checked_at is not None
+    assert z.status == "ungueltig" and z.last_error == "Session has expired for …" and z.checked_at is not None
     assert decrypt_secret(z.token_enc) == TOKEN
 
 

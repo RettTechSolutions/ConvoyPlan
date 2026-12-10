@@ -223,6 +223,11 @@ def bestaetigung(zahlen: dict[str, int]) -> str:
 _ZIFFERN = re.compile(r"\d{7,}")
 
 
+def fehler_ohne_ziffern(text_: str) -> str:
+    """Metas Fehlertext ohne lange Ziffernfolgen (eine Nummer darin bleibt draußen)."""
+    return _ZIFFERN.sub("…", text_)
+
+
 def _grund(e: BaseException) -> str:
     """Wofür ein Eintrag scheiterte, für das Log — ohne lange Ziffernfolgen,
     falls Meta eine Nummer in die Beschreibung schreibt."""
@@ -611,13 +616,13 @@ async def _fehlgeschlagen(lauf: _Lauf, wamid: str, n: _Nachricht, e: BaseExcepti
             "WhatsApp: Nachricht nach Teilverarbeitung gescheitert (%s, Absender %s)", _grund(e), n.kurz
         )
         return
-    if isinstance(e, wa.WhatsAppFehler) and e.code in (190, 401):
+    if isinstance(e, wa.WhatsAppFehler) and e.code in wa.TOKEN_ABGELEHNT:
         # Token abgelaufen oder entzogen: In der Admin-Karte sichtbar machen. Die
         # Annahme läuft weiter; erst neues Speichern setzt den Status zurück.
         zugang = await lauf.db.get(PublicTrackerWhatsApp, lauf.org_id)
         if zugang is not None:
             zugang.status = "ungueltig"
-            zugang.last_error = _ZIFFERN.sub("…", e.beschreibung)
+            zugang.last_error = fehler_ohne_ziffern(e.beschreibung)
             zugang.checked_at = lauf.jetzt
     zeile.versuche += 1
     if zeile.versuche >= WA_EINGANG_VERSUCHE:

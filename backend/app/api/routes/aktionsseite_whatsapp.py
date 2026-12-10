@@ -40,7 +40,7 @@ from app.models.public_tracker import (
 from app.services import audit, org_module
 from app.services import whatsapp as wa
 from app.services.aktionsseite_telegram import code_erzeugen, code_hash
-from app.services.aktionsseite_whatsapp import nutzlast_packen
+from app.services.aktionsseite_whatsapp import fehler_ohne_ziffern, nutzlast_packen
 from app.services.crypto import decrypt_secret, encrypt_secret
 from app.services.whatsapp import WhatsAppFehler
 
@@ -125,14 +125,15 @@ def _stand(
 
 async def _anzeige_nummer(db: AsyncSession, z: PublicTrackerWhatsApp) -> str | None:
     """Die Nummer, wie Meta sie anzeigt; ``None``, wenn nicht abrufbar. Lehnt Meta
-    den Zugang ab (abgelaufener Token, Code ≠ 0), steht das danach in der Karte —
-    wie beim Telegram-Bot; ein Netzfehler ändert nichts."""
+    den Token ab (``TOKEN_ABGELEHNT``), steht das danach in der Karte — wie beim
+    Telegram-Bot. Netzfehler, Störung oder Drossel ändern nichts: Sie gehen vorüber,
+    ein „ungültig“ hielte bis zum neuen Speichern."""
     try:
         info = await wa.api_fuer(decrypt_secret(z.token_enc), z.phone_number_id).nummer()
     except WhatsAppFehler as e:
-        if e.code != 0:
+        if e.code in wa.TOKEN_ABGELEHNT:
             z.status = "ungueltig"
-            z.last_error = e.beschreibung
+            z.last_error = fehler_ohne_ziffern(e.beschreibung)
             z.checked_at = datetime.now(timezone.utc)
             await db.commit()
         return None
