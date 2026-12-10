@@ -143,6 +143,9 @@ def downgrade() -> None:
         "(art = 'verbinden') = (convoy_id IS NOT NULL)",
     )
 
+    # Beiträge mit ``quelle='whatsapp'`` bleiben bewusst stehen (die Spalte ``quelle``
+    # gibt es seit 0070): Der alte Code behandelt sie wie Beiträge ohne Telegram-Karte
+    # (``chat_id`` NULL); unschädlich.
     op.drop_constraint("ck_public_tracker_posts_quelle", "public_tracker_posts", type_="check")
     op.drop_index("uq_public_tracker_posts_wamid", "public_tracker_posts")
     op.drop_column("public_tracker_posts", "sender_wa_id")

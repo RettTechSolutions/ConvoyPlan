@@ -86,7 +86,7 @@ UNBEKANNT_PAUSE = timedelta(hours=24)
 # Eingangszeilen, die so alt sind, hängen — weg damit.
 EINGANG_MAX_ALTER = timedelta(hours=24)
 # Gesperrte oder abgelaufene Presse-Links bleiben so lange sichtbar im Admin.
-PRESSE_LINK_NACHLAUF = timedelta(days=30)
+PRESSE_LINK_AUFBEWAHRUNG = timedelta(days=30)
 # Aufräumen aus der Schleife höchstens so oft (Sekunden).
 AUFRAEUMEN_ALLE = 3600.0
 # Zweck für ``kennung_hash``: dieselbe Nummer ergibt nur hier diesen Hash.
@@ -853,7 +853,7 @@ async def einmal_verarbeiten(
 async def aufraeumen(jetzt: datetime | None = None) -> None:
     """Verbindungen ohne Nachricht seit ``WA_VERBINDUNG_MAX_RUHE``, hängende
     Eingangszeilen, abgelaufene WhatsApp-Codes und Presse-Links, die seit
-    ``PRESSE_LINK_NACHLAUF`` gesperrt oder abgelaufen sind."""
+    ``PRESSE_LINK_AUFBEWAHRUNG`` gesperrt oder abgelaufen sind."""
     jetzt = jetzt or datetime.now(timezone.utc)
     async with AsyncSessionLocal() as db:
         ruhe = jetzt - WA_VERBINDUNG_MAX_RUHE
@@ -867,7 +867,7 @@ async def aufraeumen(jetzt: datetime | None = None) -> None:
         codes = await db.execute(delete(PublicTrackerCode).where(
             PublicTrackerCode.art == "whatsapp", PublicTrackerCode.expires_at < jetzt
         ))
-        nachlauf = jetzt - PRESSE_LINK_NACHLAUF
+        nachlauf = jetzt - PRESSE_LINK_AUFBEWAHRUNG
         links = await db.execute(delete(PublicTrackerPresseLink).where(or_(
             PublicTrackerPresseLink.revoked_at < nachlauf, PublicTrackerPresseLink.expires_at < nachlauf,
         )))

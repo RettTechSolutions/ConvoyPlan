@@ -33,14 +33,14 @@ logger = logging.getLogger(__name__)
 # Ohne ``valid_until`` an der Seite gilt ein Link höchstens so lange.
 PRESSE_LINK_OHNE_ENDE = timedelta(days=90)
 # Mit ``valid_until``: so lange danach noch, damit die Presse zurückziehen kann.
-PRESSE_LINK_NACHLAUF = timedelta(days=7)
+PRESSE_LINK_GILT_NACH_SEITENENDE = timedelta(days=7)
 # Höchstens eine Hinweis-Mail je Link in dieser Zeit (gebündelt).
 PRESSE_HINWEIS_PAUSE = timedelta(minutes=15)
 
 
 def hoechster_ablauf(seite: PublicTracker, jetzt: datetime) -> datetime:
     if seite.valid_until is not None:
-        return seite.valid_until + PRESSE_LINK_NACHLAUF
+        return seite.valid_until + PRESSE_LINK_GILT_NACH_SEITENENDE
     return jetzt + PRESSE_LINK_OHNE_ENDE
 
 

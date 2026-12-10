@@ -392,8 +392,10 @@ Neue Karte *WhatsApp* neben `TelegramBotKarte.svelte`:
 
 Aus `aktionsseite_telegram.py` herausgezogen: das Anlegen eines Beitrags aus
 Bild, Video oder Link samt Album-Anhängen, Tagesgrenzen, `_absender`,
-`kuerzen`, und die Benachrichtigung der Presse-Links bei neuen wartenden
-Beiträgen. Was Telegram-spezifisch ist (Karten, `media_group_id`, Themen,
+`kuerzen`. Die Benachrichtigung der Presse-Links bei neuen wartenden Beiträgen
+gehört nicht dazu: Sie steckt in `presse_hinweis_schleife`
+(`services/aktionsseite_presse.py`) und fragt kanalunabhängig nach wartenden
+Beiträgen, statt beim Anlegen ausgelöst zu werden. Was Telegram-spezifisch ist (Karten, `media_group_id`, Themen,
 Ansage in der Gruppe), bleibt dort. Ziel ist, dass alle Telegram-Tests
 unverändert grün laufen.
 

@@ -1332,7 +1332,8 @@ brauchen SMTP (ohne: 422 beim Speichern), und das Log nennt keine Adressen.
 (Backend: `_TokenSchwaerzen` in `routes/aktionsseite_presse.py`; Frontend-Container:
 `ohneGeheimnis` aus `lib/server/schwaerzen.ts` in `hooks.server.ts`), der Caddy
 der Standardeinrichtung schreibt gar kein Zugriffslog — wer eins am Proxy oder
-CDN einschaltet, hat das Token dort; das gehört in jede Betreiberanleitung, die so etwas empfiehlt. Tests:
+CDN einschaltet, hat das Token dort; das gehört in jede Betreiberanleitung, die
+so etwas empfiehlt. Tests:
 `tests/test_aktionsseite_presse*.py`, `frontend/e2e/presse-link.spec.ts`.
 **WhatsApp** (Entwurf wie oben, Teil 2; Wiki `WhatsApp-Fotos-posten`,
 `WhatsApp-einrichten`): zweiter Eingang für Beiträge, die Cloud API von Meta
@@ -1366,8 +1367,11 @@ ConvoyPlan schreibt Fahrern nur innerhalb von 24 h nach deren letzter Nachricht
 Zeitpunkt ist der der Nachricht, nie EXIF, Alben sind Bilder innerhalb von 30 s
 (`ALBUM_FENSTER`). **`aktionsseite_beitrag` ist der einzige Weg zu neuen
 Beiträgen** — beide Kanäle rufen es auf (Tagesgrenzen je Konvoi **und Kanal**,
-`_absender`, Benachrichtigung der Presse-Links); ein dritter Weg an
-`PublicTrackerPost` vorbei umgeht Grenzen und Verzögerung. WhatsApp-Beiträge
+`_absender`); ein dritter Weg an
+`PublicTrackerPost` vorbei umgeht Grenzen und Verzögerung. Die Benachrichtigung
+der Presse-Links steckt nicht dort, sondern in `presse_hinweis_schleife`
+(`services/aktionsseite_presse.py`): Sie fragt kanalunabhängig nach wartenden
+Beiträgen. WhatsApp-Beiträge
 bekommen **keine Karte in Telegram** (`_karte_senden`/`karte_aktualisieren`
 bleiben unberührt, sie werden im Browser freigegeben). Stattdessen die
 **Hinweiszeile** in der Telegram-Gruppe (`telegram_hinweis`): höchstens eine je
