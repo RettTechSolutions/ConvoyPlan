@@ -541,7 +541,7 @@ for wert in ftp S3 "s3 x" ""; do
     check "ART '$wert': a ohne Aufruf, nichts am Ziel" "$(grep -c '^a|' "$TMP/$F/rclone.log.ziele")$(ja test -e "$TMP/$F/z/a")" 0nein
     check "ART '$wert': b lief" "$(zl $F 'd["ziele"][1]["ergebnis"]')" ok
 done
-for wert in s3 rclone webdav sftp onedrive; do
+for wert in s3 rclone webdav sftp onedrive rclone_typ; do
     F=artgut; rm -rf "$TMP/$F"; vorbereiten $F; ziel_anlegen $F a anbieter
     sed -i "s/^OFFSITE_ART=.*/OFFSITE_ART=$wert/" "$TMP/$F/k/ziele/a/ziel.env"
     ordner "$TMP/$F/b" 20261205-030000 2

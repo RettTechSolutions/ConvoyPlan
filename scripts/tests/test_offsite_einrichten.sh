@@ -902,7 +902,7 @@ check "OneDrive: Token mit Zeilenumbruch (Exit 2)" "$(lauf_inst $F OFFSITE_ONEDR
 
 # test_anbieter_nur_bei_s3
 F=anbieter-s3; vorbereiten $F; mkdir -p "$TMP/$F/i"
-for art in webdav sftp onedrive rclone; do
+for art in webdav sftp onedrive rclone rclone_typ; do
     check "--art $art --loeschen anbieter: Exit 2" "$(lauf_inst $F OFFSITE_WEBDAV_URL=https://c.example.test OFFSITE_WEBDAV_PASS=x -- --yes --art $art --loeschen anbieter \
         --meldung-datei "$TMP/$F/meldung")" 2
     check "--art $art --loeschen anbieter: Code eingabe" "$(meldung $F)" eingabe
@@ -939,6 +939,216 @@ check "Nur Löschprobe bei WebDAV: Exit 2 (nur S3)" "$(lauf_inst $F -- --nur-loe
 check "Nur Löschprobe bei WebDAV: Code eingabe" "$(meldung $F)" eingabe
 check "Nur Löschprobe bei WebDAV: rclone.conf bleibt" "$(ja test -f "$TMP/$F/i/offsite/ziele/wd/rclone.conf")" ja
 
+# ── rclone_typ: Positivliste (RC-REGISTER) ─────────────────────────────────
+# OFFSITE_RC_OPTIONEN = base64 von Zeilen option=<base64(wert)>, wie das Backend sie kodiert.
+rc_opt() {   # rc_opt name=wert… — Werte bytegenau, auch mit = & + / " und Leerzeichen
+    local z zeilen=""
+    for z in "$@"; do
+        zeilen+="${z%%=*}=$(printf '%s' "${z#*=}" | base64 -w0)"$'\n'
+    done
+    printf '%s' "$zeilen" | base64 -w0
+}
+obs() { printf 'obs-%s' "$(printf '%s\n' "$1" | base64 -w0)"; }   # wie die Attrappe verschleiert
+
+RC_TYPEN="azureblob_key
+azureblob_sas
+b2
+box
+dropbox
+ftp
+gcs
+gdrive
+mega
+onedrive_token
+pcloud
+smb"
+check "--typen: die zwölf Schlüssel, sortiert" "$(bash "$EINRICHTEN" --typen)" "$RC_TYPEN"
+check "--typen: Exit 0 ohne Docker und Konfiguration" \
+    "$(env PATH=/nonexistent:/usr/bin:/bin "$BASH" "$EINRICHTEN" --typen --dir /nirgends >/dev/null 2>&1; echo $?)" 0
+check "Hilfe nennt rclone_typ, --typen und OFFSITE_RC_*" \
+    "$(bash "$EINRICHTEN" --help | grep -cE -- 'rclone_typ|--typen|OFFSITE_RC_TYP|OFFSITE_RC_OPTIONEN|OFFSITE_RC_BASIS|OFFSITE_VORLAGE' | awk '$1>=6{print "ja"}')" ja
+
+TOKEN='{"access_token":"AT-GEHEIM","token_type":"Bearer","refresh_token":"RT-GEHEIM","expiry":"2026-12-10T10:00:00Z"}'
+SA_JSON='{"type":"service_account","project_id":"p1","private_key":"-----BEGIN PRIVATE KEY-----\nSA-GEHEIM\n-----END PRIVATE KEY-----\n","client_email":"a@p1.iam.gserviceaccount.com"}'
+SAS='https://k.blob.core.windows.net/c?sv=2022-11-02&ss=b&sig=a%2Bb%3D'
+
+# rc_fall <typ> <basis> <erwarteter Abschnitt> <Klartext, der nicht in rclone.conf stehen darf|-> -- name=wert…
+rc_fall() {
+    local typ="$1" basis="$2" erwartet="$3" verdeckt="$4" F="rc-$1" Z; shift 5
+    vorbereiten "$F"; mkdir -p "$TMP/$F/i"
+    check "rclone_typ $typ: Exit 0" "$(lauf_inst "$F" OFFSITE_RC_TYP="$typ" OFFSITE_RC_BASIS="$basis" \
+        OFFSITE_RC_OPTIONEN="$(rc_opt "$@")" -- --yes --art rclone_typ --ziel t1 --meldung-datei "$TMP/$F/meldung")" 0
+    Z="$TMP/$F/i/offsite/ziele/t1"
+    check "rclone_typ $typ: Meldung ok" "$(meldung "$F")" ok
+    check "rclone_typ $typ: Abschnitt convoyplan-ziel" "$(abschnitt "$Z/rclone.conf" convoyplan-ziel)" "$erwartet"
+    check "rclone_typ $typ: crypt auf <basis>/sicherungen" \
+        "$(abschnitt "$Z/rclone.conf" convoyplan-offsite | grep -E '^(type|remote) ')" "type = crypt
+remote = convoyplan-ziel:$basis/sicherungen"
+    check "rclone_typ $typ: ziel.env Art, Vorlage, Typ, Löschen" \
+        "$(grep -E '^OFFSITE_(ART|VORLAGE|RC_TYP|LOESCHEN)=' "$Z/ziel.env" | sort)" "OFFSITE_ART=rclone_typ
+OFFSITE_LOESCHEN=server
+OFFSITE_RC_TYP=$typ
+OFFSITE_VORLAGE=$typ"
+    check "rclone_typ $typ: Rechte" "$(rechte "$Z") $(rechte "$Z/rclone.conf") $(rechte "$Z/ziel.env")" "700 600 600"
+    if [ "$verdeckt" != - ]; then
+        check "rclone_typ $typ: verschleierter Wert nicht im Klartext" "$(ja grep -qF -- "$verdeckt" "$Z/rclone.conf")" nein
+        check "rclone_typ $typ: verschleierter Wert nie in rclone-Argumenten" "$(ja grep -qF -- "$verdeckt" "$TMP/$F/rclone.log")" nein
+    fi
+    check "rclone_typ $typ: keine Geheimnisse in Ausgabe und Argumenten" \
+        "$(ja grep -q 'GEHEIM' "$TMP/$F/out.log" "$TMP/$F/rclone.log")" nein
+}
+
+rc_fall b2 mein-bucket/convoyplan "type = b2
+account = 0012345abcdef
+key = K005abc/def+ghi=
+hard_delete = false" - -- account=0012345abcdef key=K005abc/def+ghi=
+rc_fall gcs gcs-bucket "type = gcs
+service_account_credentials = $SA_JSON
+bucket_policy_only = true" - -- service_account_credentials="$SA_JSON" bucket_policy_only=true
+rc_fall azureblob_key container/ordner "type = azureblob
+account = meinkonto
+key = QUJDREVG+/==" - -- account=meinkonto key=QUJDREVG+/==
+# test_sas_sonderzeichen: = & + / % kommen bytegleich an
+rc_fall azureblob_sas c "type = azureblob
+sas_url = $SAS" - -- sas_url="$SAS"
+check "sas_sonderzeichen: Wert bytegleich" \
+    "$(sed -n 's/^sas_url = //p' "$TMP/rc-azureblob_sas/i/offsite/ziele/t1/rclone.conf")" "$SAS"
+rc_fall gdrive ConvoyPlan "type = drive
+token = $TOKEN
+scope = drive" - -- token="$TOKEN"
+rc_fall dropbox ConvoyPlan/Sicherung "type = dropbox
+token = $TOKEN
+client_id = abc123
+client_secret = sec456" - -- client_secret=sec456 token="$TOKEN" client_id=abc123
+rc_fall onedrive_token convoyplan "type = onedrive
+token = $TOKEN
+drive_id = b!AbC-def_123
+drive_type = business" - -- token="$TOKEN" drive_id='b!AbC-def_123' drive_type=business
+rc_fall box convoyplan "type = box
+token = $TOKEN" - -- token="$TOKEN"
+rc_fall pcloud convoyplan "type = pcloud
+token = $TOKEN
+hostname = eapi.pcloud.com" - -- token="$TOKEN" hostname=eapi.pcloud.com
+MEGA_PASS='Mega Pass"1-xyz'
+rc_fall mega convoyplan "type = mega
+user = max@example.test
+pass = $(obs "$MEGA_PASS")" "$MEGA_PASS" -- user=max@example.test pass="$MEGA_PASS"
+rc_fall smb backup/convoyplan "type = smb
+host = nas.example.test
+port = 445
+user = backup
+pass = $(obs SmbPass-xyz)
+domain = WORKGROUP" SmbPass-xyz -- host=nas.example.test port=445 user=backup pass=SmbPass-xyz domain=WORKGROUP
+rc_fall ftp convoyplan "type = ftp
+host = ftp.example.test
+port = 21
+user = u
+pass = $(obs FtpPass-xyz)
+tls = false
+explicit_tls = true" FtpPass-xyz -- host=ftp.example.test port=21 user=u pass=FtpPass-xyz tls=false explicit_tls=true
+
+# Vorlage: eigener Name statt des Typs, und für die alten Arten
+F="rc-vorlage"; vorbereiten $F; mkdir -p "$TMP/$F/i"
+lauf_inst $F OFFSITE_RC_TYP=box OFFSITE_RC_BASIS=cp OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN")" OFFSITE_VORLAGE=box_firma \
+    -- --yes --art rclone_typ --ziel v1 >/dev/null
+check "Vorlage: eigener Name bei rclone_typ" "$(grep '^OFFSITE_VORLAGE=' "$TMP/$F/i/offsite/ziele/v1/ziel.env")" "OFFSITE_VORLAGE=box_firma"
+check "Vorlage: auch bei s3 (Exit 0)" "$(lauf_inst $F "${S3_ENV[@]}" FAKE_SPERRE=1 OFFSITE_VORLAGE=wasabi -- --yes --ziel v2)" 0
+check "Vorlage: auch bei s3 in ziel.env" "$(grep '^OFFSITE_VORLAGE=' "$TMP/$F/i/offsite/ziele/v2/ziel.env")" "OFFSITE_VORLAGE=wasabi"
+check "Vorlage: s3 ohne RC_TYP-Zeile" "$(grep -c '^OFFSITE_RC_TYP=' "$TMP/$F/i/offsite/ziele/v2/ziel.env")" 0
+check "Vorlage ungültig: Exit 2" "$(lauf_inst $F "${S3_ENV[@]}" FAKE_SPERRE=1 OFFSITE_VORLAGE='Wasabi!' -- --yes --ziel v3)" 2
+check "Vorlage ungültig: nichts angelegt" "$(ja test -e "$TMP/$F/i/offsite/ziele/v3")" nein
+
+# Abgelehnt: Code eingabe, Wert nie in der Ausgabe, nichts angelegt, nichts am Ziel
+rc_abgelehnt() {   # rc_abgelehnt <name> <env…>
+    local name="$1" F=rc-abgelehnt; shift
+    rm -rf "${TMP:?}/$F"; vorbereiten $F; mkdir -p "$TMP/$F/i"
+    check "abgelehnt ($name): Exit 2" "$(lauf_inst $F "$@" -- --yes --art rclone_typ --ziel x1 --meldung-datei "$TMP/$F/meldung")" 2
+    check "abgelehnt ($name): Code eingabe" "$(meldung $F)" eingabe
+    check "abgelehnt ($name): Wert nicht in der Ausgabe" "$(ja grep -q 'WERTMARKE' "$TMP/$F/out.log")" nein
+    check "abgelehnt ($name): nichts angelegt, nichts am Ziel" \
+        "$(ja test -e "$TMP/$F/i/offsite/ziele/x1")$(anzahl "$TMP/$F/rclone.log" '^\(rcat\|lsf\|cat\)')" nein0
+}
+GD=(OFFSITE_RC_TYP=gdrive OFFSITE_RC_BASIS=cp)
+rc_abgelehnt "unbekannte Option ssh" "${GD[@]}" OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN" ssh=WERTMARKE)"
+for gesperrt in password_command bearer_token_command key_file service_account_file ca_cert client_cert env_auth config_file; do
+    rc_abgelehnt "Sperrliste $gesperrt" "${GD[@]}" OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN" "$gesperrt=WERTMARKE")"
+done
+rc_abgelehnt "Zeilenumbruch im Wert" "${GD[@]}" OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN" client_id=$'abc\nWERTMARKE')"
+rc_abgelehnt "Wagenrücklauf im Wert" "${GD[@]}" OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN" client_id=$'abc\rWERTMARKE')"
+NUL_ZEILE="client_id=$(printf 'abc\000WERTMARKE' | base64 -w0)"
+rc_abgelehnt "NUL im Wert" "${GD[@]}" \
+    OFFSITE_RC_OPTIONEN="$(printf 'token=%s\n%s\n' "$(printf '%s' "$TOKEN" | base64 -w0)" "$NUL_ZEILE" | base64 -w0)"
+rc_abgelehnt "Wert gegen Muster" OFFSITE_RC_TYP=onedrive_token OFFSITE_RC_BASIS=cp \
+    OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN" drive_id=d1 drive_type=WERTMARKE)"
+rc_abgelehnt "Wert gegen Muster (pCloud-Host)" OFFSITE_RC_TYP=pcloud OFFSITE_RC_BASIS=cp \
+    OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN" hostname=WERTMARKE.example.test)"
+rc_abgelehnt "Abschnittskopf im Wert" OFFSITE_RC_TYP=smb OFFSITE_RC_BASIS=s \
+    OFFSITE_RC_OPTIONEN="$(rc_opt host='[convoyplan-offsite]WERTMARKE' user=u pass=p)"
+rc_abgelehnt "Abschnittskopf als Option" "${GD[@]}" OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN" '[convoyplan-offsite]=WERTMARKE')"
+rc_abgelehnt "fehlende Pflichtoption" "${GD[@]}" OFFSITE_RC_OPTIONEN="$(rc_opt client_id=WERTMARKE)"
+rc_abgelehnt "keine Optionen" "${GD[@]}"
+rc_abgelehnt "unbekannter Typ" OFFSITE_RC_TYP=sftp_frei OFFSITE_RC_BASIS=cp OFFSITE_RC_OPTIONEN="$(rc_opt token=WERTMARKE)"
+rc_abgelehnt "ohne Typ" OFFSITE_RC_BASIS=cp OFFSITE_RC_OPTIONEN="$(rc_opt token=WERTMARKE)"
+rc_abgelehnt "Basis mit .." OFFSITE_RC_TYP=gdrive OFFSITE_RC_BASIS=a/../WERTMARKE OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN")"
+rc_abgelehnt "Basis mit ." OFFSITE_RC_TYP=gdrive OFFSITE_RC_BASIS=./WERTMARKE OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN")"
+rc_abgelehnt "Basis mit /" OFFSITE_RC_TYP=gdrive OFFSITE_RC_BASIS=/WERTMARKE OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN")"
+rc_abgelehnt "ohne Basis" OFFSITE_RC_TYP=gdrive OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN" client_id=WERTMARKE)"
+rc_abgelehnt "Option eines anderen Typs" "${GD[@]}" OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN" account=WERTMARKE)"
+rc_abgelehnt "feste Option aus dem Auftrag" "${GD[@]}" OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN" scope=WERTMARKE)"
+rc_abgelehnt "Option doppelt" "${GD[@]}" OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN" client_id=a client_id=WERTMARKE)"
+rc_abgelehnt "Liste kein base64" "${GD[@]}" OFFSITE_RC_OPTIONEN='WERTMARKE ist kein base64!'
+rc_abgelehnt "Wert kein base64" "${GD[@]}" OFFSITE_RC_OPTIONEN="$(printf 'token=%s\nclient_id=WERTMARKE!\n' "$(printf '%s' "$TOKEN" | base64 -w0)" | base64 -w0)"
+
+# test_aendern_teilweise: nur pass neu — host, port, user, domain, Basis und crypt bleiben
+F="rc-aendern"; vorbereiten $F; mkdir -p "$TMP/$F/i"
+check "ändern: smb angelegt" "$(lauf_inst $F OFFSITE_RC_TYP=smb OFFSITE_RC_BASIS=backup/convoyplan \
+    OFFSITE_RC_OPTIONEN="$(rc_opt host=nas.example.test port=445 user=backup pass=AltPass-xyz domain=WORKGROUP)" \
+    -- --yes --art rclone_typ --ziel s1)" 0
+Z="$TMP/$F/i/offsite/ziele/s1"
+cp "$Z/rclone.conf" "$TMP/$F/alt.conf"
+check "ändern: nur pass (Exit 0)" "$(lauf_inst $F OFFSITE_RC_TYP=smb OFFSITE_RC_OPTIONEN="$(rc_opt pass=NeuPass-xyz)" \
+    -- --yes --art rclone_typ --ziel s1 --neu --crypt-aus-bestand --meldung-datei "$TMP/$F/meldung")" 0
+check "ändern: Meldung ok" "$(meldung $F)" ok
+check "ändern: Abschnitt mit übernommenen Optionen" "$(abschnitt "$Z/neu/rclone.conf" convoyplan-ziel)" "type = smb
+host = nas.example.test
+port = 445
+user = backup
+pass = $(obs NeuPass-xyz)
+domain = WORKGROUP"
+check "ändern: crypt unverändert (Basis, Passwort, Salt)" \
+    "$(abschnitt "$Z/neu/rclone.conf" convoyplan-offsite)" "$(abschnitt "$TMP/$F/alt.conf" convoyplan-offsite)"
+check "ändern: ziel.env Art, Typ, Vorlage" "$(grep -E '^OFFSITE_(ART|RC_TYP|VORLAGE)=' "$Z/neu/ziel.env" | sort)" "OFFSITE_ART=rclone_typ
+OFFSITE_RC_TYP=smb
+OFFSITE_VORLAGE=smb"
+check "ändern: Ziel selbst unverändert" "$(cmp -s "$Z/rclone.conf" "$TMP/$F/alt.conf" && echo ja)" ja
+check "ändern: kein Passwort im Klartext" "$(ja grep -qF -e AltPass-xyz -e NeuPass-xyz "$Z/neu/rclone.conf" "$TMP/$F/out.log" "$TMP/$F/rclone.log")" nein
+rm -rf "$Z/neu"
+check "Typwechsel: Exit 2" "$(lauf_inst $F OFFSITE_RC_TYP=ftp OFFSITE_RC_OPTIONEN="$(rc_opt host=h.example.test user=u pass=p)" \
+    -- --yes --art rclone_typ --ziel s1 --neu --crypt-aus-bestand --meldung-datei "$TMP/$F/meldung")" 2
+check "Typwechsel: Code eingabe" "$(meldung $F)" eingabe
+check "Typwechsel: kein neu/" "$(ja test -e "$Z/neu")" nein
+check "ändern: Option eines anderen Typs aus dem Bestand bleibt draußen" "$(lauf_inst $F OFFSITE_RC_TYP=smb \
+    OFFSITE_RC_OPTIONEN="$(rc_opt account=WERTMARKE)" -- --yes --art rclone_typ --ziel s1 --neu --crypt-aus-bestand)" 2
+# Ändern eines Ziels einer anderen Art auf rclone_typ ist ein Typwechsel
+F="rc-aendern-s3"; vorbereiten $F; mkdir -p "$TMP/$F/i"
+lauf_inst $F "${S3_ENV[@]}" FAKE_SPERRE=1 -- --yes --ziel s3z >/dev/null
+check "Artwechsel s3 → rclone_typ: Exit 2" "$(lauf_inst $F OFFSITE_RC_TYP=box OFFSITE_RC_BASIS=cp OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN")" \
+    -- --yes --art rclone_typ --ziel s3z --neu --crypt-aus-bestand --meldung-datei "$TMP/$F/meldung")" 2
+check "Artwechsel s3 → rclone_typ: Code eingabe" "$(meldung $F)" eingabe
+
+# Der Block ist der Vertrag mit Updater und Backend: Marker, Heredoc, sechs Felder, keine POSIX-Klassen
+BLOCK="$(sed -n '/^# RC-REGISTER-ANFANG$/,/^# RC-REGISTER-ENDE$/p' "$EINRICHTEN")"
+check "Block: Marker je einmal" "$(grep -c '^# RC-REGISTER-ANFANG$' "$EINRICHTEN")$(grep -c '^# RC-REGISTER-ENDE$' "$EINRICHTEN")" 11
+check "Block: zwölf Typen in Spalte 1" \
+    "$(printf '%s\n' "$BLOCK" | awk -F'|' 'NF==6 && $1 ~ /^[a-z0-9_]+$/ {print $1}' | LC_ALL=C sort -u)" "$RC_TYPEN"
+check "Block: jede Registerzeile hat sechs Felder" \
+    "$(printf '%s\n' "$BLOCK" | grep -E '^[a-z0-9_]+\|' | awk -F'|' 'NF!=6' | wc -l | tr -d ' ')" 0
+check "Block: keine POSIX-Klassen" "$(printf '%s\n' "$BLOCK" | grep -c '\[\[:')" 0
+check "Block: je Typ eine Basis" \
+    "$(printf '%s\n' "$BLOCK" | awk -F'|' 'NF==6 && $3=="@basis" {print $1}' | LC_ALL=C sort | uniq | wc -l | tr -d ' ')" 12
+check "Block: Sperrliste nicht darin" "$(printf '%s\n' "$BLOCK" | awk -F'|' 'NF==6 {print $3}' | grep -cxE \
+    'ssh|password_command|bearer_token_command|key_file|pubkey_file|known_hosts_file|service_account_file|ca_cert|client_cert|client_key|server_command|path_override|md5sum_command|sha1sum_command|env_auth|kerberos_ccache|auth_url|token_url|config_file|use_insecure_cipher')" 0
+
 # musl (Updater-Image, Alpine) übersetzt keine Wiederholung über 255; [[ =~ ]] wäre dann immer
 # falsch, und jede Einrichtung aus dem Portal scheiterte am Verschleiern. Grenzen darüber per ${#…}.
 check "Muster: keine Wiederholung über {…,255}" \
@@ -954,6 +1164,8 @@ check "Muster: keine Wiederholung über {…,255}" \
     check "Längen: _name_gueltig 256/257" "$(ja _name_gueltig "$(n 256 a)")$(ja _name_gueltig "$(n 257 a)")" janein
     check "Längen: _sftp_pfad_gueltig 256, /+256, 257" \
         "$(ja _sftp_pfad_gueltig "$(n 256 a)")$(ja _sftp_pfad_gueltig "/$(n 256 a)")$(ja _sftp_pfad_gueltig "$(n 257 a)")" jajanein
+    check "Längen: @druckbar 1/512/513, leer" \
+        "$(ja _rc_wert_pruefen @druckbar x)$(ja _rc_wert_pruefen @druckbar "$(n 512 a)")$(ja _rc_wert_pruefen @druckbar "$(n 513 a)")$(ja _rc_wert_pruefen @druckbar '')" jajaneinnein
 ) || FAILED=1
 
 if [ "$FAILED" -ne 0 ]; then
