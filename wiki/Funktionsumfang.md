@@ -30,8 +30,9 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | Mandanten | Organisationen mit Mitgliederverwaltung | ✅ |
 | Multi-Tenancy | Org-Code-Slug, org-spezifische Login-Seite, Branding und Datenisolation pro Org | ✅ |
 | Rollen | Admin, Planer, Fahrer und Beobachter | ✅ |
-| MFA / TOTP | Zwei-Faktor-Authentifizierung per TOTP im Org-Admin-Panel einrichtbar | ✅ |
+| MFA / TOTP | Zwei-Faktor-Authentifizierung per TOTP, einrichtbar in Planung (Konto), Org-Admin und Admin-Portal | ✅ |
 | Passkeys | Anmeldung per WebAuthn (Fingerabdruck, Gesichtserkennung, Geräte-PIN, Sicherheitsschlüssel) ohne Passwort | ✅ |
+| Hinweis auf den zweiten Faktor | Konten ohne Passkey und ohne TOTP bekommen nach dem Login den Dialog „Konto absichern“; „Später erinnern“ stellt ihn für sieben Tage zurück, nie im Einsatz und nie bei Demo-Konten ([Details](Sicherheit-und-Datenschutz#hinweis-auf-den-zweiten-faktor)) | ✅ |
 | SMTP-Dienst | Passwort-E-Mails direkt aus dem Admin-Panel versenden | ✅ |
 | E-Mail-Prüfung | Adressen werden beim Anlegen von Konten, bei Einladungen und beim Demo-Start auf Zustellbarkeit geprüft (Tippfehler-Vorschlag, Wegwerf-/Beispieldomains, Domain ohne Mailserver); Rückläufer werden per IMAP gelesen und die Adresse gesperrt ([Details](E-Mail-Versand)) | ✅ |
 | Tracking-Links | Freigabe ohne Login als **Viewer** (nur ansehen) oder **Fahrer** (darf ohne Konto ein Fahrzeug wählen und Position/Status senden), optional passwortgeschützt, einzeln widerrufbar mit Zugriffszähler, als QR-Code anzeigbar/druckbar zur Weitergabe an Mitfahrer | ✅ |
