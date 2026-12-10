@@ -47,10 +47,20 @@ MELDUNG_ZUSTIMMUNG = ("Ihr Microsoft-Konto oder Ihre Organisation lässt die App
 MELDUNG_ABGELAUFEN = "Der Code ist abgelaufen — bitte neu beginnen."
 MELDUNG_ABGELEHNT = "Die Anmeldung wurde abgelehnt."
 MELDUNG_LAUFWERK = "Für dieses Konto wurde kein nutzbares OneDrive gefunden."
+MELDUNG_TOKEN_ABGELAUFEN = ("Das Token ist abgelaufen — bitte den Befehl erneut ausführen und die neue "
+                            "Ausgabe einfügen.")
 
 
 class OnedriveFehler(Exception):
     """Microsoft nicht erreichbar oder unbrauchbare Antwort; die Meldung ist fest."""
+
+
+class LaufwerkFehler(Exception):
+    """Kein Laufwerk zum Token; die Meldung ist fest. ``abgelaufen``: Graph sagte 401."""
+
+    def __init__(self, meldung: str, *, abgelaufen: bool = False):
+        super().__init__(meldung)
+        self.abgelaufen = abgelaufen
 
 
 def _client() -> httpx.AsyncClient:
@@ -155,17 +165,16 @@ async def pruefen(paket: str, user_id: str) -> dict:
             t = _json(r)
             if r.status_code != 200:
                 return _fehlerstatus(t, interval, lambda i: _geraetepaket(user_id, device_code, i, seit))
-            access, refresh = t.get("access_token"), t.get("refresh_token")
-            if not (isinstance(access, str) and access and isinstance(refresh, str) and refresh):
-                return {"status": "fehler", "meldung": MELDUNG_FEHLER}
-            rd = await c.get(DRIVE_URL, headers={"Authorization": f"Bearer {access}"})
     except httpx.HTTPError:
         return {"status": "fehler", "meldung": MELDUNG_FEHLER}
-    drive = _json(rd)
-    drive_id, drive_type = drive.get("id"), drive.get("driveType")
-    if (rd.status_code != 200 or not isinstance(drive_id, str) or not _DRIVE_ID.fullmatch(drive_id)
-            or drive_type not in _DRIVE_TYPEN):
-        return {"status": "fehler", "meldung": MELDUNG_LAUFWERK}
+    access, refresh = t.get("access_token"), t.get("refresh_token")
+    if not (isinstance(access, str) and access and isinstance(refresh, str) and refresh):
+        return {"status": "fehler", "meldung": MELDUNG_FEHLER}
+    try:
+        drive_id, drive_type, drive = await _laufwerk(access)
+    except LaufwerkFehler as exc:
+        # Ein frisches Token, das Graph abweist, ist kein „Befehl erneut ausführen“.
+        return {"status": "fehler", "meldung": MELDUNG_LAUFWERK if exc.abgelaufen else str(exc)}
     token = {"access_token": access, "token_type": "Bearer", "refresh_token": refresh,
              "expiry": _expiry(t.get("expires_in"))}
     if not _token_gueltig(_token_text(token)):
@@ -179,6 +188,31 @@ async def pruefen(paket: str, user_id: str) -> dict:
     if isinstance(konto, str) and konto:
         antwort["konto"] = konto[:120]
     return antwort
+
+
+async def _laufwerk(access_token: str) -> tuple[str, str, dict]:
+    try:
+        async with _client() as c:
+            r = await c.get(DRIVE_URL, headers={"Authorization": f"Bearer {access_token}"})
+    except httpx.HTTPError:
+        raise LaufwerkFehler(MELDUNG_FEHLER) from None
+    if r.status_code == 401:
+        raise LaufwerkFehler(MELDUNG_TOKEN_ABGELAUFEN, abgelaufen=True)
+    drive = _json(r)
+    drive_id, drive_type = drive.get("id"), drive.get("driveType")
+    if (r.status_code != 200 or not isinstance(drive_id, str) or not _DRIVE_ID.fullmatch(drive_id)
+            or drive_type not in _DRIVE_TYPEN):
+        raise LaufwerkFehler(MELDUNG_LAUFWERK)
+    return drive_id, drive_type, drive
+
+
+async def laufwerk(access_token: str) -> tuple[str, str]:
+    """``(drive_id, drive_type)`` des Kontos zum Token (Graph ``/me/drive``).
+
+    Für den Gerätecode und für OneDrive per Token (``rclone authorize "onedrive"``, Art
+    ``rclone_typ``) dieselbe Auswertung. ``LaufwerkFehler`` mit fester Meldung, nie mit Token."""
+    drive_id, drive_type, _ = await _laufwerk(access_token)
+    return drive_id, drive_type
 
 
 def _token_text(token: dict) -> str:

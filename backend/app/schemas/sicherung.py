@@ -1,10 +1,11 @@
 """Eingaben der Sicherungs-Verwaltung im Portal (Einbinden, Zeitplan, Verzeichnis, Bestätigen)."""
 import base64
 import re
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.services import offsite_register
 from app.services.password import MAX_PASSWORD_LENGTH
 
 
@@ -134,7 +135,19 @@ class OnedriveZugang(BaseModel):
     paket: str = Field(min_length=1, max_length=16384, repr=False)
 
 
-ZUGANG_ARTEN = ("s3", "webdav", "sftp", "onedrive")
+class RcloneTypZugang(BaseModel):
+    """Zugang eines Ziels der Art ``rclone_typ``: rclone-Optionen der Vorlage und der Ordner.
+
+    Geprüft wird hier nur die Form; welche Optionen und Werte gelten, entscheidet
+    ``offsite_register.rc_felder_pruefen`` gegen die Vorlage (in der Route)."""
+    model_config = ConfigDict(extra="forbid")
+    felder: dict[str, Annotated[str, Field(max_length=offsite_register.MAX_WERT)]] = Field(
+        default_factory=dict, max_length=32, repr=False)
+    basis: str | None = Field(default=None, max_length=offsite_register.MAX_WERT, repr=False)
+
+
+ZUGANG_ARTEN = ("s3", "webdav", "sftp", "onedrive", "rclone_typ")
+_VORLAGE = r"^[a-z0-9_]{1,32}$"
 
 
 class _ZielZugang(BaseModel):
@@ -142,6 +155,7 @@ class _ZielZugang(BaseModel):
     webdav: WebdavZugang | None = None
     sftp: SftpZugang | None = None
     onedrive: OnedriveZugang | None = None
+    rclone_typ: RcloneTypZugang | None = None
 
     def zugang_art(self) -> str | None:
         arten = [a for a in ZUGANG_ARTEN if getattr(self, a) is not None]
@@ -153,7 +167,9 @@ class _ZielZugang(BaseModel):
 class ZielAnlegen(_ZielZugang):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=60)
-    art: Literal["s3", "webdav", "sftp", "onedrive"]
+    art: Literal["s3", "webdav", "sftp", "onedrive", "rclone_typ"]
+    # Eintrag des Registers; fehlt sie, gilt die gleichnamige Vorlage der Art (bei rclone_typ Pflicht).
+    vorlage: str | None = Field(default=None, pattern=_VORLAGE)
     loeschen: Literal["anbieter", "server"]
     aufbewahrung_tage: int = Field(default=30, ge=1, le=3650)
     crypt_passwort: str = Field(pattern=_CRYPT, repr=False)
@@ -170,12 +186,26 @@ class ZielAnlegen(_ZielZugang):
             raise ValueError("Der Zugang muss zur Art des Ziels passen.")
         if self.loeschen == "anbieter" and self.art != "s3":
             raise ValueError("Löschen durch den Anbieter gibt es nur bei S3.")
+        if self.art == "rclone_typ" and self.vorlage is None:
+            raise ValueError("Für diese Art ist eine Vorlage nötig.")
+        v = offsite_register.vorlage(self.vorlage or self.art)
+        if v is None or v.weg != self.art:
+            raise ValueError("Die Vorlage passt nicht zur Art des Ziels.")
         return self
+
+    def register_vorlage(self) -> offsite_register.Vorlage:
+        """Die Vorlage des Ziels (geprüft im Validator)."""
+        v = offsite_register.vorlage(self.vorlage or self.art)
+        if v is None:  # vom Validator ausgeschlossen
+            raise ValueError("vorlage")
+        return v
 
 
 class ZielAendern(_ZielZugang):
     model_config = ConfigDict(extra="forbid")
     name: str | None = Field(default=None, min_length=1, max_length=60)
+    # Nur mit einem Zugang; bei rclone_typ muss sie die bisherige sein (die Art wechselt nicht).
+    vorlage: str | None = Field(default=None, pattern=_VORLAGE)
     loeschen: Literal["anbieter", "server"] | None = None
     aufbewahrung_tage: int | None = Field(default=None, ge=1, le=3650)
 
@@ -189,4 +219,8 @@ class ZielAendern(_ZielZugang):
         art = self.zugang_art()
         if art is None and self.name is None and self.loeschen is None and self.aufbewahrung_tage is None:
             raise ValueError("Nichts zu ändern.")
+        if self.vorlage is not None:
+            v = offsite_register.vorlage(self.vorlage)
+            if art is None or v is None or v.weg != art:
+                raise ValueError("Die Vorlage passt nicht zum Zugang.")
         return self

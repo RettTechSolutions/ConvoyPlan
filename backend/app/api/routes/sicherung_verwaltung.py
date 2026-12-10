@@ -9,6 +9,7 @@ frische Bestätigung (``POST /bestaetigen``, ``require_bestaetigung``; Regeln in
 """
 import asyncio
 import base64
+import json
 import logging
 import os
 import secrets
@@ -35,6 +36,7 @@ from app.schemas.sicherung import (
     BestaetigenAnfrage,
     EinbindenAnfrage,
     OnedriveZugang,
+    RcloneTypZugang,
     VerzeichnisAnfrage,
     ZeitplanAnfrage,
     ZielAendern,
@@ -43,6 +45,8 @@ from app.schemas.sicherung import (
 )
 from app.services import (
     audit,
+    offsite_register,
+    offsite_token,
     offsite_ziele,
     onedrive,
     region_switch,
@@ -374,6 +378,39 @@ async def verzeichnis(
     return {"auftrag": auftrag}
 
 
+@router.post("/skripte", status_code=202)
+async def skripte(
+    request: Request,
+    current: User = Depends(require_bestaetigung),
+    db: AsyncSession = Depends(get_db),
+):
+    """Die Skripte auf dem Host (``backup.sh``, ``offsite.sh``, ``offsite-einrichten.sh``,
+    ``restore.sh``) vom Release des Kanals neu laden — für neue Ziel-Arten.
+
+    Erneut anmelden, aber keine Wartezeit und keine Mail: Es fließen keine Daten ab, und die
+    Dateien kommen nur vom offiziellen Release, nie aus der Anfrage. Wie beim Einbinden lässt
+    der Updater den Auftrag liegen, solange der Stack beschäftigt ist; deshalb vorher 409."""
+    st = await _status()
+    updater_kann(st, "skripte")
+    if st["zustand"] == "nicht_eingebunden":
+        raise HTTPException(409, {"grund": "nicht_moeglich",
+                                  "meldung": "Die Sicherung ist nicht eingebunden — das Einbinden lädt die "
+                                             "Skripte mit."})
+    info = st.get("einbinden") or {}
+    if not info.get("moeglich"):
+        raise HTTPException(409, {"grund": "nicht_moeglich",
+                                  "meldung": info.get("grund") or "Das ist mit dieser Installation nicht möglich."})
+    grund = await asyncio.to_thread(stack_beschaeftigt_grund, st)
+    if grund:
+        raise HTTPException(409, {"grund": "beschaeftigt", "meldung": grund})
+    auftrag = await _ablegen("skripte", {})
+    await audit.record(
+        db, audit.SICHERUNG_SKRIPTE_AKTUALISIERT, request=request, actor_id=current.id,
+        actor_email=current.email, target_type="backup",
+    )
+    return {"auftrag": auftrag}
+
+
 # ── Ziele der Kopie außer Haus ───────────────────────────────────────────────
 # Zugangsdaten gehen genau einmal hindurch: Anfrage → Auftragsdatei. Nie in Datenbank,
 # Log, Audit, Antwort oder Mail. Der Körper wird deshalb von Hand gelesen — FastAPIs 422
@@ -431,8 +468,93 @@ def _onedrive_angeboten() -> None:
         raise HTTPException(404, "OneDrive wird auf dieser Instanz nicht angeboten.")
 
 
+_GRUPPEN = (
+    {"schluessel": "objekt", "name": "Objektspeicher (S3 & Co.)"},
+    {"schluessel": "laufwerk", "name": "Cloud-Laufwerke"},
+    {"schluessel": "eigen", "name": "Eigener Server & NAS"},
+    {"schluessel": "protokoll", "name": "Server-Protokolle"},
+)
+_TOKEN_ABGELAUFEN = {
+    "grund": "token_abgelaufen",
+    "meldung": "Das Token ist abgelaufen — bitte den Befehl erneut ausführen und die neue Ausgabe einfügen.",
+}
+_ART_WECHSELT_NICHT = {
+    "grund": "eingabe",
+    "meldung": "Die Art eines Ziels wechselt beim Ändern nicht — dafür ein neues Ziel anlegen.",
+}
+_VORLAGE_UNBEKANNT = {
+    "grund": "eingabe",
+    "meldung": "Die Vorlage dieses Ziels ist unbekannt — den Zugang auf dem Server mit "
+               "scripts/offsite-einrichten.sh ändern.",
+}
+
+
+def _eingabe_fehler(feld: str) -> HTTPException:
+    # Nur der Feldname, nie der Wert.
+    return HTTPException(422, {"grund": "eingabe", "meldung": "Die Angaben zum Ziel sind ungültig.",
+                               "fehler": [{"feld": feld, "meldung": "Ungültiger Wert."}]})
+
+
+def _typ_bekannt(st: dict, schluessel: str) -> None:
+    """409 vor der Mail, wenn das Skript auf dem Host den Typ nicht kennt (``offsite.typen``)."""
+    if schluessel not in ((st.get("offsite") or {}).get("typen") or []):
+        raise HTTPException(409, {
+            "grund": "updater_zu_alt",
+            "meldung": "Diese Art kennt die Installation noch nicht — erst die Skripte aktualisieren "
+                       "oder das nächste Update einspielen.",
+        })
+
+
+async def _laufwerk_aus_token(token: str) -> dict[str, str]:
+    """``drive_id``/``drive_type`` zu einem OneDrive-Token, bei Graph erfragt."""
+    try:
+        drive_id, drive_type = await onedrive.laufwerk(json.loads(token)["access_token"])
+    except onedrive.LaufwerkFehler as exc:
+        if exc.abgelaufen:
+            raise HTTPException(422, _TOKEN_ABGELAUFEN) from None
+        if str(exc) == onedrive.MELDUNG_LAUFWERK:
+            raise HTTPException(422, {"grund": "onedrive_laufwerk", "meldung": str(exc)}) from None
+        raise HTTPException(502, {"grund": "onedrive", "meldung": str(exc)}) from None
+    return {"drive_id": drive_id, "drive_type": drive_type}
+
+
+async def _rc_zugang(z: RcloneTypZugang, v: offsite_register.Vorlage, *,
+                     aendern: bool) -> tuple[dict[str, str], str | None]:
+    """Optionen und Ordner eines ``rclone_typ``-Zugangs, geprüft gegen die Vorlage.
+
+    Felder mit ``automatisch`` (das Laufwerk bei OneDrive per Token) setzt nur das Backend:
+    aus der Ausgabe von ``rclone authorize`` oder per Graph, **vor** der Prüfung."""
+    felder = dict(z.felder)
+    automatisch = [f.schluessel for f in v.felder if f.automatisch]
+    for name in automatisch:
+        if name in felder:
+            raise _eingabe_fehler(f"rclone_typ.felder.{name}")
+    if automatisch and felder.get("token"):
+        try:
+            auszug = offsite_token.lesen(felder["token"])
+        except ValueError:
+            raise _eingabe_fehler("rclone_typ.felder.token") from None
+        aus_ausgabe = {k: auszug.extra[k] for k in automatisch if k in auszug.extra}
+        felder.update(aus_ausgabe if len(aus_ausgabe) == len(automatisch)
+                      else await _laufwerk_aus_token(auszug.token))
+    try:
+        werte = offsite_register.rc_felder_pruefen(v, felder, z.basis, aendern=aendern)
+    except ValueError as exc:
+        name = str(exc)
+        raise _eingabe_fehler("rclone_typ.basis" if name == "basis" else f"rclone_typ.felder.{name}") from None
+    return werte, z.basis or None
+
+
+def _rc_auftrag(v: offsite_register.Vorlage, werte: dict[str, str], basis: str | None) -> dict[str, str]:
+    """Auftragsfelder eines ``rclone_typ``-Zugangs (``rc_*`` in ``sicherung.sh``)."""
+    return {"rc_typ": v.schluessel, "vorlage": v.schluessel,
+            "rc_optionen": offsite_register.rc_optionen_kodieren(werte), "rc_basis": basis or ""}
+
+
 def _zugang_felder(daten: ZielAnlegen | ZielAendern, user_id: str) -> tuple[str | None, dict[str, str]]:
-    """Art und Auftragsfelder des Zugangs (Namen wie in ``sicherung.sh``, ``_ZIEL_FELDER_ZUGANG``)."""
+    """Art und Auftragsfelder der alten Zugänge (Namen wie in ``sicherung.sh``, ``_ZIEL_FELDER_ZUGANG``).
+
+    ``rclone_typ`` geht über ``_rc_zugang``."""
     art = daten.zugang_art()
     f: dict[str, str] = {}
     if daten.onedrive is not None:
@@ -458,11 +580,12 @@ def _zugang_felder(daten: ZielAnlegen | ZielAendern, user_id: str) -> tuple[str 
     return art, {k: v for k, v in f.items() if v}
 
 
-def _zugang_host(daten: ZielAnlegen | ZielAendern, art: str | None) -> str | None:
-    if art is None:
+def _zugang_host(daten: ZielAnlegen | ZielAendern, art: str | None,
+                 vorlage: offsite_register.Vorlage | None) -> str | None:
+    if art is None or art == "rclone_typ":
         return None
     zugang = getattr(daten, art)
-    return offsite_ziele.ziel_host(art, zugang.model_dump() if zugang is not None else None)
+    return offsite_ziele.ziel_host(art, zugang.model_dump() if zugang is not None else None, vorlage)
 
 
 def _envtext(wert: object) -> str | None:
@@ -490,12 +613,28 @@ async def _mitteilung(db: AsyncSession, mail: tuple[str, str]) -> None:
 
 
 async def _ziel_audit(db: AsyncSession, aktion: str, request: Request, current: User,
-                      ziel_id: str, art: str | None, name: str | None) -> None:
+                      ziel_id: str, art: str | None, name: str | None, vorlage: str | None = None) -> None:
+    detail = {"ziel_id": ziel_id, "art": art, "name": name}
+    if vorlage:
+        detail["vorlage"] = vorlage
     await audit.record(
         db, aktion, request=request, actor_id=current.id, actor_email=current.email,
-        target_type="offsite_ziel", target_id=ziel_id,
-        detail={"ziel_id": ziel_id, "art": art, "name": name},
+        target_type="offsite_ziel", target_id=ziel_id, detail=detail,
     )
+
+
+@router.get("/offsite/arten")
+async def offsite_arten(_: User = Depends(require_superadmin)):
+    """Register der Ziele fürs Portal: Gruppen und Vorlagen mit Feldern, ohne Prüfmuster.
+
+    ``angeboten`` je Vorlage aus dem Spiegel: ob der Updater Ziel-Aufträge kennt und, bei
+    ``rclone_typ``, ob das Skript auf dem Host den Typ kennt (``offsite.typen``)."""
+    st = await _status()
+    return {
+        "gruppen": list(_GRUPPEN),
+        "vorlagen": offsite_register.fuer_api((st.get("offsite") or {}).get("typen"),
+                                              st.get("auftraege") or [], bool(onedrive.ONEDRIVE_CLIENT_ID)),
+    }
 
 
 @router.post("/offsite/geheimnis")
@@ -547,24 +686,38 @@ async def ziel_anlegen(
     st = await _status()
     _verfuegbar(st)
     updater_kann(st, "ziel_anlegen")
-    art, zugang = _zugang_felder(daten, str(current.id))
+    v = daten.register_vorlage()
+    if daten.rclone_typ is not None:
+        _typ_bekannt(st, v.schluessel)
+        werte, basis = await _rc_zugang(daten.rclone_typ, v, aendern=False)
+        zugang = _rc_auftrag(v, werte, basis)
+        host = offsite_ziele.ziel_host(daten.art, {"felder": werte}, v)
+    else:
+        _, zugang = _zugang_felder(daten, str(current.id))
+        if daten.vorlage:
+            zugang["vorlage"] = daten.vorlage
+        host = _zugang_host(daten, daten.art, v if daten.vorlage else None)
+    # Ohne ausdrückliche Vorlage heißt das Ziel wie bisher nach seiner Art („S3“, nicht „Amazon S3“).
+    mail_vorlage = v if daten.vorlage else None
     vorhanden = {z.get("id") for z in _ziele(st)}
     ziel_id = offsite_ziele.ziel_id_neu()
     while ziel_id in vorhanden:
         ziel_id = offsite_ziele.ziel_id_neu()
     aktiv_ab = offsite_ziele.aktiv_ab_iso(datetime.now(timezone.utc))
     betreff, inhalt = offsite_ziele.mail_beantragt(
-        current.email, daten.art, daten.name, _zugang_host(daten, art), aktiv_ab)
+        current.email, daten.art, daten.name, host, aktiv_ab, vorlage=mail_vorlage)
     await _pflichtmail(db, betreff, inhalt)
 
     felder = {"ziel_id": ziel_id, "name": daten.name, "ziel_art": daten.art, "loeschen": daten.loeschen,
               "aufbewahrung_tage": str(daten.aufbewahrung_tage), "aktiv_ab": aktiv_ab,
-              "crypt_passwort": daten.crypt_passwort, "crypt_salt": daten.crypt_salt, **zugang}
+              "crypt_passwort": daten.crypt_passwort, "crypt_salt": daten.crypt_salt,
+              **{k: w for k, w in zugang.items() if w}}
     von = _envtext(current.email)
     if von:
         felder["von"] = von
     auftrag = await _ablegen("ziel_anlegen", felder)
-    await _ziel_audit(db, audit.OFFSITE_ZIEL_BEANTRAGT, request, current, ziel_id, daten.art, daten.name)
+    await _ziel_audit(db, audit.OFFSITE_ZIEL_BEANTRAGT, request, current, ziel_id, daten.art, daten.name,
+                      daten.vorlage)
     return {"auftrag": auftrag, "ziel_id": ziel_id, "aktiv_ab": aktiv_ab}
 
 
@@ -592,7 +745,39 @@ async def ziel_aendern(
     if alt.get("aenderung_ab") is not None:
         raise HTTPException(409, {"grund": "aenderung_wartet",
                                   "meldung": "Für dieses Ziel wartet schon eine Änderung — erst abbrechen."})
-    zugang_art, zugang = _zugang_felder(daten, str(current.id))
+    alt_vorlage = offsite_register.vorlage(alt.get("vorlage") or "")
+    zugang_art = daten.zugang_art()
+    if (zugang_art == "rclone_typ") != (alt.get("art") == "rclone_typ") and zugang_art is not None:
+        raise HTTPException(422, _ART_WECHSELT_NICHT)
+
+    vorlage = alt_vorlage
+    if daten.rclone_typ is not None:
+        # Art und Typ wechseln beim Ändern nicht: die Vorlage ist die des Bestands.
+        if alt_vorlage is None or alt_vorlage.weg != "rclone_typ":
+            raise HTTPException(422, _VORLAGE_UNBEKANNT)
+        if daten.vorlage is not None and daten.vorlage != alt_vorlage.schluessel:
+            raise HTTPException(422, _ART_WECHSELT_NICHT)
+        if any(daten.rclone_typ.felder.values()) or daten.rclone_typ.basis:
+            # Vor der Frage an Graph (OneDrive per Token): ein Zugang wartet immer.
+            bestaetigung_verlangen(request, current)
+            _typ_bekannt(st, alt_vorlage.schluessel)
+        werte, basis = await _rc_zugang(daten.rclone_typ, alt_vorlage, aendern=True)
+        if werte or basis:
+            zugang = _rc_auftrag(alt_vorlage, werte, basis)
+            host = offsite_ziele.ziel_host("rclone_typ", {"felder": werte}, alt_vorlage)
+        else:
+            # Leer heißt: kein Zugang. rc_typ ginge sonst ohne Zugang an den Updater (eingabe).
+            zugang_art, zugang, host = None, {}, None
+            if daten.name is None and daten.loeschen is None and daten.aufbewahrung_tage is None:
+                raise HTTPException(422, {"grund": "eingabe", "meldung": "Nichts zu ändern."})
+    else:
+        _, zugang = _zugang_felder(daten, str(current.id))
+        if daten.vorlage is not None:
+            vorlage = offsite_register.vorlage(daten.vorlage)
+            zugang["vorlage"] = daten.vorlage
+        elif zugang_art is not None and (alt_vorlage is None or alt_vorlage.weg != zugang_art):
+            vorlage = None
+        host = _zugang_host(daten, zugang_art, vorlage)
     art = zugang_art or alt.get("art")
     if (daten.loeschen or alt.get("modus")) == "anbieter" and art != "s3":
         raise HTTPException(422, {"grund": "eingabe", "meldung": "Löschen durch den Anbieter gibt es nur bei S3."})
@@ -605,7 +790,7 @@ async def ziel_aendern(
         bestaetigung_verlangen(request, current)
         aktiv_ab = offsite_ziele.aktiv_ab_iso(datetime.now(timezone.utc))
         betreff, inhalt = offsite_ziele.mail_beantragt(
-            current.email, art, name, _zugang_host(daten, zugang_art), aktiv_ab, aenderung=True)
+            current.email, art, name, host, aktiv_ab, aenderung=True, vorlage=vorlage)
         await _pflichtmail(db, betreff, inhalt)
 
     # Nur, was in der Anfrage steht: Der Spiegel hinkt bis zu 10 s hinterher, und ein Wert
@@ -622,10 +807,10 @@ async def ziel_aendern(
         felder["aktiv_ab"] = aktiv_ab
     if zugang_art:
         felder["ziel_art"] = zugang_art
-        felder.update(zugang)
+        felder.update({k: w for k, w in zugang.items() if w})
     auftrag = await _ablegen("ziel_aendern", felder)
     await _ziel_audit(db, audit.OFFSITE_ZIEL_BEANTRAGT if wartend else audit.OFFSITE_ZIEL_GEAENDERT,
-                      request, current, ziel_id, art, name)
+                      request, current, ziel_id, art, name, vorlage.schluessel if vorlage else None)
     return {"auftrag": auftrag, "wartend": wartend, "aktiv_ab": aktiv_ab}
 
 
@@ -639,9 +824,10 @@ async def _ziel_schalten(ziel_id: str, auftrag_art: str, aktion: str, request: R
         raise HTTPException(409, {"grund": "nichts_wartet", "meldung": "Für dieses Ziel wartet nichts."})
     auftrag = await _ablegen(auftrag_art, {"ziel_id": ziel_id})
     name = z.get("name") or ziel_id
-    await _ziel_audit(db, aktion, request, current, ziel_id, z.get("art"), name)
+    await _ziel_audit(db, aktion, request, current, ziel_id, z.get("art"), name, z.get("vorlage"))
     if mail is not None:
-        await _mitteilung(db, mail(current.email, z.get("art"), name))
+        vorlage = offsite_register.vorlage(z.get("vorlage") or "")
+        await _mitteilung(db, mail(current.email, z.get("art"), name, vorlage=vorlage))
     return {"auftrag": auftrag}
 
 

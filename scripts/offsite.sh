@@ -14,7 +14,7 @@
 # Konfiguration nur auf dem Server, nie in BACKUP_DIR; je Ziel ein Ordner
 #   <OFFSITE_KONFIG_DIR>/ziele/<id>/   (id: ^[a-z0-9-]{1,32}$)  — Marke: offsite/ziele
 #     rclone.conf   Ziel-Remote und crypt-Remote convoyplan-offsite
-#     ziel.env      OFFSITE_NAME, OFFSITE_ART (Portal-Art s3|webdav|sftp|onedrive|rclone),
+#     ziel.env      OFFSITE_NAME, OFFSITE_ART (s3|webdav|sftp|onedrive|rclone|rclone_typ),
 #                   OFFSITE_LOESCHEN=anbieter|server, OFFSITE_AUFBEWAHRUNG_TAGE (Vorgabe 30),
 #                   OFFSITE_PAUSIERT (1 = übersprungen), OFFSITE_AKTIV_AB (UTC ISO, leer =
 #                   sofort; später = „wartend“), OFFSITE_ANGELEGT_VON, optional OFFSITE_HOSTKEY
@@ -116,7 +116,7 @@ _status_zeit() {
 }
 # Portal-Arten; eine andere in ziel.env ist ein Fehler des Ziels, kein Upload.
 _art_gueltig() {
-    case "$1" in s3|rclone|webdav|sftp|onedrive) return 0 ;; esac
+    case "$1" in s3|rclone|webdav|sftp|onedrive|rclone_typ) return 0 ;; esac
     return 1
 }
 

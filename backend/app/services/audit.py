@@ -45,7 +45,9 @@ OFFSITE_TRIGGERED = "admin.offsite.triggered"
 SICHERUNG_EINGEBUNDEN = "admin.sicherung.eingebunden"
 SICHERUNG_ZEITPLAN = "admin.sicherung.zeitplan_geaendert"
 SICHERUNG_VERZEICHNIS = "admin.sicherung.verzeichnis_geaendert"
-# Ziele der Kopie außer Haus (services/offsite_ziele.py); detail nur ziel_id, art, name.
+SICHERUNG_SKRIPTE_AKTUALISIERT = "admin.sicherung.skripte_aktualisiert"
+# Ziele der Kopie außer Haus (services/offsite_ziele.py); detail nur ziel_id, art, name
+# (dazu vorlage, wenn das Ziel aus dem Register kommt) — nie Zugangsdaten.
 OFFSITE_ZIEL_BEANTRAGT = "admin.offsite.ziel_beantragt"
 OFFSITE_ZIEL_AKTIV = "admin.offsite.ziel_aktiv"
 OFFSITE_ZIEL_ABGEBROCHEN = "admin.offsite.ziel_abgebrochen"

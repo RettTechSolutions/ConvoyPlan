@@ -7,7 +7,8 @@
 	import { onDestroy } from 'svelte';
 	import { sicherungApi, type SicherungEintrag, type SicherungStand } from '$lib/api';
 	import { klappbar } from '$lib/klappbar/klappbar';
-	import { groesse, sicherungKopfStatus, ausloeserName } from './sicherung';
+	import { groesse, sicherungKopfStatus, ausloeserName, auftragAbwarten, fehlerText, schlafen, skripteFehler, skripteText, type Vorlage } from './sicherung';
+	import ErneutAnmelden from './ErneutAnmelden.svelte';
 	import SicherungEinbindenAssistent from './SicherungEinbinden.svelte';
 	import SicherungVerzeichnis from './SicherungVerzeichnis.svelte';
 	import OffsiteZiele from './OffsiteZiele.svelte';
@@ -32,6 +33,77 @@
 	let offsiteFehler = $state('');
 	let offsiteVorherBeginn: string | null = null;
 	const offsiteNachfrager = nachfrager(() => neuLaden(), () => { offsiteWartet = false; });
+
+	// „Skripte aktualisieren“: erneut anmelden, Auftrag, dann fragen, bis der Status nichts mehr anbietet.
+	const SKRIPTE_NACHFRAGEN_MS = 3_000;
+	const SKRIPTE_HOECHSTENS_MS = 120_000;
+	const skripte = $derived(stand?.skripte ?? null);
+	let skripteAnmeldung = $state(false);
+	let skripteLaeuft = $state(false);
+	let skripteFehlerText = $state('');
+	/** Auftrag gelungen, das Release kennt die fehlenden Ziele aber auch nicht: Hinweis statt neuem Versuch. */
+	let skripteKanal = $state(false);
+	/** Nach dem Ergebnis `ok` meldet der Updater den neuen Stand in seiner nächsten Runde (≤ 10 s). */
+	const SKRIPTE_NACHLAUF_MS = 15_000;
+	let vorlagen = $state<Vorlage[] | null>(null);
+	/** Einmal gefragt: scheitert die Abfrage, nicht bei jedem Neuladen des Stands (alle 3 s beim Warten) erneut. */
+	let vorlagenAngefragt = false;
+	let weg = false;
+	onDestroy(() => { weg = true; });
+	// Namen der fehlenden Ziele aus dem Register — nur holen, wenn sie gebraucht werden.
+	$effect(() => {
+		if (skripte?.angeboten && skripte.fehlende_typen.length && !vorlagen && !vorlagenAngefragt) {
+			vorlagenAngefragt = true;
+			sicherungApi.offsiteArten().then((a) => { if (!weg) vorlagen = a.vorlagen; }).catch(() => { /* Schlüssel selbst zeigen */ });
+		}
+	});
+
+	async function skripteAktualisieren(token: string) {
+		skripteAnmeldung = false;
+		skripteFehlerText = '';
+		skripteKanal = false;
+		skripteLaeuft = true;
+		const vorher = [...(stand?.skripte?.fehlende_typen ?? [])].sort().join(',');
+		// Noch derselbe Stand wie vor dem Auftrag: angeboten, dieselben fehlenden Ziele.
+		const unveraendert = () => !!stand?.skripte?.angeboten
+			&& [...stand.skripte.fehlende_typen].sort().join(',') === vorher;
+		try {
+			const { auftrag } = await sicherungApi.skripte(token);
+			const e = await auftragAbwarten(auftrag, {
+				intervallMs: SKRIPTE_NACHFRAGEN_MS,
+				hoechstensMs: SKRIPTE_HOECHSTENS_MS,
+				okGenuegt: true,
+				fertig: () => {
+					if (weg) return true;
+					neuLaden().catch(() => {});
+					return !stand?.skripte?.angeboten;
+				},
+			});
+			if (weg) return;
+			if (e === 'zeitueberschreitung') skripteFehlerText = 'Das dauert länger als erwartet. Lade den Stand später neu.';
+			else if (e.status === 'verfallen') skripteFehlerText = skripteFehler('verfallen');
+			else if (e.ok === false) skripteFehlerText = skripteFehler(e.code, e.meldung);
+			else if (e.status === 'fertig' && e.ok === true) {
+				// Geladen ist, was das Release hat. Fehlt danach noch dasselbe, hat das Release dieses
+				// Kanals die Ziele nicht (etwa ein älterer Beta-Tag): sagen, nicht im Kreis anbieten.
+				for (let t = 0; t <= SKRIPTE_NACHLAUF_MS && !weg; t += SKRIPTE_NACHFRAGEN_MS) {
+					try { await neuLaden(); } catch { /* nächste Runde */ }
+					if (!unveraendert()) break;
+					await schlafen(SKRIPTE_NACHFRAGEN_MS);
+				}
+				if (weg) return;
+				skripteKanal = unveraendert();
+				return;
+			}
+			try { await neuLaden(); } catch { /* Stand bleibt */ }
+		} catch (err: unknown) {
+			skripteFehlerText = fehlerText(err, 'Die Skripte konnten nicht aktualisiert werden.');
+			// 409 (Updater zu alt, beschäftigt, nicht möglich): der angezeigte Stand ist überholt.
+			try { await neuLaden(); } catch { /* Stand bleibt, die Meldung steht */ }
+		} finally {
+			skripteLaeuft = false;
+		}
+	}
 
 	let assistentOffen = $state(false);
 	let kopiert = $state(false);
@@ -223,6 +295,26 @@
 			Aufbewahrung: {stand.aufbewahrung_tage != null ? `${stand.aufbewahrung_tage} Tage` : '—'}
 			· Ziel: {stand.ziel ?? '—'}
 		</p>
+		{#if skripte?.angeboten || skripteLaeuft || skripteFehlerText}
+			<div class="hint warn" data-testid="skripte">
+				{#if skripte?.angeboten}<p data-testid="skripte-text">{skripteText(skripte, vorlagen)}</p>{/if}
+				{#if skripteAnmeldung}
+					<ErneutAnmelden onBestaetigt={(token) => skripteAktualisieren(token)} onAbbrechen={() => (skripteAnmeldung = false)} />
+				{:else}
+					<button class="btn-small" data-testid="skripte-aktualisieren" onclick={() => (skripteAnmeldung = true)}
+						disabled={skripteLaeuft || !skripte?.angeboten || skripteKanal}>
+						{skripteLaeuft ? 'Skripte werden aktualisiert …' : 'Skripte aktualisieren'}
+					</button>
+				{/if}
+				{#if skripteFehlerText}<p class="fehler" role="alert" data-testid="skripte-fehler">{skripteFehlerText}</p>{/if}
+				{#if skripteKanal}
+					<p data-testid="skripte-kanal">
+						Die Skripte sind auf dem Stand des aktuellen Releases Ihres Update-Kanals — dieses Release enthält
+						die genannten Ziele noch nicht. Sie kommen mit einem späteren Update.
+					</p>
+				{/if}
+			</div>
+		{/if}
 		<SicherungVerzeichnis {stand} {neuLaden} />
 		{#if stand.sicherungen.length}
 			<table>

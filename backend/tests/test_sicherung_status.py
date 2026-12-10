@@ -8,7 +8,7 @@ from httpx import ASGITransport, AsyncClient
 
 from app.database import get_db
 from app.main import app
-from app.services import sicherung
+from app.services import offsite_register, sicherung
 
 JETZT = datetime(2026, 12, 7, 12, 0, 0, tzinfo=timezone.utc)
 
@@ -336,7 +336,7 @@ def test_offsite_ohne_zielangaben():
     r = sicherung.status(_mit_off(status=_off_status(
         bucket="geheim", remote="x", pfad="/y")), JETZT)["offsite"]
     assert set(r) == {"zustand", "grund", "laeuft", "modus", "aufbewahrung_tage", "anbieter", "ziele",
-                      "letzte_erfolgreiche", "letzter_lauf"}
+                      "letzte_erfolgreiche", "letzter_lauf", "typen"}
     assert set(r["letzter_lauf"]) == {
         "ergebnis", "beginn", "ende", "ordner_neu", "bytes_neu", "modus", "aufbewahrung_tage",
         "anbieter", "meldung", "ausloeser"}
@@ -698,3 +698,56 @@ def test_ziel_felder_nur_positivliste():
 def test_ziel_mit_ungueltiger_id_faellt_weg():
     r = _mehrere([_zielkonf("../x"), _zielkonf("a")], [_lauf("a")])
     assert [z["id"] for z in r["ziele"]] == ["a"]
+
+
+# ── Register: Vorlage je Ziel, Typen, Skripte ────────────────────────────────
+
+RC_VORLAGEN = sorted(k for k, v in offsite_register.VORLAGEN.items() if v.weg == "rclone_typ")
+ARTEN_MIT_SKRIPTE = ["einbinden", "skripte", "ziel_anlegen"]
+
+
+def test_ziel_vorlage_und_art_rclone_typ():
+    r = _mehrere([_zielkonf("a", art="rclone_typ", vorlage="smb"), _zielkonf("b", vorlage="B2!"),
+                  _zielkonf("c", vorlage=3), _zielkonf("d")], [])
+    assert [(z["art"], z["vorlage"]) for z in r["ziele"]] == [
+        ("rclone_typ", "smb"), ("s3", None), ("s3", None), ("s3", None)]
+
+
+def test_offsite_typen():
+    assert _mehrere([], [], typen=["b2", "gdrive"])["typen"] == ["b2", "gdrive"]
+    assert _mehrere([], [], typen=["b2", "B2!", 3, "x" * 33])["typen"] == ["b2"]
+    for unplausibel in ("b2", {"b2": 1}, None, 3):
+        assert _mehrere([], [], typen=unplausibel)["typen"] is None
+    assert _mehrere([], [])["typen"] is None
+    # Auch ohne eingerichtetes Ziel meldet der Updater die Typen.
+    r = sicherung.status(_spiegel(offsite={"eingerichtet": False, "grund": "x", "typen": ["b2"]}), JETZT)
+    assert r["offsite"]["typen"] == ["b2"]
+
+
+def test_skripte_block():
+    def skripte(**kw):
+        return sicherung.status(_spiegel(**kw), JETZT)["skripte"]
+
+    alle = skripte(auftraege=ARTEN_MIT_SKRIPTE, einbinden=_einb(), offsite=_off(typen=RC_VORLAGEN))
+    assert alle == {"angeboten": False, "fehlende_typen": [], "veraltet": False}
+    fehlt = skripte(auftraege=ARTEN_MIT_SKRIPTE, einbinden=_einb(),
+                    offsite=_off(typen=[t for t in RC_VORLAGEN if t != "box"]))
+    assert fehlt == {"angeboten": True, "fehlende_typen": ["box"], "veraltet": False}
+    veraltet = skripte(auftraege=ARTEN_MIT_SKRIPTE, einbinden=_einb(skripte_veraltet=True),
+                       offsite=_off(typen=RC_VORLAGEN))
+    assert veraltet == {"angeboten": True, "fehlende_typen": [], "veraltet": True}
+    # Ohne typen (altes Skript): alle rclone_typ-Vorlagen fehlen.
+    ohne = skripte(auftraege=ARTEN_MIT_SKRIPTE, einbinden=_einb(), offsite=_off())
+    assert ohne["fehlende_typen"] == RC_VORLAGEN and ohne["angeboten"] is True
+    # Nur, wenn der Updater den Auftrag kennt und es möglich ist.
+    assert skripte(auftraege=["einbinden"], einbinden=_einb(), offsite=_off())["angeboten"] is False
+    assert skripte(einbinden=_einb(), offsite=_off())["angeboten"] is False
+    assert skripte(auftraege=ARTEN_MIT_SKRIPTE, einbinden=_einb(moeglich=False),
+                   offsite=_off())["angeboten"] is False
+    assert skripte(auftraege=ARTEN_MIT_SKRIPTE, offsite=_off())["angeboten"] is False
+    # Nicht eingebunden: das Einbinden lädt dieselben Skripte.
+    assert skripte(eingebunden=False, grund="nein", auftraege=ARTEN_MIT_SKRIPTE,
+                   einbinden=_einb(skripte_veraltet=True), offsite=_off())["angeboten"] is False
+    alt = sicherung.status(_spiegel(auftraege=ARTEN_MIT_SKRIPTE, einbinden=_einb(skripte_veraltet=True),
+                                    gespiegelt_at=_z(timedelta(hours=1))), JETZT)
+    assert alt["skripte"]["angeboten"] is False and alt["skripte"]["veraltet"] is False

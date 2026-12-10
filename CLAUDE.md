@@ -297,15 +297,18 @@ der Einrichtung im Portal (unten) der Updater, der systemd-Timer des Installers 
 Plan daneben): Einbinden, lokales Verzeichnis, Uhrzeit, Aufbewahrung und Ziele der Kopie außer Haus gehen ohne Terminal.
 Der Installer-Befehl bleibt als Weg für alles, was der Updater nicht kann (die systemd-Unit erneuern). Die
 Karte (`SicherungKarte.svelte`, `SicherungEinbinden`, `SicherungVerzeichnis`, `OffsiteZiele`, `OffsiteZielAssistent`,
-`OnedriveAnmeldung`, `ErneutAnmelden`), die Routen `api/routes/sicherung_verwaltung.py`, die Regeln ohne Netz in
-`services/{sicherung_auftrag,sicherung_pfad,sicherung_bestaetigung,offsite_ziele,sicherung_mail,onedrive}.py`.
+`OffsiteZielFelder`, `OnedriveAnmeldung`, `ErneutAnmelden`), die Routen `api/routes/sicherung_verwaltung.py`, die Regeln
+ohne Netz in `services/{sicherung_auftrag,sicherung_pfad,sicherung_bestaetigung,offsite_ziele,offsite_register,offsite_token,sicherung_mail,onedrive}.py`.
+Das Register der Ziele hat eine eigene Spec (`docs/superpowers/specs/2026-12-09-offsite-ziel-register-design.md`, Plan
+`docs/superpowers/plans/2026-12-10-offsite-ziel-register.md`).
 
 - **Geänderte Entscheidung: Zugangsdaten eines Ziels gehen einmal durch das Portal.** Vorher galt „nur auf dem
   Server, nie im Portal“; jetzt Browser → Backend → Auftragsdatei → Updater → `offsite/ziele/<id>/rclone.conf`, **nur
   schreibend**: das Backend speichert sie nicht, loggt sie nicht, gibt sie nie zurück, Audit trägt nur Art und Name
   (`admin.sicherung.eingebunden`, `…zeitplan_geaendert`, `…verzeichnis_geaendert`, `admin.offsite.ziel_beantragt`,
   `…ziel_aktiv`, `…ziel_abgebrochen`, `…ziel_pausiert`, `…ziel_fortgesetzt`, `…ziel_entfernt`, `…ziel_geaendert` —
-  die letzte für eine sofort wirksame Änderung ohne Wartezeit; Konstanten in `services/audit.py`). Ein übernommenes Superadmin-Konto
+  die letzte für eine sofort wirksame Änderung ohne Wartezeit; `admin.sicherung.skripte_aktualisiert`; bei Zielen aus
+  dem Register zusätzlich `vorlage`; Konstanten in `services/audit.py`). Ein übernommenes Superadmin-Konto
   soll die Datenbank nicht still an ein eigenes Ziel ableiten können — deshalb die Bremsen (nächster Punkt), und
   deshalb bleibt die Schutzstufe `anbieter` an der Löschprobe hängen, nicht am Wunsch. Das neu erzeugte
   crypt-Passwort geht **einmal** an den, der das Ziel anlegt (`POST …/offsite/geheimnis`; der Browser verlangt die
@@ -340,22 +343,37 @@ Karte (`SicherungKarte.svelte`, `SicherungEinbinden`, `SicherungVerzeichnis`, `O
   `sicherung_auftrag.ergebnis` als `status: verfallen` liest — die Karte hat sonst längst „verfallen“ gezeigt, und
   ein später doch ausgeführter Auftrag überraschte. **Fähigkeit**: der Spiegel nennt in `auftraege`, welche Arten der
   Updater kennt; fehlt eine Ziel-Art (alter Updater), antworten die Ziel-Routen 409 `updater_zu_alt` **vor** der
-  Pflichtmail — sonst ginge die Mail an alle hinaus, und der Auftrag verfiele. Arten: `einbinden`, `verzeichnis`, `zeitplan`,
+  Pflichtmail — sonst ginge die Mail an alle hinaus, und der Auftrag verfiele. Bei `rclone_typ` reicht das nicht: dort
+  zählt, ob das **Skript auf dem Host** den Typ kennt (`offsite.typen`, `_typ_bekannt`), sonst ebenso 409
+  `updater_zu_alt` vor der Mail. Arten: `einbinden`, `skripte`, `verzeichnis`, `zeitplan`,
   `ziel_anlegen`, `ziel_aendern`, `ziel_pausieren`, `ziel_fortsetzen`, `ziel_entfernen`, `ziel_abbrechen`. **Ziel-Aufträge
-  warten nie** auf einen laufenden Upload (Entfernen löscht sofort, Tausch per `mv`); nur `einbinden` und `verzeichnis`
-  bleiben liegen, bis Sicherung, Upload, Regionswechsel und Update ruhen — ein dabei verfallener Auftrag meldet
-  „verfallen“, und das Backend lehnt diese beiden vorher mit 409 ab (`stack_beschaeftigt_grund`). **Geschrieben wird auf
-  dem Host nur über Hilfscontainer** (`SICHERUNG_HELFER_IMAGE`, `docker run -v` mit demselben absoluten Pfad); das
+  warten nie** auf einen laufenden Upload (Entfernen löscht sofort, Tausch per `mv`); nur `einbinden`, `skripte` und
+  `verzeichnis` (`AUFTRAEGE_STACK_ARTEN`) bleiben liegen, bis Sicherung, Upload, Regionswechsel und Update ruhen — ein
+  dabei verfallener Auftrag meldet „verfallen“, und das Backend lehnt diese drei vorher mit 409 ab
+  (`stack_beschaeftigt_grund`). **Geschrieben wird auf dem Host nur über Hilfscontainer** (`SICHERUNG_HELFER_IMAGE`, `docker run -v` mit demselben absoluten Pfad); das
   Installationsverzeichnis bleibt im Updater `:ro`, es gibt dafür keine Compose-Änderung. Die systemd-Unit liest der
   Updater als **Verzeichnis**-Mount (`/etc/systemd/system:ro`) im Hilfscontainer — ein Datei-Mount legte bei fehlender
   Unit ein Verzeichnis an (dieselbe Falle wie bei `env-kanal.sh`). Eine Quellbau-Variante (`update.sh`) hat keinen
-  Restart-Helper und bietet Einbinden und Verzeichnis nicht an (`moeglich: false`).
+  Restart-Helper und bietet Einbinden, Skripte und Verzeichnis nicht an (`moeglich: false`).
 - **Einbinden** (nur bei `nicht_eingebunden` und `moeglich`, nur mit passender Compose-Datei — `SICHERUNG_INSTALLATION`
   darin, sonst Grund „erst das nächste Update“): Der Updater ermittelt Installation (Verzeichnis von `STACK_FILE_PATH`)
   und Ziel (`BACKUP_DIR` der Unit, sonst `<inst>/backups`), lädt `backup.sh`, `offsite.sh`, `offsite-einrichten.sh`,
   `restore.sh` vom Release-Ref (alle oder keines), schreibt `.env` (`SICHERUNG_INSTALLATION`, `SICHERUNG_ZIEL`,
   `BACKUP_ZEITPLAN=updater`, `BACKUP_RETENTION_DAYS` 14 und `BACKUP_UHRZEIT` 03:15, falls fehlend; `cat >`, Rechte
   bleiben) und startet sich über den Restart-Helper neu. Die Karte fragt nach dem 202 alle 3 s, höchstens 120 s.
+- **Skripte aktualisieren** (Auftrag `skripte`, `POST …/skripte`, nie automatisch): Neue Ziel-Arten brauchen ein neues
+  `offsite-einrichten.sh`, und das ersetzten bisher nur Installer und Einbinden. Erneut anmelden, aber **keine
+  Wartezeit und keine Mail** — es fließt nichts ab, und die Dateien kommen nur vom Release, nie aus der Anfrage; Audit
+  `admin.sicherung.skripte_aktualisiert`. Angeboten (`skripte.angeboten` im Status, daneben `fehlende_typen` und
+  `veraltet`) nur bei `einbinden.skripte_veraltet` oder `rclone_typ`-Einträgen, die in `offsite.typen` fehlen, **und**
+  nur, wenn der Updater `skripte` in `auftraege` meldet, `einbinden.moeglich` gilt und die Sicherung **eingebunden** ist
+  — vorher lädt das Einbinden dieselben Skripte (Backend 409 `nicht_moeglich`; beschäftigter Stack 409 `beschaeftigt`,
+  alter Updater 409 `updater_zu_alt`). Der Updater (`_auftrag_skripte`) lädt mit **derselben** Funktion wie das
+  Einbinden (`_skripte_laden`: `_einbinden_skripte` vom Ref aus `_release_ref_kanal`, alle oder keines, jede Datei nicht
+  leer und mit `#!`) und schreibt im Hilfscontainer (`_SKRIPTE_SCHREIBEN`): erst alle als `.<name>.neu` mit Rechten und
+  Eigentümer der vorhandenen Datei (fehlt sie: 755, root), dann je Datei `mv`. Codes: `ok`, `nicht_moeglich`,
+  `download`, `schreiben` (Hilfscontainer scheiterte), `intern`. Die neuen `typen` meldet der Spiegel in der nächsten
+  Runde; die Karte fragt alle 3 s, höchstens 120 s, bis `angeboten` fällt.
 - **Pfadregel steht dreimal**: `services/sicherung_pfad.py`, `_sich_pfad_pruefen` im Updater und
   `_sicherungsziel_grund` im Installer (absolut, nur `[A-Za-z0-9._/@+-]`, keine `.`/`..`/`//`, nicht `/`, nicht unter
   `VERBOTEN` — darunter `/tmp`, `/var/tmp`, `/var/run`, `/lib64` —, nicht `/var` selbst (Unterverzeichnisse wie
@@ -387,7 +405,8 @@ Karte (`SicherungKarte.svelte`, `SicherungEinbinden`, `SicherungVerzeichnis`, `O
   bis zum nächsten Installer-Lauf **zusätzlich** zum Updater (zweimal am Tag, in dasselbe Verzeichnis); der
   Installer-Befehl in der Karte behebt es.
 - **Ablage der Ziele**: `offsite/ziele/<id>/` mit `rclone.conf` und `ziel.env` (`OFFSITE_NAME`, `OFFSITE_ART`,
-  `OFFSITE_LOESCHEN`, `OFFSITE_AUFBEWAHRUNG_TAGE`, `OFFSITE_PAUSIERT`, `OFFSITE_AKTIV_AB`, `OFFSITE_ANGELEGT_VON`),
+  `OFFSITE_LOESCHEN`, `OFFSITE_AUFBEWAHRUNG_TAGE`, `OFFSITE_PAUSIERT`, `OFFSITE_AKTIV_AB`, `OFFSITE_ANGELEGT_VON`,
+  `OFFSITE_VORLAGE`, bei `rclone_typ` `OFFSITE_RC_TYP` — beide schreibt nur das Skript),
   `<id>` = `[a-z0-9-]{1,32}`, Backend vergibt `z` + 8 Hex. **Die alte Ablage** (`offsite/rclone.conf` + `offsite.env`)
   **gilt als Ziel `standard`**, solange `ziele/standard/` fehlt — nur lesend, **ohne Umzug** läuft sie weiter. Umgezogen
   wird an **zwei** Stellen mit derselben Regel: `offsite-einrichten.sh` (`_alte_ablage_umziehen`) und der Updater
@@ -399,15 +418,78 @@ Karte (`SicherungKarte.svelte`, `SicherungEinbinden`, `SicherungVerzeichnis`, `O
   anderen nicht auf. Ein Ziel anlegen läuft durch `offsite-einrichten.sh --ziel <id>` im Hilfscontainer (Probe und
   Löschprobe **vor** der Wartezeit); der Host-Befehl schreibt nach `ziele/<id>` (Vorgabe `standard`), sofort aktiv — wer
   auf dem Host ist, braucht keine Bremse. Arten: `s3`, `webdav`, `sftp` (Host-Key beim ersten Kontakt gemerkt und
-  angezeigt), `onedrive`, `rclone` (nur am Host); `anbieter` nur bei S3. Passwörter für WebDAV/SFTP dürfen Leerzeichen
-  enthalten (`[ -~]`), keine Nicht-ASCII-Zeichen (Env-Datei, `rclone obscure` über stdin).
+  angezeigt), `onedrive`, `rclone` (nur am Host), `rclone_typ` (Register, nächster Punkt); `anbieter` nur bei S3.
+  Passwörter für WebDAV/SFTP dürfen Leerzeichen enthalten (`[ -~]`), keine Nicht-ASCII-Zeichen (Env-Datei,
+  `rclone obscure` über stdin).
+- **Register der Ziele** (`services/offsite_register.py`, rein; `VORLAGEN`, 29 Einträge in vier Gruppen): Formular,
+  Prüfung, Auftrag und Mail entstehen aus **einer** Tabelle; ein weiteres Ziel ist ein Eintrag plus Test. Zwei Wege darin:
+  **17 Voreinstellungen** der bestehenden Arten (`weg` `s3`/`webdav`/`sftp`/`onedrive`, die Felder des alten Schemas mit
+  Vorgaben und Hilfe je Anbieter) laufen über die alten Aufträge, auch mit altem Updater und altem Skript; **12 Einträge**
+  laufen über die neue Art `rclone_typ` mit einem anderen rclone-Backend (B2 nativ, GCS, Azure Blob mit Schlüssel und mit
+  SAS, Drive, Dropbox, OneDrive per Token, Box, pCloud, MEGA, SMB, FTP). Ohne `ONEDRIVE_CLIENT_ID` sind 28 sichtbar.
+  **Art und Vorlage getrennt**: `ziel_art`/`OFFSITE_ART` bleibt, was Updater und Skript ausführen; der Registerschlüssel
+  reist als `vorlage` und steht als `OFFSITE_VORLAGE` in `ziel.env` — nur Anzeige (Name in Liste und Mail, `ziel_host`
+  nimmt den Rechner aus `rechner_feld` oder den festen Namen `rechner_fest`); ohne Vorlage heißt ein Ziel wie bisher nach
+  seiner Art („S3“, nicht „Amazon S3“). Schlüssel `[a-z0-9_]{1,32}`, **nie umbenennen**. `anbieter` hängt am Weg `s3`
+  (jede S3-Voreinstellung darf es wählen, die Löschprobe entscheidet), B2 nativ, Azure und GCS können nur `server`.
+  **Das Register steht dreimal**: im Backend (`VORLAGEN`), als **Positivliste im Skript** (Block zwischen
+  `# RC-REGISTER-ANFANG` und `# RC-REGISTER-ENDE` in `scripts/offsite-einrichten.sh`, denn das Skript schreibt die
+  `rclone.conf`; Zeilen `typ|backend|option|muster|verschleiern|pflicht`, feste Optionen als `=wert` nur dort, der Ordner
+  als `@basis`, benannte Muster in `_RC_MUSTER`; ERE ohne POSIX-Klassen und ohne Wiederholung über 255, damit Python `re`
+  und bash unter musl sie gleich lesen) und als Attrappe der E2E-Tests (`frontend/e2e/offsite-arten-attrappe.ts`, die
+  Antwort von `fuer_api`). `tests/test_offsite_register.py` vergleicht alle drei: `test_positivliste_wie_im_skript`
+  (Typen, Backend, Optionen, Verschleiern, Pflicht und die Muster selbst, `@druckbar` als gleichbedeutend mit
+  `_DRUCKBAR`), `test_sperrliste` und `test_e2e_attrappe_wie_fuer_api`. Neu erzeugt wird die Attrappe in `backend/` mit
+  `ATTRAPPE_SCHREIBEN=1 pytest tests/test_offsite_register.py -k attrappe` (ersetzt nur die Zeilen von `GRUPPEN` und
+  `VORLAGEN`). Die **Sperrliste** (`offsite_register.SPERRLISTE`, 20 Optionen: `ssh`, `password_command`,
+  `bearer_token_command`, `key_file`, `pubkey_file`, `known_hosts_file`, `service_account_file`, `ca_cert`,
+  `client_cert`, `client_key`, `server_command`, `path_override`, `md5sum_command`, `sha1sum_command`, `env_auth`,
+  `kerberos_ccache`, `auth_url`, `token_url`, `config_file`, `use_insecure_cipher`) nennt Optionen, die einen Befehl
+  ausführen oder eine Datei auf dem Host lesen; sie stehen in **keiner** der beiden Listen — ein übernommenes
+  Superadmin-Konto bekäme sonst Code auf dem Host. Darum ist das Dienstkonto bei GCS der Inhalt
+  (`service_account_credentials`), nie die Datei, und nur `type: service_account` ohne `credential_source` (Backend
+  `_dienstkonto`, Skript ebenso): ein `external_account` führte sonst einen Befehl aus, sobald rclone ihn annimmt.
+  Der **Auftrag** trägt dazu `rc_typ`, `vorlage`, `rc_optionen` (Zeilen `option=<base64(wert)>`, als Ganzes noch einmal
+  base64, `rc_optionen_kodieren` — so übersteht eine SAS-URL oder ein Token-JSON den Weg; am Host beide Stufen mit
+  `base64 -w0`, die Hilfe des Skripts zeigt es) und `rc_basis`. Der Updater reicht sie ungedeutet als `OFFSITE_RC_TYP`,
+  `OFFSITE_RC_OPTIONEN`, `OFFSITE_RC_BASIS` und `OFFSITE_VORLAGE` weiter (`_ziel_rc_pruefen` prüft nur Form, Typ bekannt
+  und kein `anbieter`, sonst `eingabe`) und nimmt die entschlüsselten Werte ab 4 Zeichen in den Filter für
+  `auftraege.log` auf (`_ziel_rc_geheim`; sonst stünde nur die äußere Kodierung darin). Das Backend prüft vorher gegen die Vorlage (`rc_felder_pruefen`, Fehler nennen
+  nur den Feldnamen), das Skript danach noch einmal gegen seine Positivliste: unbekannte oder doppelte Option,
+  Zeilenumbruch, Wagenrücklauf, NUL oder ein Wert außerhalb des Musters ist `eingabe`. JSON-Felder zieht das Backend auf
+  eine Zeile. Zugang ändern (im Portal nur `rclone_typ`): der Typ wechselt nicht (422 bzw. `eingabe`), fehlende Optionen
+  kommen aus der bisherigen `rclone.conf`, Passwort und Salt bleiben; `rclone`-Ziele ändert weiter nur der Host. Die
+  Vorlage erbt `--neu` nur bei gleicher Art (`_vorlage_erben`): ein Wasabi-Ziel, dessen Zugang über die API auf WebDAV
+  wechselt, hieße sonst in Liste und Mails weiter „Wasabi“.
+  **Fähigkeit des Skripts**: `offsite-einrichten.sh --typen` nennt die Typen; der Updater führt das Skript dafür nicht
+  aus, sondern liest Spalte 1 des Blocks per `sed`/`awk` (`_offsite_typen`) und spiegelt sie als `offsite.typen` (`null` =
+  Skript ohne Block oder alter Updater). `fuer_api` (`GET …/offsite/arten`, ohne Prüfmuster) setzt je Eintrag
+  `angeboten`/`grund`: ohne `ziel_anlegen` in `auftraege` nichts, ohne den Typ in `offsite.typen` ist ein
+  `rclone_typ`-Eintrag ausgegraut („Skripte aktualisieren“) — das Skript kommt vom letzten Release, und eine neue Art darf
+  nicht erst nach der Pflichtmail scheitern. Aus demselben Grund **wächst ein vorhandener Typ nie**: `offsite.typen`
+  nennt nur Schlüssel, nicht ihre Optionen, und ein Host mit dem Skript des letzten Releases lehnte eine neue Option
+  erst nach der Mail ab (`eingabe`). Eine weitere Option heißt ein neuer Schlüssel (Kommentar am Block im Skript).
+  **Token statt App** (`services/offsite_token.py`, `lesen`): Drive, Dropbox, OneDrive, Box und pCloud nehmen die Ausgabe
+  von `rclone authorize "<backend>"` (der Assistent zeigt den Befehl, `befehl` im Register), als JSON oder in der
+  base64-Form neuerer rclone-Fassungen. Verlangt werden nur `access_token` und `token_type`; `refresh_token` und `expiry`
+  gehen mit, wenn vorhanden (pCloud hat keins — ein ablaufendes Token ohne Refresh muss dann neu eingefügt werden); nichts
+  sonst geht durch, ein Fehler ist immer `ValueError("token")` ohne Teile der Eingabe. Drive und Dropbox kennen optional
+  eine eigene OAuth-App, **nur ganz** (`offsite_register.PAARE`, im Skript und im Formular `paarFehler` ebenso, auch beim
+  Ändern: beide oder keins): mit nur der Client-ID käme das Token aus der gemeinsamen App von rclone, die Probe bestünde,
+  und die erste Erneuerung scheiterte nach der Wartezeit. Der Befehl erscheint mit ID und Secret nur, wenn beide stehen.
+  **`Feld.automatisch`** (`drive_id`/`drive_type` bei `onedrive_token`): nicht im Formular (`fuer_api` lässt sie aus), ein
+  Client, der sie schickt, bekommt 422; das Backend nimmt sie aus der Ausgabe oder fragt Graph (`onedrive.laufwerk`,
+  `/me/drive`) **vor** `rc_felder_pruefen`. Abgelaufen: 422 `token_abgelaufen`, ohne Mail. Das Formular „Zugang ändern“
+  leert die Zugangsdaten nach jedem Ausgang, auch nach 5xx und Netzabbruch (`geheimeLeeren`).
 - **Zugangsdaten eines Ziels**: Fehlercodes des Einrichtens sind fest (`ok eingabe vorhanden ziel_unlesbar ziel_belegt
   crypt_passt_nicht probe loeschprobe_keine_sperre loeschprobe_unschluessig hostkey rclone_image`) und dieselben im
-  Skript und im Updater (`_ZIEL_CODES`); ein neuer Code gehört in beide und in die Texte.
+  Skript und im Updater (`_ZIEL_CODES`); ein neuer Code gehört in beide und in die Texte. `rclone_typ` brachte keinen
+  neuen: was die Positivliste ablehnt, ist `eingabe`.
 - **OneDrive per Gerätecode** (`services/onedrive.py`): Eine Entra-App des Herstellers, Anleitung
   `docs/onedrive-entra-app.md`. **`ONEDRIVE_CLIENT_ID` steht als Konstante im Code (nie aus der Umgebung) und ist leer,
   bis der Hersteller die App registriert hat** — leer heißt: keine OneDrive-Kachel im Portal, die Endpunkte 404
-  (`onedrive_verfuegbar` false); der Host-Weg (`--art rclone`) bleibt. Ablauf ohne Zustand im Backend (mehrere
+  (`onedrive_verfuegbar` false); der Host-Weg (`--art rclone`) bleibt, und im Portal geht OneDrive auch ohne App per
+  eingefügtem Token (Eintrag `onedrive_token`, siehe Register). Ablauf ohne Zustand im Backend (mehrere
   Knoten): `…/onedrive/start` gibt Code, URL und den **verschlüsselten** `device_code` an den Browser,
   `…/onedrive/pruefen` holt Token und Laufwerk und gibt dem Browser nur ein **verschlüsseltes Paket**, das er mit dem
   Auftrag zurückschickt — das Token selbst sieht der Browser nie. Dafür `crypto.paket_verschluesseln`/
@@ -418,8 +500,10 @@ Karte (`SicherungKarte.svelte`, `SicherungEinbinden`, `SicherungVerzeichnis`, `O
   häufigste Fall.
 - **Status** (`services/sicherung.py`): `einbinden` (`moeglich`, `grund`, `installation`, `ziel`, `ziel_quelle`,
   `skripte_veraltet`, `timer_gefunden`, `befehl`) über eine Positivliste; der Block `offsite` ist eine Liste, der
-  Gesamtzustand der schlechteste der aktiven Ziele (alle pausiert: `warnung`). Eine wartende Änderung steht mit
-  `aktiv_ab` im Spiegel; wirkt sie, mailt das Backend „Ziel jetzt aktiv“.
+  Gesamtzustand der schlechteste der aktiven Ziele (alle pausiert: `warnung`), dazu `typen` (nur Registerschlüssel,
+  sonst `null`) und je Ziel `vorlage`. Eine wartende Änderung steht mit `aktiv_ab` im Spiegel; wirkt sie, mailt das
+  Backend „Ziel jetzt aktiv“ (mit dem Namen der Vorlage). Der Block `skripte` (`angeboten`, `fehlende_typen`,
+  `veraltet`) steuert den Knopf „Skripte aktualisieren“.
 
 **Kopie außer Haus** (Spec `docs/superpowers/specs/2026-12-07-sicherung-offsite-design.md`): jede fertige Sicherung
 verschlüsselt (rclone crypt) an S3 oder ein anderes rclone-Ziel. rclone läuft als Wegwerf-Container, das Image steht
@@ -442,7 +526,13 @@ Dependabot erfasst es nicht, gehoben wird von Hand, Tag und Digest zusammen.
   Löschmarker, dann genau die Version endgültig löschen (`--s3-versions`, sonst schickt rclone keine Version-ID) —
   bestanden nur, wenn das scheitert **und** die Version danach noch gelistet ist; alles andere bricht ab. Ein
   rclone-Ziel kann nur `server` (`--art rclone` + `anbieter` ist ein Fehler). Abbruchtexte verweisen auf das Wiki,
-  „Kopie außer Haus“ — wer die Überschrift umbenennt, zieht Skript und `WIKI_OFFSITE` in der Karte mit.
+  „Kopie außer Haus“ — wer die Überschrift umbenennt, zieht Skript und `WIKI_OFFSITE` in der Karte mit. **Es läuft
+  auch im Updater-Image** (Alpine: musl, busybox) — für jeden Auftrag aus dem Portal. Zwei Fallen, unter glibc
+  unsichtbar (Commit `a0ed1a8`): musl übersetzt in einem Muster keine Wiederholung über `{…,255}`, `[[ =~ ]]` ist dann
+  immer falsch (so scheiterte jedes Verschleiern); längere Grenzen deshalb als `+` und Länge per `${#…}` (unter
+  `LC_ALL=C`), im Register `@druckbar` als Folge von Stücken ≤ 255. Und busybox `realpath` kennt `-m` nicht, gibt
+  einen vorhandenen Pfad trotzdem aus und endet mit 1 — `_pfad_normal` nimmt die Ausgabe nur bei Erfolg.
+  `test_offsite_einrichten.sh` sucht Wiederholungen über 255 im Skript und prüft die Längengrenzen an den Rändern.
 - **`scripts/offsite.sh`** lädt vollständige Ordner (mit `status.json`), deren `beginn` jünger als die Aufbewahrung
   ist und die am Ziel fehlen. **Fertig-Marke am Ziel ist `<ordner>/status.json`**, zuletzt hochgeladen — ein
   abgebrochener Ordner wird so nachgeholt. `server`: danach `delete --min-age` und `rmdirs`; `anbieter`: der Server
@@ -479,11 +569,14 @@ Tests: `backend/tests/test_wiederherstellung.py` (Regeln, dann durch die App), `
 `test_sicherung_status.py`, `scripts/tests/test_backup_status.sh`, `scripts/tests/test_install.sh`,
 `scripts/tests/test_offsite.sh`, `scripts/tests/test_offsite_einrichten.sh` (rclone-Attrappe, ohne Docker),
 `scripts/tests/test_offsite_busybox.sh` (`offsite.sh` in `bash:5.2`, also mit busybox-Werkzeugen wie im Updater),
+`scripts/tests/test_offsite_einrichten_busybox.sh` (`rclone_typ` von `offsite-einrichten.sh` ebenso, unter musl),
 `docker/updater/tests/test_sicherung.sh`, `docker/updater/tests/test_sicherung_busybox.sh` (Updater-Logik unter
 busybox), `backend/tests/test_sicherung_auftraege.py`, `test_sicherung_bestaetigen.py`, `test_sicherung_pfad.py`,
-`test_offsite_ziele_api.py`, `test_offsite_onedrive.py` (gestelltes Microsoft), `frontend/e2e/wiederherstellung.spec.ts`,
-`frontend/e2e/sicherung-im-admin.spec.ts`, `sicherung-einbinden.spec.ts`, `sicherung-verzeichnis.spec.ts`,
-`offsite-ziele.spec.ts`, `offsite-ziel-anlegen.spec.ts`, `offsite-onedrive.spec.ts`. Anwenderdoku:
+`test_offsite_ziele_api.py` (auch Token, Laufwerk per gestelltem Graph, 409 vor der Mail), `test_offsite_register.py`
+(Register gegen Skript, Sperrliste, Token-Leser), `test_offsite_onedrive.py` (gestelltes Microsoft),
+`frontend/e2e/wiederherstellung.spec.ts`, `frontend/e2e/sicherung-im-admin.spec.ts`, `sicherung-einbinden.spec.ts`,
+`sicherung-verzeichnis.spec.ts`, `sicherung-skripte.spec.ts`, `offsite-ziele.spec.ts`, `offsite-ziel-anlegen.spec.ts`
+(Kacheln, Formular aus dem Register, Token), `offsite-onedrive.spec.ts`. Anwenderdoku:
 `wiki/Installation-und-Setup.md`, „Backup und Wiederherstellung“ und „Kopie außer Haus“; Entra-App:
 `docs/onedrive-entra-app.md`.
 

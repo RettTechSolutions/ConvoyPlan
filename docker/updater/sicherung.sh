@@ -123,14 +123,15 @@ _offsite_grund() {
 # Neben dem Stand des letzten Laufs (status = offsite.json roh): Modus und Aufbewahrung
 # aus der alten Ablage offsite.env, verwaist (siehe _offsite_verwaist), hold_max_s
 # (OFFSITE_HOLD_MAX, damit das Backend mit derselben Frist rechnet), die Ziele aus
-# ihren ziel.env (_offsite_ziele_json) und die Aktivierungen (_offsite_aktiviert_json).
+# ihren ziel.env (_offsite_ziele_json), die Aktivierungen (_offsite_aktiviert_json) und
+# die Typen der Art rclone_typ, die das Skript auf dem Host kennt (_offsite_typen_json).
 _offsite_json() {
     local grund status laeuft modus tage verwaist=false hold
     hold="$(_sich_zahl "${OFFSITE_HOLD_MAX}")"
     grund="$(_offsite_grund)"
     if [ -n "${grund}" ]; then
-        printf '{"eingerichtet": false, "grund": %s, "status": null, "laeuft": null, "hold_max_s": %s, "ziele": %s, "aktiviert": %s}' \
-            "$(_sich_json_str "${grund}")" "${hold}" "$(_offsite_ziele_json)" "$(_offsite_aktiviert_json)"
+        printf '{"eingerichtet": false, "grund": %s, "status": null, "laeuft": null, "hold_max_s": %s, "ziele": %s, "aktiviert": %s, "typen": %s}' \
+            "$(_sich_json_str "${grund}")" "${hold}" "$(_offsite_ziele_json)" "$(_offsite_aktiviert_json)" "$(_offsite_typen_json)"
         return 0
     fi
     status="$(_sich_roh "${BACKUP_DIR}/offsite.json")"
@@ -144,8 +145,8 @@ _offsite_json() {
     tage="$(_offsite_env_wert OFFSITE_AUFBEWAHRUNG_TAGE)"
     tage="$(_sich_zahl "${tage:-30}")"
     if _offsite_verwaist; then verwaist=true; fi
-    printf '{"eingerichtet": true, "grund": null, "status": %s, "laeuft": %s, "verwaist": %s, "modus": %s, "aufbewahrung_tage": %s, "hold_max_s": %s, "ziele": %s, "aktiviert": %s}' \
-        "${status}" "${laeuft}" "${verwaist}" "${modus}" "${tage}" "${hold}" "$(_offsite_ziele_json)" "$(_offsite_aktiviert_json)"
+    printf '{"eingerichtet": true, "grund": null, "status": %s, "laeuft": %s, "verwaist": %s, "modus": %s, "aufbewahrung_tage": %s, "hold_max_s": %s, "ziele": %s, "aktiviert": %s, "typen": %s}' \
+        "${status}" "${laeuft}" "${verwaist}" "${modus}" "${tage}" "${hold}" "$(_offsite_ziele_json)" "$(_offsite_aktiviert_json)" "$(_offsite_typen_json)"
     return 0
 }
 
@@ -552,8 +553,8 @@ AUFTRAEGE_DIR="${SICHERUNG_STATUS_DIR}/auftraege"
 # und ein wartender Auftrag verfiele nach 600 s beim Backend. Was waehrend eines
 # Uploads nicht geschehen darf — rclone.conf tauschen —, tut nur offsite_aktivieren,
 # und das wartet selbst (_offsite_laeuft).
-AUFTRAEGE_ARTEN="einbinden verzeichnis zeitplan ziel_anlegen ziel_aendern ziel_pausieren ziel_fortsetzen ziel_entfernen ziel_abbrechen"
-AUFTRAEGE_STACK_ARTEN="einbinden verzeichnis"
+AUFTRAEGE_ARTEN="einbinden skripte verzeichnis zeitplan ziel_anlegen ziel_aendern ziel_pausieren ziel_fortsetzen ziel_entfernen ziel_abbrechen"
+AUFTRAEGE_STACK_ARTEN="einbinden skripte verzeichnis"
 # Verfallsfrist wie VERFALL_S im Backend (services/sicherung_auftrag.py): Was laenger
 # liegt, zeigt das Portal schon als "verfallen" — ausgefuehrt wird es dann auch nicht mehr
 # (sonst liefe etwa die Aktivierung nach einem verfallenen Abbrechen doch). Ergebnis-Code
@@ -594,6 +595,7 @@ _auftrag_text() {
         art) echo "Unbekannter Auftrag." ;;
         pfad) echo "Das Verzeichnis ist nicht erlaubt." ;;
         download) echo "Die Skripte konnten nicht vollständig geladen werden." ;;
+        schreiben) echo "Die Skripte konnten nicht ins Installationsverzeichnis geschrieben werden." ;;
         anlegen) echo "Das Verzeichnis konnte nicht angelegt werden." ;;
         env) echo "Die .env konnte nicht angepasst werden." ;;
         eingabe) echo "Uhrzeit oder Aufbewahrung sind ungültig." ;;
@@ -714,6 +716,27 @@ _sich_env_ergaenzen() {
 
 _einbinden_skripte="backup.sh offsite.sh offsite-einrichten.sh restore.sh"
 
+# Laedt die Skripte aus _einbinden_skripte vom Release-Ref des Kanals nach DIR —
+# alle oder keines: 0 und alle in DIR, sonst != 0 und DIR leer geraeumt. Jede Datei
+# muss nicht leer sein und mit #! beginnen. Gemeinsam fuer einbinden und skripte;
+# die Protokollzeilen tragen die Art des laufenden Auftrags.
+_skripte_laden() {
+    local dir="$1" repo s
+    _release_ref_kanal "Skripte nicht geladen" >/dev/null || {
+        _auftrag_log "${_AUFTRAG_ART}: Ref nicht ermittelbar"
+        return 1; }
+    repo="${GITHUB_REPO:-RettTechSolutions/ConvoyPlan}"
+    for s in ${_einbinden_skripte}; do
+        if ! curl -sf --max-time 30 "https://raw.githubusercontent.com/${repo}/${RELEASE_REF}/scripts/${s}" -o "${dir}/${s}" \
+            || [ ! -s "${dir}/${s}" ] || [ "$(head -c 2 "${dir}/${s}")" != "#!" ]; then
+            _auftrag_log "${_AUFTRAG_ART}: ${s} nicht geladen (${RELEASE_REF})"
+            for s in ${_einbinden_skripte}; do rm -f "${dir:?}/${s}"; done
+            return 1
+        fi
+    done
+    return 0
+}
+
 # .env atomar ersetzen: Kopie mit gleichen Rechten (cp -p) im selben Verzeichnis,
 # neuer Inhalt von stdin hinein, nicht leer, dann mv -f. Scheitert ein Schritt,
 # verschwindet die Kopie und die .env bleibt unberuehrt (voller Datentraeger!).
@@ -778,7 +801,7 @@ _sich_vorfahr() {
 
 _auftrag_einbinden() {
     local datei="$1" uuid="${_AUFTRAG_UUID}" art="${_AUFTRAG_ART}"
-    local inst ziel grund repo dl env_alt env_neu s rc p aufgeloest
+    local inst ziel grund dl env_alt env_neu rc p aufgeloest
     grund="$(_einbinden_stack_grund)"
     if [ -n "${grund}" ]; then
         _auftrag_log "einbinden nicht möglich: ${grund}"
@@ -803,20 +826,12 @@ _auftrag_einbinden() {
     esac
 
     # 1. Skripte vom letzten Release laden — alle oder keines.
-    _release_ref_kanal "Skripte nicht geladen" >/dev/null || {
-        _auftrag_log "einbinden: Ref nicht ermittelbar"
-        _auftrag_ergebnis "${uuid}" "${art}" false download; return 0; }
-    repo="${GITHUB_REPO:-RettTechSolutions/ConvoyPlan}"
     dl="$(mktemp -d /tmp/einbinden.XXXXXX)" || { _auftrag_ergebnis "${uuid}" "${art}" false intern; return 0; }
-    for s in ${_einbinden_skripte}; do
-        if ! curl -sf --max-time 30 "https://raw.githubusercontent.com/${repo}/${RELEASE_REF}/scripts/${s}" -o "${dl}/${s}" \
-            || [ ! -s "${dl}/${s}" ] || [ "$(head -c 2 "${dl}/${s}")" != "#!" ]; then
-            _auftrag_log "einbinden: ${s} nicht geladen (${RELEASE_REF})"
-            rm -rf "${dl}"
-            _auftrag_ergebnis "${uuid}" "${art}" false download
-            return 0
-        fi
-    done
+    if ! _skripte_laden "${dl}"; then
+        rm -rf "${dl}"
+        _auftrag_ergebnis "${uuid}" "${art}" false download
+        return 0
+    fi
 
     # 2. Ziel anlegen (700). Zuerst wird der volle Pfad auf dem Host aufgeloest
     # (Symlinks Komponente fuer Komponente, nur lesend), dann gegen die Pfadregel
@@ -912,6 +927,67 @@ rmdir "$t"' "${inst}" >/dev/null 2>&1; then
     export SICHERUNG_INSTALLATION="${inst}" SICHERUNG_ZIEL="${ziel}"
     sicherung_ermitteln
     _spawn_restart_helper || _auftrag_log "einbinden: Restart-Helper nicht gestartet"
+    return 0
+}
+
+# ── Auftrag skripte ──────────────────────────────────────────────────────────
+# Die vier Host-Skripte vom Release-Ref neu laden (neue Ziel-Arten brauchen ein
+# neues offsite-einrichten.sh). Alle oder keines: erst nach vollstaendigem Download
+# wird geschrieben, und im Hilfscontainer liegen alle als .<name>.neu bereit (mit
+# Rechten und Eigentuemer der vorhandenen Datei; fehlt sie, 755 und der Eigentuemer
+# des Helfers, also root), bevor der erste per mv getauscht wird. Exit 1 = nichts
+# getauscht. Argumente: <inst> <skript>…
+_SKRIPTE_SCHREIBEN='set -e
+d="$1/scripts"; shift
+t="$d/.skripte.$$"
+aufraeumen() { rm -rf "$t"; for f in "$@"; do rm -f "$d/.$f.neu"; done; }
+trap "aufraeumen $*" EXIT
+[ -d "$d" ] || mkdir -p "$d"
+mkdir "$t"
+tar -x -C "$t"
+for f in "$@"; do
+    n="$d/.$f.neu"
+    cp "$t/$f" "$n"
+    if [ -f "$d/$f" ] && [ ! -L "$d/$f" ]; then
+        chown "$(stat -c %u:%g "$d/$f")" "$n"
+        chmod "$(stat -c %a "$d/$f")" "$n"
+    else
+        chmod 755 "$n"
+    fi
+done
+for f in "$@"; do mv -f "$d/.$f.neu" "$d/$f"; done'
+
+_auftrag_skripte() {
+    local uuid="${_AUFTRAG_UUID}" art="${_AUFTRAG_ART}" inst grund dl
+    grund="$(_einbinden_stack_grund)"
+    if [ -n "${grund}" ]; then
+        _auftrag_log "skripte nicht möglich: ${grund}"
+        _auftrag_ergebnis "${uuid}" "${art}" false nicht_moeglich
+        return 0
+    fi
+    inst="$(dirname "${STACK_FILE_PATH}")"
+    case "${inst}" in /*[!A-Za-z0-9._/@+-]*|[!/]*)
+        _auftrag_log "skripte: Installationspfad enthält unerlaubte Zeichen"
+        _auftrag_ergebnis "${uuid}" "${art}" false nicht_moeglich
+        return 0 ;;
+    esac
+    dl="$(mktemp -d /tmp/skripte.XXXXXX)" || { _auftrag_ergebnis "${uuid}" "${art}" false intern; return 0; }
+    if ! _skripte_laden "${dl}"; then
+        rm -rf "${dl}"
+        _auftrag_ergebnis "${uuid}" "${art}" false download
+        return 0
+    fi
+    # shellcheck disable=SC2086
+    if ! tar -c -C "${dl}" ${_einbinden_skripte} | _sich_helfer "${inst}" "${_SKRIPTE_SCHREIBEN}" "${inst}" ${_einbinden_skripte} >/dev/null 2>&1; then
+        rm -rf "${dl}"
+        _auftrag_log "skripte: nicht geschrieben"
+        _auftrag_ergebnis "${uuid}" "${art}" false schreiben
+        return 0
+    fi
+    rm -rf "${dl}"
+    _auftrag_ergebnis "${uuid}" "${art}" true ok
+    _auftrag_log "skripte: fertig (${RELEASE_REF})"
+    sicherung_ermitteln
     return 0
 }
 
@@ -1261,12 +1337,38 @@ OFFSITE_WARTEZEIT_S=86400
 # "wartet noch" — im Spiegel steht dafuer dieser Zeitpunkt.
 _OFFSITE_AB_UNGUELTIG="9999-12-31T23:59:59Z"
 OFFSITE_AKTIVIERT_MAX=20
-_ZIEL_ARTEN="s3 rclone webdav sftp onedrive"
+_ZIEL_ARTEN="s3 rclone webdav sftp onedrive rclone_typ"
 
 _sich_jetzt_utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 _sich_iso() { [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; }
 _ziel_id_gueltig() { [[ "$1" =~ ^[a-z0-9-]{1,32}$ ]]; }
 _ziel_art_gueltig() { case " ${_ZIEL_ARTEN} " in *" $1 "*) [ -n "$1" ] ;; *) return 1 ;; esac; }
+# Registerschluessel (rc_typ) und Vorlage: dieselbe Form wie im Skript (_vorlage_gueltig).
+_rc_schluessel_gueltig() { [[ "$1" =~ ^[a-z0-9_]{1,32}$ ]]; }
+
+# Typen der Art rclone_typ, die scripts/offsite-einrichten.sh auf dem Host kennt: Spalte 1
+# der Zeilen mit sechs Feldern zwischen den Marken RC-REGISTER, sortiert, eindeutig. Nur
+# gelesen (sed/awk), nie ausgefuehrt. 1 = Skript fehlt oder hat keinen Block (altes Skript).
+_offsite_typen() {
+    local skript="${CONVOYPLAN_DIR:-}/scripts/offsite-einrichten.sh"
+    [ -n "${CONVOYPLAN_DIR:-}" ] && [ -f "${skript}" ] || return 1
+    grep -qx '# RC-REGISTER-ANFANG' "${skript}" 2>/dev/null && grep -qx '# RC-REGISTER-ENDE' "${skript}" 2>/dev/null || return 1
+    sed -n '/^# RC-REGISTER-ANFANG$/,/^# RC-REGISTER-ENDE$/p' "${skript}" \
+        | awk -F'|' 'NF == 6 && $1 ~ /^[a-z0-9_]+$/ && length($1) <= 32 { print $1 }' | LC_ALL=C sort -u
+}
+_offsite_typ_bekannt() {   # _offsite_typ_bekannt <rc_typ>
+    local liste
+    _rc_schluessel_gueltig "$1" || return 1
+    liste="$(_offsite_typen)" || return 1
+    case $'\n'"${liste}"$'\n' in *$'\n'"$1"$'\n'*) return 0 ;; esac
+    return 1
+}
+_offsite_typen_json() {
+    local liste t aus=""
+    liste="$(_offsite_typen)" || { printf 'null'; return 0; }
+    for t in ${liste}; do aus="${aus:+${aus}, }\"${t}\""; done
+    printf '[%s]' "${aus}"
+}
 # Anzeigename: 1–80 Zeichen, keine Steuerzeichen, keine Anfuehrungszeichen, kein
 # Backslash, $ oder ` (ziel.env wird als KEY=value gelesen).
 _ziel_name_gueltig() {
@@ -1327,7 +1429,7 @@ _ab_json() {
 
 # Ein Ziel fuer den Spiegel — nur die Schluessel der Positivliste.
 _offsite_ziel_json() {   # _offsite_ziel_json <id> <env-datei>
-    local id="$1" datei="$2" dir name art modus tage pausiert=false aend=null hk von w
+    local id="$1" datei="$2" dir name art modus tage pausiert=false aend=null hk von w vorlage
     dir="$(dirname "${datei}")"
     name="$(_ziel_env_wert "${datei}" OFFSITE_NAME)"; [ -n "${name}" ] || name="${id}"
     art="$(_ziel_env_wert "${datei}" OFFSITE_ART)"
@@ -1346,9 +1448,11 @@ _offsite_ziel_json() {   # _offsite_ziel_json <id> <env-datei>
     hk="$(_ziel_env_wert "${datei}" OFFSITE_HOSTKEY)"
     if [[ "${hk}" =~ ^SHA256:[A-Za-z0-9+/]{20,64}$ ]]; then hk="\"${hk}\""; else hk=null; fi
     von="$(_ziel_env_wert "${datei}" OFFSITE_ANGELEGT_VON)"
-    printf '{"id": %s, "name": %s, "art": %s, "modus": %s, "aufbewahrung_tage": %s, "pausiert": %s, "aktiv_ab": %s, "aenderung_ab": %s, "hostkey": %s, "angelegt_von": %s}' \
+    vorlage="$(_ziel_env_wert "${datei}" OFFSITE_VORLAGE)"
+    if _rc_schluessel_gueltig "${vorlage}"; then vorlage="\"${vorlage}\""; else vorlage=null; fi
+    printf '{"id": %s, "name": %s, "art": %s, "modus": %s, "aufbewahrung_tage": %s, "pausiert": %s, "aktiv_ab": %s, "aenderung_ab": %s, "hostkey": %s, "angelegt_von": %s, "vorlage": %s}' \
         "$(_sich_json_str "${id}")" "$(_sich_json_str "${name}")" "${art}" "${modus}" "${tage}" "${pausiert}" \
-        "$(_ab_json "$(_ziel_env_wert "${datei}" OFFSITE_AKTIV_AB)")" "${aend}" "${hk}" "$(_sich_json_opt "${von}")"
+        "$(_ab_json "$(_ziel_env_wert "${datei}" OFFSITE_AKTIV_AB)")" "${aend}" "${hk}" "$(_sich_json_opt "${von}")" "${vorlage}"
 }
 
 _offsite_ziele_json() {
@@ -1619,9 +1723,12 @@ _auftrag_ziel_text() {
 
 # Positivliste: Auftragsfeld -> Variable fuer offsite-einrichten.sh (F16). Jedes andere
 # Feld im Auftrag wird nie durchgereicht.
-_ZIEL_FELDER_ZUGANG="s3_endpoint s3_bucket s3_region s3_access_key s3_secret_key webdav_url webdav_vendor webdav_user webdav_pass sftp_host sftp_port sftp_user sftp_pass sftp_key_b64 sftp_pfad onedrive_client_id onedrive_token onedrive_drive_id onedrive_drive_type"
-_ZIEL_FELDER_ANLEGEN="name ziel_art loeschen aufbewahrung_tage von crypt_passwort crypt_salt ${_ZIEL_FELDER_ZUGANG}"
-_ZIEL_FELDER_AENDERN="name ziel_art loeschen aufbewahrung_tage ${_ZIEL_FELDER_ZUGANG}"
+# rc_typ und rc_optionen (rclone_typ) reicht der Updater ungedeutet weiter: rc_optionen ist
+# nach dem Lesen des Auftrags noch einmal base64 (Zeilen option=<base64(wert)>), das Skript
+# dekodiert und prueft es gegen seine Positivliste. OFFSITE_RC_TYP schreibt nur das Skript.
+_ZIEL_FELDER_ZUGANG="s3_endpoint s3_bucket s3_region s3_access_key s3_secret_key webdav_url webdav_vendor webdav_user webdav_pass sftp_host sftp_port sftp_user sftp_pass sftp_key_b64 sftp_pfad onedrive_client_id onedrive_token onedrive_drive_id onedrive_drive_type rc_optionen rc_basis"
+_ZIEL_FELDER_ANLEGEN="name ziel_art loeschen aufbewahrung_tage von crypt_passwort crypt_salt rc_typ vorlage ${_ZIEL_FELDER_ZUGANG}"
+_ZIEL_FELDER_AENDERN="name ziel_art loeschen aufbewahrung_tage rc_typ vorlage ${_ZIEL_FELDER_ZUGANG}"
 _ziel_variable() {
     case "$1" in
         ziel_art) echo OFFSITE_ART ;;
@@ -1630,7 +1737,7 @@ _ziel_variable() {
     esac
 }
 # Felder, deren Werte nie im Protokoll stehen duerfen (zusaetzlich zum Wortfilter).
-_ziel_feld_geheim() { case "$1" in name|ziel_art|loeschen|aufbewahrung_tage) return 1 ;; esac; return 0; }
+_ziel_feld_geheim() { case "$1" in name|ziel_art|loeschen|aufbewahrung_tage|rc_typ|vorlage) return 1 ;; esac; return 0; }
 
 _ZIEL_ENV=()
 _ZIEL_GEHEIM=()
@@ -1644,7 +1751,23 @@ _ziel_env_aus_auftrag() {   # _ziel_env_aus_auftrag <auftragsdatei> <felder>
         case "${w}" in *$'\n'*|*$'\r'*) return 1 ;; esac
         _ZIEL_ENV+=("$(_ziel_variable "${f}")=${w}")
         if _ziel_feld_geheim "${f}"; then _ZIEL_GEHEIM+=("${w}"); fi
+        if [ "${f}" = rc_optionen ]; then _ziel_rc_geheim "${w}"; fi
     done
+    return 0
+}
+# rc_optionen ist base64 von Zeilen option=<base64(wert)>: im Filter steht sonst nur die
+# aeussere Kodierung, und ein Wert, den rclone ausgibt (Benutzer, Rechner, SAS-URL), kaeme ins
+# Protokoll. Jeder entschluesselte Wert ab 4 Zeichen kommt dazu (kuerzere filterten zu viel);
+# gedeutet wird nichts, Ungueltiges prueft das Skript.
+_ziel_rc_geheim() {   # _ziel_rc_geheim <rc_optionen>
+    local liste zeile wert
+    liste="$( { printf '%s' "$1" | base64 -d; } 2>/dev/null)" || return 0
+    while IFS= read -r zeile || [ -n "${zeile}" ]; do
+        case "${zeile}" in *=*) ;; *) continue ;; esac
+        wert="$( { printf '%s' "${zeile#*=}" | base64 -d; } 2>/dev/null)" || continue
+        case "${wert}" in *$'\n'*|*$'\r'*) continue ;; esac
+        if [ "${#wert}" -ge 4 ]; then _ZIEL_GEHEIM+=("${wert}"); fi
+    done <<< "${liste}"
     return 0
 }
 
@@ -1813,11 +1936,35 @@ _ziel_braucht_wartezeit() {   # <zugang 0|1> <alt_loeschen> <neu_loeschen> <alt_
     return 1
 }
 
+# Regeln fuer rclone_typ und vorlage vor dem Start eines Containers: Vorlage in der Form
+# eines Registerschluessels; rc_typ nur mit rclone_typ und nur einer, den das Skript auf
+# dem Host kennt (_offsite_typen); rclone_typ loescht selbst (kein anbieter). 1 = eingabe.
+_ziel_rc_pruefen() {   # _ziel_rc_pruefen <ziel_art> <rc_typ> <vorlage> <loeschen>
+    if [ -n "$3" ] && ! _rc_schluessel_gueltig "$3"; then
+        _auftrag_log "${_AUFTRAG_ART}: Vorlage ungültig"; return 1
+    fi
+    if [ "$1" = rclone_typ ]; then
+        if ! _offsite_typ_bekannt "$2"; then
+            _auftrag_log "${_AUFTRAG_ART}: Typ für rclone_typ fehlt oder ist dem Skript unbekannt"; return 1
+        fi
+        if [ "$4" = anbieter ]; then
+            _auftrag_log "${_AUFTRAG_ART}: Löschen durch den Anbieter nur bei S3"; return 1
+        fi
+    elif [ -n "$2" ]; then
+        _auftrag_log "${_AUFTRAG_ART}: rc_typ nur mit der Art rclone_typ"; return 1
+    fi
+    return 0
+}
+
 _auftrag_ziel_anlegen() {
     local datei="$1" uuid="${_AUFTRAG_UUID}" art="${_AUFTRAG_ART}" ab
     _ziel_start "${datei}" || return 0
     if [ ! -f "${_ZI}/scripts/offsite-einrichten.sh" ]; then
         _auftrag_ergebnis "${uuid}" "${art}" false nicht_moeglich; return 0
+    fi
+    if ! _ziel_rc_pruefen "$(_auftrag_wert "${datei}" ziel_art)" "$(_auftrag_wert "${datei}" rc_typ)" \
+        "$(_auftrag_wert "${datei}" vorlage)" "$(_auftrag_wert "${datei}" loeschen)"; then
+        _auftrag_ergebnis "${uuid}" "${art}" false eingabe; return 0
     fi
     ab="$(_ziel_aktiv_ab "$(_auftrag_wert "${datei}" aktiv_ab)")"
     _ZIEL_ENV=(); _ZIEL_GEHEIM=()
@@ -1836,7 +1983,7 @@ _auftrag_ziel_anlegen() {
 
 _auftrag_ziel_aendern() {
     local datei="$1" uuid="${_AUFTRAG_UUID}" art="${_AUFTRAG_ART}"
-    local name loeschen tage zart zugang=0 f env a_name a_loeschen a_tage a_art ab ziel_loeschen
+    local name loeschen tage zart zugang=0 f env a_name a_loeschen a_tage a_art ab ziel_loeschen rctyp a_rctyp
     local -a setzen=()
     _ziel_start "${datei}" || return 0
     env="${_ZDIR}/ziel.env"
@@ -1849,6 +1996,7 @@ _auftrag_ziel_aendern() {
     loeschen="$(_auftrag_wert "${datei}" loeschen)"
     tage="$(_auftrag_wert "${datei}" aufbewahrung_tage)"
     zart="$(_auftrag_wert "${datei}" ziel_art)"
+    rctyp="$(_auftrag_wert "${datei}" rc_typ)"
     for f in ${_ZIEL_FELDER_ZUGANG}; do
         [ -z "$(_auftrag_wert "${datei}" "${f}")" ] || zugang=1
     done
@@ -1857,6 +2005,7 @@ _auftrag_ziel_aendern() {
         || { [ -n "${tage}" ] && [[ ! "${tage}" =~ ^[1-9][0-9]{0,4}$ ]]; } \
         || { [ -n "${zart}" ] && ! _ziel_art_gueltig "${zart}"; } \
         || { [ -n "${zart}" ] && [ "${zugang}" != 1 ]; } \
+        || { [ -n "${rctyp}" ] && [ "${zugang}" != 1 ]; } \
         || { [ -z "${name}${loeschen}${tage}" ] && [ "${zugang}" != 1 ]; }; then
         _auftrag_ergebnis "${uuid}" "${art}" false eingabe; return 0
     fi
@@ -1864,7 +2013,22 @@ _auftrag_ziel_aendern() {
     a_loeschen="$(_ziel_env_wert "${env}" OFFSITE_LOESCHEN)"
     a_tage="$(_ziel_env_wert "${env}" OFFSITE_AUFBEWAHRUNG_TAGE)"; a_tage="${a_tage:-30}"
     a_art="$(_ziel_env_wert "${env}" OFFSITE_ART)"
+    a_rctyp="$(_ziel_env_wert "${env}" OFFSITE_RC_TYP)"
     ziel_loeschen="${loeschen:-${a_loeschen}}"
+    # rclone_typ: Art und Typ wechseln beim Aendern nicht (dafuer ein neues Ziel).
+    if { [ -n "${zart}" ] && [ "${zart}" != "${a_art}" ] && { [ "${zart}" = rclone_typ ] || [ "${a_art}" = rclone_typ ]; }; } \
+        || { [ -n "${rctyp}" ] && [ "${rctyp}" != "${a_rctyp}" ]; }; then
+        _auftrag_log "ziel_aendern: Art oder Typ eines rclone_typ-Ziels wechselt nicht"
+        _auftrag_ergebnis "${uuid}" "${art}" false eingabe; return 0
+    fi
+    # Der Typ muss dem Skript nur bekannt sein, wenn es laeuft (Zugang); Name und
+    # Aufbewahrung gehen auch, wenn ein altes Skript den Typ nicht mehr kennt.
+    if [ "${zugang}" = 1 ] && [ "${zart:-${a_art}}" = rclone_typ ]; then
+        _ziel_rc_pruefen rclone_typ "${rctyp:-${a_rctyp}}" "$(_auftrag_wert "${datei}" vorlage)" "${ziel_loeschen}" \
+            || { _auftrag_ergebnis "${uuid}" "${art}" false eingabe; return 0; }
+    elif ! _ziel_rc_pruefen "" "" "$(_auftrag_wert "${datei}" vorlage)" ""; then
+        _auftrag_ergebnis "${uuid}" "${art}" false eingabe; return 0
+    fi
     if [ "${ziel_loeschen}" = anbieter ] && [ "${zart:-${a_art}}" != s3 ]; then
         _auftrag_log "ziel_aendern: Löschen durch den Anbieter nur bei S3"
         _auftrag_ergebnis "${uuid}" "${art}" false eingabe; return 0
@@ -1881,6 +2045,7 @@ _auftrag_ziel_aendern() {
             # --neu erbt Loeschen und Aufbewahrung nicht: aus dem bestehenden Ziel.
             [ -n "${name}" ] || [ -z "${a_name}" ] || _ZIEL_ENV+=("OFFSITE_NAME=${a_name}")
             [ -n "${zart}" ] || [ -z "${a_art}" ] || _ZIEL_ENV+=("OFFSITE_ART=${a_art}")
+            [ -n "${rctyp}" ] || [ -z "${a_rctyp}" ] || [ "${a_art}" != rclone_typ ] || _ZIEL_ENV+=("OFFSITE_RC_TYP=${a_rctyp}")
             [ -n "${loeschen}" ] || [ -z "${a_loeschen}" ] || _ZIEL_ENV+=("OFFSITE_LOESCHEN=${a_loeschen}")
             [ -n "${tage}" ] || _ZIEL_ENV+=("OFFSITE_AUFBEWAHRUNG_TAGE=${a_tage}")
             _ziel_einrichten "${_ZI}" "${_ZID}" --neu --crypt-aus-bestand --aktiv-ab "${ab}"

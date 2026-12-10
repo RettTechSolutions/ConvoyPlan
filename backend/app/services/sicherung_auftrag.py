@@ -25,7 +25,7 @@ from typing import Any
 AUFTRAEGE_DIR = "/update_status/auftraege"
 VERFALL_S = 600
 ERGEBNIS_AUFBEWAHRUNG_S = 3600
-ARTEN = frozenset({"einbinden", "verzeichnis", "zeitplan", "ziel_anlegen", "ziel_aendern",
+ARTEN = frozenset({"einbinden", "skripte", "verzeichnis", "zeitplan", "ziel_anlegen", "ziel_aendern",
                    "ziel_pausieren", "ziel_fortsetzen", "ziel_entfernen", "ziel_abbrechen"})
 _SCHLUESSEL = re.compile(r"^[a-z][a-z0-9_]*$")  # s3_…, sftp_key_b64
 # Was aus dem Ergebnis des Updaters hinausgeht (er schreibt noch auftrag, art, ende).

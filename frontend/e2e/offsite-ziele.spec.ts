@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mockApi, GRUNDLAGE, BENUTZER, ORGS } from './kontextmenue-attrappe';
+import { arten, GRUND_SKRIPTE } from './offsite-arten-attrappe';
 
 /**
  * Die Zusagen der Liste „Kopie außer Haus“ (Admin → System → Sicherung):
@@ -7,7 +8,11 @@ import { mockApi, GRUNDLAGE, BENUTZER, ORGS } from './kontextmenue-attrappe';
  * - Pausieren, Fortsetzen, Abbrechen, Entfernen schicken je den richtigen Aufruf;
  * - Abbrechen braucht keine erneute Anmeldung, eine Änderung, die das Backend verzögert, schon;
  * - ohne Mailversand steht der Hinweis;
- * - nichts davon führt zu einem Download.
+ * - nichts davon führt zu einem Download;
+ * - der Name der Art kommt aus dem Register (`vorlage`), ein unbekannter Schlüssel steht als er selbst da;
+ * - „Zugang ändern“ gibt es für `rclone_typ` mit den Feldern der Vorlage: leer heißt „bleibt“, und
+ *   hinaus gehen nur ausgefüllte Felder, immer mit `vorlage`, nach erneuter Anmeldung; nach jedem
+ *   Fehlschlag (auch 5xx, Netzabbruch) stehen die Zugangsdaten nicht mehr im Formular.
  */
 
 const GB = 1024 ** 3;
@@ -247,4 +252,157 @@ test('nichts davon führt zu einem Download', async ({ page }) => {
 	await expect(liste.locator('a[download]')).toHaveCount(0);
 	await expect(liste.getByRole('link', { name: /herunterladen|download/i })).toHaveCount(0);
 	await expect(liste.getByRole('button', { name: /herunterladen|download|exportieren/i })).toHaveCount(0);
+});
+
+// ── Register ───────────────────────────────────────────────────────────
+
+function rcZiel(extra: Record<string, unknown> = {}) {
+	return ziel({ id: 'z-b2', name: 'B2 Kopie', art: 'rclone_typ', vorlage: 'b2', modus: 'server', anbieter: 'b2', ...extra });
+}
+
+test('Anzeigename aus dem Register, unbekannte Vorlage als Schlüssel, ohne Vorlage die Art', async ({ page }) => {
+	const { liste } = await system(page, {
+		[`GET ${SZ}`]: stand([
+			rcZiel(),
+			ziel({ id: 'z-neu', name: 'Neu', art: 'rclone_typ', vorlage: 'neu_x', modus: 'server' }),
+			ziel({ id: 'z-alt', name: 'Alt', vorlage: null }),
+		]),
+		[`GET ${SZ}/offsite/arten`]: arten(),
+	});
+	const art = (id: string) => liste.locator(`[data-ziel-id="${id}"]`).getByTestId('ziel-art');
+	await expect(art('z-b2')).toHaveText('Backblaze B2');
+	await expect(art('z-neu')).toHaveText('neu_x');
+	await expect(art('z-alt')).toHaveText('S3');
+});
+
+test('ohne Register steht der Schlüssel der Vorlage da', async ({ page }) => {
+	const { liste } = await system(page, { [`GET ${SZ}`]: stand([rcZiel()]) });
+	await expect(liste.getByTestId('ziel-art')).toHaveText('b2');
+});
+
+test('Zugang ändern (rclone_typ): nur ausgefüllte Felder, mit vorlage, nach erneuter Anmeldung', async ({ page }) => {
+	const kopfe: (string | undefined)[] = [];
+	const { aufrufe, liste } = await system(page, {
+		[`GET ${SZ}`]: stand([rcZiel()]),
+		[`GET ${SZ}/offsite/arten`]: arten(),
+		[`POST ${SZ}/bestaetigen`]: { bestaetigung: 'tok-1', gueltig_bis: '2026-12-09T12:00:00Z' },
+	});
+	await page.route(`**${SZ}/offsite/ziele/z-b2`, async (route) => {
+		const req = route.request();
+		if (req.method() !== 'PATCH') return route.fallback();
+		const h = Object.entries(req.headers()).find(([k]) => k.includes('bestaetig'))?.[1];
+		kopfe.push(h);
+		aufrufe.push({ methode: 'PATCH', pfad: new URL(req.url()).pathname, koerper: req.postDataJSON() });
+		if (!h) return route.fulfill({ status: 403, json: { detail: { grund: 'bestaetigung_noetig', meldung: 'Bitte erneut anmelden.' } } });
+		return route.fulfill({ status: 202, json: { auftrag: 'a-1', wartend: true, aktiv_ab: '2026-12-10T10:00:00Z' } });
+	});
+	await liste.getByRole('button', { name: 'Ändern' }).click();
+	await liste.getByTestId('zugang-aendern').click();
+	const f = liste.getByTestId('zugang-formular');
+	// leer heißt „bleibt“: nichts vorbelegt, nichts zu speichern
+	await expect(f.getByTestId('feld-account')).toHaveValue('');
+	await expect(f.getByTestId('feld-key')).toHaveValue('');
+	await expect(f.getByTestId('feld-basis')).toHaveValue('');
+	await expect(f.getByTestId('zugang-speichern')).toBeDisabled();
+	await f.getByTestId('feld-key').fill('K001neu/geheim+1=');
+	await f.getByTestId('zugang-speichern').click();
+	await expect(liste.getByTestId('ziel-24h-hinweis')).toContainText('24 Stunden');
+	await liste.getByTestId('erneut-passwort').fill('geheim123');
+	await liste.getByRole('button', { name: 'Bestätigen' }).click();
+	await expect(liste.getByTestId('offsite-hinweis')).toContainText('wartet bis');
+	const patches = aufrufe.filter((a) => a.methode === 'PATCH');
+	expect(patches).toHaveLength(2);
+	expect(patches[0].koerper).toEqual({ vorlage: 'b2', rclone_typ: { felder: { key: 'K001neu/geheim+1=' } } });
+	expect(patches[1].koerper).toEqual(patches[0].koerper);
+	expect(kopfe).toEqual([undefined, 'tok-1']);
+	// danach steht der Schlüssel nirgends mehr
+	const dom = await page.evaluate(() => document.documentElement.outerHTML +
+		Array.from(document.querySelectorAll('input,textarea')).map((e) => (e as HTMLInputElement).value).join('\n'));
+	expect(dom).not.toContain('K001neu');
+});
+
+test('Zugang ändern: Token abgelaufen steht am Token-Feld', async ({ page }) => {
+	const meldung = 'Das Token ist abgelaufen — bitte den Befehl erneut ausführen und die neue Ausgabe einfügen.';
+	const { liste } = await system(page, {
+		[`GET ${SZ}`]: stand([rcZiel({ vorlage: 'dropbox', anbieter: 'dropbox' })]),
+		[`GET ${SZ}/offsite/arten`]: arten(),
+	});
+	await page.route(`**${SZ}/offsite/ziele/z-b2`, (route) => {
+		if (route.request().method() !== 'PATCH') return route.fallback();
+		return route.fulfill({ status: 422, json: { detail: { grund: 'token_abgelaufen', meldung } } });
+	});
+	await liste.getByRole('button', { name: 'Ändern' }).click();
+	await liste.getByTestId('zugang-aendern').click();
+	const f = liste.getByTestId('zugang-formular');
+	await expect(f.getByTestId('token-befehl')).toHaveText('rclone authorize "dropbox"');
+	await f.getByTestId('feld-token').fill('{"access_token":"a","refresh_token":"r","expiry":"2026-12-01T00:00:00Z"}');
+	await f.getByTestId('zugang-speichern').click();
+	await expect(f.getByTestId('token-fehler')).toHaveText(meldung);
+	await expect(f.getByTestId('feld-token')).toHaveValue('');
+});
+
+for (const fall of ['5xx', 'Netzabbruch'] as const) {
+	test(`Zugang ändern: nach ${fall} stehen die Zugangsdaten nicht mehr im Formular`, async ({ page }) => {
+		const { liste } = await system(page, {
+			[`GET ${SZ}`]: stand([rcZiel({ vorlage: 'smb', anbieter: 'smb' })]),
+			[`GET ${SZ}/offsite/arten`]: arten(),
+		});
+		await page.route(`**${SZ}/offsite/ziele/z-b2`, (route) => {
+			if (route.request().method() !== 'PATCH') return route.fallback();
+			return fall === '5xx' ? route.fulfill({ status: 502, json: { detail: 'Bad Gateway' } }) : route.abort('failed');
+		});
+		await liste.getByRole('button', { name: 'Ändern' }).click();
+		await liste.getByTestId('zugang-aendern').click();
+		const f = liste.getByTestId('zugang-formular');
+		await f.getByTestId('feld-host').fill('nas.example.org');
+		await f.getByTestId('feld-pass').fill('Smb-Geheim-9');
+		await f.getByTestId('zugang-speichern').click();
+		await expect(liste.locator('.fehler[role="alert"]').first()).toBeVisible();
+		// Das Passwort ist weg, der Rechner bleibt für einen neuen Versuch.
+		await expect(f.getByTestId('feld-pass')).toHaveValue('');
+		await expect(f.getByTestId('feld-host')).toHaveValue('nas.example.org');
+		const dom = await page.evaluate(() => document.documentElement.outerHTML +
+			Array.from(document.querySelectorAll('input,textarea')).map((e) => (e as HTMLInputElement).value).join('\n'));
+		expect(dom).not.toContain('Smb-Geheim-9');
+	});
+}
+
+test('Zugang ändern: eigene OAuth-App nur ganz, sonst kein Speichern', async ({ page }) => {
+	const { aufrufe, liste } = await system(page, {
+		[`GET ${SZ}`]: stand([rcZiel({ vorlage: 'gdrive', anbieter: 'drive' })]),
+		[`GET ${SZ}/offsite/arten`]: arten(),
+	});
+	await liste.getByRole('button', { name: 'Ändern' }).click();
+	await liste.getByTestId('zugang-aendern').click();
+	const f = liste.getByTestId('zugang-formular');
+	await f.getByTestId('feld-client_secret').fill('GOCSPX-abc_1');
+	await expect(f.getByTestId('zugang-speichern')).toBeDisabled();
+	await expect(f.getByTestId('paar-fehler-client_id')).toContainText('nur zusammen');
+	await expect(f.getByTestId('token-befehl')).toHaveText('rclone authorize "drive"');
+	await f.getByTestId('feld-client_id').fill('1234-abc.apps.googleusercontent.com');
+	await expect(f.getByTestId('zugang-speichern')).toBeEnabled();
+	await expect(f.locator('[data-testid^="paar-fehler-"]')).toHaveCount(0);
+	expect(schreibend(aufrufe)).toHaveLength(0);
+});
+
+test('Zugang ändern gibt es nicht bei den alten Arten und bei unbekannter Vorlage; ausgegraut mit Grund', async ({ page }) => {
+	const { liste } = await system(page, {
+		[`GET ${SZ}`]: stand([
+			ziel(),
+			rcZiel({ id: 'z-x', vorlage: 'neu_x' }),
+			rcZiel({ id: 'z-smb', vorlage: 'smb' }),
+		]),
+		[`GET ${SZ}/offsite/arten`]: arten({ nichtAngeboten: ['smb'] }),
+	});
+	const li = (id: string) => liste.locator(`[data-ziel-id="${id}"]`);
+	await li('z-1').getByRole('button', { name: 'Ändern' }).click();
+	await expect(li('z-1').getByTestId('zugang-aendern')).toHaveCount(0);
+	await li('z-x').getByRole('button', { name: 'Ändern' }).click();
+	await expect(li('z-x').getByTestId('zugang-aendern')).toHaveCount(0);
+	await expect(li('z-x').getByTestId('zugang-am-host')).toContainText('offsite-einrichten.sh');
+	await li('z-smb').getByRole('button', { name: 'Ändern' }).click();
+	await li('z-smb').getByTestId('zugang-aendern').click();
+	await expect(li('z-smb').getByTestId('zugang-grund')).toHaveText(GRUND_SKRIPTE);
+	await li('z-smb').getByTestId('feld-pass').fill('neu');
+	await expect(li('z-smb').getByTestId('zugang-speichern')).toBeDisabled();
 });

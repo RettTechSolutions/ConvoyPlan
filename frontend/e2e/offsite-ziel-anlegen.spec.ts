@@ -1,5 +1,6 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { mockApi, GRUNDLAGE, BENUTZER, ORGS } from './kontextmenue-attrappe';
+import { arten, artenAusliefern, GRUND_SKRIPTE } from './offsite-arten-attrappe';
 
 /**
  * Die Zusagen des Assistenten „Ziel hinzufügen“ (Admin → System → Sicherung):
@@ -10,7 +11,10 @@ import { mockApi, GRUNDLAGE, BENUTZER, ORGS } from './kontextmenue-attrappe';
  *   nutzen“ fragt kein Geheimnis ab;
  * - eine gescheiterte Probe bleibt im Assistenten, SFTP zeigt den Host-Key;
  * - nach dem Absenden steht kein Zugangswert mehr im DOM, nie in Storage oder Adresse;
- * - ohne Mailversand ist das Anlegen gesperrt, auch bei leerer Zielliste.
+ * - ohne Mailversand ist das Anlegen gesperrt, auch bei leerer Zielliste;
+ * - die Arten kommen aus dem Register (`…/offsite/arten`): Gruppen in fester Reihenfolge, beliebte
+ *   zuerst, Suche, ausgegraut mit Grund; hinaus geht immer `vorlage` und kein Feld außerhalb der Vorlage;
+ * - ein abgelaufenes Token bleibt im Schritt „Daten“, die Meldung steht am Token-Feld.
  */
 
 const SZ = '/api/admin/sicherung';
@@ -32,7 +36,7 @@ function stand(ziele: unknown[], extra: Record<string, unknown> = {}) {
 
 type Anlegen = { koerper: Record<string, unknown>; bestaetigung: string | undefined };
 
-async function start(page: Page, opts: { stand?: unknown; standNachAnlegen?: unknown; auftrag?: unknown; anlegenStatus?: number; anlegenJson?: unknown } = {}) {
+async function start(page: Page, opts: { stand?: unknown; standNachAnlegen?: unknown; auftrag?: unknown; anlegenStatus?: number; anlegenJson?: unknown; arten?: unknown } = {}) {
 	let angenommen = false;
 	const aufrufe = await mockApi(page, {
 		...GRUNDLAGE,
@@ -43,6 +47,7 @@ async function start(page: Page, opts: { stand?: unknown; standNachAnlegen?: unk
 		[`POST ${SZ}/bestaetigen`]: { bestaetigung: 'tok-300', gueltig_bis: '2026-12-09T12:00:00Z' },
 		[`GET ${SZ}/auftraege/a-1`]: opts.auftrag ?? { status: 'fertig', ok: true, aktiv_ab: '2026-12-10T12:00:00Z' },
 	} as never);
+	await artenAusliefern(page, opts.arten ?? arten());
 	const angelegt: Anlegen[] = [];
 	await page.route(`**${SZ}/offsite/ziele`, (r: Route) => {
 		if (r.request().method() !== 'POST') return r.fallback();
@@ -65,7 +70,7 @@ async function start(page: Page, opts: { stand?: unknown; standNachAnlegen?: unk
 
 const weiter = (a: ReturnType<Page['locator']>) => a.getByTestId('assistent-weiter');
 
-async function artWaehlen(karte: ReturnType<Page['locator']>, art: 's3' | 'webdav' | 'sftp') {
+async function artWaehlen(karte: ReturnType<Page['locator']>, art: string) {
 	await karte.getByRole('button', { name: 'Ziel hinzufügen' }).click();
 	const a = karte.getByTestId('ziel-assistent');
 	await expect(a).toBeVisible();
@@ -102,7 +107,7 @@ test('legt s3 an: Körper mit genau den Feldern der Art', async ({ page }) => {
 	expect(angelegt).toHaveLength(1);
 	expect(angelegt[0].bestaetigung).toBe('tok-300');
 	expect(angelegt[0].koerper).toEqual({
-		name: 'Bucket Frankfurt', art: 's3', loeschen: 'anbieter', aufbewahrung_tage: 45,
+		name: 'Bucket Frankfurt', art: 's3', vorlage: 's3', loeschen: 'anbieter', aufbewahrung_tage: 45,
 		crypt_passwort: CRYPT_PW, crypt_salt: CRYPT_SALT,
 		s3: { endpoint: 'https://s3.example.org', bucket: 'convoyplan-kopie', region: 'eu-central-1',
 			access_key: 'AKIAEXAMPLE', secret_key: 'secret-wert-123' },
@@ -123,7 +128,7 @@ test('legt webdav an: Körper mit genau den Feldern der Art, Löschen fest serve
 	await bisZurAnmeldung(a);
 	await expect(a.getByTestId('wartend')).toBeVisible();
 	expect(angelegt[0].koerper).toEqual({
-		name: 'Nextcloud', art: 'webdav', loeschen: 'server', aufbewahrung_tage: 30,
+		name: 'Nextcloud', art: 'webdav', vorlage: 'webdav', loeschen: 'server', aufbewahrung_tage: 30,
 		crypt_passwort: CRYPT_PW, crypt_salt: CRYPT_SALT,
 		webdav: { url: 'https://cloud.example.org/remote.php/dav/files/x', vendor: 'nextcloud',
 			benutzer: 'konvoi', passwort: 'web-pw-123' },
@@ -140,7 +145,7 @@ test('legt sftp an: Körper mit genau den Feldern der Art', async ({ page }) => 
 	await bisZurAnmeldung(a);
 	await expect(a.getByTestId('wartend')).toBeVisible();
 	expect(angelegt[0].koerper).toEqual({
-		name: 'Büro-NAS', art: 'sftp', loeschen: 'server', aufbewahrung_tage: 30,
+		name: 'Büro-NAS', art: 'sftp', vorlage: 'sftp', loeschen: 'server', aufbewahrung_tage: 30,
 		crypt_passwort: CRYPT_PW, crypt_salt: CRYPT_SALT,
 		sftp: { host: 'nas.example.org', port: 2222, benutzer: 'sicherung', passwort: 'sftp-pw-123', pfad: 'kopien' },
 	});
@@ -377,4 +382,180 @@ test('5xx nach dem Absenden: Endzustand „unklar“, nur Schließen, Geheimniss
 	for (const g of ['web-pw-geheim', CRYPT_PW, CRYPT_SALT]) expect(dom).not.toContain(g);
 	await a.getByRole('button', { name: 'Schließen' }).click();
 	await expect(karte.getByTestId('ziel-assistent')).toHaveCount(0);
+});
+
+// ── Register ───────────────────────────────────────────────────────────
+
+const RCLONE_AUSGABE = `Paste the following into your remote machine --->
+{"access_token":"sl.Abc-geheim","token_type":"bearer","refresh_token":"Rfr-geheim","expiry":"2026-12-10T12:00:00Z"}
+<---End paste`;
+
+async function assistentOeffnen(karte: ReturnType<Page['locator']>) {
+	await karte.getByRole('button', { name: 'Ziel hinzufügen' }).click();
+	const a = karte.getByTestId('ziel-assistent');
+	await expect(a.getByTestId('art-s3')).toBeVisible();
+	return a;
+}
+
+const testids = (l: ReturnType<Page['locator']>) => l.evaluateAll((es) => es.map((e) => e.getAttribute('data-testid')));
+
+test('Kacheln aus dem Register: Gruppen in fester Reihenfolge, beliebte zuerst', async ({ page }) => {
+	const { karte } = await start(page);
+	const a = await assistentOeffnen(karte);
+	expect(await testids(a.locator('[data-testid^="gruppe-"]'))).toEqual(
+		['gruppe-objekt', 'gruppe-laufwerk', 'gruppe-eigen', 'gruppe-protokoll']);
+	await expect(a.getByTestId('gruppe-objekt').locator('h4')).toHaveText('Objektspeicher (S3 & Co.)');
+	await expect(a.getByTestId('gruppe-laufwerk').locator('h4')).toHaveText('Cloud-Laufwerke');
+	await expect(a.getByTestId('gruppe-eigen').locator('h4')).toHaveText('Eigener Server & NAS');
+	await expect(a.getByTestId('gruppe-protokoll').locator('h4')).toHaveText('Server-Protokolle');
+	// ohne OneDrive-Client-ID fehlt die Gerätecode-Kachel; die per Token steht da
+	expect(await testids(a.getByTestId('gruppe-laufwerk').locator('[data-testid^="art-"]'))).toEqual(
+		['art-gdrive', 'art-dropbox', 'art-onedrive_token', 'art-box', 'art-pcloud', 'art-mega']);
+	expect(await testids(a.getByTestId('gruppe-protokoll').locator('[data-testid^="art-"]'))).toEqual(
+		['art-hetzner_storagebox', 'art-sftp', 'art-webdav', 'art-ftp']);
+	await expect(a.getByTestId('art-hetzner_os')).toContainText('Objektspeicher von Hetzner');
+});
+
+test('Suche nach Name und Beschreibung, ohne Groß/Klein', async ({ page }) => {
+	const { karte } = await start(page);
+	const a = await assistentOeffnen(karte);
+	await a.getByTestId('art-suche').fill('WaSaBi');
+	expect(await testids(a.locator('button[data-testid^="art-"]'))).toEqual(['art-wasabi']);
+	expect(await testids(a.locator('[data-testid^="gruppe-"]'))).toEqual(['gruppe-objekt']);
+	await a.getByTestId('art-suche').fill('synology');
+	expect(await testids(a.locator('button[data-testid^="art-"]'))).toEqual(['art-smb']);
+	await a.getByTestId('art-suche').fill('gibt es nicht');
+	await expect(a.getByTestId('art-keine')).toBeVisible();
+});
+
+test('nicht angeboten: ausgegraut, mit Grund, nicht wählbar', async ({ page }) => {
+	const { karte } = await start(page, { arten: arten({ nichtAngeboten: ['dropbox', 'smb'] }) });
+	const a = await assistentOeffnen(karte);
+	await expect(a.getByTestId('art-dropbox')).toBeDisabled();
+	await expect(a.getByTestId('art-dropbox')).toContainText(GRUND_SKRIPTE);
+	await expect(a.getByTestId('art-smb')).toBeDisabled();
+	await a.getByTestId('art-dropbox').click({ force: true });
+	await expect(weiter(a)).toBeDisabled();
+	await expect(a.getByTestId('art-gdrive')).toBeEnabled();
+	await expect(a.getByTestId('art-gdrive').getByTestId('art-grund')).toHaveCount(0);
+});
+
+test('Wasabi: Endpunkt vorbelegt, Körper mit art s3 und vorlage wasabi', async ({ page }) => {
+	const { angelegt, karte } = await start(page);
+	const a = await artWaehlen(karte, 'wasabi');
+	await expect(a.getByTestId('feld-endpoint')).toHaveValue('s3.eu-central-1.wasabisys.com');
+	await felder(a, { name: 'Wasabi', aufbewahrung: '30', bucket: 'convoyplan-kopie', access_key: 'WAKEY', secret_key: 'wa-geheim-1' });
+	await expect(a.getByTestId('feld-loeschen')).toBeVisible();
+	await bisZurAnmeldung(a);
+	await expect(a.getByTestId('wartend')).toBeVisible();
+	expect(angelegt[0].koerper).toEqual({
+		name: 'Wasabi', art: 's3', vorlage: 'wasabi', loeschen: 'server', aufbewahrung_tage: 30,
+		crypt_passwort: CRYPT_PW, crypt_salt: CRYPT_SALT,
+		s3: { endpoint: 's3.eu-central-1.wasabisys.com', bucket: 'convoyplan-kopie', region: 'eu-central-1',
+			access_key: 'WAKEY', secret_key: 'wa-geheim-1' },
+	});
+});
+
+test('Dropbox per Token: Befehl zum Kopieren, Körper genau mit felder.token und Ordner', async ({ page }) => {
+	const { angelegt, karte } = await start(page);
+	const a = await artWaehlen(karte, 'dropbox');
+	await expect(a.getByTestId('token-befehl')).toHaveText('rclone authorize "dropbox"');
+	await expect(a.getByTestId('token-block').getByRole('link', { name: 'rclone' })).toHaveAttribute('href', 'https://rclone.org/downloads/');
+	await expect(a.getByTestId('feld-basis')).toHaveValue('convoyplan');
+	await expect(a.getByTestId('feld-loeschen')).toHaveCount(0);
+	await felder(a, { name: 'Dropbox', aufbewahrung: '30' });
+	await expect(weiter(a)).toBeDisabled();
+	await felder(a, { token: RCLONE_AUSGABE });
+	await bisZurAnmeldung(a);
+	await expect(a.getByTestId('wartend')).toBeVisible();
+	expect(angelegt[0].koerper).toEqual({
+		name: 'Dropbox', art: 'rclone_typ', vorlage: 'dropbox', loeschen: 'server', aufbewahrung_tage: 30,
+		crypt_passwort: CRYPT_PW, crypt_salt: CRYPT_SALT,
+		rclone_typ: { felder: { token: RCLONE_AUSGABE }, basis: 'convoyplan' },
+	});
+	// nach dem Absenden steht das Token nicht mehr im DOM
+	const dom = await page.evaluate(() => document.documentElement.outerHTML +
+		Array.from(document.querySelectorAll('input,textarea')).map((e) => (e as HTMLInputElement).value).join('\n'));
+	expect(dom).not.toContain('Rfr-geheim');
+});
+
+test('Google Drive: Hinweis auf die Drosselung, eigene App ergänzt den Befehl', async ({ page }) => {
+	const { angelegt, karte } = await start(page);
+	const a = await artWaehlen(karte, 'gdrive');
+	await expect(a.getByTestId('vorlage-hilfe')).toContainText('gedrosselt');
+	await expect(a.getByTestId('token-befehl')).toHaveText('rclone authorize "drive"');
+	await felder(a, { client_id: '1234-abc.apps.googleusercontent.com', client_secret: 'GOCSPX-abc_1' });
+	await expect(a.getByTestId('token-befehl')).toHaveText('rclone authorize "drive" 1234-abc.apps.googleusercontent.com GOCSPX-abc_1');
+	await felder(a, { name: 'Drive', aufbewahrung: '30', token: RCLONE_AUSGABE });
+	await bisZurAnmeldung(a);
+	await expect(a.getByTestId('wartend')).toBeVisible();
+	expect(angelegt[0].koerper.rclone_typ).toEqual({
+		felder: { token: RCLONE_AUSGABE, client_id: '1234-abc.apps.googleusercontent.com', client_secret: 'GOCSPX-abc_1' },
+		basis: 'convoyplan',
+	});
+});
+
+test('eigene OAuth-App nur ganz: eine Hälfte sperrt Weiter, Meldung am leeren Feld, Befehl ohne App', async ({ page }) => {
+	const { angelegt, karte } = await start(page);
+	const a = await artWaehlen(karte, 'gdrive');
+	await felder(a, { name: 'Drive', aufbewahrung: '30', token: RCLONE_AUSGABE });
+	await expect(weiter(a)).toBeEnabled();
+	await felder(a, { client_id: '1234-abc.apps.googleusercontent.com' });
+	// Mit nur einer Hälfte käme das Token aus der gemeinsamen App: kein halber Befehl, kein Weiter.
+	await expect(a.getByTestId('token-befehl')).toHaveText('rclone authorize "drive"');
+	await expect(weiter(a)).toBeDisabled();
+	await expect(a.getByTestId('feld-client_id')).toHaveAttribute('aria-invalid', 'true');
+	await expect(a.getByTestId('feld-client_secret')).toHaveAttribute('aria-invalid', 'true');
+	await expect(a.getByTestId('paar-fehler-client_secret')).toContainText('nur zusammen');
+	await expect(a.getByTestId('paar-fehler-client_id')).toHaveCount(0);
+	// Andersherum ebenso.
+	await felder(a, { client_id: '', client_secret: 'GOCSPX-abc_1' });
+	await expect(weiter(a)).toBeDisabled();
+	await expect(a.getByTestId('paar-fehler-client_id')).toContainText('nur zusammen');
+	// Beide leer: wieder frei, ohne Meldung.
+	await felder(a, { client_secret: '' });
+	await expect(weiter(a)).toBeEnabled();
+	await expect(a.getByTestId('feld-client_id')).not.toHaveAttribute('aria-invalid', 'true');
+	await expect(a.locator('[data-testid^="paar-fehler-"]')).toHaveCount(0);
+	expect(angelegt).toHaveLength(0);
+});
+
+test('kein Feld außerhalb der Vorlage, auch nach einem Wechsel der Kachel', async ({ page }) => {
+	const { angelegt, karte } = await start(page);
+	const a = await artWaehlen(karte, 'wasabi');
+	await felder(a, { name: 'X', aufbewahrung: '30', bucket: 'convoyplan-kopie', access_key: 'WAKEY', secret_key: 'wa-geheim-1' });
+	await a.getByTestId('assistent-zurueck').click();
+	await a.getByTestId('art-smb').click();
+	await weiter(a).click();
+	await expect(a.getByTestId('feld-bucket')).toHaveCount(0);
+	await expect(a.getByTestId('feld-port')).toHaveValue('445');
+	await felder(a, { name: 'NAS', host: 'nas.example.org', user: 'sicherung', pass: 'Passwort 1', basis: 'sicherung/cp' });
+	await bisZurAnmeldung(a);
+	await expect(a.getByTestId('wartend')).toBeVisible();
+	const k = angelegt[0].koerper;
+	expect(Object.keys(k).sort()).toEqual(
+		['art', 'aufbewahrung_tage', 'crypt_passwort', 'crypt_salt', 'loeschen', 'name', 'rclone_typ', 'vorlage']);
+	expect(k).toMatchObject({ art: 'rclone_typ', vorlage: 'smb' });
+	expect(k.rclone_typ).toEqual({
+		felder: { host: 'nas.example.org', port: '445', user: 'sicherung', pass: 'Passwort 1', domain: 'WORKGROUP' },
+		basis: 'sicherung/cp',
+	});
+});
+
+test('Token abgelaufen: bleibt im Schritt Daten, Meldung am Token-Feld', async ({ page }) => {
+	const meldung = 'Das Token ist abgelaufen — bitte den Befehl erneut ausführen und die neue Ausgabe einfügen.';
+	const { angelegt, karte } = await start(page, {
+		anlegenStatus: 422, anlegenJson: { detail: { grund: 'token_abgelaufen', meldung } },
+	});
+	const a = await artWaehlen(karte, 'onedrive_token');
+	await felder(a, { name: 'OneDrive', aufbewahrung: '30', token: RCLONE_AUSGABE });
+	await bisZurAnmeldung(a);
+	await expect(a.getByTestId('token-fehler')).toHaveText(meldung);
+	await expect(a.getByTestId('probe-fehler')).toHaveCount(0);
+	await expect(a.getByTestId('feld-name')).toHaveValue('OneDrive');
+	await expect(a.getByTestId('feld-token')).toHaveValue('');
+	await expect(weiter(a)).toBeDisabled();
+	expect(angelegt).toHaveLength(1);
+	await felder(a, { token: RCLONE_AUSGABE });
+	await expect(weiter(a)).toBeEnabled();
 });

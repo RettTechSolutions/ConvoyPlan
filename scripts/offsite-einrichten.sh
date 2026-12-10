@@ -8,7 +8,8 @@
 #                       `rclone obscure` verschleiert
 #   ziel.env     (600)  OFFSITE_NAME, OFFSITE_ART, OFFSITE_LOESCHEN=anbieter|server,
 #                       OFFSITE_AUFBEWAHRUNG_TAGE, OFFSITE_PAUSIERT, OFFSITE_AKTIV_AB,
-#                       OFFSITE_ANGELEGT_VON (Felder wie scripts/offsite.sh sie liest)
+#                       OFFSITE_ANGELEGT_VON, OFFSITE_VORLAGE, bei rclone_typ OFFSITE_RC_TYP
+#                       (Felder wie scripts/offsite.sh sie liest)
 # Mit --neu entsteht dasselbe unter ziele/<id>/neu/ (wartende Änderung eines
 # bestehenden Ziels; offsite.sh liest neu/ nie). Die alte Ablage
 # (offsite/rclone.conf + offsite.env) wird beim Aufruf nach ziele/standard/ verschoben.
@@ -29,7 +30,8 @@
 # OFFSITE_KONFIG_DIR (das Ziel-Verzeichnis selbst statt <Installation>/offsite/ziele/<id>),
 # SSH_KEYSCAN und SSH_KEYGEN (Befehle statt ssh-keyscan und ssh-keygen).
 #
-# Arten: s3, rclone (fertige Remote-Konfiguration), webdav, sftp, onedrive. Nur s3 kennt
+# Arten: s3, rclone (fertige Remote-Konfiguration), webdav, sftp, onedrive und rclone_typ
+# (ein Ziel aus der Positivliste RC-REGISTER, Werte nur über OFFSITE_RC_*). Nur s3 kennt
 # „anbieter“ (Object Lock); alle anderen löschen selbst („server“). Bei sftp liegt der
 # Host-Key neben der rclone.conf (known_hosts, 600) und sein Fingerabdruck steht als
 # OFFSITE_HOSTKEY in ziel.env. --nur-loeschprobe wiederholt nur die Löschprobe gegen ein
@@ -45,6 +47,85 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Namen in rclone.conf; offsite.sh geht nur über das crypt-Remote.
 ZIEL_REMOTE="convoyplan-ziel"
 CRYPT_REMOTE="convoyplan-offsite"
+
+# ── Positivliste der Art rclone_typ ──────────────────────────────────────────
+# Was hier nicht steht, kommt nicht in die rclone.conf — keine Option, die einen
+# Befehl ausführt oder eine Datei auf dem Host liest (ssh, *_command, key_file,
+# service_account_file, ca_cert …). Der Block ist ein Vertrag: der Updater liest
+# Spalte 1 (`--typen` ohne Ausführen), backend/tests/test_offsite_register.py
+# vergleicht ihn mit dem Register des Backends. Registerzeilen haben genau sechs
+# Felder, getrennt durch |:
+#   typ|backend|option|muster|verschleiern(0/1)|pflicht(0/1)
+#   typ|backend|option|=wert|0|0        feste Option, nie aus dem Auftrag
+#   typ|backend|@basis|muster|0|1       Ordner am Ziel (OFFSITE_RC_BASIS)
+# muster ist ein ERE ohne | und ohne POSIX-Klassen (Python re liest es gleich) oder
+# @name aus _RC_MUSTER. Die Reihenfolge der Zeilen ist die in der rclone.conf.
+# Typen nie umbenennen: sie stehen als OFFSITE_RC_TYP in ziel.env. Die Optionen eines
+# vorhandenen Typs nie erweitern, sondern einen neuen Typ anlegen: der Spiegel
+# (offsite.typen) nennt nur Typen, nicht ihre Optionen, und ein Host mit dem Skript des
+# letzten Releases lehnte eine neue Option erst nach der Pflichtmail ab (eingabe).
+# RC-REGISTER-ANFANG
+declare -A _RC_MUSTER=(
+    [@bool]='^(true|false)$'
+    [@token]='^\{[ -~]*\}$'
+    [@json]='^\{[ -~]*\}$'
+    [@pcloud_host]='^(api|eapi)\.pcloud\.com$'
+    [@drive_type]='^(personal|business|documentLibrary)$'
+    [@host]='^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$'
+    [@port]='^[1-9][0-9]{0,4}$'
+    [@druckbar]='^[ -~]{1,255}[ -~]{0,255}[ -~]{0,2}$'
+    [@url_https]='^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[!-~]*$'
+)
+_RC_REGISTER="$(cat <<'RC_REGISTER'
+b2|b2|account|^[A-Za-z0-9]{1,128}$|0|1
+b2|b2|key|^[A-Za-z0-9+/=._-]{1,255}$|0|1
+b2|b2|hard_delete|=false|0|0
+b2|b2|@basis|^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$|0|1
+gcs|gcs|service_account_credentials|@json|0|1
+gcs|gcs|bucket_policy_only|@bool|0|0
+gcs|gcs|@basis|^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$|0|1
+azureblob_key|azureblob|account|^[a-z0-9]{3,24}$|0|1
+azureblob_key|azureblob|key|^[A-Za-z0-9+/=]{1,255}$|0|1
+azureblob_key|azureblob|@basis|^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$|0|1
+azureblob_sas|azureblob|sas_url|@url_https|0|1
+azureblob_sas|azureblob|@basis|^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$|0|1
+gdrive|drive|token|@token|0|1
+gdrive|drive|client_id|^[A-Za-z0-9._-]{1,255}$|0|0
+gdrive|drive|client_secret|^[A-Za-z0-9._-]{1,255}$|0|0
+gdrive|drive|scope|=drive|0|0
+gdrive|drive|@basis|^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$|0|1
+dropbox|dropbox|token|@token|0|1
+dropbox|dropbox|client_id|^[A-Za-z0-9._-]{1,255}$|0|0
+dropbox|dropbox|client_secret|^[A-Za-z0-9._-]{1,255}$|0|0
+dropbox|dropbox|@basis|^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$|0|1
+onedrive_token|onedrive|token|@token|0|1
+onedrive_token|onedrive|drive_id|^[A-Za-z0-9!._-]{1,128}$|0|1
+onedrive_token|onedrive|drive_type|@drive_type|0|1
+onedrive_token|onedrive|@basis|^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$|0|1
+box|box|token|@token|0|1
+box|box|@basis|^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$|0|1
+pcloud|pcloud|token|@token|0|1
+pcloud|pcloud|hostname|@pcloud_host|0|1
+pcloud|pcloud|@basis|^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$|0|1
+mega|mega|user|@druckbar|0|1
+mega|mega|pass|@druckbar|1|1
+mega|mega|@basis|^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$|0|1
+smb|smb|host|@host|0|1
+smb|smb|port|@port|0|0
+smb|smb|user|@druckbar|0|1
+smb|smb|pass|@druckbar|1|1
+smb|smb|domain|^[A-Za-z0-9._-]{1,64}$|0|0
+smb|smb|@basis|^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$|0|1
+ftp|ftp|host|@host|0|1
+ftp|ftp|port|@port|0|0
+ftp|ftp|user|@druckbar|0|1
+ftp|ftp|pass|@druckbar|1|1
+ftp|ftp|tls|@bool|0|0
+ftp|ftp|explicit_tls|@bool|0|0
+ftp|ftp|@basis|^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$|0|1
+RC_REGISTER
+)"
+# RC-REGISTER-ENDE
 
 _hilfe() {
 cat <<'HILFE'
@@ -77,11 +158,17 @@ Jede Frage gibt es als Option und als Umgebungsvariable (die Option gewinnt).
                             ziel_belegt, crypt_passt_nicht, probe,
                             loeschprobe_keine_sperre, loeschprobe_unschluessig,
                             hostkey, rclone_image            (OFFSITE_MELDUNG_DATEI)
-      --art s3|rclone|webdav|sftp|onedrive
+      --art s3|rclone|webdav|sftp|onedrive|rclone_typ
                             s3 = S3-kompatibel (auch mit Object Lock),
                             rclone = anderes rclone-Ziel (fertige Konfiguration),
-                            webdav, sftp, onedrive = wie benannt
+                            webdav, sftp, onedrive = wie benannt,
+                            rclone_typ = ein Ziel aus der Positivliste (--typen)
                             Standard: s3                      (OFFSITE_ART)
+      --vorlage NAME        Eintrag im Portal, zu dem das Ziel gehört (a–z, 0–9, _;
+                            nur Anzeige, steht in ziel.env). Bei rclone_typ
+                            Standard: der Typ                 (OFFSITE_VORLAGE)
+      --typen               Nennt die Typen von rclone_typ, einen je Zeile, und endet
+                            (ohne Docker, ohne Konfiguration)
       --nur-loeschprobe     Nur die Löschprobe gegen die bestehende rclone.conf des
                             Ziels (nur S3); schreibt nichts, meldet ok oder
                             loeschprobe_*                     (OFFSITE_NUR_LOESCHPROBE=1)
@@ -103,6 +190,19 @@ Jede Frage gibt es als Option und als Umgebungsvariable (die Option gewinnt).
       --s3-region REGION    optional                          (OFFSITE_S3_REGION)
       Zugangsschlüssel nur über die Umgebung (eine Option stünde in der
       Prozessliste):                 OFFSITE_S3_ACCESS_KEY, OFFSITE_S3_SECRET_KEY
+  rclone_typ (Ziele aus der Positivliste RC-REGISTER in diesem Skript):
+      --rc-typ TYP          Typ, z. B. b2, gdrive, smb (--typen)  (OFFSITE_RC_TYP)
+      Optionen und Ordner nur über die Umgebung:
+        OFFSITE_RC_OPTIONEN  base64 von Zeilen option=<base64(wert)>; nur die
+                             Optionen des Typs aus der Positivliste, ohne
+                             Zeilenumbruch, Wagenrücklauf und NUL im Wert.
+                             Beide Stufen ohne Umbruch kodieren (base64 -w0):
+                             printf 'token=%s\n' "$(printf '%s' "$T" | base64 -w0)" \
+                               | base64 -w0
+        OFFSITE_RC_BASIS     Ordner am Ziel, z. B. bucket/convoyplan (ohne . und ..)
+      Passwörter werden mit rclone obscure verschleiert. Bei einer wartenden Änderung
+      bleiben nicht angegebene Optionen und der Ordner wie in der bisherigen
+      rclone.conf; der Typ wechselt nicht.
   rclone-Ziel:
       --remote-konfig DATEI Fertige Remote-Konfiguration mit genau einem
                             Abschnitt, z. B. aus `rclone config` für OneDrive;
@@ -188,6 +288,8 @@ OPT_OD_DRIVE_ID="${OFFSITE_ONEDRIVE_DRIVE_ID:-}"
 OPT_OD_DRIVE_TYPE="${OFFSITE_ONEDRIVE_DRIVE_TYPE:-}"
 OPT_REMOTE_KONFIG="${OFFSITE_REMOTE_KONFIG:-}"
 OPT_REMOTE_KONFIG_GESETZT="${OFFSITE_REMOTE_KONFIG+1}"
+OPT_RC_TYP="${OFFSITE_RC_TYP:-}"
+OPT_VORLAGE="${OFFSITE_VORLAGE:-}"
 CRYPT_PASSWORT="${OFFSITE_CRYPT_PASSWORT:-}"
 CRYPT_PASSWORT_GEGEBEN="${OFFSITE_CRYPT_PASSWORT:+1}"
 CRYPT_SALT="${OFFSITE_CRYPT_SALT:-}"
@@ -212,7 +314,7 @@ _optionen_lesen() {
             --meldung-datei|--ziel|--name|--aktiv-ab|--angelegt-von|\
             --dir|--art|--loeschen|--tage|--s3-endpoint|--s3-bucket|--s3-region|--remote-konfig|\
             --webdav-url|--webdav-vendor|--webdav-user|--sftp-host|--sftp-port|--sftp-user|--sftp-pfad|\
-            --onedrive-client-id|--onedrive-drive-id|--onedrive-drive-type)
+            --onedrive-client-id|--onedrive-drive-id|--onedrive-drive-type|--rc-typ|--vorlage)
                 if [ $# -lt 2 ]; then _fehler "$1 braucht einen Wert."; return 2; fi
                 case "$1" in
                     --dir) OPT_DIR="$2" ;;
@@ -238,9 +340,12 @@ _optionen_lesen() {
                     --onedrive-client-id) OPT_OD_CLIENT_ID="$2" ;;
                     --onedrive-drive-id) OPT_OD_DRIVE_ID="$2" ;;
                     --onedrive-drive-type) OPT_OD_DRIVE_TYPE="$2" ;;
+                    --rc-typ) OPT_RC_TYP="$2" ;;
+                    --vorlage) OPT_VORLAGE="$2" ;;
                 esac
                 shift ;;
             -h|--help) MELDUNG_UNTERDRUECKEN=1; _hilfe; exit 0 ;;
+            --typen) MELDUNG_UNTERDRUECKEN=1; _rc_typen; exit 0 ;;
             *) _fehler "Unbekannte Option '$1' (--help zeigt alle)."; return 2 ;;
         esac
         shift
@@ -264,9 +369,10 @@ _optionen_lesen() {
     if [ -n "$OPT_NUR_LOESCHPROBE" ] && [ -n "$OPT_NEU" ]; then
         _fehler "--nur-loeschprobe prüft das bestehende Ziel und gibt es nicht zusammen mit der wartenden Änderung."; return 2
     fi
-    case "$OPT_ART" in ''|s3|rclone|webdav|sftp|onedrive) ;;
-        *) _fehler "--art kennt nur 's3', 'rclone', 'webdav', 'sftp' oder 'onedrive' (nicht '$OPT_ART')."; return 2 ;;
+    case "$OPT_ART" in ''|s3|rclone|webdav|sftp|onedrive|rclone_typ) ;;
+        *) _fehler "--art kennt nur 's3', 'rclone', 'webdav', 'sftp', 'onedrive' oder 'rclone_typ' (nicht '$OPT_ART')."; return 2 ;;
     esac
+    _vorlage_gueltig "$OPT_VORLAGE" || { _fehler "--vorlage (OFFSITE_VORLAGE): nur a–z, 0–9 und _, höchstens 32 Zeichen."; return 2; }
     case "$OPT_LOESCHEN" in ''|anbieter|server) ;;
         *) _fehler "--loeschen kennt nur 'anbieter' oder 'server' (nicht '$OPT_LOESCHEN')."; return 2 ;;
     esac
@@ -291,6 +397,7 @@ _text_gueltig() {   # _text_gueltig WERT MIN
     zeichen="${1//[$'\x80'-$'\xbf']/}"
     [ "${#zeichen}" -ge "$2" ] && [ "${#zeichen}" -le 80 ] && [[ ! "$1" =~ $re ]]
 }
+_vorlage_gueltig() { [[ -z "$1" || "$1" =~ ^[a-z0-9_]{1,32}$ ]]; }
 _zeitpunkt_gueltig() { [[ -z "$1" || "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; }
 _tage_gueltig() { [[ "$1" =~ ^[1-9][0-9]{0,4}$ ]]; }
 _crypt_gueltig() { local LC_ALL=C; [[ "$1" =~ ^[!-~]+$ ]] && [ "${#1}" -ge 16 ] && [ "${#1}" -le 256 ]; }
@@ -798,6 +905,167 @@ _onedrive_fragen() {
     _onedrive_abschnitt
 }
 
+# ── rclone_typ (Positivliste oben, RC-REGISTER) ──────────────────────────────
+# Nur über die Umgebung, auch ohne --yes (Werte gehören nicht ins Terminal-Echo und
+# nicht in die Prozessliste). Fehlermeldungen nennen Variable oder Option, nie den Wert.
+
+# Registerschlüssel, sortiert, einer je Zeile (--typen).
+_rc_typen() {
+    printf '%s\n' "$_RC_REGISTER" | awk -F'|' 'NF == 6 { print $1 }' | LC_ALL=C sort -u
+}
+# Zeilen des Registers für einen Typ, in Registerreihenfolge (leer = unbekannt).
+_rc_register_zeilen() {
+    printf '%s\n' "$_RC_REGISTER" | awk -F'|' -v t="$1" 'NF == 6 && $1 == t'
+}
+# _rc_wert_pruefen MUSTER WERT — MUSTER ist ein ERE oder @name aus _RC_MUSTER.
+_rc_wert_pruefen() {
+    local LC_ALL=C re="$1"
+    if [ "${re#@}" != "$re" ]; then
+        re="${_RC_MUSTER[$re]:-}"
+        [ -n "$re" ] || return 1
+    fi
+    [ "${#2}" -le 16384 ] && [[ "$2" =~ $re ]]
+}
+# Ordner am Ziel: nach Muster, und weder . noch .. als Abschnitt.
+_rc_basis_gueltig() {   # _rc_basis_gueltig MUSTER WERT
+    _rc_wert_pruefen "$1" "$2" || return 1
+    case "/$2/" in */./*|*/../*) return 1 ;; esac
+}
+# Ein base64-Wert, dekodiert. Abgelehnt: kein base64, NUL, Zeilenumbruch,
+# Wagenrücklauf (gezählt vor der Kommandoersetzung, die NUL und Zeilenenden schluckte).
+# Mit drittem Argument „zeilen“ ist der Zeilenumbruch erlaubt (die Liste selbst).
+_rc_b64_lesen() {   # _rc_b64_lesen BASE64 VARIABLE [zeilen]
+    local LC_ALL=C _roh="$1" _weg='\000\012\015' _alle _ohne _dekodiert
+    [ -z "${3:-}" ] || _weg='\000\015'
+    [[ "$_roh" =~ ^[A-Za-z0-9+/]*={0,2}$ ]] || return 1
+    _alle="$(printf '%s' "$_roh" | base64 -d 2>/dev/null | wc -c)" || return 1
+    _ohne="$(printf '%s' "$_roh" | base64 -d 2>/dev/null | tr -d "$_weg" | wc -c)" || return 1
+    [ "$_alle" -gt 0 ] && [ "$_alle" -eq "$_ohne" ] || return 1
+    # Ein Zeilenende am Schluss schluckt die Kommandoersetzung — bei Werten ist es oben schon abgelehnt.
+    _dekodiert="$(printf '%s' "$_roh" | base64 -d 2>/dev/null)" || return 1
+    printf -v "$2" '%s' "$_dekodiert"
+}
+
+# _rc_abschnitt — baut ZIEL_TYP, ZIEL_BASIS, ZIEL_ABSCHNITT aus Register und Umgebung
+# (OFFSITE_RC_TYP, OFFSITE_RC_OPTIONEN, OFFSITE_RC_BASIS). Mit --neu kommen fehlende
+# Optionen und die Basis aus der bisherigen rclone.conf des Ziels — nur Optionen dieses
+# Typs, verschleierte wörtlich (wie Passwort und Salt der Verschlüsselung).
+RC_TYP=""
+_rc_abschnitt() {
+    local zeilen liste zeile name b64 wert alt_conf="" alt_typ alt_remote typ backend option muster versch pflicht
+    local -A werte=() erlaubt=() verschleiert=()
+    RC_TYP="$OPT_RC_TYP"
+    if [ -z "$RC_TYP" ] || ! zeilen="$(_rc_register_zeilen "$RC_TYP")" || [ -z "$zeilen" ]; then
+        _fehler "OFFSITE_RC_TYP fehlt oder ist unbekannt (scripts/offsite-einrichten.sh --typen nennt die bekannten)."
+        return 2
+    fi
+    if [ -n "$OPT_NEU" ]; then
+        alt_typ="$(_ziel_alt_wert OFFSITE_RC_TYP)"
+        if [ "$(_ziel_alt_wert OFFSITE_ART)" != rclone_typ ] || [ "$alt_typ" != "$RC_TYP" ]; then
+            _fehler "OFFSITE_RC_TYP: Die Art eines Ziels wechselt beim Ändern nicht — dafür ein neues Ziel anlegen."
+            return 2
+        fi
+        alt_conf="$ZIEL_DIR/rclone.conf"
+    fi
+    # Erlaubte Optionen dieses Typs
+    while IFS='|' read -r typ backend option muster versch pflicht; do
+        [ "$option" != @basis ] || continue
+        case "$muster" in =*) continue ;; esac
+        erlaubt[$option]="$muster"
+        [ "$versch" != 1 ] || verschleiert[$option]=1
+    done <<< "$zeilen"
+    # Optionen aus dem Auftrag: base64 von Zeilen option=<base64(wert)>
+    if [ -n "${OFFSITE_RC_OPTIONEN:-}" ]; then
+        if ! _rc_b64_lesen "$OFFSITE_RC_OPTIONEN" liste zeilen; then
+            _fehler "OFFSITE_RC_OPTIONEN ist kein gültiges base64."
+            return 2
+        fi
+        while IFS= read -r zeile || [ -n "$zeile" ]; do
+            [ -n "$zeile" ] || continue
+            name="${zeile%%=*}"; b64="${zeile#*=}"
+            if [ "$name" = "$zeile" ] || [[ ! "$name" =~ ^[a-z0-9_]{1,64}$ ]]; then
+                _fehler "OFFSITE_RC_OPTIONEN: eine Zeile ist keine Option der Form name=base64."
+                return 2
+            fi
+            if [ -z "${erlaubt[$name]+x}" ]; then
+                _fehler "OFFSITE_RC_OPTIONEN: Option '$name' gibt es für $RC_TYP nicht (Positivliste)."
+                return 2
+            fi
+            if [ -n "${werte[$name]+x}" ]; then
+                _fehler "OFFSITE_RC_OPTIONEN: Option '$name' steht doppelt."
+                return 2
+            fi
+            if ! _rc_b64_lesen "$b64" wert || [ -z "$wert" ] || ! _rc_wert_pruefen "${erlaubt[$name]}" "$wert"; then
+                _fehler "OFFSITE_RC_OPTIONEN: Wert der Option '$name' ist ungültig."
+                return 2
+            fi
+            # GCS: nur ein Dienstkonto (wie offsite_register._dienstkonto). Ein external_account mit
+            # credential_source liefe als Befehl oder Dateizugriff auf dem Host.
+            if [ "$name" = service_account_credentials ] \
+                && { [[ ! "$wert" =~ \"type\"[[:space:]]*:[[:space:]]*\"service_account\" ]] || [[ "$wert" == *credential_source* ]]; }; then
+                _fehler "OFFSITE_RC_OPTIONEN: service_account_credentials ist kein Dienstkonto (type service_account)."
+                return 2
+            fi
+            werte[$name]="$wert"
+        done <<< "$liste"
+    fi
+    # Eigene OAuth-App nur ganz (wie offsite_register.PAARE): mit einer Hälfte bestünde die
+    # Probe, und die erste Erneuerung des Tokens scheiterte erst nach der Wartezeit.
+    if [ -n "${erlaubt[client_id]+x}" ] && [ -n "${erlaubt[client_secret]+x}" ] \
+        && [ "${werte[client_id]+x}" != "${werte[client_secret]+x}" ]; then
+        _fehler "OFFSITE_RC_OPTIONEN: client_id und client_secret nur zusammen (eigene OAuth-App)."
+        return 2
+    fi
+    # Basis
+    ZIEL_BASIS="${OFFSITE_RC_BASIS:-}"
+    if [ -z "$ZIEL_BASIS" ] && [ -n "$alt_conf" ]; then
+        alt_remote="$(_konf_wert "$CRYPT_REMOTE" remote "$alt_conf")"
+        ZIEL_BASIS="${alt_remote#"$ZIEL_REMOTE":}"
+        ZIEL_BASIS="${ZIEL_BASIS%/sicherungen}"
+        [ "$ZIEL_BASIS" != "$alt_remote" ] || ZIEL_BASIS=""
+    fi
+    muster="$(printf '%s\n' "$zeilen" | awk -F'|' '$3 == "@basis" { print $4; exit }')"
+    if [ -z "$ZIEL_BASIS" ] || ! _rc_basis_gueltig "$muster" "$ZIEL_BASIS"; then
+        _fehler "OFFSITE_RC_BASIS fehlt oder ist ungültig (Ordner am Ziel, z. B. bucket/convoyplan; ohne . und ..)."
+        return 2
+    fi
+    # Abschnitt in Registerreihenfolge; Verschleiern über stdin (_obscure), nie als Argument.
+    backend="$(printf '%s\n' "$zeilen" | head -n 1 | cut -d'|' -f2)"
+    ZIEL_TYP="$backend"
+    ZIEL_ABSCHNITT="type = $backend"
+    while IFS='|' read -r typ backend option muster versch pflicht; do
+        [ "$option" != @basis ] || continue
+        case "$muster" in
+            =*) ZIEL_ABSCHNITT="$ZIEL_ABSCHNITT
+$option = ${muster#=}"; continue ;;
+        esac
+        if [ -n "${werte[$option]+x}" ]; then
+            wert="${werte[$option]}"
+            if [ -n "${verschleiert[$option]+x}" ]; then
+                wert="$(_obscure "$wert")" || { _fehler "rclone obscure gescheitert."; _meldung rclone_image; return 1; }
+            fi
+        elif [ -n "$alt_conf" ] && wert="$(_konf_wert "$ZIEL_REMOTE" "$option" "$alt_conf")" && [ -n "$wert" ]; then
+            if [ -n "${verschleiert[$option]+x}" ]; then
+                _wert_gueltig "$wert" || wert=""
+            else
+                _rc_wert_pruefen "$muster" "$wert" || wert=""
+            fi
+            if [ -z "$wert" ]; then
+                _fehler "Option '$option' in der bisherigen rclone.conf ist ungültig — bitte neu angeben."
+                return 2
+            fi
+        else
+            if [ "$pflicht" = 1 ]; then
+                _fehler "OFFSITE_RC_OPTIONEN: Pflichtoption '$option' fehlt."
+                return 2
+            fi
+            continue
+        fi
+        ZIEL_ABSCHNITT="$ZIEL_ABSCHNITT
+$option = $wert"
+    done <<< "$zeilen"
+}
+
 # ── Fragen ───────────────────────────────────────────────────────────────────
 _art_und_loeschen_pruefen() {
     if [ "$OPT_LOESCHEN" = anbieter ] && [ -n "$OPT_ART" ] && [ "$OPT_ART" != s3 ]; then
@@ -806,10 +1074,20 @@ _art_und_loeschen_pruefen() {
     fi
 }
 
+# Mit --neu bleibt die Vorlage, was sie war, aber nur bei gleicher Art: ein Wasabi-Ziel,
+# dessen Zugang auf WebDAV wechselt, hieße sonst in Liste und Mails weiter „Wasabi“.
+_vorlage_erben() {
+    [ -n "$OPT_NEU" ] && [ -z "$OPT_VORLAGE" ] || return 0
+    [ "$OPT_ART" = "$(_ziel_alt_wert OFFSITE_ART)" ] || return 0
+    OPT_VORLAGE="$(_ziel_alt_wert OFFSITE_VORLAGE)"
+    _vorlage_gueltig "$OPT_VORLAGE" || OPT_VORLAGE=""
+}
+
 _fragen() {
-    [ -n "$OPT_ART" ] || _frage OPT_ART "Art des Ziels: s3 (S3, auch mit Object Lock), webdav, sftp, onedrive oder rclone (fertige Konfiguration)" \
-        s3 "--art s3|rclone|webdav|sftp|onedrive" _art_gueltig || return
+    [ -n "$OPT_ART" ] || _frage OPT_ART "Art des Ziels: s3 (S3, auch mit Object Lock), webdav, sftp, onedrive, rclone (fertige Konfiguration) oder rclone_typ (nur über OFFSITE_RC_*)" \
+        s3 "--art s3|rclone|webdav|sftp|onedrive|rclone_typ" _art_gueltig || return
     _art_und_loeschen_pruefen || return
+    _vorlage_erben
     if [ "$OPT_ART" = s3 ]; then
         if [ -z "$OPT_ENDPOINT_GESETZT" ]; then
             _frage OPT_ENDPOINT "S3-Endpoint (leer = AWS)" "" "--s3-endpoint" _endpoint_gueltig frei || return
@@ -841,6 +1119,11 @@ _fragen() {
     elif [ "$OPT_ART" = onedrive ]; then
         _onedrive_fragen || return
         OPT_LOESCHEN=server
+    elif [ "$OPT_ART" = rclone_typ ]; then
+        _rc_abschnitt || return
+        # Ohne eigene Vorlage heißt sie wie der Registerschlüssel.
+        [ -n "$OPT_VORLAGE" ] || OPT_VORLAGE="$RC_TYP"
+        OPT_LOESCHEN=server
     else
         if [ -z "$OPT_REMOTE_KONFIG_GESETZT" ] && [ -z "$OPT_YES" ]; then
             _frage OPT_REMOTE_KONFIG "Pfad zu einer fertigen Remote-Konfiguration (leer = jetzt mit rclone config anlegen)" \
@@ -865,7 +1148,7 @@ _fragen() {
     _pruefen "$OPT_TAGE" _tage_gueltig "OFFSITE_AUFBEWAHRUNG_TAGE" || return
 }
 _art_gueltig() {
-    case "$1" in s3|rclone|webdav|sftp|onedrive) return 0 ;; *) return 1 ;; esac
+    case "$1" in s3|rclone|webdav|sftp|onedrive|rclone_typ) return 0 ;; *) return 1 ;; esac
 }
 _loeschen_gueltig() { [ "$1" = anbieter ] || [ "$1" = server ]; }
 _immer() { return 0; }
@@ -937,6 +1220,8 @@ _uebernehmen() {
             echo "OFFSITE_PAUSIERT=${ZIEL_PAUSIERT:-0}"
             echo "OFFSITE_AKTIV_AB=$OPT_AKTIV_AB"
             echo "OFFSITE_ANGELEGT_VON=$OPT_ANGELEGT_VON"
+            echo "OFFSITE_VORLAGE=$OPT_VORLAGE"
+            [ "$OPT_ART" != rclone_typ ] || echo "OFFSITE_RC_TYP=$RC_TYP"
             [ -z "${ZIEL_HOSTKEY:-}" ] || echo "OFFSITE_HOSTKEY=$ZIEL_HOSTKEY"
         } > "$dir/.ziel.env.tmp"
     )

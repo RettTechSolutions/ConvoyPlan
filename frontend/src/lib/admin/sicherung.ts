@@ -1,4 +1,4 @@
-import { sicherungApi, type AuftragStand, type SicherungEintrag, type SicherungStand } from '$lib/api';
+import { sicherungApi, type AuftragStand, type SicherungEintrag, type SicherungStand, type ZielZugang } from '$lib/api';
 
 /** Nur was jetzt ansteht: gescheitert oder veraltet. Nicht eingebunden ist kein Fehler. */
 export function sicherungOffen(stand: SicherungStand | null): boolean {
@@ -88,7 +88,7 @@ export function fehlerFelder(e: unknown): { feld: string; meldung: string }[] {
 		.map((f) => ({ feld: typeof f.feld === 'string' ? f.feld : '', meldung: f.meldung }));
 }
 
-const schlafen = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+export const schlafen = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
  * Wartet auf das Ergebnis eines Auftrags, indem sie alle `intervallMs` fragt, höchstens
@@ -104,7 +104,7 @@ const schlafen = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  */
 export async function auftragAbwarten(
 	id: string,
-	opts: { intervallMs: number; hoechstensMs: number; fertig?: () => boolean },
+	opts: { intervallMs: number; hoechstensMs: number; fertig?: () => boolean; okGenuegt?: boolean },
 ): Promise<AuftragStand | 'zeitueberschreitung'> {
 	let vergangen = 0;
 	let letzter: AuftragStand | null = null;
@@ -116,8 +116,9 @@ export async function auftragAbwarten(
 			const a = await sicherungApi.auftrag(id);
 			letzter = a;
 			if (a.status === 'verfallen' || (a.status === 'fertig' && a.ok === false)) return a;
-			// Ohne `fertig` gibt es keine andere Wirkung zu beobachten: das Ergebnis genügt.
-			if (!opts.fertig && a.status === 'fertig' && a.ok === true) return a;
+			// Ohne `fertig` gibt es keine andere Wirkung zu beobachten: das Ergebnis genügt
+			// (mit `okGenuegt` auch neben `fertig`, der Aufrufer prüft die Wirkung danach selbst).
+			if ((!opts.fertig || opts.okGenuegt) && a.status === 'fertig' && a.ok === true) return a;
 		} catch {
 			/* Backend oder Updater startet gerade neu: nächste Runde */
 		}
@@ -144,72 +145,171 @@ export function wegfallendeSicherungen(sicherungen: SicherungEintrag[], tage: nu
 	}).length;
 }
 
-/** Eingabefeld eines Zugangs im Assistenten „Ziel hinzufügen“ (die Wahrheit prüft das Backend). */
-export interface ZielFeld {
+/** Feld einer Vorlage aus dem Register (`GET …/offsite/arten`, ohne Prüfmuster — die Wahrheit prüft das Backend). */
+export interface VorlageFeld {
 	schluessel: string;
 	label: string;
-	typ: 'text' | 'passwort' | 'zahl' | 'auswahl' | 'pem';
+	typ: 'text' | 'passwort' | 'zahl' | 'schalter' | 'auswahl' | 'textfeld' | 'token' | 'pem';
 	/** Ohne Wert wird das Feld nicht mitgeschickt. */
-	optional?: boolean;
+	pflicht: boolean;
 	/** Gehört zum Zugang und wird nach dem Absenden geleert. */
-	geheim?: boolean;
-	vorgabe?: string;
-	hilfe?: string;
-	optionen?: { wert: string; label: string }[];
+	geheim: boolean;
+	vorgabe: string;
+	hilfe: string;
+	optionen: string[];
 }
 
-export type AssistentArt = 's3' | 'webdav' | 'sftp' | 'onedrive';
+export type VorlageWeg = 's3' | 'webdav' | 'sftp' | 'onedrive' | 'rclone_typ';
+export type VorlageGruppe = 'objekt' | 'laufwerk' | 'eigen' | 'protokoll';
 
-export const ZIEL_ARTEN: Record<AssistentArt, { label: string; hilfe: string; felder: ZielFeld[] }> = {
-	s3: {
-		label: 'S3',
-		hilfe: 'Amazon S3 oder ein kompatibler Anbieter (Hetzner, IONOS, MinIO …). Nur hier kann der Anbieter das Löschen übernehmen.',
-		felder: [
-			{ schluessel: 'endpoint', label: 'Endpunkt (leer = Amazon)', typ: 'text', optional: true },
-			{ schluessel: 'bucket', label: 'Bucket', typ: 'text' },
-			{ schluessel: 'region', label: 'Region', typ: 'text', optional: true },
-			{ schluessel: 'access_key', label: 'Access Key', typ: 'text', geheim: true },
-			{ schluessel: 'secret_key', label: 'Secret Key', typ: 'passwort', geheim: true },
-		],
-	},
-	webdav: {
-		label: 'WebDAV',
-		hilfe: 'Nextcloud, ownCloud oder anderer WebDAV-Server, nur über https.',
-		felder: [
-			{ schluessel: 'url', label: 'Adresse (https://…)', typ: 'text' },
-			{
-				schluessel: 'vendor', label: 'Anbieter', typ: 'auswahl', vorgabe: 'nextcloud',
-				optionen: [
-					{ wert: 'nextcloud', label: 'Nextcloud' },
-					{ wert: 'owncloud', label: 'ownCloud' },
-					{ wert: 'other', label: 'Anderer' },
-				],
-			},
-			{ schluessel: 'benutzer', label: 'Benutzer', typ: 'text' },
-			{ schluessel: 'passwort', label: 'Passwort', typ: 'passwort', geheim: true },
-		],
-	},
-	sftp: {
-		label: 'SFTP',
-		hilfe: 'Ein Server mit SSH-Zugang. Entweder Passwort oder unverschlüsselter privater Schlüssel (PEM).',
-		felder: [
-			{ schluessel: 'host', label: 'Host', typ: 'text' },
-			{ schluessel: 'port', label: 'Port', typ: 'zahl', vorgabe: '22' },
-			{ schluessel: 'benutzer', label: 'Benutzer', typ: 'text' },
-			{ schluessel: 'passwort', label: 'Passwort', typ: 'passwort', optional: true, geheim: true },
-			{ schluessel: 'schluessel', label: 'Privater Schlüssel (PEM)', typ: 'pem', optional: true, geheim: true },
-			{ schluessel: 'pfad', label: 'Verzeichnis am Ziel', typ: 'text', vorgabe: 'convoyplan' },
-		],
-	},
-	onedrive: {
-		label: 'OneDrive',
-		hilfe: 'Microsoft OneDrive, angemeldet per Gerätecode. Das Löschen übernimmt der Server.',
-		felder: [],
-	},
-};
+/** Eintrag des Registers der Ziele (`offsite_register.fuer_api`). */
+export interface Vorlage {
+	schluessel: string;
+	name: string;
+	gruppe: VorlageGruppe;
+	beliebt: boolean;
+	/** Ausgeführte Art: die alten Zugänge oder `rclone_typ`. */
+	weg: VorlageWeg;
+	felder: VorlageFeld[];
+	/** Nur bei `rclone_typ`: Ordner (Bucket, Freigabe …) am Ziel. */
+	basis: VorlageFeld | null;
+	/** Befehl für das Token (`rclone authorize "drive"`), sonst `null`. */
+	befehl: string | null;
+	beschreibung: string;
+	hilfe: string;
+	/** `false`: ausgegraut, `grund` sagt warum. */
+	angeboten: boolean;
+	grund: string | null;
+}
+
+export interface ArtenAntwort {
+	gruppen: { schluessel: VorlageGruppe; name: string }[];
+	vorlagen: Vorlage[];
+}
+
+/** Steht ein ausgegrauter Eintrag ohne Grund da, gilt dieser. */
+export const GRUND_NICHT_ANGEBOTEN = 'Kommt mit dem nächsten Update — „Skripte aktualisieren“ in der Karte.';
+export const RCLONE_DOWNLOAD = 'https://rclone.org/downloads/';
+
+const AUSWAHL_NAMEN: Record<string, string> = { nextcloud: 'Nextcloud', owncloud: 'ownCloud', other: 'Anderer' };
+
+/** Anzeigetext einer Auswahl; Unbekanntes bleibt der Wert selbst. */
+export function auswahlName(wert: string): string {
+	return AUSWAHL_NAMEN[wert] ?? wert;
+}
+
+/** Anzeigename eines Ziels: der Registereintrag, ein unbekannter Schlüssel als er selbst, ohne Vorlage die Art. */
+export function zielName(
+	ziel: { vorlage?: string | null; art?: string | null; anbieter?: string | null },
+	vorlagen: Vorlage[] | null,
+): string {
+	if (ziel.vorlage) return vorlagen?.find((v) => v.schluessel === ziel.vorlage)?.name ?? ziel.vorlage;
+	return anbieterName(ziel.art ?? ziel.anbieter);
+}
+
+/** Startwerte des Formulars: die Vorgaben der Vorlage. */
+export function startWerte(v: Vorlage): Record<string, string> {
+	const werte = Object.fromEntries(v.felder.map((f) => [f.schluessel, f.vorgabe ?? '']));
+	if (v.basis) werte[v.basis.schluessel] = v.basis.vorgabe ?? '';
+	return werte;
+}
+
+/** Wert eines Feldes, wie er hinausgeht: Geheimes, Schlüssel und JSON unverändert, sonst ohne Leerraum am Rand. */
+function feldWert(f: VorlageFeld, roh: string): string {
+	return ['passwort', 'pem', 'token', 'textfeld'].includes(f.typ) ? roh : roh.trim();
+}
+
+/**
+ * Zugang eines Ziels aus den Werten des Formulars: `{art, vorlage, <weg>: {…}}`, genau die
+ * Felder der Vorlage, leere weggelassen (beim Ändern heißt leer „bleibt“). Die alten Wege
+ * schicken ihre Felder wie bisher (Port als Zahl), `rclone_typ` alles als Text in `felder`
+ * und den Ordner in `basis`. OneDrive per Gerätecode hat keine Felder — das Paket setzt der Assistent.
+ */
+export function zielBody(
+	v: Vorlage, werte: Record<string, string>, basis?: string,
+): { art: VorlageWeg; vorlage: string } & ZielZugang {
+	const felder: Record<string, string | number> = {};
+	for (const f of v.felder) {
+		const w = feldWert(f, werte[f.schluessel] ?? '');
+		if (!w.trim()) continue;
+		felder[f.schluessel] = v.weg !== 'rclone_typ' && f.typ === 'zahl' ? Number(w) : w;
+	}
+	if (v.weg === 'rclone_typ') {
+		const b = (basis ?? '').trim();
+		return { art: v.weg, vorlage: v.schluessel, rclone_typ: { felder: felder as Record<string, string>, ...(b ? { basis: b } : {}) } };
+	}
+	if (v.weg === 'onedrive') return { art: v.weg, vorlage: v.schluessel };
+	return { art: v.weg, vorlage: v.schluessel, [v.weg]: felder } as { art: VorlageWeg; vorlage: string } & ZielZugang;
+}
+
+/** Gründe der Ablehnung, die zum eingefügten Token gehören: die Meldung steht am Feld. */
+export const TOKEN_GRUENDE = ['token_abgelaufen', 'onedrive', 'onedrive_laufwerk'];
+
+/** Leert die Zugangsdaten im Formular (geheime Felder und Token); Rechner, Benutzer, Ordner bleiben. */
+export function geheimeLeeren(v: Vorlage, werte: Record<string, string>): void {
+	for (const f of v.felder) if (f.geheim || f.typ === 'token' || f.typ === 'passwort') werte[f.schluessel] = '';
+}
+
+/**
+ * Felder, die nur gemeinsam angegeben werden (wie `offsite_register.PAARE`): eine eigene OAuth-App.
+ * Mit nur einer Hälfte bestünde die Probe (das Token käme aus der gemeinsamen App von rclone), und
+ * die erste Erneuerung scheiterte nach der Wartezeit.
+ */
+const PAARE: [string, string][] = [['client_id', 'client_secret']];
+
+/**
+ * Halb ausgefüllte Paare: jedes Feld des Paars steht darin (ungültig), die Meldung am leeren;
+ * leer = alles gut.
+ */
+export function paarFehler(v: Vorlage, werte: Record<string, string>): Record<string, string> {
+	const fehler: Record<string, string> = {};
+	const namen = new Set(v.felder.map((f) => f.schluessel));
+	for (const paar of PAARE) {
+		if (!paar.every((n) => namen.has(n))) continue;
+		const da = paar.filter((n) => (werte[n] ?? '').trim() !== '');
+		if (da.length === 0 || da.length === paar.length) continue;
+		for (const n of paar) {
+			fehler[n] = da.includes(n) ? '' : 'Client-ID und Client-Secret nur zusammen angeben – oder beide leer lassen.';
+		}
+	}
+	return fehler;
+}
+
+/** Befehl für das Token; mit eigener App samt Client-ID und Secret, damit Token und App zusammenpassen. */
+export function tokenBefehl(v: Vorlage, werte: Record<string, string>): string | null {
+	if (!v.befehl) return null;
+	const id = (werte.client_id ?? '').trim();
+	const secret = (werte.client_secret ?? '').trim();
+	return id && secret ? `${v.befehl} ${id} ${secret}` : v.befehl;
+}
 
 /** Bestätigung des neuen Passworts: die letzten vier Zeichen müssen stimmen. */
 export function letzteVierPassen(passwort: string, eingabe: string): boolean {
 	const e = eingabe.trim();
 	return passwort.length >= 4 && e.length === 4 && e === passwort.slice(-4);
+}
+
+/** Meldung zum Ergebnis-Code des Auftrags „Skripte aktualisieren“ (`code` im Auftragsergebnis). */
+const SKRIPTE_FEHLER: Record<string, string> = {
+	nicht_moeglich: 'Das Aktualisieren ist mit dieser Installation nicht möglich.',
+	download: 'Die Skripte konnten nicht vom Release geladen werden. Ist GitHub vom Server aus erreichbar?',
+	schreiben: 'Die Skripte konnten nicht auf den Host geschrieben werden.',
+	intern: 'Beim Aktualisieren der Skripte ist ein interner Fehler aufgetreten.',
+	verfallen: 'Der Updater hat den Auftrag nicht rechtzeitig aufgenommen und verworfen. Läuft er?',
+};
+
+export function skripteFehler(code: string | undefined, meldung?: string): string {
+	return (code && SKRIPTE_FEHLER[code]) || meldung || 'Die Skripte konnten nicht aktualisiert werden.';
+}
+
+/** Hinweistext zum Knopf: die fehlenden Ziele mit Namen (unbekannter Schlüssel: er selbst), sonst „veraltet“. */
+export function skripteText(
+	skripte: { fehlende_typen: string[]; veraltet: boolean },
+	vorlagen: { schluessel: string; name: string }[] | null,
+): string {
+	if (skripte.fehlende_typen.length) {
+		const namen = skripte.fehlende_typen.map((k) => vorlagen?.find((v) => v.schluessel === k)?.name ?? k);
+		return `Die Sicherungsskripte auf dem Server kennen diese Ziele noch nicht: ${namen.join(', ')}.`;
+	}
+	return 'Die Sicherungsskripte auf dem Server sind veraltet.';
 }

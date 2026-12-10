@@ -1,6 +1,9 @@
 <!--
 	Assistent „Ziel hinzufügen“ für die Kopie außer Haus (Admin → System → Sicherung):
 	Art → Daten → Schlüssel sichern → erneut anmelden → Probe → wartend.
+	Arten und Felder kommen aus dem Register (`GET …/offsite/arten`): Kacheln je Gruppe, beliebte
+	zuerst, mit Suche; was der Host noch nicht kann, steht ausgegraut mit Grund da. Hinaus gehen nur
+	die Felder der gewählten Vorlage (`zielBody`), immer mit `vorlage`.
 	Geprüft wird hier nur grob; die Wahrheit ist die 422 des Backends (`fehlerText`).
 	Alles Geheime (Zugangsfelder, crypt-Werte, Bestätigung) lebt nur im Zustand dieser
 	Komponente: nie in Storage, Adresse oder Konsole, und es wird geleert, sobald die
@@ -9,13 +12,14 @@
 	das Zugangspaket gehört zum Geheimen und geht nur als `onedrive: {paket}` an `zielAnlegen`.
 -->
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { sicherungApi, type ZielAnlegenBody } from '$lib/api';
 	import ErneutAnmelden from './ErneutAnmelden.svelte';
+	import OffsiteZielFelder from './OffsiteZielFelder.svelte';
 	import OnedriveAnmeldung from './OnedriveAnmeldung.svelte';
 	import {
-		auftragAbwarten, fehlerGrund, fehlerText, letzteVierPassen, SCHUTZ_TEXT, ZIEL_ARTEN,
-		type AssistentArt,
+		auftragAbwarten, fehlerGrund, fehlerText, geheimeLeeren, GRUND_NICHT_ANGEBOTEN, letzteVierPassen, paarFehler,
+		SCHUTZ_TEXT, startWerte, TOKEN_GRUENDE, zielBody, type ArtenAntwort, type Vorlage, type VorlageGruppe,
 	} from './sicherung';
 
 	let { neuLaden, schliessen, onKeinMailversand, onedriveVerfuegbar = false }: {
@@ -36,12 +40,24 @@
 		{ id: 'anmelden', label: 'Anmelden' }, { id: 'probe', label: 'Probe' }, { id: 'wartend', label: 'Fertig' },
 	];
 
+	/** Feste Reihenfolge der Gruppen; die Namen kommen aus der Antwort, sonst diese. */
+	const GRUPPEN: { schluessel: VorlageGruppe; name: string }[] = [
+		{ schluessel: 'objekt', name: 'Objektspeicher (S3 & Co.)' },
+		{ schluessel: 'laufwerk', name: 'Cloud-Laufwerke' },
+		{ schluessel: 'eigen', name: 'Eigener Server & NAS' },
+		{ schluessel: 'protokoll', name: 'Server-Protokolle' },
+	];
+
 	let schritt = $state<Schritt>('art');
-	let art = $state<AssistentArt | null>(null);
+	let arten = $state<ArtenAntwort | null>(null);
+	let artenFehler = $state('');
+	let suche = $state('');
+	let vorlage = $state<Vorlage | null>(null);
 	let name = $state('');
 	let tage = $state('30');
 	let loeschen = $state<'anbieter' | 'server'>('server');
 	let werte = $state<Record<string, string>>({});
+	let tokenFehler = $state('');
 	/** OneDrive: Zugangspaket aus der Gerätecode-Anmeldung (Geheimes) und das Konto dazu. */
 	let onedrivePaket = '';
 	let onedriveKonto = $state<{ konto: string | null; driveType: string | null } | null>(null);
@@ -60,15 +76,42 @@
 	let weg = false;
 	onDestroy(() => { weg = true; geheimesLeeren(); });
 
-	const def = $derived(art ? ZIEL_ARTEN[art] : null);
 	const schrittNr = $derived(SCHRITTE.findIndex((s) => s.id === schritt));
+	const art = $derived(vorlage?.weg ?? null);
 
-	function artWaehlen(a: AssistentArt) {
-		if (art === a) return;
-		art = a;
-		werte = Object.fromEntries(ZIEL_ARTEN[a].felder.map((f) => [f.schluessel, f.vorgabe ?? '']));
+	async function artenLaden() {
+		artenFehler = '';
+		try {
+			const a = await sicherungApi.offsiteArten();
+			if (!weg) arten = a;
+		} catch (e: unknown) {
+			if (!weg) artenFehler = fehlerText(e, 'Die Liste der Ziele konnte nicht geladen werden.');
+		}
+	}
+	onMount(artenLaden);
+
+	/** Gruppen in fester Reihenfolge, darin beliebte zuerst; gefiltert nach der Suche (Name, Beschreibung). */
+	const gruppen = $derived.by(() => {
+		if (!arten) return [];
+		const q = suche.trim().toLocaleLowerCase('de');
+		const passend = arten.vorlagen.filter((v) =>
+			(v.weg !== 'onedrive' || onedriveVerfuegbar)
+			&& (!q || `${v.name} ${v.beschreibung}`.toLocaleLowerCase('de').includes(q)));
+		return GRUPPEN.map((g) => ({
+			schluessel: g.schluessel,
+			name: arten!.gruppen.find((x) => x.schluessel === g.schluessel)?.name ?? g.name,
+			vorlagen: passend.filter((v) => v.gruppe === g.schluessel)
+				.sort((a, b) => Number(b.beliebt) - Number(a.beliebt)),
+		})).filter((g) => g.vorlagen.length > 0);
+	});
+
+	function artWaehlen(v: Vorlage) {
+		if (!v.angeboten || vorlage?.schluessel === v.schluessel) return;
+		geheimesLeeren();
+		vorlage = v;
+		werte = startWerte(v);
+		tokenFehler = '';
 		loeschen = 'server';
-		onedriveVergessen();
 	}
 
 	function onedriveVergessen() {
@@ -78,9 +121,7 @@
 
 	/** Zugangsfelder mit `geheim`, crypt-Werte und Bestätigung; Name, Art und Ziel-Angaben bleiben für einen neuen Versuch. */
 	function geheimesLeeren() {
-		if (art) {
-			for (const f of ZIEL_ARTEN[art].felder) if (f.geheim) werte[f.schluessel] = '';
-		}
+		if (vorlage) geheimeLeeren(vorlage, werte);
 		cryptPasswort = '';
 		cryptSalt = '';
 		bestaetigungEingabe = '';
@@ -95,13 +136,15 @@
 	}
 
 	const datenGueltig = $derived.by(() => {
-		if (!art || !def) return false;
+		const v = vorlage;
+		if (!v) return false;
 		if (!name.trim() || name.length > 60 || !zahlGueltig(tage, 1, 3650)) return false;
-		for (const f of def.felder) {
+		for (const f of v.basis ? [...v.felder, v.basis] : v.felder) {
 			const w = (werte[f.schluessel] ?? '').trim();
-			if (!f.optional && !w) return false;
-			if (f.schluessel === 'port' && !zahlGueltig(w, 1, 65535)) return false;
+			if (f.pflicht && !w) return false;
+			if (f.typ === 'zahl' && w && !zahlGueltig(w, 1, 65535)) return false;
 		}
+		if (Object.keys(paarFehler(v, werte)).length) return false;
 		if (art === 'onedrive' && !onedriveKonto) return false;
 		if (art === 'webdav' && !(werte.url ?? '').trim().startsWith('https://')) return false;
 		if (art === 'sftp' && !!(werte.passwort ?? '') === !!(werte.schluessel ?? '').trim()) return false;
@@ -144,23 +187,17 @@
 	}
 
 	function body(): ZielAnlegenBody {
-		const a = art!;
-		const zugang: Record<string, unknown> = {};
-		for (const f of ZIEL_ARTEN[a].felder) {
-			const roh = werte[f.schluessel] ?? '';
-			const w = f.typ === 'passwort' || f.typ === 'pem' ? roh : roh.trim();
-			if (f.optional && !w.trim()) continue;
-			zugang[f.schluessel] = f.typ === 'zahl' ? Number(w) : w;
-		}
+		const v = vorlage!;
+		const zugang = zielBody(v, werte, v.basis ? werte[v.basis.schluessel] : undefined);
 		return {
 			name: name.trim(),
-			art: a,
-			loeschen: a === 's3' ? loeschen : 'server',
+			...zugang,
+			loeschen: v.weg === 's3' ? loeschen : 'server',
 			aufbewahrung_tage: Number(tage),
 			crypt_passwort: cryptPasswort.trim(),
 			crypt_salt: cryptSalt.trim(),
-			[a]: a === 'onedrive' ? { paket: onedrivePaket } : zugang,
-		} as ZielAnlegenBody;
+			...(v.weg === 'onedrive' ? { onedrive: { paket: onedrivePaket } } : {}),
+		};
 	}
 
 	async function anlegen(bestaetigung: string) {
@@ -187,6 +224,16 @@
 				token = '';
 				fehler = 'Die Bestätigung ist abgelaufen. Bitte erneut anmelden.';
 				schritt = 'anmelden';
+				return;
+			}
+			// Das Token taugt nicht (abgelaufen, Laufwerk nicht lesbar, Microsoft nicht erreichbar):
+			// gefragt wurde vor dem Auftrag, angelegt ist nichts. Neu einfügen, die Meldung steht am Feld.
+			const grund = fehlerGrund(e);
+			if (grund && TOKEN_GRUENDE.includes(grund) && vorlage?.felder.some((f) => f.typ === 'token')) {
+				token = '';
+				for (const f of vorlage.felder) if (f.typ === 'token') werte[f.schluessel] = '';
+				tokenFehler = fehlerText(e, 'Das Token wurde nicht angenommen.');
+				schritt = 'daten';
 				return;
 			}
 			// Kein Status (Netzabbruch) oder 5xx: der Server kann schon angelegt haben.
@@ -262,22 +309,43 @@
 
 	{#if schritt === 'art'}
 		<p class="hint">Wohin soll die verschlüsselte Kopie gehen?</p>
-		<div class="arten">
-			{#each Object.entries(ZIEL_ARTEN).filter(([id]) => id !== 'onedrive' || onedriveVerfuegbar) as [id, a] (id)}
-				<button type="button" class="art" class:gewaehlt={art === id} aria-pressed={art === id}
-					onclick={() => artWaehlen(id as AssistentArt)} data-testid={`art-${id}`}>
-					<strong>{a.label}</strong>
-					<span>{a.hilfe}</span>
-				</button>
+		{#if artenFehler}
+			<p class="fehler" role="alert" data-testid="arten-fehler">{artenFehler}</p>
+			<button type="button" class="btn-small" onclick={artenLaden}>Erneut versuchen</button>
+		{:else if !arten}
+			<p class="hint" role="status">Die Ziele werden geladen …</p>
+		{:else}
+			<label class="feld"><span>Suchen</span>
+				<input type="search" bind:value={suche} autocomplete="off" placeholder="z. B. Hetzner, Nextcloud, Dropbox"
+					data-testid="art-suche" /></label>
+			{#each gruppen as g (g.schluessel)}
+				<section class="gruppe" data-testid={`gruppe-${g.schluessel}`}>
+					<h4>{g.name}</h4>
+					<div class="arten">
+						{#each g.vorlagen as v (v.schluessel)}
+							<button type="button" class="art" class:gewaehlt={vorlage?.schluessel === v.schluessel}
+								aria-pressed={vorlage?.schluessel === v.schluessel} disabled={!v.angeboten}
+								onclick={() => artWaehlen(v)} data-testid={`art-${v.schluessel}`}>
+								<strong>{v.name}</strong>
+								<span>{v.beschreibung}</span>
+								{#if !v.angeboten}<span class="grund" data-testid="art-grund">{v.grund || GRUND_NICHT_ANGEBOTEN}</span>{/if}
+							</button>
+						{/each}
+					</div>
+				</section>
+			{:else}
+				<p class="hint" data-testid="art-keine">Kein Ziel passt zur Suche.</p>
 			{/each}
-		</div>
+		{/if}
 		<div class="knoepfe">
-			<button type="button" class="btn-small" disabled={!art} onclick={() => (schritt = 'daten')} data-testid="assistent-weiter">Weiter</button>
+			<button type="button" class="btn-small" disabled={!vorlage} onclick={() => (schritt = 'daten')} data-testid="assistent-weiter">Weiter</button>
 			<button type="button" class="btn-small" onclick={schliesse} data-testid="assistent-abbrechen">Abbrechen</button>
 		</div>
 
-	{:else if schritt === 'daten' && def}
+	{:else if schritt === 'daten' && vorlage}
 		<div class="felder">
+			<p class="hint" data-testid="vorlage-name"><strong>{vorlage.name}</strong></p>
+			{#if vorlage.hilfe}<p class="hint" data-testid="vorlage-hilfe">{vorlage.hilfe}</p>{/if}
 			<label class="feld"><span>Name</span>
 				<input type="text" maxlength="60" bind:value={name} autocomplete="off" data-testid="feld-name" /></label>
 			{#if art === 'onedrive'}
@@ -290,21 +358,7 @@
 					<OnedriveAnmeldung onFertig={(e) => { onedrivePaket = e.paket; onedriveKonto = { konto: e.konto, driveType: e.driveType }; }} />
 				{/if}
 			{/if}
-			{#each def.felder as f (f.schluessel)}
-				<label class="feld"><span>{f.label}{f.optional ? ' (optional)' : ''}</span>
-					{#if f.typ === 'auswahl'}
-						<select bind:value={werte[f.schluessel]} data-testid={`feld-${f.schluessel}`}>
-							{#each f.optionen ?? [] as o (o.wert)}<option value={o.wert}>{o.label}</option>{/each}
-						</select>
-					{:else if f.typ === 'pem'}
-						<textarea rows="4" spellcheck="false" autocomplete="off" bind:value={werte[f.schluessel]}
-							data-testid={`feld-${f.schluessel}`}></textarea>
-					{:else}
-						<input type={f.typ === 'passwort' ? 'password' : 'text'} inputmode={f.typ === 'zahl' ? 'numeric' : undefined}
-							autocomplete="off" spellcheck="false" bind:value={werte[f.schluessel]} data-testid={`feld-${f.schluessel}`} />
-					{/if}
-				</label>
-			{/each}
+			<OffsiteZielFelder {vorlage} bind:werte {tokenFehler} />
 			<label class="feld"><span>Aufbewahrung (Tage)</span>
 				<input type="text" inputmode="numeric" bind:value={tage} data-testid="feld-aufbewahrung" /></label>
 			{#if art === 's3'}
@@ -314,13 +368,13 @@
 						<option value="anbieter">durch den Anbieter</option>
 					</select></label>
 			{:else}
-				<p class="hint" data-testid="loeschen-fest">Löschen: durch den Server (bei {def.label} nicht anders möglich).</p>
+				<p class="hint" data-testid="loeschen-fest">Löschen: durch den Server (bei {vorlage.name} nicht anders möglich).</p>
 			{/if}
 			<p class="hint" data-testid="schutz">Schutz: {SCHUTZ_TEXT[art === 's3' ? loeschen : 'server']}</p>
 		</div>
 		<div class="knoepfe">
 			<button type="button" class="btn-small" onclick={zurueck} data-testid="assistent-zurueck">Zurück</button>
-			<button type="button" class="btn-small" disabled={!datenGueltig} onclick={() => { fehler = ''; schritt = 'schluessel'; }} data-testid="assistent-weiter">Weiter</button>
+			<button type="button" class="btn-small" disabled={!datenGueltig} onclick={() => { fehler = ''; tokenFehler = ''; schritt = 'schluessel'; }} data-testid="assistent-weiter">Weiter</button>
 			<button type="button" class="btn-small" onclick={schliesse} data-testid="assistent-abbrechen">Abbrechen</button>
 		</div>
 
@@ -399,10 +453,13 @@
 	.arten { display: flex; flex-direction: column; gap: .4rem; }
 	.art { text-align: left; display: flex; flex-direction: column; gap: .15rem; padding: .5rem; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-1); color: var(--text-1); cursor: pointer; }
 	.art span { color: var(--text-muted); font-size: var(--text-xs); }
+	.art:disabled { opacity: .6; cursor: default; }
+	.art .grund { color: var(--color-primary); }
+	.gruppe h4 { margin: .4rem 0 .25rem; font-size: var(--text-xs); color: var(--text-2); font-weight: 600; }
 	.art.gewaehlt, .btn-small.gewaehlt { border-color: var(--color-primary); }
 	.felder, .schluessel { display: flex; flex-direction: column; gap: .4rem; }
 	.feld { display: flex; flex-direction: column; gap: .2rem; font-size: var(--text-xs); color: var(--text-muted); }
-	.feld input, .feld select, .feld textarea { padding: .3rem .5rem; border: 1px solid var(--border); border-radius: 3px; background: var(--surface-1); color: var(--text-1); font-size: var(--text-sm); font-family: inherit; }
+	.feld input, .feld select { padding: .3rem .5rem; border: 1px solid var(--border); border-radius: 3px; background: var(--surface-1); color: var(--text-1); font-size: var(--text-sm); font-family: inherit; }
 	.knoepfe { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .25rem; }
 	.btn-small { padding: .2rem .5rem; font-size: var(--text-xs); border-radius: 3px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-2); cursor: pointer; }
 	.btn-small:disabled { opacity: .5; cursor: default; }
