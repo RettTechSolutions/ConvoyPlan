@@ -72,8 +72,22 @@ def name_pruefen(v: str | None) -> str | None:
     return v
 
 
+def _rand_ohne_leer(daten: Any, felder: tuple[str, ...]) -> Any:
+    """Leerraum am Rand der genannten Felder entfernen, wie das Formular (``feldWert`` in
+    ``$lib/admin/sicherung.ts``): Rechner, Benutzer, Pfad ja, Geheimes und Schlüssel nie."""
+    if isinstance(daten, dict):
+        return {k: (w.strip() if k in felder and isinstance(w, str) else w) for k, w in daten.items()}
+    return daten
+
+
 class S3Zugang(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _rand(cls, daten: Any) -> Any:
+        return _rand_ohne_leer(daten, ("endpoint", "bucket", "region", "access_key"))
+
     endpoint: str | None = Field(default=None, pattern=r"^(https?://)?[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$",
                                  max_length=300)
     bucket: str = Field(pattern=r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9](/[A-Za-z0-9._-]+)*$", max_length=512)
@@ -84,6 +98,12 @@ class S3Zugang(BaseModel):
 
 class WebdavZugang(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _rand(cls, daten: Any) -> Any:
+        return _rand_ohne_leer(daten, ("url", "benutzer"))
+
     url: str = Field(pattern=r"^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~%/-]*)?$", max_length=1024)
     vendor: Literal["nextcloud", "owncloud", "other"]
     benutzer: str = Field(pattern=_ANMELDENAME)
@@ -93,6 +113,12 @@ class WebdavZugang(BaseModel):
 class SftpZugang(BaseModel):
     """Genau eins: Passwort oder privater Schlüssel (PEM, unverschlüsselt)."""
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _rand(cls, daten: Any) -> Any:
+        return _rand_ohne_leer(daten, ("host", "benutzer", "pfad"))
+
     host: str = Field(pattern=r"^[A-Za-z0-9.][A-Za-z0-9.-]{0,252}$")
     port: int = Field(default=22, ge=1, le=65535)
     benutzer: str = Field(pattern=_ANMELDENAME)
@@ -144,6 +170,11 @@ class RcloneTypZugang(BaseModel):
     felder: dict[str, Annotated[str, Field(max_length=offsite_register.MAX_WERT)]] = Field(
         default_factory=dict, max_length=32, repr=False)
     basis: str | None = Field(default=None, max_length=offsite_register.MAX_WERT, repr=False)
+
+    @field_validator("basis", mode="before")
+    @classmethod
+    def _basis_rand(cls, v: Any) -> Any:
+        return v.strip() if isinstance(v, str) else v
 
 
 ZUGANG_ARTEN = ("s3", "webdav", "sftp", "onedrive", "rclone_typ")

@@ -463,6 +463,10 @@ def _dienstkonto(objekt: dict, kompakt: str) -> bool:
     return objekt.get("type") == "service_account" and "credential_source" not in kompakt
 
 
+# Feldtypen, deren Wert unverändert bleibt (Leerzeichen am Rand gehören dazu).
+_ROH = frozenset({"passwort", "pem", "token", "textfeld"})
+
+
 def rc_felder_pruefen(v: Vorlage, felder: dict[str, str], basis: str | None, *, aendern: bool) -> dict[str, str]:
     """Felder eines ``rclone_typ``-Ziels prüfen und bereinigen (JSON kompakt, Token aus der
     Ausgabe von ``rclone authorize``). Leere Werte gelten als nicht angegeben. Beim Ändern
@@ -480,6 +484,9 @@ def rc_felder_pruefen(v: Vorlage, felder: dict[str, str], basis: str | None, *, 
             raise ValueError(name if isinstance(name, str) and _NAME.fullmatch(name) else "feld")
         if not isinstance(wert, str):
             raise ValueError(name)
+        # Leerraum am Rand wie im Formular (``feldWert``): nie bei Geheimem und Schlüsseln.
+        if f.typ not in _ROH:
+            wert = wert.strip()
         if wert == "":
             continue
         if f.typ == "token":

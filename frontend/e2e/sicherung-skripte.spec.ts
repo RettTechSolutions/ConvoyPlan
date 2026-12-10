@@ -155,6 +155,24 @@ test('Auftrag gelungen und Stand bewegt sich: kein Hinweis auf den Kanal', async
 	await expect(karte.getByTestId('skripte-fehler')).toHaveCount(0);
 });
 
+test('Auftrag gelungen, aber kein Neuladen gelingt: kein Hinweis auf den Kanal, sondern auf das Neuladen', async ({ page }) => {
+	let ergebnisGeholt = false;
+	const { karte } = await karteOeffnen(page, {}, async (p) => {
+		await artenAusliefern(p);
+		await p.route('**/api/admin/sicherung/auftraege/s-1', (route) => {
+			ergebnisGeholt = true;
+			return route.fulfill({ json: { status: 'fertig', ok: true } });
+		});
+		await p.route('**/api/admin/sicherung', (route) =>
+			route.request().method() !== 'GET' ? route.fallback()
+				: ergebnisGeholt ? route.fulfill({ status: 503, json: { detail: 'Dienst nicht erreichbar' } })
+					: route.fulfill({ json: stand(ANGEBOTEN) }));
+	});
+	await anmelden(karte);
+	await expect(karte.getByTestId('skripte-fehler')).toContainText('ließ sich aber nicht laden', { timeout: 30_000 });
+	await expect(karte.getByTestId('skripte-kanal')).toHaveCount(0);
+});
+
 test('Ergebnis download zeigt eine Meldung', async ({ page }) => {
 	const { karte } = await karteOeffnen(page, {
 		'GET /api/admin/sicherung/auftraege/s-1': { status: 'fertig', ok: false, code: 'download' },
