@@ -192,7 +192,10 @@ Jede Frage gibt es als Option und als Umgebungsvariable (die Option gewinnt).
       Optionen und Ordner nur über die Umgebung:
         OFFSITE_RC_OPTIONEN  base64 von Zeilen option=<base64(wert)>; nur die
                              Optionen des Typs aus der Positivliste, ohne
-                             Zeilenumbruch, Wagenrücklauf und NUL im Wert
+                             Zeilenumbruch, Wagenrücklauf und NUL im Wert.
+                             Beide Stufen ohne Umbruch kodieren (base64 -w0):
+                             printf 'token=%s\n' "$(printf '%s' "$T" | base64 -w0)" \
+                               | base64 -w0
         OFFSITE_RC_BASIS     Ordner am Ziel, z. B. bucket/convoyplan (ohne . und ..)
       Passwörter werden mit rclone obscure verschleiert. Bei einer wartenden Änderung
       bleiben nicht angegebene Optionen und der Ordner wie in der bisherigen
@@ -996,6 +999,13 @@ _rc_abschnitt() {
             werte[$name]="$wert"
         done <<< "$liste"
     fi
+    # Eigene OAuth-App nur ganz (wie offsite_register.PAARE): mit einer Hälfte bestünde die
+    # Probe, und die erste Erneuerung des Tokens scheiterte erst nach der Wartezeit.
+    if [ -n "${erlaubt[client_id]+x}" ] && [ -n "${erlaubt[client_secret]+x}" ] \
+        && [ "${werte[client_id]+x}" != "${werte[client_secret]+x}" ]; then
+        _fehler "OFFSITE_RC_OPTIONEN: client_id und client_secret nur zusammen (eigene OAuth-App)."
+        return 2
+    fi
     # Basis
     ZIEL_BASIS="${OFFSITE_RC_BASIS:-}"
     if [ -z "$ZIEL_BASIS" ] && [ -n "$alt_conf" ]; then
@@ -1054,10 +1064,20 @@ _art_und_loeschen_pruefen() {
     fi
 }
 
+# Mit --neu bleibt die Vorlage, was sie war, aber nur bei gleicher Art: ein Wasabi-Ziel,
+# dessen Zugang auf WebDAV wechselt, hieße sonst in Liste und Mails weiter „Wasabi“.
+_vorlage_erben() {
+    [ -n "$OPT_NEU" ] && [ -z "$OPT_VORLAGE" ] || return 0
+    [ "$OPT_ART" = "$(_ziel_alt_wert OFFSITE_ART)" ] || return 0
+    OPT_VORLAGE="$(_ziel_alt_wert OFFSITE_VORLAGE)"
+    _vorlage_gueltig "$OPT_VORLAGE" || OPT_VORLAGE=""
+}
+
 _fragen() {
     [ -n "$OPT_ART" ] || _frage OPT_ART "Art des Ziels: s3 (S3, auch mit Object Lock), webdav, sftp, onedrive, rclone (fertige Konfiguration) oder rclone_typ (nur über OFFSITE_RC_*)" \
         s3 "--art s3|rclone|webdav|sftp|onedrive|rclone_typ" _art_gueltig || return
     _art_und_loeschen_pruefen || return
+    _vorlage_erben
     if [ "$OPT_ART" = s3 ]; then
         if [ -z "$OPT_ENDPOINT_GESETZT" ]; then
             _frage OPT_ENDPOINT "S3-Endpoint (leer = AWS)" "" "--s3-endpoint" _endpoint_gueltig frei || return
@@ -1434,10 +1454,6 @@ _ziel_pruefen() {
         [ -n "$OPT_NAME" ] || OPT_NAME="$OPT_ZIEL"
         [ -n "$OPT_ANGELEGT_VON_GESETZT" ] || OPT_ANGELEGT_VON="$(_ziel_alt_wert OFFSITE_ANGELEGT_VON)"
         ZIEL_PAUSIERT="$(_ziel_alt_wert OFFSITE_PAUSIERT)"
-        if [ -z "$OPT_VORLAGE" ]; then
-            OPT_VORLAGE="$(_ziel_alt_wert OFFSITE_VORLAGE)"
-            _vorlage_gueltig "$OPT_VORLAGE" || OPT_VORLAGE=""
-        fi
         if [ -n "$OPT_CRYPT_AUS_BESTAND" ] && ! _crypt_aus_bestand "$ZIEL_DIR/rclone.conf"; then
             _fehler "--crypt-aus-bestand: in $ZIEL_DIR/rclone.conf stehen Passwort und Salt von [$CRYPT_REMOTE] nicht."
             _meldung eingabe

@@ -965,6 +965,8 @@ smb"
 check "--typen: die zwölf Schlüssel, sortiert" "$(bash "$EINRICHTEN" --typen)" "$RC_TYPEN"
 check "--typen: Exit 0 ohne Docker und Konfiguration" \
     "$(env PATH=/nonexistent:/usr/bin:/bin "$BASH" "$EINRICHTEN" --typen --dir /nirgends >/dev/null 2>&1; echo $?)" 0
+check "Hilfe nennt base64 -w0 (GNU base64 bricht sonst nach 76 Zeichen um)" \
+    "$(bash "$EINRICHTEN" --help | grep -c -- 'base64 -w0' | awk '$1>=1{print "ja"}')" ja
 check "Hilfe nennt rclone_typ, --typen und OFFSITE_RC_*" \
     "$(bash "$EINRICHTEN" --help | grep -cE -- 'rclone_typ|--typen|OFFSITE_RC_TYP|OFFSITE_RC_OPTIONEN|OFFSITE_RC_BASIS|OFFSITE_VORLAGE' | awk '$1>=6{print "ja"}')" ja
 
@@ -1057,6 +1059,18 @@ check "Vorlage: auch bei s3 in ziel.env" "$(grep '^OFFSITE_VORLAGE=' "$TMP/$F/i/
 check "Vorlage: s3 ohne RC_TYP-Zeile" "$(grep -c '^OFFSITE_RC_TYP=' "$TMP/$F/i/offsite/ziele/v2/ziel.env")" 0
 check "Vorlage ungültig: Exit 2" "$(lauf_inst $F "${S3_ENV[@]}" FAKE_SPERRE=1 OFFSITE_VORLAGE='Wasabi!' -- --yes --ziel v3)" 2
 check "Vorlage ungültig: nichts angelegt" "$(ja test -e "$TMP/$F/i/offsite/ziele/v3")" nein
+# --neu erbt die Vorlage nur bei gleicher Art (R12): Wasabi → WebDAV heißt nicht weiter „Wasabi“.
+check "Vorlage --neu gleiche Art: Exit 0" "$(lauf_inst $F "${S3_ENV[@]}" FAKE_SPERRE=1 FAKE_ALT_PW=- FAKE_ALT_SALT=- \
+    -- --yes --ziel v2 --neu --crypt-aus-bestand)" 0
+check "Vorlage --neu gleiche Art: geerbt" "$(grep '^OFFSITE_VORLAGE=' "$TMP/$F/i/offsite/ziele/v2/neu/ziel.env")" "OFFSITE_VORLAGE=wasabi"
+rm -rf "$TMP/$F/i/offsite/ziele/v2/neu"
+check "Vorlage --neu andere Art: Exit 0" "$(lauf_inst $F OFFSITE_WEBDAV_URL=https://c.example.test OFFSITE_WEBDAV_PASS=x \
+    FAKE_ALT_PW=- FAKE_ALT_SALT=- -- --yes --art webdav --webdav-user u --ziel v2 --neu --crypt-aus-bestand)" 0
+check "Vorlage --neu andere Art: nicht geerbt" "$(grep '^OFFSITE_VORLAGE=' "$TMP/$F/i/offsite/ziele/v2/neu/ziel.env")" "OFFSITE_VORLAGE="
+rm -rf "$TMP/$F/i/offsite/ziele/v2/neu"
+check "Vorlage --neu andere Art, eigene Vorlage: Exit 0" "$(lauf_inst $F OFFSITE_WEBDAV_URL=https://c.example.test OFFSITE_WEBDAV_PASS=x \
+    OFFSITE_VORLAGE=nextcloud FAKE_ALT_PW=- FAKE_ALT_SALT=- -- --yes --art webdav --webdav-user u --ziel v2 --neu --crypt-aus-bestand)" 0
+check "Vorlage --neu andere Art, eigene Vorlage" "$(grep '^OFFSITE_VORLAGE=' "$TMP/$F/i/offsite/ziele/v2/neu/ziel.env")" "OFFSITE_VORLAGE=nextcloud"
 
 # Abgelehnt: Code eingabe, Wert nie in der Ausgabe, nichts angelegt, nichts am Ziel
 rc_abgelehnt() {   # rc_abgelehnt <name> <env…>
@@ -1092,7 +1106,11 @@ rc_abgelehnt "ohne Typ" OFFSITE_RC_BASIS=cp OFFSITE_RC_OPTIONEN="$(rc_opt token=
 rc_abgelehnt "Basis mit .." OFFSITE_RC_TYP=gdrive OFFSITE_RC_BASIS=a/../WERTMARKE OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN")"
 rc_abgelehnt "Basis mit ." OFFSITE_RC_TYP=gdrive OFFSITE_RC_BASIS=./WERTMARKE OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN")"
 rc_abgelehnt "Basis mit /" OFFSITE_RC_TYP=gdrive OFFSITE_RC_BASIS=/WERTMARKE OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN")"
-rc_abgelehnt "ohne Basis" OFFSITE_RC_TYP=gdrive OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN" client_id=WERTMARKE)"
+rc_abgelehnt "ohne Basis" OFFSITE_RC_TYP=gdrive OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN" client_id=WERTMARKE client_secret=s1)"
+# Eigene OAuth-App nur ganz: mit einer Hälfte bestünde die Probe und scheiterte die erste Erneuerung.
+rc_abgelehnt "nur client_id" "${GD[@]}" OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN" client_id=WERTMARKE)"
+rc_abgelehnt "nur client_secret" OFFSITE_RC_TYP=dropbox OFFSITE_RC_BASIS=cp \
+    OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN" client_secret=WERTMARKE)"
 rc_abgelehnt "Option eines anderen Typs" "${GD[@]}" OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN" account=WERTMARKE)"
 rc_abgelehnt "feste Option aus dem Auftrag" "${GD[@]}" OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN" scope=WERTMARKE)"
 rc_abgelehnt "Option doppelt" "${GD[@]}" OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN" client_id=a client_id=WERTMARKE)"
