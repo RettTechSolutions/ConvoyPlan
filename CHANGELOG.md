@@ -99,6 +99,13 @@ ursprünglichen SemVer-Nummern.
 
 ### Behoben
 
+- **Ein Update erzeugte den Instanzschlüssel neu, die Lizenz galt nicht mehr.** Brachte ein Update ein neues
+  Updater-Image, startete der Updater sich über einen Hilfscontainer neu — und Docker Compose erzeugte dabei auch
+  das Backend neu, allerdings ohne die `.env` des Hosts. Ohne `MFA_ENCRYPTION_KEY` war der gespeicherte
+  Instanzschlüssel nicht lesbar, ein neuer entstand, die gebundene Lizenz v3 galt nicht mehr (ebenso fehlten bis
+  zum nächsten Deploy `INSTANCE_MODE` & Co.). Derselbe Neustart folgt auf „Sicherung einbinden" und den
+  Verzeichniswechsel. Der Hilfscontainer startet jetzt nur noch den Updater (`--no-deps`).
+
 - **Kopie außer Haus: abgebrochener Upload hält nichts mehr auf.** Ersetzt ein Update den Updater mitten in einem
   Upload aus dem Portal, blockierte die liegengebliebene Laufmarke automatische Updates und „Jetzt hochladen“ bis zu
   sechs Stunden; jetzt erkennt der Updater den gestorbenen Lauf an der freien Sperre, und das Portal zeigt ihn als
