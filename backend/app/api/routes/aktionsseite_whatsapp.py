@@ -10,15 +10,19 @@ in der Antwort auf das erste Einrichten. Nummern von Absendern auch nicht,
 nur ihre Zahl.
 """
 import hashlib
+import hmac
+import json
+import logging
 import re
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,6 +34,7 @@ from app.models.public_tracker import (
     PublicTrackerCode,
     PublicTrackerConvoy,
     PublicTrackerWaAbsender,
+    PublicTrackerWaEingang,
     PublicTrackerWhatsApp,
 )
 from app.services import audit, org_module
@@ -297,3 +302,97 @@ async def trennen(
         detail={"convoy_id": str(convoy_id), "absender": ergebnis.rowcount},
     )
     return Response(status_code=204)
+
+
+# ---------------------------------------------------------------------------
+# Webhook von Meta — ohne Anmeldung, die Signatur ist die Anmeldung.
+# Nimmt nur an und speichert; verarbeitet wird später (Aufgabe 13).
+# Kein Ratenlimit: Meta liefert in Stößen, und jede Anfrage ohne gültige
+# Signatur endet vor dem Parsen.
+# ---------------------------------------------------------------------------
+
+log = logging.getLogger(__name__)
+
+webhook_router = APIRouter(prefix="/whatsapp/webhook", tags=["aktionsseite"])
+
+MAX_KOERPER = 1024 * 1024
+
+
+async def _zugang(db: AsyncSession, schluessel: str) -> PublicTrackerWhatsApp:
+    """Zeile zum Schlüssel — sonst 404, und abgeschaltet ist dasselbe 404.
+    Der Status zählt nicht: ein misslungenes Erneuern lässt die alten Zugangsdaten
+    stehen, und die Annahme läuft weiter."""
+    z = None
+    if settings.whatsapp_enabled:
+        z = (await db.execute(
+            select(PublicTrackerWhatsApp).where(PublicTrackerWhatsApp.webhook_schluessel == schluessel)
+        )).scalar_one_or_none()
+    if z is None:
+        raise HTTPException(404, "Nicht gefunden")
+    return z
+
+
+@webhook_router.get("/{schluessel}")
+async def webhook_pruefen(
+    schluessel: str,
+    modus: str | None = Query(None, alias="hub.mode"),
+    challenge: str | None = Query(None, alias="hub.challenge"),
+    verify_token: str | None = Query(None, alias="hub.verify_token"),
+    db: AsyncSession = Depends(get_db),
+):
+    z = await _zugang(db, schluessel)
+    erhalten = hashlib.sha256((verify_token or "").encode()).hexdigest()
+    if modus != "subscribe" or challenge is None or not hmac.compare_digest(erhalten, z.verify_token_hash):
+        raise HTTPException(403, "Verboten")
+    return Response(content=challenge, media_type="text/plain")
+
+
+def _nachrichten(daten: object, phone_number_id: str):
+    """(Nachricht, Kontakt) je ``messages[]`` der Änderungen für diese Nummer."""
+    if not isinstance(daten, dict):
+        return
+    for entry in daten.get("entry") or []:
+        for change in (entry.get("changes") or []) if isinstance(entry, dict) else []:
+            wert = change.get("value") if isinstance(change, dict) else None
+            if not isinstance(wert, dict):
+                continue
+            meta = wert.get("metadata")
+            if not isinstance(meta, dict) or meta.get("phone_number_id") != phone_number_id:
+                continue
+            kontakte = [c for c in (wert.get("contacts") or []) if isinstance(c, dict)]
+            for m in wert.get("messages") or []:
+                if not isinstance(m, dict) or not isinstance(m.get("id"), str) or not m["id"] or len(m["id"]) > 128:
+                    continue
+                kontakt = next((c for c in kontakte if c.get("wa_id") == m.get("from")), None)
+                yield m, kontakt
+
+
+@webhook_router.post("/{schluessel}")
+async def webhook_annehmen(schluessel: str, request: Request, db: AsyncSession = Depends(get_db)):
+    z = await _zugang(db, schluessel)
+    laenge = request.headers.get("content-length")
+    if laenge is not None and laenge.isdigit() and int(laenge) > MAX_KOERPER:
+        raise HTTPException(413, "Zu groß")
+    koerper = await request.body()
+    if len(koerper) > MAX_KOERPER:
+        raise HTTPException(413, "Zu groß")
+    if not wa.signatur_gueltig(
+        koerper, request.headers.get("x-hub-signature-256"), decrypt_secret(z.app_secret_enc)
+    ):
+        log.warning("WhatsApp-Webhook: Signatur ungültig (Organisation %s)", z.organization_id)
+        raise HTTPException(401, "Signatur ungültig")
+    try:
+        daten = json.loads(koerper)
+    except ValueError:
+        # Meta wiederholte sonst endlos.
+        log.warning("WhatsApp-Webhook: Körper kein JSON (Organisation %s)", z.organization_id)
+        return Response(status_code=200)
+    for m, kontakt in _nachrichten(daten, z.phone_number_id):
+        await db.execute(
+            pg_insert(PublicTrackerWaEingang)
+            .values(wamid=m["id"], organization_id=z.organization_id,
+                    nutzlast={"message": m, "contact": kontakt})
+            .on_conflict_do_nothing(index_elements=["wamid"])
+        )
+    await db.commit()
+    return Response(status_code=200)
