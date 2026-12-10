@@ -6,22 +6,36 @@ bei jedem Aufruf (``gueltig``), nicht beim Laden der Seite. Eine abgeschaltete
 oder abgelaufene Seite macht den Link **nicht** ungültig — die Presse soll nach
 der Aktion noch zurückziehen können.
 """
+import asyncio
 import hashlib
 import hmac
+import html
+import logging
+import re
 import secrets
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.public_tracker import PublicTracker, PublicTrackerPresseLink
+from app.database import AsyncSessionLocal, engine
+from app.models.public_tracker import (
+    PublicTracker,
+    PublicTrackerConvoy,
+    PublicTrackerPost,
+    PublicTrackerPresseLink,
+)
 from app.services import org_module
+
+logger = logging.getLogger(__name__)
 
 # Ohne ``valid_until`` an der Seite gilt ein Link höchstens so lange.
 PRESSE_LINK_OHNE_ENDE = timedelta(days=90)
 # Mit ``valid_until``: so lange danach noch, damit die Presse zurückziehen kann.
 PRESSE_LINK_NACHLAUF = timedelta(days=7)
+# Höchstens eine Hinweis-Mail je Link in dieser Zeit (gebündelt).
+PRESSE_HINWEIS_PAUSE = timedelta(minutes=15)
 
 
 def hoechster_ablauf(seite: PublicTracker, jetzt: datetime) -> datetime:
@@ -76,6 +90,15 @@ async def gueltig(
     ).scalar_one_or_none()
     if zeile is None or not hmac.compare_digest(zeile.token_hash, gesucht):
         return None
+    seite = await _wirksam(db, zeile, jetzt)
+    return None if seite is None else (zeile, seite)
+
+
+async def _wirksam(
+    db: AsyncSession, zeile: PublicTrackerPresseLink, jetzt: datetime
+) -> PublicTracker | None:
+    """Die Seite, wenn der Link jetzt wirkt: nicht gesperrt, nicht abgelaufen,
+    Seite da, Modul frei. Eine Regel für Aufruf (``gueltig``) und Hinweis-Mail."""
     if zeile.revoked_at is not None or zeile.expires_at <= jetzt:
         return None
     seite = await db.get(PublicTracker, zeile.tracker_id)
@@ -83,4 +106,134 @@ async def gueltig(
         return None
     if not await org_module.freigegeben(db, seite.organization_id, org_module.AKTIONSSEITEN):
         return None
-    return zeile, seite
+    return seite
+
+
+# ── E-Mail-Hinweis ───────────────────────────────────────────────────────────
+
+_STEUER = re.compile(r"[\x00-\x1f\x7f]+")
+
+
+def hinweis_mail(seite: PublicTracker, wartend: dict[str, int]) -> tuple[str, str]:
+    """(Betreff, HTML). Nur Titel und Zahlen je Konvoi — kein Link, kein Token,
+    kein Text, kein Absender."""
+    n = sum(wartend.values())
+    titel = _STEUER.sub(" ", seite.title)
+    betreff = f"„{n} Beiträge warten auf Freigabe – {titel}“"
+    zeilen = "".join(f"<li>{html.escape(name)}: {zahl}</li>" for name, zahl in wartend.items())
+    body = (
+        f"<p>{html.escape(seite.title)}</p><ul>{zeilen}</ul>"
+        "<p>Öffne deinen Presse-Link (Lesezeichen oder QR-Code), um sie freizugeben. "
+        "Abbestellen: beim Org-Admin melden.</p>"
+    )
+    return betreff, body
+
+
+async def _wartende_je_konvoi(
+    db: AsyncSession, seite: PublicTracker, seit: datetime | None
+) -> dict[str, int] | None:
+    """Wartende Beiträge je Konvoi (öffentlicher Name) — nur, wenn mindestens
+    einer davon neu ist (``created_at`` nach ``seit``); sonst None."""
+    zeilen = (
+        await db.execute(
+            select(PublicTrackerPost.convoy_id, PublicTrackerPost.created_at).where(
+                PublicTrackerPost.tracker_id == seite.id, PublicTrackerPost.status == "wartet"
+            )
+        )
+    ).all()
+    if not any(seit is None or z.created_at > seit for z in zeilen):
+        return None
+    namen = {
+        k.convoy_id: k.display_name
+        for k in (
+            await db.execute(
+                select(PublicTrackerConvoy)
+                .where(PublicTrackerConvoy.tracker_id == seite.id)
+                .order_by(PublicTrackerConvoy.position)
+            )
+        ).scalars()
+    }
+    zahlen: dict[str, int] = {}
+    for name in namen.values():
+        zahlen[name] = 0
+    for z in zeilen:
+        name = namen.get(z.convoy_id)
+        if name is not None:
+            zahlen[name] += 1
+    zahlen = {k: v for k, v in zahlen.items() if v}
+    return zahlen or None
+
+
+async def hinweise_senden(jetzt: datetime | None = None) -> int:
+    """Mailt jedem wirksamen Link mit Adressen, dass Beiträge warten — höchstens
+    einmal je ``PRESSE_HINWEIS_PAUSE`` und nur, wenn seit der letzten Mail
+    etwas Neues wartet. Gibt die Zahl verschickter Mails zurück."""
+    from app.services import email as email_svc
+
+    jetzt = jetzt or datetime.now(timezone.utc)
+    verschickt = 0
+    async with AsyncSessionLocal() as db:
+        links = (
+            await db.execute(
+                select(PublicTrackerPresseLink).where(
+                    PublicTrackerPresseLink.revoked_at.is_(None),
+                    PublicTrackerPresseLink.expires_at > jetzt,
+                    PublicTrackerPresseLink.emails != [],
+                    (PublicTrackerPresseLink.hinweis_at.is_(None))
+                    | (PublicTrackerPresseLink.hinweis_at <= jetzt - PRESSE_HINWEIS_PAUSE),
+                )
+            )
+        ).scalars().all()
+        for link in links:
+            seite = await _wirksam(db, link, jetzt)
+            if seite is None:
+                continue
+            wartend = await _wartende_je_konvoi(db, seite, link.hinweis_at)
+            if wartend is None:
+                continue
+            betreff, body = hinweis_mail(seite, wartend)
+            geschickt = 0
+            gescheitert = 0
+            for adresse in link.emails:
+                try:
+                    await email_svc._send_html_email(db, adresse, betreff, body)
+                    geschickt += 1
+                except email_svc.AdresseGesperrt:
+                    continue
+                except Exception as e:
+                    gescheitert += 1
+                    # Ohne Adresse: das Log soll keine Presse-Adressen sammeln.
+                    logger.warning(
+                        "Presse-Hinweis für Link %s: Versand gescheitert (%s)", link.id, type(e).__name__
+                    )
+            if geschickt:
+                link.hinweis_at = jetzt
+                await db.commit()
+                verschickt += geschickt
+            elif gescheitert == 0:
+                # Alle Adressen gesperrt: nicht jede Runde neu versuchen.
+                link.hinweis_at = jetzt
+                await db.commit()
+    return verschickt
+
+
+def _hinweis_sperrschluessel() -> int:
+    return int.from_bytes(hashlib.sha256(b"presse-hinweis").digest()[:8], "big", signed=True)
+
+
+async def presse_hinweis_schleife(intervall: float = 60.0) -> None:
+    """Prüft jede Minute, ob Presse-Links einen Hinweis brauchen — im Cluster
+    nur auf einem Knoten (``pg_try_advisory_lock``, ein Schlüssel für alles)."""
+    async with engine.connect() as conn:
+        schluessel = _hinweis_sperrschluessel()
+        if not await conn.scalar(text("SELECT pg_try_advisory_lock(:k)"), {"k": schluessel}):
+            return
+        try:
+            while True:
+                try:
+                    await hinweise_senden()
+                except Exception:
+                    logger.exception("Presse-Hinweis: Durchgang gescheitert")
+                await asyncio.sleep(intervall)
+        finally:
+            await conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": schluessel})
