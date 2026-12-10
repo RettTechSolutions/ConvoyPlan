@@ -35,6 +35,7 @@ cat > "$TMP/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 echo "docker $*" >> "$DOCKER_CALLS"
 [ "${MERGE_EXIT:-0}" -ne 0 ] && exit "$MERGE_EXIT"
+case "$*" in *time-filter*) [ "${FILTER_EXIT:-0}" -ne 0 ] && exit "$FILTER_EXIT" ;; esac
 # Zielpfad aus dem -o-Argument fischen und im Host-Verzeichnis anlegen.
 out=""
 prev=""
@@ -73,6 +74,18 @@ grep -q "convoyplan/osmium" "$DOCKER_CALLS" && r=ja || r=nein
 check "eigenes osmium-Image statt Fremdimage" "$r" "ja"
 ls "$TMP/osm"/.merge-*.osm.pbf >/dev/null 2>&1 && r=ja || r=nein
 check "Erfolgsfall: keine Temporaerdatei zurueckgeblieben" "$r" "nein"
+grep -q "osmium time-filter" "$DOCKER_CALLS" && r=ja || r=nein
+check "Erfolgsfall: je ID nur die neueste Version (time-filter)" "$r" "ja"
+grep "time-filter" "$DOCKER_CALLS" | grep -q -- "--network none" && r=ja || r=nein
+check "time-filter-Container bekommt kein Netzwerk" "$r" "ja"
+
+# ── Fall 1b: time-filter scheitert ──────────────────────────────────────────
+rc=$(FILTER_EXIT=1 MERGE_RESULT_BYTES=$(( RAW * 99 / 100 )) run_merge)
+check "Fehlgeschlagener time-filter: Rueckgabewert != 0" "$([ "$rc" -ne 0 ] && echo ja || echo nein)" "ja"
+[ -e "$TMP/osm/merged-test.osm.pbf" ] && r=ja || r=nein
+check "Fehlgeschlagener time-filter: keine Zieldatei" "$r" "nein"
+ls "$TMP/osm"/.merge-*.osm.pbf >/dev/null 2>&1 && r=ja || r=nein
+check "Fehlgeschlagener time-filter: keine Temporaerdatei" "$r" "nein"
 
 # ── Fall 2: osmium scheitert ────────────────────────────────────────────────
 rc=$(MERGE_EXIT=1 run_merge)
