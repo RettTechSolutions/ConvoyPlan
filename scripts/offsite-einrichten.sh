@@ -274,9 +274,12 @@ _optionen_lesen() {
 }
 
 # ── Prüfungen (rein) ─────────────────────────────────────────────────────────
+# Wiederholungen in einem Muster höchstens {…,255}: musl (Updater-Image, Alpine)
+# lehnt größere Zahlen beim Übersetzen ab, und [[ =~ ]] wäre dann immer falsch.
+# Längere Grenzen deshalb mit + und ${#…} (Bytes, LC_ALL=C).
 # Was in rclone.conf landet, steht dort als INI-Wert: kein Zeilenumbruch, kein
 # Leerzeichen, nur druckbares ASCII.
-_wert_gueltig() { local LC_ALL=C; [[ "$1" =~ ^[!-~]{1,512}$ ]]; }
+_wert_gueltig() { local LC_ALL=C; [[ "$1" =~ ^[!-~]+$ ]] && [ "${#1}" -le 512 ]; }
 _bucket_gueltig() { [[ "$1" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9](/[A-Za-z0-9._-]+)*$ ]]; }
 _endpoint_gueltig() { [[ -z "$1" || "$1" =~ ^(https?://)?[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$ ]]; }
 _region_gueltig() { [[ "$1" =~ ^[A-Za-z0-9-]{0,64}$ ]]; }
@@ -290,22 +293,23 @@ _text_gueltig() {   # _text_gueltig WERT MIN
 }
 _zeitpunkt_gueltig() { [[ -z "$1" || "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; }
 _tage_gueltig() { [[ "$1" =~ ^[1-9][0-9]{0,4}$ ]]; }
-_crypt_gueltig() { local LC_ALL=C; [[ "$1" =~ ^[!-~]{16,256}$ ]]; }
+_crypt_gueltig() { local LC_ALL=C; [[ "$1" =~ ^[!-~]+$ ]] && [ "${#1}" -ge 16 ] && [ "${#1}" -le 256 ]; }
 _webdav_url_gueltig() {
     local re='^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~%/-]*)?$'
     [[ "$1" =~ $re ]]
 }
 _webdav_vendor_gueltig() { [ "$1" = nextcloud ] || [ "$1" = owncloud ] || [ "$1" = other ]; }
 # Anmeldename und Passwort: druckbares ASCII mit Leerzeichen (wie es rclone obscure per stdin bekommt).
-_name_gueltig() { local LC_ALL=C re='^[ -~]{1,256}$'; [[ "$1" =~ $re ]]; }
-_passwort_gueltig() { local LC_ALL=C re='^[ -~]{1,512}$'; [[ "$1" =~ $re ]]; }
+_name_gueltig() { local LC_ALL=C re='^[ -~]+$'; [[ "$1" =~ $re ]] && [ "${#1}" -le 256 ]; }
+_passwort_gueltig() { local LC_ALL=C re='^[ -~]+$'; [[ "$1" =~ $re ]] && [ "${#1}" -le 512 ]; }
 # Rechnername: nie mit - beginnen (ssh-keyscan läse ihn als Option).
 _sftp_host_gueltig() { [[ "$1" =~ ^[A-Za-z0-9.-]{1,253}$ && "$1" != -* ]]; }
 _sftp_port_gueltig() { [[ "$1" =~ ^[0-9]{1,5}$ ]] && [ "$((10#$1))" -ge 1 ] && [ "$((10#$1))" -le 65535 ]; }
 # Ein abschließendes / fällt weg (_sftp_fragen); nicht „/“ allein, keine leeren und keine .-Abschnitte.
 _sftp_pfad_gueltig() {
-    local p q
-    [[ "$1" =~ ^/?[A-Za-z0-9._/-]{1,256}$ && "$1" != *..* ]] || return 1
+    local p q LC_ALL=C
+    [[ "$1" =~ ^/?[A-Za-z0-9._/-]+$ && "$1" != *..* ]] || return 1
+    p="${1#/}"; [ "${#p}" -le 256 ] || return 1
     p="${1%/}"; q="${p#/}"
     [ -n "$q" ] || return 1
     case "/$q/" in */./*|*//*) return 1 ;; esac
@@ -315,8 +319,8 @@ _od_drive_id_gueltig() { [[ "$1" =~ ^[A-Za-z0-9!._-]{1,128}$ ]]; }
 _od_drive_type_gueltig() { [ "$1" = personal ] || [ "$1" = business ] || [ "$1" = documentLibrary ]; }
 # Einzeiliges JSON mit den drei Feldern, die rclone braucht; nichts davon wird je ausgegeben.
 _od_token_gueltig() {
-    local LC_ALL=C re='^\{[ -~]{1,8000}\}$'
-    [[ "$1" =~ $re ]] || return 1
+    local LC_ALL=C re='^\{[ -~]+\}$'
+    [[ "$1" =~ $re ]] && [ "${#1}" -le 8002 ] || return 1
     case "$1" in *'"access_token"'*) ;; *) return 1 ;; esac
     case "$1" in *'"refresh_token"'*) ;; *) return 1 ;; esac
     case "$1" in *'"expiry"'*) ;; *) return 1 ;; esac
@@ -333,9 +337,12 @@ _geheimnis_erzeugen() {
 
 # Pfad ohne ./.. und Verweise, auch wenn er noch nicht existiert.
 # GNU realpath -m; ohne (macOS, busybox) über das nächste vorhandene Verzeichnis.
+# Nur die Ausgabe eines erfolgreichen realpath zählt: busybox kennt -m nicht, gibt
+# einen vorhandenen Pfad trotzdem aus und endet mit 1 — sonst stünde er doppelt da.
 _pfad_normal() {
-    realpath -m -- "$1" 2>/dev/null && return 0
-    local d="$1"
+    local d
+    if d="$(realpath -m -- "$1" 2>/dev/null)"; then printf '%s\n' "$d"; return 0; fi
+    d="$1"
     while [ ! -d "$d" ]; do d="$(dirname "$d")"; done
     printf '%s%s\n' "$(cd "$d" && pwd -P)" "${1#"$d"}"
 }
@@ -666,9 +673,9 @@ _openssh_unverschluesselt() {
     [ "$hex" = "6f70656e7373682d6b65792d763100000000046e6f6e65" ]
 }
 _sftp_key_lesen() {
-    local roh pem LC_ALL=C re='^[A-Za-z0-9+/=]{1,16384}$'
+    local roh pem LC_ALL=C re='^[A-Za-z0-9+/=]+$'
     roh="$(printf '%s' "$OPT_SFTP_KEY_B64" | tr -d ' \r\n')"
-    [[ "$roh" =~ $re ]] || return 1
+    [[ "$roh" =~ $re ]] && [ "${#roh}" -le 16384 ] || return 1
     pem="$(printf '%s' "$roh" | base64 -d 2>/dev/null)" || return 1
     printf '%s\n' "$pem" | head -n 1 | grep -qE '^-----BEGIN [A-Z ]*PRIVATE KEY-----$' || return 1
     printf '%s\n' "$pem" | tail -n 1 | grep -qE '^-----END [A-Z ]*PRIVATE KEY-----$' || return 1

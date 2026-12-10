@@ -939,6 +939,23 @@ check "Nur Löschprobe bei WebDAV: Exit 2 (nur S3)" "$(lauf_inst $F -- --nur-loe
 check "Nur Löschprobe bei WebDAV: Code eingabe" "$(meldung $F)" eingabe
 check "Nur Löschprobe bei WebDAV: rclone.conf bleibt" "$(ja test -f "$TMP/$F/i/offsite/ziele/wd/rclone.conf")" ja
 
+# musl (Updater-Image, Alpine) übersetzt keine Wiederholung über 255; [[ =~ ]] wäre dann immer
+# falsch, und jede Einrichtung aus dem Portal scheiterte am Verschleiern. Grenzen darüber per ${#…}.
+check "Muster: keine Wiederholung über {…,255}" \
+    "$(grep -oE '\{[0-9]*,?[0-9]+\}' "$EINRICHTEN" | tr -d '{}' | tr ',' '\n' | awk '$1 > 255' | wc -l | tr -d ' ')" 0
+(
+    set +e; OFFSITE_EINRICHTEN_LIB=1 source "$INST/scripts/offsite-einrichten.sh"; set +eu
+    n() { printf "%${1}s" "" | tr ' ' "$2"; }
+    check "Längen: _wert_gueltig 512/513" "$(ja _wert_gueltig "$(n 512 a)")$(ja _wert_gueltig "$(n 513 a)")" janein
+    check "Längen: _crypt_gueltig 15/16/256/257" \
+        "$(ja _crypt_gueltig "$(n 15 a)")$(ja _crypt_gueltig "$(n 16 a)")$(ja _crypt_gueltig "$(n 256 a)")$(ja _crypt_gueltig "$(n 257 a)")" neinjajanein
+    check "Längen: _passwort_gueltig 512/513, mit Leerzeichen" \
+        "$(ja _passwort_gueltig "a $(n 510 b)")$(ja _passwort_gueltig "$(n 513 a)")" janein
+    check "Längen: _name_gueltig 256/257" "$(ja _name_gueltig "$(n 256 a)")$(ja _name_gueltig "$(n 257 a)")" janein
+    check "Längen: _sftp_pfad_gueltig 256, /+256, 257" \
+        "$(ja _sftp_pfad_gueltig "$(n 256 a)")$(ja _sftp_pfad_gueltig "/$(n 256 a)")$(ja _sftp_pfad_gueltig "$(n 257 a)")" jajanein
+) || FAILED=1
+
 if [ "$FAILED" -ne 0 ]; then
     echo "test_offsite_einrichten: FEHLGESCHLAGEN"
     exit 1
