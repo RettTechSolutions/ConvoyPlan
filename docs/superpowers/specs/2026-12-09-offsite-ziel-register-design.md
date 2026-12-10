@@ -171,6 +171,28 @@ Zusammen 26 Einträge (Azure zählt doppelt, weil die Anmeldung zwei Formen hat;
   gedrosselt; für große Sicherungen eigene Client-ID (Feld „eigene Client-ID“, optional, nur
   Drive und Dropbox wie in OffgridCloud). Firmen-Tenants können die rclone-App sperren.
 
+### Skripte auf dem Host aktualisieren (Knopf)
+
+Entschieden 2026-12-10: Die neuen Arten brauchen ein neues `offsite-einrichten.sh`; bisher
+ersetzen es nur der Installer und das Einbinden. Dafür ein **neuer Auftrag `skripte`**, ausgelöst
+im Portal, nie automatisch:
+
+- Die Karte zeigt „Skripte aktualisieren“, wenn `einbinden.skripte_veraltet` gesetzt ist oder das
+  Backend Registerschlüssel kennt, die in `offsite.typen` fehlen (Text: welche Ziele danach
+  dazukommen). Nur, wenn der Updater die Art `skripte` in `auftraege` meldet; sonst bleibt der
+  Installer-Befehl der Weg.
+- Der Updater lädt `backup.sh`, `offsite.sh`, `offsite-einrichten.sh`, `restore.sh` vom
+  Release-Ref seines Kanals (`_release_ref_kanal`, dieselbe Liste `_einbinden_skripte`, alle oder
+  keines) und schreibt sie über den Hilfscontainer ins Installationsverzeichnis, mit den Rechten
+  der vorhandenen Dateien. Gemeinsamer Code mit dem Einbinden, keine zweite Download-Logik.
+- Er wartet wie `einbinden` und `verzeichnis`, bis Sicherung, Upload, Regionswechsel und Update
+  ruhen; das Backend lehnt vorher mit 409 ab (`stack_beschaeftigt_grund`).
+- **Erneut anmelden**, keine Wartezeit und keine Mail: Es fließen keine Daten ab, und die Dateien
+  kommen nur vom offiziellen Release, nie aus der Anfrage. Audit `admin.sicherung.skripte_aktualisiert`.
+- Ergebnis wie bei den anderen Aufträgen (`ok`, `code`); danach meldet der Spiegel die neuen
+  `typen` in der nächsten Runde, die Karte fragt wie beim Einbinden alle 3 s, höchstens 120 s.
+- Nur Docker-Variante (`moeglich` wie beim Einbinden); `update.sh` bietet den Knopf nicht an.
+
 ### Oberfläche
 
 - Schritt „Art“ zeigt die Gruppen mit Kacheln (Name, ein Satz), beliebte zuerst, mit Suche.
@@ -203,7 +225,12 @@ Zusammen 26 Einträge (Azure zählt doppelt, weil die Anmeldung zwei Formen hat;
 - `scripts/tests/test_offsite_einrichten.sh`: je rclone-Backend ein Fall mit rclone-Attrappe;
   abgelehnte Option, Zeilenumbruch, `[`; `--typen`.
 - `docker/updater/tests/test_sicherung.sh` und `…_busybox.sh`: `rc_typ`/`rc_optionen` werden
-  unverändert weitergereicht, Spiegel `offsite.typen`.
+  unverändert weitergereicht, Spiegel `offsite.typen` und `vorlage`, Auftrag `skripte` (alle oder
+  keines, wartet auf ruhigen Stack, Rechte bleiben).
+- `backend/tests/test_sicherung_auftraege.py`: `POST …/skripte` (erneut anmelden, 409 bei
+  beschäftigtem Stack und altem Updater, Audit).
+- `frontend/e2e/sicherung-skripte.spec.ts`: Knopf nur bei veralteten Skripten oder fehlenden Typen,
+  sperrt während des Laufs, zeigt danach die neuen Ziele.
 - `frontend/e2e/offsite-ziel-anlegen.spec.ts` erweitert: Kachelauswahl, Formular aus der Tabelle,
   ausgegrauter Eintrag, Token einfügen; der abgefangene Aufruf enthält nur die Felder des Eintrags.
 
