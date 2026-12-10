@@ -114,7 +114,7 @@ jeweils in der genannten Aufgabe.
 
 ## Teil 1: Presse-Link
 
-### Aufgabe 1: Freigabelogik als Dienst
+### Task 1 (Aufgabe 1): Freigabelogik als Dienst
 
 **Dateien:**
 - Neu: `backend/app/services/aktionsseite_freigabe.py`
@@ -183,7 +183,7 @@ git add backend/app/services/aktionsseite_freigabe.py backend/app/api/routes/akt
 git commit -m "Aktionsseite: Freigabe als Dienst, für Admin und künftigen Presse-Link"
 ```
 
-### Aufgabe 2: Datenmodell Presse-Links
+### Task 2 (Aufgabe 2): Datenmodell Presse-Links
 
 **Dateien:**
 - Ändern: `backend/app/models/public_tracker.py`, `backend/app/models/__init__.py`,
@@ -210,7 +210,7 @@ git commit -m "Aktionsseite: Freigabe als Dienst, für Admin und künftigen Pres
 - [ ] **Schritt 4: Ausführen**: `pytest tests/test_aktionsseite_presse.py tests/test_org_export.py tests/test_aktionsseite_freigabe.py -q`, dazu `alembic upgrade head && alembic downgrade -1 && alembic upgrade head` gegen die Test-DB. Expected: PASS, Migration hin und zurück ohne Fehler.
 - [ ] **Schritt 5: Commit** `Aktionsseite: Tabelle für Presse-Links`.
 
-### Aufgabe 3: Presse-Links im Org-Admin (Backend)
+### Task 3 (Aufgabe 3): Presse-Links im Org-Admin (Backend)
 
 **Dateien:**
 - Neu: `backend/app/services/aktionsseite_presse.py`, `backend/app/api/routes/aktionsseite_presse.py`
@@ -255,7 +255,7 @@ async def test_ungueltig_ohne_modul(...): ...
 - [ ] **Schritt 4: Ausführen, grün.**
 - [ ] **Schritt 5: Commit** `Aktionsseite: Presse-Links anlegen und sperren`.
 
-### Aufgabe 4: Öffentliche Presse-Routen
+### Task 4 (Aufgabe 4): Öffentliche Presse-Routen
 
 **Dateien:**
 - Ändern: `backend/app/api/routes/aktionsseite_presse.py`, `backend/app/main.py`
@@ -306,7 +306,7 @@ async def test_token_nicht_im_log(caplog, ...): ...
 - [ ] **Schritt 4: Ausführen**: `pytest tests/test_aktionsseite_presse_oeffentlich.py tests/test_aktionsseite_presse.py tests/test_aktionsseite_telegram.py -q` → grün.
 - [ ] **Schritt 5: Commit** `Aktionsseite: Freigabe über den Presse-Link`.
 
-### Aufgabe 5: E-Mail-Hinweis an die Presse
+### Task 5 (Aufgabe 5): E-Mail-Hinweis an die Presse
 
 **Dateien:**
 - Ändern: `backend/app/services/aktionsseite_presse.py`, `backend/app/main.py`
@@ -340,7 +340,7 @@ async def test_kein_text_raw_und_kein_absender_in_mail(...): ...
 - [ ] **Schritt 4: Ausführen, grün.**
 - [ ] **Schritt 5: Commit** `Aktionsseite: E-Mail an die Presse, wenn Beiträge warten`.
 
-### Aufgabe 6: Frontend Presse-Link
+### Task 6 (Aufgabe 6): Frontend Presse-Link
 
 **Dateien:**
 - Neu: `frontend/src/routes/presse/[token]/+page.svelte`, `+page.ts` (`ssr = false`, `prerender = false`),
@@ -378,7 +378,7 @@ test('Org-Admin legt Link an und sieht ihn einmal', ...)
 - [ ] **Schritt 4: Ausführen**: obiger Befehl, `e2e/aktionsseite-fotos.spec.ts` und `npm run check` → grün, 0 Fehler, 0 Warnungen.
 - [ ] **Schritt 5: Commit** `Presse-Link: Freigabeansicht und Verwaltung`.
 
-### Aufgabe 7: Doku Presse-Link
+### Task 7 (Aufgabe 7): Doku Presse-Link
 
 **Dateien:** neu `wiki/Presse-Link.md`; ändern `wiki/Telegram-Presse-Freigabe.md`
 („Ohne Telegram“ verweist auf den Presse-Link), `wiki/Aktionsseite.md`,
@@ -394,7 +394,7 @@ einzige Stelle für Übergänge; Gültigkeitsregeln; Mail ohne Link), `CHANGELOG
 
 ## Teil 2: WhatsApp
 
-### Aufgabe 8: Gemeinsames Anlegen von Beiträgen
+### Task 8 (Aufgabe 8): Gemeinsames Anlegen von Beiträgen
 
 **Dateien:**
 - Neu: `backend/app/services/aktionsseite_beitrag.py`
@@ -430,7 +430,7 @@ einzige Stelle für Übergänge; Gültigkeitsregeln; Mail ohne Link), `CHANGELOG
 - [ ] **Schritt 4: Ausführen**: `pytest tests/test_aktionsseite_beitrag.py tests/test_aktionsseite_*.py -q` → alles grün.
 - [ ] **Schritt 5: Commit** `Aktionsseite: Beiträge anlegen unabhängig vom Kanal`.
 
-### Aufgabe 9: Draht zur WhatsApp Cloud API
+### Task 9 (Aufgabe 9): Draht zur WhatsApp Cloud API
 
 **Dateien:**
 - Neu: `backend/app/services/whatsapp.py`
@@ -473,7 +473,7 @@ def test_kennung_hash_stabil_und_zweckgebunden(): ...
 - [ ] **Schritt 4: Ausführen, grün.**
 - [ ] **Schritt 5: Commit** `WhatsApp: Draht zur Cloud API`.
 
-### Aufgabe 10: Datenmodell WhatsApp
+### Task 10 (Aufgabe 10): Datenmodell WhatsApp
 
 **Dateien:**
 - Ändern: `backend/app/models/public_tracker.py`, `backend/app/models/__init__.py`, `backend/app/services/org_export.py`
@@ -505,7 +505,7 @@ def test_kennung_hash_stabil_und_zweckgebunden(): ...
 - [ ] **Schritt 4: Ausführen** wie Aufgabe 2, Schritt 4.
 - [ ] **Schritt 5: Commit** `WhatsApp: Tabellen`.
 
-### Aufgabe 11: WhatsApp im Org-Admin
+### Task 11 (Aufgabe 11): WhatsApp im Org-Admin
 
 **Dateien:**
 - Neu: `backend/app/api/routes/aktionsseite_whatsapp.py` (Teil Org-Admin), `frontend/src/lib/components/WhatsAppKarte.svelte`
@@ -530,7 +530,7 @@ def test_kennung_hash_stabil_und_zweckgebunden(): ...
 - [ ] **Schritt 4: Ausführen**: Backend-Tests und `npx playwright test e2e/aktionsseiten-verwaltung.spec.ts --trace off`, `npm run check` → grün.
 - [ ] **Schritt 5: Commit** `WhatsApp: Einrichtung im Org-Admin`.
 
-### Aufgabe 12: Webhook
+### Task 12 (Aufgabe 12): Webhook
 
 **Dateien:**
 - Ändern: `backend/app/api/routes/aktionsseite_whatsapp.py`
@@ -566,7 +566,7 @@ async def test_zu_gross_413(...): ...
 - [ ] **Schritt 4: Ausführen, grün.**
 - [ ] **Schritt 5: Commit** `WhatsApp: Webhook nimmt an`.
 
-### Aufgabe 13: Verarbeitung
+### Task 13 (Aufgabe 13): Verarbeitung
 
 **Dateien:**
 - Neu: `backend/app/services/aktionsseite_whatsapp.py`
@@ -643,7 +643,7 @@ async def test_aufraeumen_nach_14_tagen(...): ...
 - [ ] **Schritt 4: Ausführen**: `pytest tests/test_aktionsseite_whatsapp*.py tests/test_aktionsseite_*.py -q` → grün.
 - [ ] **Schritt 5: Commit** `WhatsApp: Beiträge annehmen`.
 
-### Aufgabe 14: Benachrichtigungen
+### Task 14 (Aufgabe 14): Benachrichtigungen
 
 **Dateien:**
 - Ändern: `backend/app/services/aktionsseite_whatsapp.py`, `backend/app/services/aktionsseite_telegram.py` (`oeffentlich_markieren` ruft zusätzlich `aktionsseite_whatsapp.absender_benachrichtigen`), `backend/app/models/public_tracker.py` (CHECK von `ansage_grund`, falls vorhanden, um `'whatsapp'` erweitern, sonst nichts)
@@ -686,7 +686,7 @@ async def test_telegram_ansage_unberuehrt(...): ...
 - [ ] **Schritt 4: Ausführen**: `pytest tests/test_aktionsseite_*.py -q` → grün.
 - [ ] **Schritt 5: Commit** `WhatsApp: Absender und Telegram-Gruppe benachrichtigen`.
 
-### Aufgabe 15: Quelle in der Ansicht, Doku, Changelog
+### Task 15 (Aufgabe 15): Quelle in der Ansicht, Doku, Changelog
 
 **Dateien:**
 - Ändern: `backend/app/api/routes/aktionsseite_telegram.py` (`BeitragZeile.quelle`), `frontend/src/lib/components/PresseFreigabe.svelte` (Abzeichen „Telegram“/„WhatsApp“)
