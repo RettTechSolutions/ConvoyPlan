@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import AsyncSessionLocal, engine
 from app.models.settings import SystemSetting
-from app.services import audit, knoten, offsite_ziele, sicherung_auftrag, sicherung_mail
+from app.services import audit, knoten, offsite_register, offsite_ziele, sicherung_auftrag, sicherung_mail
 from app.services import sicherung as sicherung_svc
 
 logger = logging.getLogger(__name__)
@@ -43,6 +43,9 @@ def _spiegel() -> dict | None:
 def _ereignisse(spiegel: dict | None) -> list[dict]:
     off = spiegel.get("offsite") if isinstance(spiegel, dict) else None
     roh = off.get("aktiviert") if isinstance(off, dict) else None
+    # Die Vorlage steht nicht im Ereignis, aber am Ziel (für den Namen in der Mail, „Wasabi“ statt „S3“).
+    ziele = off.get("ziele") if isinstance(off, dict) and isinstance(off.get("ziele"), list) else []
+    vorlagen = {z.get("id"): z.get("vorlage") for z in ziele if isinstance(z, dict)}
     aus = []
     for e in roh if isinstance(roh, list) else []:
         if not isinstance(e, dict):
@@ -54,8 +57,10 @@ def _ereignisse(spiegel: dict | None) -> list[dict]:
             continue
         name = e.get("name") if isinstance(e.get("name"), str) and e.get("name") else zid
         art = e.get("art") if e.get("art") in sicherung_svc.ZIEL_ARTEN else None
+        vorlage = vorlagen.get(zid)
         aus.append({"schluessel": schl, "id": zid, "name": name[:80], "art": art,
-                    "aenderung": e.get("aenderung") is True})
+                    "aenderung": e.get("aenderung") is True,
+                    "vorlage": offsite_register.vorlage(vorlage) if isinstance(vorlage, str) else None})
     return aus
 
 
@@ -88,7 +93,7 @@ async def aktive_melden(db: AsyncSession, spiegel: dict | None) -> int:
         # Erst merken, dann melden: lieber eine Mail zu wenig als dieselbe jede Minute.
         gemeldet.append(e["schluessel"])
         await _gemeldet_schreiben(db, gemeldet)
-        betreff, inhalt = offsite_ziele.mail_aktiv(e["art"], e["name"], e["aenderung"])
+        betreff, inhalt = offsite_ziele.mail_aktiv(e["art"], e["name"], e["aenderung"], vorlage=e["vorlage"])
         try:
             await sicherung_mail.an_alle(db, betreff, inhalt, pflicht=False)
         except Exception:  # noqa: BLE001 - Mitteilung, keine Bedingung

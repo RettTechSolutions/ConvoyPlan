@@ -16,6 +16,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
+import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, select
@@ -30,6 +31,7 @@ from app.services import (
     audit,
     email,
     offsite_ziele,
+    onedrive,
     region_switch,
     sicherung,
     sicherung_auftrag,
@@ -702,6 +704,23 @@ async def test_aktiv_mail_einmal(konten, pfade, post):
             await db.commit()
 
 
+async def test_aktiv_mail_nennt_vorlage(konten, pfade, post):
+    schl = f"{ZIEL_ID}:{uuid.uuid4().hex}"
+    _spiegel(pfade, ziele=[_ziel(vorlage="wasabi")],
+             aktiviert=[{"schluessel": schl, "id": ZIEL_ID, "name": "Büro-S3", "art": "s3",
+                         "aenderung": False, "at": _jetzt_iso()}])
+    try:
+        assert await sicherung_lauf.durchlauf() == 1
+        mails = _an(post, konten["admin"], konten["anderer"])
+        assert mails and all("Wasabi" in m["html"] for m in mails)
+    finally:
+        async with AsyncSessionLocal() as db:
+            await db.execute(delete(AuditLog).where(AuditLog.action == audit.OFFSITE_ZIEL_AKTIV,
+                                                    AuditLog.target_id == ZIEL_ID))
+            await db.execute(delete(SystemSetting).where(SystemSetting.key == sicherung_lauf.GEMELDET_SCHLUESSEL))
+            await db.commit()
+
+
 async def test_aktiv_merkt_nur_die_letzten(konten, pfade, post, monkeypatch):
     monkeypatch.setattr(sicherung_lauf, "MERKEN", 3)
     ereignisse = [{"schluessel": f"{ZIEL_ID}:{i}-{uuid.uuid4().hex[:6]}", "id": ZIEL_ID, "name": "B", "art": "s3",
@@ -738,3 +757,350 @@ async def test_mailversand_moeglich_faellt_auf_false(monkeypatch):
 
     monkeypatch.setattr(email, "is_smtp_configured", kaputt)
     assert await sicherung_mail.mailversand_moeglich(None) is False
+
+
+# ── Register: Vorlagen und rclone_typ ────────────────────────────────────────
+
+B2_KEY = "K001Geheim/Schluessel+77="
+B2_ACCOUNT = "0012ab34cd"
+TOKEN_ACCESS = "ya29.ZUGANG-geheim-4711"
+TOKEN_REFRESH = "1//REFRESH-geheim-0815"
+RC_TYPEN = ["azureblob_key", "azureblob_sas", "b2", "box", "dropbox", "ftp", "gcs", "gdrive", "mega",
+            "onedrive_token", "pcloud", "smb"]
+
+
+def _register_spiegel(pfade, typen=RC_TYPEN, **kw):
+    _spiegel(pfade, **kw)
+    s = json.loads((pfade / "sicherung.json").read_text())
+    if typen is not None:
+        s["offsite"]["typen"] = typen
+    (pfade / "sicherung.json").write_text(json.dumps(s))
+
+
+def _rc_optionen(f: dict) -> dict:
+    zeilen = base64.b64decode(f["rc_optionen"]).decode().split("\n")
+    return {z.split("=", 1)[0]: base64.b64decode(z.split("=", 1)[1]).decode() for z in zeilen}
+
+
+def _b2_koerper(**kw) -> dict:
+    k = {"name": "B2 außer Haus", "art": "rclone_typ", "vorlage": "b2", "loeschen": "server",
+         "aufbewahrung_tage": 30, **CRYPT,
+         "rclone_typ": {"felder": {"account": B2_ACCOUNT, "key": B2_KEY}, "basis": "eimer-geheim/cp"}}
+    k.update(kw)
+    return k
+
+
+def _token_ausgabe(**extra) -> str:
+    token = json.dumps({"access_token": TOKEN_ACCESS, "token_type": "Bearer", "refresh_token": TOKEN_REFRESH,
+                        "expiry": "2026-12-10T12:00:00Z"})
+    if not extra:
+        return ("Paste the following into your remote machine --->\r\n" + token + "\r\n<---End paste\r\n")
+    blob = base64.b64encode(json.dumps({"token": token, **extra}).encode()).decode()
+    return "Paste the following into your remote machine --->\n" + blob + "\n<---End paste"
+
+
+async def test_arten_liste(konten, pfade, post):
+    login = _login(konten["admin"])
+    _register_spiegel(pfade)
+    async with _client() as c:
+        r = await c.get("/api/admin/sicherung/offsite/arten", headers=_kopf(login))
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["gruppen"] == [{"schluessel": "objekt", "name": "Objektspeicher (S3 & Co.)"},
+                            {"schluessel": "laufwerk", "name": "Cloud-Laufwerke"},
+                            {"schluessel": "eigen", "name": "Eigener Server & NAS"},
+                            {"schluessel": "protokoll", "name": "Server-Protokolle"}]
+    vorlagen = {v["schluessel"]: v for v in d["vorlagen"]}
+    assert "onedrive" not in vorlagen  # ohne Client-ID
+    assert vorlagen["b2"]["angeboten"] is True and vorlagen["wasabi"]["angeboten"] is True
+    assert '"muster"' not in r.text and '"beispiel"' not in r.text
+    # Ohne typen (alter Updater oder altes Skript): nur die alten Wege.
+    _register_spiegel(pfade, typen=None)
+    async with _client() as c:
+        r = await c.get("/api/admin/sicherung/offsite/arten", headers=_kopf(login))
+    vorlagen = {v["schluessel"]: v for v in r.json()["vorlagen"]}
+    assert vorlagen["b2"]["angeboten"] is False and vorlagen["b2"]["grund"]
+    assert vorlagen["wasabi"]["angeboten"] is True
+
+
+async def test_arten_nur_superadmin(konten, pfade):
+    _register_spiegel(pfade)
+    login = create_token(str(konten["anderer"].id), False, token_version=konten["anderer"].token_version)
+    async with AsyncSessionLocal() as db:
+        u = await db.get(User, konten["anderer"].id)
+        u.is_superadmin = False
+        await db.commit()
+    async with _client() as c:
+        r = await c.get("/api/admin/sicherung/offsite/arten", headers=_kopf(login))
+    assert r.status_code in (401, 403)
+
+
+async def test_rclone_typ_anlegen_auftrag(konten, pfade, post, caplog):
+    caplog.set_level(logging.DEBUG)
+    _register_spiegel(pfade)
+    login = _login(konten["admin"])
+    r = await _anlegen(login, await _bestaetigung(login), _b2_koerper())
+    assert r.status_code == 202, r.text
+    [datei] = _auftraege(pfade)
+    f = _gelesen(datei)
+    assert f["ziel_art"] == "rclone_typ" and f["rc_typ"] == "b2" and f["vorlage"] == "b2"
+    assert f["rc_basis"] == "eimer-geheim/cp" and f["loeschen"] == "server"
+    assert _rc_optionen(f) == {"account": B2_ACCOUNT, "key": B2_KEY}
+    assert not any(k.startswith(("s3_", "webdav_", "sftp_", "onedrive_")) for k in f)
+    for text in (r.text, caplog.text):
+        assert B2_KEY not in text and B2_ACCOUNT not in text and "eimer-geheim" not in text
+    [a] = [a for a in await _audit(konten["admin"]) if a.action == audit.OFFSITE_ZIEL_BEANTRAGT]
+    assert a.detail == {"ziel_id": r.json()["ziel_id"], "art": "rclone_typ", "name": "B2 außer Haus",
+                        "vorlage": "b2"}
+    mails = _an(post, konten["admin"], konten["anderer"])
+    assert len(mails) == 2
+    for m in mails:
+        text = m["betreff"] + m["html"]
+        assert "Backblaze B2" in text
+        for geheim in (B2_KEY, B2_ACCOUNT, "eimer-geheim", CRYPT["crypt_passwort"]):
+            assert geheim not in text
+
+
+async def test_rclone_typ_ohne_typen_409_vor_mail(konten, pfade, post):
+    login = _login(konten["admin"])
+    b = await _bestaetigung(login)
+    for typen in (None, [t for t in RC_TYPEN if t != "b2"]):
+        _register_spiegel(pfade, typen=typen)
+        r = await _anlegen(login, b, _b2_koerper())
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"]["grund"] == "updater_zu_alt"
+    assert post.gesendet == [] and _auftraege(pfade) == []
+
+
+@pytest.mark.parametrize("koerper", [
+    _anlegen_koerper(vorlage="nextcloud"),                     # Vorlage webdav, Art s3
+    _anlegen_koerper(vorlage="gibtsnicht"),
+    _anlegen_koerper(vorlage="B2!"),
+    _b2_koerper(vorlage=None),                                 # rclone_typ ohne Vorlage
+    _b2_koerper(vorlage="wasabi"),                             # Vorlage s3, Art rclone_typ
+    _b2_koerper(rclone_typ={"felder": {"account": B2_ACCOUNT, "key": B2_KEY, "hard_delete": "true"},
+                            "basis": "eimer/cp"}),
+    _b2_koerper(rclone_typ={"felder": {"account": B2_ACCOUNT, "key": B2_KEY}, "basis": "../x"}),
+    _b2_koerper(rclone_typ={"felder": {"account": B2_ACCOUNT}, "basis": "eimer/cp"}),
+    _b2_koerper(rclone_typ={"felder": {"account": B2_ACCOUNT, "key": B2_KEY + "\n[x]"}, "basis": "eimer/cp"}),
+    _b2_koerper(rclone_typ={"felder": {"account": B2_ACCOUNT, "key": B2_KEY}, "basis": "eimer/cp", "x": 1}),
+])
+async def test_vorlage_passt_nicht_zur_art(konten, pfade, post, koerper):
+    _register_spiegel(pfade)
+    login = _login(konten["admin"])
+    r = await _anlegen(login, await _bestaetigung(login), koerper)
+    assert r.status_code == 422, r.text
+    assert B2_KEY not in r.text and GEHEIM not in r.text
+    assert post.gesendet == [] and _auftraege(pfade) == []
+
+
+async def test_wasabi_als_s3(konten, pfade, post):
+    _register_spiegel(pfade, typen=None)   # geht auch mit altem Skript: alter Weg
+    login = _login(konten["admin"])
+    r = await _anlegen(login, await _bestaetigung(login), _anlegen_koerper(
+        name="Wasabi", vorlage="wasabi", s3=_s3(endpoint="s3.eu-central-1.wasabisys.com")))
+    assert r.status_code == 202, r.text
+    f = _gelesen(_auftraege(pfade)[0])
+    assert f["ziel_art"] == "s3" and f["vorlage"] == "wasabi" and f["s3_secret_key"] == GEHEIM
+    assert "rc_typ" not in f and "rc_optionen" not in f
+    mails = _an(post, konten["admin"], konten["anderer"])
+    assert mails and all("Wasabi" in m["html"] and "s3.eu-central-1.wasabisys.com" in m["html"] for m in mails)
+    assert all("convoy-backup" not in m["html"] for m in mails)
+
+
+async def test_ohne_vorlage_wie_bisher(konten, pfade, post):
+    _register_spiegel(pfade)
+    login = _login(konten["admin"])
+    r = await _anlegen(login, await _bestaetigung(login), _anlegen_koerper())
+    assert r.status_code == 202, r.text
+    f = _gelesen(_auftraege(pfade)[0])
+    assert "vorlage" not in f and f["ziel_art"] == "s3"
+
+
+async def test_anbieter_nur_s3(konten, pfade, post):
+    _register_spiegel(pfade)
+    login = _login(konten["admin"])
+    r = await _anlegen(login, await _bestaetigung(login), _b2_koerper(loeschen="anbieter"))
+    assert r.status_code == 422 and B2_KEY not in r.text
+    assert post.gesendet == [] and _auftraege(pfade) == []
+
+
+async def test_gdrive_token_einfuegen(konten, pfade, post):
+    _register_spiegel(pfade)
+    login = _login(konten["admin"])
+    r = await _anlegen(login, await _bestaetigung(login), _b2_koerper(
+        name="Drive", vorlage="gdrive", rclone_typ={"felder": {"token": _token_ausgabe()}, "basis": "convoyplan"}))
+    assert r.status_code == 202, r.text
+    f = _gelesen(_auftraege(pfade)[0])
+    assert f["rc_typ"] == "gdrive" and f["vorlage"] == "gdrive" and f["rc_basis"] == "convoyplan"
+    token = json.loads(_rc_optionen(f)["token"])
+    assert token == {"access_token": TOKEN_ACCESS, "token_type": "Bearer", "refresh_token": TOKEN_REFRESH,
+                     "expiry": "2026-12-10T12:00:00Z"}
+    assert "\n" not in _rc_optionen(f)["token"]
+    assert TOKEN_ACCESS not in r.text and TOKEN_REFRESH not in r.text
+    assert all("Google Drive" in m["html"] and TOKEN_ACCESS not in m["html"] for m in post.gesendet)
+    # Keine Ausgabe von rclone authorize: 422 ohne Mail.
+    post.gesendet.clear()
+    r = await _anlegen(login, await _bestaetigung(login), _b2_koerper(
+        name="Drive", vorlage="gdrive", rclone_typ={"felder": {"token": "kein Token"}, "basis": "convoyplan"}))
+    assert r.status_code == 422
+    assert r.json()["detail"]["fehler"] == [{"feld": "rclone_typ.felder.token", "meldung": "Ungültiger Wert."}]
+    assert post.gesendet == []
+
+
+class _Graph:
+    def __init__(self, status=200, drive=None):
+        self.status = status
+        self.drive = drive or {"id": "b!Laufwerk-1", "driveType": "business"}
+        self.anfragen = []
+
+    def __call__(self, request):
+        self.anfragen.append(request)
+        assert str(request.url) == onedrive.DRIVE_URL
+        assert request.headers["authorization"] == f"Bearer {TOKEN_ACCESS}"
+        return httpx.Response(self.status, json=self.drive if self.status == 200 else {"error": {"code": "x"}})
+
+
+@pytest.fixture
+def graph(monkeypatch):
+    g = _Graph()
+    monkeypatch.setattr(onedrive, "_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(g)))
+    return g
+
+
+def _onedrive_token_koerper(ausgabe: str) -> dict:
+    return _b2_koerper(name="SharePoint", vorlage="onedrive_token",
+                       rclone_typ={"felder": {"token": ausgabe}, "basis": "convoyplan"})
+
+
+async def test_onedrive_token_laufwerk(konten, pfade, post, graph):
+    _register_spiegel(pfade)
+    login = _login(konten["admin"])
+    r = await _anlegen(login, await _bestaetigung(login), _onedrive_token_koerper(_token_ausgabe()))
+    assert r.status_code == 202, r.text
+    assert len(graph.anfragen) == 1
+    opt = _rc_optionen(_gelesen(_auftraege(pfade)[0]))
+    assert opt["drive_id"] == "b!Laufwerk-1" and opt["drive_type"] == "business"
+    assert json.loads(opt["token"])["access_token"] == TOKEN_ACCESS
+    assert "b!Laufwerk-1" not in r.text
+
+
+async def test_onedrive_token_laufwerk_aus_ausgabe(konten, pfade, post, graph):
+    """Die neue Form von rclone authorize nennt das Laufwerk selbst: keine Frage an Graph."""
+    _register_spiegel(pfade)
+    login = _login(konten["admin"])
+    r = await _anlegen(login, await _bestaetigung(login), _onedrive_token_koerper(
+        _token_ausgabe(drive_id="b!AusDerAusgabe", drive_type="personal")))
+    assert r.status_code == 202, r.text
+    assert graph.anfragen == []
+    opt = _rc_optionen(_gelesen(_auftraege(pfade)[0]))
+    assert opt["drive_id"] == "b!AusDerAusgabe" and opt["drive_type"] == "personal"
+
+
+async def test_onedrive_token_abgelaufen_ohne_mail(konten, pfade, post, graph):
+    _register_spiegel(pfade)
+    graph.status = 401
+    login = _login(konten["admin"])
+    r = await _anlegen(login, await _bestaetigung(login), _onedrive_token_koerper(_token_ausgabe()))
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"] == {
+        "grund": "token_abgelaufen",
+        "meldung": "Das Token ist abgelaufen — bitte den Befehl erneut ausführen und die neue Ausgabe einfügen."}
+    assert TOKEN_ACCESS not in r.text
+    assert post.gesendet == [] and _auftraege(pfade) == []
+
+
+async def test_onedrive_token_kein_laufwerk(konten, pfade, post, graph):
+    _register_spiegel(pfade)
+    graph.drive = {"id": "b!x", "driveType": "unbekannt"}
+    login = _login(konten["admin"])
+    r = await _anlegen(login, await _bestaetigung(login), _onedrive_token_koerper(_token_ausgabe()))
+    assert r.status_code == 422 and r.json()["detail"]["grund"] == "onedrive_laufwerk"
+    assert post.gesendet == [] and _auftraege(pfade) == []
+
+
+async def test_onedrive_token_laufwerk_nicht_von_hand(konten, pfade, post, graph):
+    _register_spiegel(pfade)
+    login = _login(konten["admin"])
+    k = _onedrive_token_koerper(_token_ausgabe())
+    k["rclone_typ"]["felder"]["drive_id"] = "b!Fremd"
+    r = await _anlegen(login, await _bestaetigung(login), k)
+    assert r.status_code == 422
+    assert post.gesendet == [] and _auftraege(pfade) == []
+
+
+async def test_aendern_onedrive_token_erst_bestaetigen_dann_graph(konten, pfade, post, graph):
+    _register_spiegel(pfade, ziele=[_ziel(name="SP", art="rclone_typ", modus="server", vorlage="onedrive_token")])
+    login = _login(konten["admin"])
+    koerper = {"rclone_typ": {"felder": {"token": _token_ausgabe()}}}
+    r = await _aendern(login, None, koerper)
+    assert r.status_code == 403 and graph.anfragen == []
+    r = await _aendern(login, await _bestaetigung(login), koerper)
+    assert r.status_code == 202, r.text
+    assert len(graph.anfragen) == 1
+    f = _gelesen(_auftraege(pfade)[0])
+    assert f["rc_typ"] == "onedrive_token" and _rc_optionen(f)["drive_id"] == "b!Laufwerk-1"
+
+
+def _smb_ziel(**kw):
+    return _ziel(**{"name": "NAS", "art": "rclone_typ", "modus": "server", "vorlage": "smb", **kw})
+
+
+async def test_aendern_rclone_typ_teilweise(konten, pfade, post):
+    _register_spiegel(pfade, ziele=[_smb_ziel()])
+    login = _login(konten["admin"])
+    r = await _aendern(login, await _bestaetigung(login), {"rclone_typ": {"felder": {"pass": GEHEIM}}})
+    assert r.status_code == 202, r.text
+    assert r.json()["wartend"] is True and r.json()["aktiv_ab"]
+    f = _gelesen(_auftraege(pfade)[0])
+    assert f["ziel_art"] == "rclone_typ" and f["rc_typ"] == "smb" and f["vorlage"] == "smb"
+    assert _rc_optionen(f) == {"pass": GEHEIM} and "rc_basis" not in f
+    mails = _an(post, konten["admin"], konten["anderer"])
+    assert len(mails) == 2 and all("SMB / NAS" in m["html"] and GEHEIM not in m["html"] for m in mails)
+    assert GEHEIM not in r.text
+
+
+async def test_aendern_rclone_typ_nur_name_ohne_rc_typ(konten, pfade, post):
+    _register_spiegel(pfade, ziele=[_smb_ziel()])
+    login = _login(konten["admin"])
+    r = await _aendern(login, None, {"name": "NAS 2", "rclone_typ": {"felder": {}}})
+    assert r.status_code == 202, r.text
+    assert _gelesen(_auftraege(pfade)[0]) == {"art": "ziel_aendern", "ziel_id": ZIEL_ID, "name": "NAS 2"}
+
+
+@pytest.mark.parametrize("ziel, koerper", [
+    (_smb_ziel(), {"vorlage": "ftp", "rclone_typ": {"felder": {"pass": GEHEIM}}}),   # andere Vorlage
+    (_smb_ziel(vorlage=None), {"rclone_typ": {"felder": {"pass": GEHEIM}}}),         # Bestand unbekannt
+    (_ziel(), {"rclone_typ": {"felder": {"pass": GEHEIM}}}),                          # s3 → rclone_typ
+    (_smb_ziel(), {"s3": _s3()}),                                                     # rclone_typ → s3
+    (_smb_ziel(), {"rclone_typ": {"felder": {"pass": GEHEIM, "user": "a\nb"}}}),
+    (_smb_ziel(), {"rclone_typ": {"felder": {}}}),                                    # nichts zu ändern
+])
+async def test_aendern_rclone_typ_abgelehnt(konten, pfade, post, ziel, koerper):
+    _register_spiegel(pfade, ziele=[ziel])
+    login = _login(konten["admin"])
+    r = await _aendern(login, await _bestaetigung(login), koerper)
+    assert r.status_code == 422, r.text
+    assert GEHEIM not in r.text
+    assert post.gesendet == [] and _auftraege(pfade) == []
+
+
+async def test_aendern_rclone_typ_unbekannt_409_vor_mail(konten, pfade, post):
+    _register_spiegel(pfade, ziele=[_smb_ziel()], typen=["b2"])
+    login = _login(konten["admin"])
+    r = await _aendern(login, await _bestaetigung(login), {"rclone_typ": {"felder": {"pass": GEHEIM}}})
+    assert r.status_code == 409 and r.json()["detail"]["grund"] == "updater_zu_alt"
+    assert post.gesendet == [] and _auftraege(pfade) == []
+    # Name ändern geht weiter, auch wenn das Skript den Typ nicht (mehr) kennt.
+    r = await _aendern(login, None, {"name": "NAS 2"})
+    assert r.status_code == 202
+
+
+async def test_pausieren_mail_nennt_vorlage(konten, pfade, post):
+    _register_spiegel(pfade, ziele=[_smb_ziel()])
+    login = _login(konten["admin"])
+    async with _client() as c:
+        r = await c.delete(f"/api/admin/sicherung/offsite/ziele/{ZIEL_ID}", headers=_kopf(login))
+    assert r.status_code == 202
+    mails = _an(post, konten["admin"], konten["anderer"])
+    assert mails and all("SMB / NAS" in m["html"] for m in mails)

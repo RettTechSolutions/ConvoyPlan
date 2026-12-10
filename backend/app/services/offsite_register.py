@@ -57,6 +57,8 @@ class Feld:
     hilfe: str = ""
     optionen: tuple[str, ...] = ()
     beispiel: str
+    # Ermittelt das Backend selbst (OneDrive per Token: Laufwerk aus Graph); nicht im Formular.
+    automatisch: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -315,11 +317,11 @@ _LISTE: tuple[Vorlage, ...] = (
             felder=(
                 _token('rclone authorize "onedrive"'),
                 Feld(schluessel="drive_id", label="Laufwerk (ID)", typ="text", pflicht=True,
-                     muster=r"^[A-Za-z0-9!._-]{1,128}$",
+                     muster=r"^[A-Za-z0-9!._-]{1,128}$", automatisch=True,
                      hilfe="Wird aus dem Token ermittelt.", beispiel="b!AbC-12_x"),
                 Feld(schluessel="drive_type", label="Art des Laufwerks", typ="auswahl", pflicht=True,
                      muster=r"^(personal|business|documentLibrary)$",
-                     optionen=("personal", "business", "documentLibrary"),
+                     optionen=("personal", "business", "documentLibrary"), automatisch=True,
                      hilfe="Wird aus dem Token ermittelt.", beispiel="business"),
             ),
             basis=_basis(), rechner_fest="Microsoft OneDrive", befehl='rclone authorize "onedrive"',
@@ -401,6 +403,7 @@ def _feld_api(f: Feld) -> dict:
     d = asdict(f)
     d.pop("muster")
     d.pop("beispiel")
+    d.pop("automatisch")
     d["optionen"] = list(f.optionen)
     return d
 
@@ -410,7 +413,8 @@ def fuer_api(typen: list[str] | None, auftraege: list[str], onedrive_verfuegbar:
 
     ``typen``: die Typen, die das Skript auf dem Host kennt (Spiegel ``offsite.typen``);
     ``None`` = unbekannt (alter Updater oder altes Skript) — dann nur die alten Wege.
-    OneDrive per Gerätecode erscheint nur mit Client-ID."""
+    OneDrive per Gerätecode erscheint nur mit Client-ID. Felder mit ``automatisch`` (das
+    Laufwerk bei OneDrive per Token) ermittelt das Backend; sie stehen nicht im Formular."""
     bekannt = set(typen or ())
     liste = []
     for v in VORLAGEN.values():
@@ -423,7 +427,7 @@ def fuer_api(typen: list[str] | None, auftraege: list[str], onedrive_verfuegbar:
             grund = GRUND_SKRIPTE
         liste.append({
             "schluessel": v.schluessel, "name": v.name, "gruppe": v.gruppe, "beliebt": v.beliebt,
-            "weg": v.weg, "felder": [_feld_api(f) for f in v.felder],
+            "weg": v.weg, "felder": [_feld_api(f) for f in v.felder if not f.automatisch],
             "basis": _feld_api(v.basis) if v.basis else None, "befehl": v.befehl,
             "beschreibung": v.beschreibung, "hilfe": v.hilfe,
             "angeboten": grund is None, "grund": grund,

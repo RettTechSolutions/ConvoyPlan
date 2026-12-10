@@ -339,7 +339,7 @@ def test_alle_routen_verlangen_superadmin():
             yield d.call
             yield from aufrufe(d)
 
-    assert len(sicherung_verwaltung.router.routes) == 15
+    assert len(sicherung_verwaltung.router.routes) == 17
     for route in sicherung_verwaltung.router.routes:
         assert require_superadmin in list(aufrufe(route.dependant)), route.path
 
@@ -361,3 +361,74 @@ def test_pfad_ausserhalb_des_verzeichnisses_ist_keyerror(pfade):
             sicherung_auftrag._pfad(roh, ".json")
     with pytest.raises(KeyError):
         sicherung_auftrag._pfad("..", "/x")
+
+
+# ── Skripte aktualisieren ────────────────────────────────────────────────────
+
+ALLE_ARTEN = ["einbinden", "skripte", "verzeichnis", "zeitplan", "ziel_anlegen", "ziel_aendern",
+              "ziel_pausieren", "ziel_fortsetzen", "ziel_entfernen", "ziel_abbrechen"]
+
+
+def _skripte_spiegel(pfade, auftraege=ALLE_ARTEN, moeglich=True, **kw):
+    _eingebunden(pfade, auftraege=auftraege,
+                 einbinden={"moeglich": moeglich, "grund": None if moeglich else "Quellbau-Variante",
+                            "installation": "/opt/convoyplan", "skripte_veraltet": True}, **kw)
+
+
+@pytest.fixture
+def bestaetigt(als_superadmin):
+    from app.api.deps import require_superadmin
+    from app.api.routes.sicherung_verwaltung import require_bestaetigung
+    app.dependency_overrides[require_bestaetigung] = app.dependency_overrides[require_superadmin]
+    return als_superadmin
+
+
+async def test_skripte_braucht_bestaetigung(pfade, als_superadmin):
+    _skripte_spiegel(pfade)
+    r = await _call("post", "/api/admin/sicherung/skripte")
+    assert r.status_code == 403 and r.json()["detail"]["grund"] == "bestaetigung_noetig"
+    assert _auftragsdateien(pfade) == []
+
+
+async def test_skripte_aktualisieren(pfade, bestaetigt):
+    _skripte_spiegel(pfade)
+    r = await _call("post", "/api/admin/sicherung/skripte")
+    assert r.status_code == 202, r.text
+    assert set(r.json()) == {"auftrag"}
+    [datei] = _auftragsdateien(pfade)
+    assert datei.stem == r.json()["auftrag"]
+    assert _entschluesselt(datei) == {"art": "skripte"}
+    zeilen = [c.args[0] for c in bestaetigt.add.call_args_list]
+    assert any(getattr(z, "action", None) == "admin.sicherung.skripte_aktualisiert" for z in zeilen)
+
+
+@pytest.mark.parametrize("auftraege", [None, [a for a in ALLE_ARTEN if a != "skripte"]])
+async def test_skripte_aktualisieren_409_alt(pfade, bestaetigt, auftraege):
+    _skripte_spiegel(pfade, auftraege=auftraege)
+    r = await _call("post", "/api/admin/sicherung/skripte")
+    assert r.status_code == 409 and r.json()["detail"]["grund"] == "updater_zu_alt"
+    assert _auftragsdateien(pfade) == []
+    assert bestaetigt.add.call_count == 0
+
+
+@pytest.mark.parametrize("fall", ["sicherung", "region", "update"])
+async def test_skripte_aktualisieren_409_beschaeftigt(fall, pfade, bestaetigt, monkeypatch):
+    if fall == "sicherung":
+        _skripte_spiegel(pfade, laeuft={"beginn": _jetzt()})
+    else:
+        _skripte_spiegel(pfade)
+        if fall == "region":
+            monkeypatch.setattr(region_switch, "is_busy", lambda: True)
+        else:
+            (pfade / "trigger").write_text("x")
+    r = await _call("post", "/api/admin/sicherung/skripte")
+    assert r.status_code == 409 and r.json()["detail"]["grund"] == "beschaeftigt"
+    assert _auftragsdateien(pfade) == []
+
+
+async def test_skripte_aktualisieren_409_nicht_moeglich(pfade, bestaetigt):
+    _skripte_spiegel(pfade, moeglich=False)
+    r = await _call("post", "/api/admin/sicherung/skripte")
+    assert r.status_code == 409 and r.json()["detail"]["grund"] == "nicht_moeglich"
+    assert "Quellbau-Variante" in r.json()["detail"]["meldung"]
+    assert _auftragsdateien(pfade) == []

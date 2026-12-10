@@ -238,6 +238,9 @@ def test_fuer_api_angeboten():
     assert gdrive["befehl"] == 'rclone authorize "drive"'
     assert [f["schluessel"] for f in gdrive["felder"]] == ["token", "client_id", "client_secret"]
     assert gdrive["basis"]["schluessel"] == "basis"
+    # Das Laufwerk ermittelt das Backend aus dem Token; es steht nicht im Formular.
+    assert [f["schluessel"] for f in ohne_box["onedrive_token"]["felder"]] == ["token"]
+    assert '"automatisch"' not in text
 
 
 def test_ziel_host_aus_vorlage():

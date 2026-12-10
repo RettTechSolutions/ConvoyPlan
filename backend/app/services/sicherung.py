@@ -40,10 +40,17 @@ Regeln:
   Updater den Zeitplan wirklich führt (``.env`` **und** ``backup.sh`` neu genug);
   ``uebernehmbar``: das Portal kann ihn ihm geben. ``auftraege`` nennt die Auftragsarten, die
   der Updater ausführt (``None`` = älterer Updater, der das Feld nicht kennt).
+* Register (``services/offsite_register``): je Ziel ``vorlage`` (Registerschlüssel oder
+  ``None``), ``offsite.typen`` = die ``rclone_typ``-Schlüssel, die das Skript auf dem Host kennt
+  (``None`` = unbekannt). ``skripte`` sagt, ob die Karte „Skripte aktualisieren“ anbietet:
+  bei ``einbinden.skripte_veraltet`` oder Vorlagen, die in ``typen`` fehlen — nur, wenn der
+  Updater den Auftrag ``skripte`` kennt und ``einbinden.moeglich`` ist.
 """
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
+
+from app.services import offsite_register
 
 SPIEGEL = "/update_status/sicherung.json"
 TRIGGER = "/update_status/backup-trigger"
@@ -109,16 +116,18 @@ def _offsite_antwort(zustand: str, grund: str | None, **kw: Any) -> dict:
     r: dict[str, Any] = {
         "zustand": zustand, "grund": grund, "laeuft": False, "modus": None,
         "aufbewahrung_tage": None, "anbieter": None, "letzte_erfolgreiche": None,
-        "letzter_lauf": None, "ziele": [],
+        "letzter_lauf": None, "ziele": [], "typen": None,
     }
     r.update(kw)
     return r
 
 
 _ZIEL_FELDER = ("id", "name", "art", "modus", "aufbewahrung_tage", "pausiert", "aktiv_ab",
-                "aenderung_ab", "hostkey", "angelegt_von")
+                "aenderung_ab", "hostkey", "angelegt_von", "vorlage")
 ZIEL_ID = re.compile(r"^[a-z0-9-]{1,32}$")
-ZIEL_ARTEN = ("s3", "rclone", "webdav", "sftp", "onedrive")
+ZIEL_ARTEN = ("s3", "rclone", "webdav", "sftp", "onedrive", "rclone_typ")
+# Registerschlüssel (Vorlage eines Ziels, Typen des Skripts): wie _rc_schluessel_gueltig im Updater.
+REGISTER_SCHLUESSEL = re.compile(r"^[a-z0-9_]{1,32}$")
 _EINBINDEN_FELDER = ("moeglich", "grund", "installation", "ziel", "ziel_quelle",
                      "skripte_veraltet", "timer_gefunden", "unit_ohne_ausloeser", "befehl")
 _SCHLECHT = {"ok": 0, "warnung": 1, "fehler": 2}
@@ -150,7 +159,7 @@ def _zeitplan(spiegel: dict) -> dict | None:
 
 
 # Auftragsarten, die es gibt (wie ``sicherung_auftrag.ARTEN``; hier ohne Import, das Modul bleibt rein).
-_AUFTRAG_ARTEN = ("einbinden", "verzeichnis", "zeitplan", "ziel_anlegen", "ziel_aendern",
+_AUFTRAG_ARTEN = ("einbinden", "skripte", "verzeichnis", "zeitplan", "ziel_anlegen", "ziel_aendern",
                   "ziel_pausieren", "ziel_fortsetzen", "ziel_entfernen", "ziel_abbrechen")
 
 
@@ -178,7 +187,33 @@ def _ziel_konfig(z: Any) -> dict | None:
         "aenderung_ab": _str_oder_none(z.get("aenderung_ab")),
         "hostkey": _str_oder_none(z.get("hostkey")),
         "angelegt_von": _str_oder_none(z.get("angelegt_von")),
+        "vorlage": _register_schluessel(z.get("vorlage")),
     }
+
+
+def _register_schluessel(x: Any) -> str | None:
+    return x if isinstance(x, str) and REGISTER_SCHLUESSEL.fullmatch(x) else None
+
+
+def _typen(spiegel: dict) -> list[str] | None:
+    """Typen der Art ``rclone_typ``, die das Skript auf dem Host kennt (``offsite.typen``).
+
+    ``None``: unbekannt (älterer Updater, altes Skript oder keine Liste)."""
+    off = spiegel.get("offsite")
+    t = off.get("typen") if isinstance(off, dict) else None
+    if not isinstance(t, list):
+        return None
+    return [x for x in t if _register_schluessel(x) is not None]
+
+
+def _skripte(einbinden: dict | None, auftraege: list[str] | None, typen: list[str] | None) -> dict:
+    """Knopf „Skripte aktualisieren“: bei veralteten Skripten oder Typen, die dem Skript fehlen."""
+    fehlend = [k for k, v in offsite_register.VORLAGEN.items()
+               if v.weg == "rclone_typ" and k not in (typen or ())]
+    veraltet = bool(einbinden and einbinden.get("skripte_veraltet") is True)
+    moeglich = bool(einbinden and einbinden.get("moeglich") is True)
+    return {"angeboten": (veraltet or bool(fehlend)) and "skripte" in (auftraege or ()) and moeglich,
+            "fehlende_typen": sorted(fehlend), "veraltet": veraltet}
 
 
 def _ab_text(ab: str | None) -> str:
@@ -268,6 +303,12 @@ def _ziele_lesen(off: dict) -> list[tuple[dict, dict | None]]:
 
 
 def _offsite(spiegel: dict, jetzt: datetime) -> dict:
+    r = _offsite_ohne_typen(spiegel, jetzt)
+    r["typen"] = _typen(spiegel)
+    return r
+
+
+def _offsite_ohne_typen(spiegel: dict, jetzt: datetime) -> dict:
     off = spiegel.get("offsite")
     if not isinstance(off, dict):
         return _offsite_antwort(
@@ -324,6 +365,8 @@ def status(spiegel: dict | None, jetzt: datetime) -> dict:
     r = _sicherung_status(spiegel, jetzt)
     if r["zustand"] in ("updater_alt", "nicht_eingebunden") or not isinstance(spiegel, dict):
         r["offsite"] = _offsite_antwort("nicht_eingerichtet", r["grund"])
+        if r["zustand"] == "nicht_eingebunden" and isinstance(spiegel, dict):
+            r["offsite"]["typen"] = _typen(spiegel)
     else:
         r["offsite"] = _offsite(spiegel, jetzt)
     if r["zustand"] != "updater_alt" and isinstance(spiegel, dict):
@@ -334,6 +377,7 @@ def status(spiegel: dict | None, jetzt: datetime) -> dict:
         r["einbinden"] = None
         r["zeitplan"] = None
         r["auftraege"] = None
+    r["skripte"] = _skripte(r["einbinden"], r["auftraege"], r["offsite"]["typen"])
     return r
 
 
