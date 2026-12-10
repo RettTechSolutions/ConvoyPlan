@@ -1,0 +1,105 @@
+"""Freigabe von Beiträgen: Text ändern, terminieren, freigeben, ablehnen, zurückziehen.
+
+Eine Stelle für alles, was ein Prüfer mit einem Beitrag tun darf — der Org-Admin
+über ``PUT /org/aktionsseiten/{id}/beitraege/{id}`` und der Presse-Link ohne
+Anmeldung. Die Regeln sind dieselben wie die Knöpfe in Telegram
+(``aktionsseite_telegram.UEBERGAENGE``).
+"""
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Final
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.public_tracker import (
+    PublicTracker,
+    PublicTrackerPost,
+    PublicTrackerTelegram,
+)
+from app.services import aktionsseite_telegram as tg
+from app.services.crypto import decrypt_secret
+
+
+class _Leer:
+    """Marke für „Feld nicht übergeben" — ``None`` ist bei Text und Termin ein Wert."""
+
+    def __repr__(self) -> str:
+        return "LEER"
+
+
+LEER: Final = _Leer()
+
+
+@dataclass(frozen=True)
+class Pruefer:
+    """Wer freigibt: ein angemeldeter Nutzer oder ein Presse-Link."""
+
+    user_id: uuid.UUID | None = None
+    presse_link_id: uuid.UUID | None = None  # ab Aufgabe 2 gesetzt
+
+
+class FreigabeFehler(Exception):
+    def __init__(self, status: int, detail: str):
+        super().__init__(detail)
+        self.status = status
+        self.detail = detail
+
+
+def aendern(
+    post: PublicTrackerPost,
+    seite: PublicTracker,
+    *,
+    aktion: str | None,
+    text_public: str | None | _Leer,
+    not_before: datetime | None | _Leer,
+    wer: Pruefer,
+    jetzt: datetime,
+) -> list[tuple[str, dict]]:
+    """Ändert ``post`` im Speicher und gibt die Audit-Ereignisse zurück.
+
+    Committet nicht — das tut der Aufrufer, danach schreibt er die Ereignisse."""
+    ereignisse: list[tuple[str, dict]] = []
+    if not isinstance(text_public, _Leer):
+        post.text_public = tg.kuerzen(text_public)
+        post.text_edited_by_presse = True
+        ereignisse.append((tg.AUDIT_TEXT, {}))
+    if not isinstance(not_before, _Leer):
+        if post.public_since is not None:
+            raise FreigabeFehler(409, "Schon öffentlich — zurückziehen statt terminieren")
+        termin = not_before
+        if termin is not None:
+            if termin.tzinfo is None:
+                raise FreigabeFehler(422, "Zeitpunkt mit Zeitzone angeben")
+            if termin > jetzt + tg.TERMIN_MAX:
+                raise FreigabeFehler(422, "Höchstens sieben Tage voraus")
+            if termin <= tg.regelzeit(post, seite.delay_minutes):
+                termin = None  # früher als die Regeln heißt: die Regeln gelten
+        post.not_before = termin
+        ereignisse.append((tg.AUDIT_TERMIN, {"not_before": termin.isoformat() if termin else None}))
+    if aktion is not None:
+        erlaubt, ziel = tg.UEBERGAENGE[aktion]
+        if post.status not in erlaubt:
+            raise FreigabeFehler(409, "Schon erledigt")
+        ereignisse.append((tg.AUDIT_BEITRAG[aktion], {"von": post.status}))
+        post.status = ziel
+        post.reviewed_by_user_id = wer.user_id
+        post.reviewed_by_telegram_id = None
+        post.reviewed_at = jetzt
+        if ziel != "freigegeben":
+            post.public_since = None
+    return ereignisse
+
+
+async def nachziehen(
+    db: AsyncSession, org_id: uuid.UUID, slug: str, post: PublicTrackerPost, jetzt: datetime
+) -> None:
+    """Die Karte in der Telegram-Gruppe zieht mit; die öffentliche Antwort wird
+    vergessen, damit ein Zurückziehen sofort wirkt."""
+    bot = await db.get(PublicTrackerTelegram, org_id)
+    if bot is not None and bot.status != "ungueltig":
+        await tg.karte_aktualisieren(db, tg.api_fuer(decrypt_secret(bot.bot_token_enc)), post, jetzt)
+    # Erst hier, wie in aktionsseite_telegram: die Route-Module importieren ihrerseits Dienste.
+    from app.api.routes.aktionsseite import _vergessen
+
+    _vergessen(slug)

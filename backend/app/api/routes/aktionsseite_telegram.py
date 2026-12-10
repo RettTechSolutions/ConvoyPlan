@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import OrgCtx, get_org_context, require_modul
-from app.api.routes.aktionsseite import _laden, _require_admin, _vergessen
+from app.api.routes.aktionsseite import _laden, _require_admin
 from app.database import get_db
 from app.models.public_tracker import (
     BEITRAG_STATUS,
@@ -36,8 +36,9 @@ from app.models.public_tracker import (
     PublicTrackerVideo,
 )
 from app.services import aktionsseite_telegram as tg
+from app.services import aktionsseite_freigabe as freigabe
 from app.services import aktionsseite_video, audit, org_module
-from app.services.crypto import decrypt_secret, encrypt_secret
+from app.services.crypto import encrypt_secret
 from app.services.telegram import TelegramFehler
 
 router = APIRouter(
@@ -457,46 +458,23 @@ async def beitrag_aendern(
     if post is None:
         raise HTTPException(status_code=404, detail="Beitrag nicht gefunden")
     jetzt = datetime.now(timezone.utc)
-    ereignisse = []
-    if "text_public" in data.model_fields_set:
-        post.text_public = tg.kuerzen(data.text_public)
-        post.text_edited_by_presse = True
-        ereignisse.append((tg.AUDIT_TEXT, {}))
-    if "not_before" in data.model_fields_set:
-        if post.public_since is not None:
-            raise HTTPException(status_code=409, detail="Schon öffentlich — zurückziehen statt terminieren")
-        termin = data.not_before
-        if termin is not None:
-            if termin.tzinfo is None:
-                raise HTTPException(status_code=422, detail="Zeitpunkt mit Zeitzone angeben")
-            if termin > jetzt + tg.TERMIN_MAX:
-                raise HTTPException(status_code=422, detail="Höchstens sieben Tage voraus")
-            if termin <= tg.regelzeit(post, seite.delay_minutes):
-                termin = None  # früher als die Regeln heißt: die Regeln gelten
-        post.not_before = termin
-        ereignisse.append((tg.AUDIT_TERMIN, {"not_before": termin.isoformat() if termin else None}))
-    if data.aktion is not None:
-        erlaubt, ziel = tg.UEBERGAENGE[data.aktion]
-        if post.status not in erlaubt:
-            raise HTTPException(status_code=409, detail="Schon erledigt")
-        ereignisse.append((tg.AUDIT_BEITRAG[data.aktion], {"von": post.status}))
-        post.status = ziel
-        post.reviewed_by_user_id = user.id
-        post.reviewed_by_telegram_id = None
-        post.reviewed_at = jetzt
-        if ziel != "freigegeben":
-            post.public_since = None
+    felder = data.model_fields_set
+    try:
+        ereignisse = freigabe.aendern(
+            post, seite,
+            aktion=data.aktion,
+            text_public=data.text_public if "text_public" in felder else freigabe.LEER,
+            not_before=data.not_before if "not_before" in felder else freigabe.LEER,
+            wer=freigabe.Pruefer(user_id=user.id),
+            jetzt=jetzt,
+        )
+    except freigabe.FreigabeFehler as e:
+        raise HTTPException(status_code=e.status, detail=e.detail) from e
     await db.commit()
     for aktion, detail in ereignisse:
         await audit.record(
             db, aktion, request=request, actor_id=user.id, actor_email=user.email,
             org_id=org.id, target_type="aktionsseite_beitrag", target_id=str(post.id), detail=detail,
         )
-    # Die Karte in der Gruppe zieht mit.
-    bot = await db.get(PublicTrackerTelegram, org.id)
-    if bot is not None and bot.status != "ungueltig":
-        await tg.karte_aktualisieren(db, tg.api_fuer(decrypt_secret(bot.bot_token_enc)), post, jetzt)
-    # Die öffentliche Antwort liegt bis zu einer Minute im Zwischenspeicher;
-    # ein Zurückziehen soll sofort wirken.
-    _vergessen((await _laden(db, org.id, tracker_id)).slug)
+    await freigabe.nachziehen(db, org.id, seite.slug, post, jetzt)
     return post
