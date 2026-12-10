@@ -254,3 +254,28 @@ export function letzteVierPassen(passwort: string, eingabe: string): boolean {
 	const e = eingabe.trim();
 	return passwort.length >= 4 && e.length === 4 && e === passwort.slice(-4);
 }
+
+/** Meldung zum Ergebnis-Code des Auftrags „Skripte aktualisieren“ (`code` im Auftragsergebnis). */
+const SKRIPTE_FEHLER: Record<string, string> = {
+	nicht_moeglich: 'Das Aktualisieren ist mit dieser Installation nicht möglich.',
+	download: 'Die Skripte konnten nicht vom Release geladen werden. Ist GitHub vom Server aus erreichbar?',
+	schreiben: 'Die Skripte konnten nicht auf den Host geschrieben werden.',
+	intern: 'Beim Aktualisieren der Skripte ist ein interner Fehler aufgetreten.',
+	verfallen: 'Der Updater hat den Auftrag nicht rechtzeitig aufgenommen und verworfen. Läuft er?',
+};
+
+export function skripteFehler(code: string | undefined, meldung?: string): string {
+	return (code && SKRIPTE_FEHLER[code]) || meldung || 'Die Skripte konnten nicht aktualisiert werden.';
+}
+
+/** Hinweistext zum Knopf: die fehlenden Ziele mit Namen (unbekannter Schlüssel: er selbst), sonst „veraltet“. */
+export function skripteText(
+	skripte: { fehlende_typen: string[]; veraltet: boolean },
+	vorlagen: { schluessel: string; name: string }[] | null,
+): string {
+	if (skripte.fehlende_typen.length) {
+		const namen = skripte.fehlende_typen.map((k) => vorlagen?.find((v) => v.schluessel === k)?.name ?? k);
+		return `Die Sicherungsskripte auf dem Server kennen diese Ziele noch nicht: ${namen.join(', ')}.`;
+	}
+	return 'Die Sicherungsskripte auf dem Server sind veraltet.';
+}

@@ -2640,6 +2640,14 @@ export interface SicherungStand {
     /** Kann das Portal selbst Mails schicken (Voraussetzung für Ziele ändern). */
     mailversand?: boolean;
     onedrive_verfuegbar?: boolean;
+    /** „Skripte aktualisieren“: `angeboten` gilt nur bei eingebundener Sicherung (Backend entscheidet). */
+    skripte?: SicherungSkripte;
+}
+export interface SicherungSkripte {
+    angeboten: boolean;
+    /** Schlüssel von Vorlagen (Register), die dem Skript auf dem Host fehlen; sortiert. */
+    fehlende_typen: string[];
+    veraltet: boolean;
 }
 
 /** Angaben zu einem Zugang; genau einer je Ziel (`schemas/sicherung.py`). */
@@ -2704,6 +2712,8 @@ export const sicherungApi = {
         api.post<{ challenge_id: string; options: Record<string, unknown> }>(`${SV}/bestaetigen/passkey`, {}),
     verzeichnis: (body: { ziel: string; mitnehmen?: boolean }, bestaetigung: string) =>
         api.put<{ auftrag: string }>(`${SV}/verzeichnis`, body, 'seite', kopf(bestaetigung)),
+    /** Skripte auf dem Host vom Release neu laden; erneut anmelden, 409 `updater_zu_alt|beschaeftigt|nicht_moeglich`. */
+    skripte: (bestaetigung: string) => api.post<{ auftrag: string }>(`${SV}/skripte`, {}, 'seite', kopf(bestaetigung)),
     zeitplan: (body: { uhrzeit: string; aufbewahrung_tage: number }) =>
         api.put<{ auftrag: string }>(`${SV}/zeitplan`, body),
     /** Register der Ziele für den Assistenten, mit `angeboten` je Eintrag. */
