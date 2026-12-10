@@ -1,0 +1,139 @@
+# Presse: Beiträge per Link freigeben
+
+Diese Anleitung ist für die Pressestelle — und für alle, die ihr den Zugang
+geben. Mit dem **Presse-Link** gebt ihr Beiträge einer Aktionsseite frei,
+ohne Konto und ohne Telegram: Link öffnen, Beiträge ansehen, freigeben.
+Beiträge kommen aus jedem Kanal (Telegram, WhatsApp); wie sie entstehen, steht
+in [Fotos aus dem Konvoi posten](Telegram-Fotos-posten). Die Freigabe in
+Telegram selbst beschreibt [Presse: Beiträge aus Telegram freigeben](Telegram-Presse-Freigabe).
+
+## Was ihr entscheidet — und was nicht
+
+**Ihr entscheidet**, *ob* ein Beitrag hinausgeht, *mit welchem Text* und
+gegebenenfalls *ab wann*. Wo er auf der Karte erscheint und wie früh, setzt
+ConvoyPlan — früher als die Verzögerung der Seite geht nie etwas hinaus, auch
+nicht für euch.
+
+## Für die Organisation: Link anlegen
+
+**Org-Admin → Aktionsseiten → Fotos von unterwegs → Presse-Links** (Rolle *Admin*):
+
+1. **Name** vergeben, z. B. „Pressestelle Kreisverband“. Der Name steht später
+   bei jeder Entscheidung („geprüft von …“) — ein Link je Empfänger lässt sich
+   einzeln sperren.
+2. **Ablauf** wählen. Höchstens bis eine Woche nach „Sichtbar bis“ der Seite;
+   hat die Seite kein Ende, höchstens 90 Tage. Ein späterer Wunsch wird auf
+   diese Grenze gekürzt.
+3. Optional **E-Mail-Adressen** für den Hinweis (höchstens fünf, siehe unten).
+4. Anlegen. Der Link steht **genau einmal** da — mit **Kopieren**-Knopf und
+   **QR-Code** fürs Telefon. Gespeichert ist nur ein Hash; wer ihn verliert,
+   legt einen neuen an.
+
+Weitergeben an die Presse mit dem Hinweis: **als Lesezeichen speichern** oder
+den QR-Code auf dem Telefon aufnehmen. Wer den Link hat, kann freigeben — also
+nicht in öffentliche Kanäle stellen.
+
+**Sperren** nimmt dem Link sofort die Wirkung; gelöscht wird beim Aufräumen.
+
+### Wann der Link gilt
+
+- Er gilt, bis er **gesperrt** oder **abgelaufen** ist.
+- Er gilt **auch, wenn die Aktionsseite ausgeschaltet oder abgelaufen ist** —
+  damit die Presse nach der Aktion noch etwas zurückziehen kann. Deshalb der
+  Nachlauf von sieben Tagen.
+- Ist die Seite gelöscht oder das Modul Aktionsseiten der Organisation abgeschaltet,
+  gilt der Link nicht mehr.
+- Geprüft wird bei jedem Aufruf. Wer einen gesperrten oder abgelaufenen Link
+  öffnet, liest „Dieser Link gilt nicht mehr“ — keine Anmeldemaske.
+
+### Der E-Mail-Hinweis
+
+Die Adressen am Link bekommen eine Mail, wenn Beiträge warten:
+
+- **Höchstens eine Mail je Link und 15 Minuten**, gebündelt. Kommt in der Pause
+  nichts Neues dazu, kommt keine.
+- Die Mail nennt **nur Zahlen je Konvoi** („Konvoi Albanien: 2“) — keinen Text,
+  keinen Absender und **keinen Link**. Das ist Absicht: Ein Link in einer Mail
+  liegt für immer in Postfächern und Weiterleitungen. Die Presse öffnet ihren
+  Link aus dem Lesezeichen oder per QR-Code.
+- Das Adressfeld ist immer sichtbar, braucht aber den **eingerichteten
+  SMTP-Versand** der Instanz ([E-Mail-Versand](E-Mail-Versand)). Ohne SMTP
+  scheitert das Speichern von Adressen mit einer Meldung; ein Link ohne Adressen
+  geht weiterhin.
+- Abbestellen: der Org-Admin entfernt die Adresse. Einen Abmeldelink gibt es
+  nicht, er bräuchte ein zweites Geheimnis.
+
+## Was ihr seht
+
+Der Link öffnet eine Seite nur für **diese** Aktionsseite, gebaut für das
+Telefon: eine Spalte, große Knöpfe, Videos mit Bedienelementen, ohne Autoplay.
+Oben steht, wie viele Beiträge warten; darunter ein Filter nach Zustand
+(zuerst „wartend“) und Konvoi.
+
+Zu jedem Beitrag seht ihr Bilder, Video oder Link, den **Originaltext** und —
+nur wenn die Organisation *Absender auf den Beiträgen nennen* eingeschaltet hat
+— den **Namen des Absenders**. Telefonnummern und Telegram-Kennungen seht ihr
+nie. Entschiedene Beiträge tragen „geprüft von …“: der Name des Presse-Links, bei
+einer Entscheidung im Org-Admin der Name des Kontos (ohne Namen „Organisation“,
+nie die E-Mail-Adresse), bei einer Entscheidung in Telegram „Presse“. Im
+Org-Admin steht dort statt „Presse“ „Telegram“.
+
+| Zustand | Aktionen |
+|---|---|
+| ⏳ **Wartet auf Presse** | Freigeben · Text ändern · Ablehnen · Ab … |
+| ✅ **Freigegeben** / 🌍 **öffentlich** | Text ändern · Zurückziehen |
+| ❌ **Abgelehnt** / ↩️ **Zurückgezogen** | Doch freigeben |
+
+Die Regeln sind dieselben wie bei den Knöpfen in Telegram und im Org-Admin —
+wer zuerst entscheidet, gilt. Zum Text ändern (höchstens 500 Zeichen, `-` heißt
+„ohne Text“), zu **Ab …** (höchstens sieben Tage voraus, eine frühere Zeit
+als die Verzögerung wird zu der, die ohnehin gilt) und zum **Zurückziehen**
+steht Näheres in [Presse: Beiträge aus Telegram freigeben](Telegram-Presse-Freigabe#der-ablauf-eines-beitrags).
+Zurückziehen nimmt einen Beitrag sofort von der Seite.
+
+Beim ersten Öffnen steht die Prüfung (siehe unten) oben **ausgeklappt**, später
+zugeklappt.
+
+## Vor dem Freigeben: kurze Prüfung
+
+Ihr seid die letzte Stelle vor der Öffentlichkeit, und ihr wart nicht dabei.
+
+- **Menschen im Bild**: Dürften alle Erkennbaren einverstanden sein? Besonders
+  Kinder bei der Übergabe, Grenzbeamte, Empfänger, Patienten.
+- **Der Text verrät keinen Ort.** Die Karte zeigt den Konvoi absichtlich
+  verzögert und ungenau, parkende Fahrzeuge sogar versetzt. „Übernachtung am
+  Autohof XY“ oder „Wir stehen gerade in …“ hebelt das aus. Lieber umformulieren.
+- **Das Bild verrät keinen Ort, wo es nicht soll**: Ortsschilder sind meist
+  unkritisch, weil Fotos von einer Rast erst nach der Weiterfahrt erscheinen.
+  Kritisch sind Adressen von Empfängern, Lagern, Unterkünften.
+- **Papiere und Bildschirme**: Ladelisten, Ausweise, Kennzeichen privater
+  Fahrzeuge, Tablets mit Einsatzdaten.
+- **Videos anhören** (die Karte sagt „🔊 mit Ton — vor dem Freigeben anhören“):
+  Funk, Telefonate und Durchsagen verraten, was das Bild nicht zeigt.
+- **Links**: Die Karte zeigt die Adresse so, wie sie hinausgeht (ohne
+  Tracking-Anhänge), und ob ein Vorschaubild mitgeht. Kurz öffnen, ob der
+  verlinkte Beitrag passt — er gehört nicht euch und kann sich ändern.
+
+## Datenschutz und Betrieb
+
+- Die Seite wird nicht von Suchmaschinen erfasst, gibt keine Herkunft weiter und
+  wird nicht zwischengespeichert. Sie lädt nichts von fremden Servern.
+- Jeder Link sieht nur die Beiträge seiner Aktionsseite; eine fremde Kennung
+  gibt „nicht gefunden“.
+- Falsche Links werden je Adresse gezählt und gedrosselt, damit Raten auffällt.
+- **Hinweis für Betreiber:** Das Token steht im Pfad der Adresse. ConvoyPlan
+  schwärzt es in seinem eigenen Zugriffslog. Der mitgelieferte Caddy schreibt
+  standardmäßig **kein** Zugriffslog — wer es einschaltet, oder ein CDN oder
+  einen Proxy davor betreibt, hat das Token dort im Klartext und muss es
+  schwärzen oder das Log kurz halten.
+
+## Kurz gefragt
+
+**„Dieser Link gilt nicht mehr.“** Er wurde gesperrt oder ist abgelaufen. Einen
+neuen gibt es beim Org-Admin.
+
+**Ich bekomme eine Mail, aber ohne Link.** Das ist so gewollt; der Link steht in
+eurem Lesezeichen oder im QR-Code, den ihr bei der Einrichtung bekommen habt.
+
+**Kann ich ein Foto früher zeigen, weil es eilt?** Nein. Die Verzögerung schützt
+den Konvoi und gilt für alle Beiträge.

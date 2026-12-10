@@ -102,31 +102,20 @@ herauszunehmen, ist das euer Knopf.
 
 ## Vor dem Freigeben: kurze Prüfung
 
-Ihr seid die letzte Stelle vor der Öffentlichkeit, und ihr wart nicht dabei.
-
-- **Menschen im Bild**: Dürften alle Erkennbaren einverstanden sein? Besonders
-  Kinder bei der Übergabe, Grenzbeamte, Empfänger, Patienten.
-- **Der Text verrät keinen Ort.** Die Karte zeigt den Konvoi absichtlich
-  verzögert und ungenau, parkende Fahrzeuge sogar versetzt. „Übernachtung am
-  Autohof XY“ oder „Wir stehen gerade in …“ hebelt das aus. Lieber umformulieren.
-- **Das Bild verrät keinen Ort, wo es nicht soll**: Ortsschilder sind meist
-  unkritisch, weil Fotos von einer Rast erst nach der Weiterfahrt erscheinen.
-  Kritisch sind Adressen von Empfängern, Lagern, Unterkünften.
-- **Papiere und Bildschirme**: Ladelisten, Ausweise, Kennzeichen privater
-  Fahrzeuge, Tablets mit Einsatzdaten.
-- **Videos anhören** (die Karte sagt „🔊 mit Ton — vor dem Freigeben anhören“):
-  Funk, Telefonate und Durchsagen verraten, was das Bild nicht zeigt.
-- **Links**: Die Karte zeigt die Adresse so, wie sie hinausgeht (ohne
-  Tracking-Anhänge), und ob ein Vorschaubild mitgeht. Kurz öffnen, ob der
-  verlinkte Beitrag passt — er gehört nicht euch und kann sich ändern.
+Ihr seid die letzte Stelle vor der Öffentlichkeit, und ihr wart nicht dabei. Die
+Checkliste (Menschen im Bild, Orte in Text und Bild, Papiere, Videos, Links)
+steht an einer Stelle: [Presse-Link — Vor dem Freigeben: kurze Prüfung](Presse-Link#vor-dem-freigeben-kurze-prüfung).
+Sie gilt für jeden Weg der Freigabe, auch für Telegram.
 
 ## Gut zu wissen
 
 - **Alben** sind ein Beitrag: Ihr gebt alle Bilder zusammen frei oder keins.
 - **Der Absender** steht auf der Karte nur für euch („von Jonas“), auf der Seite
   nie. Hat die Organisation das abgeschaltet, steht dort kein Name.
-- **Ohne Telegram**: Im Org-Admin unter *Aktionsseiten* stehen dieselben
-  Beiträge mit denselben Aktionen — für alle, die dort ein Konto haben.
+- **Ohne Telegram**: Mit dem [Presse-Link](Presse-Link) gebt ihr ohne Konto und
+  ohne Telegram frei, am Telefon wie am Rechner. Im Org-Admin unter
+  *Aktionsseiten* stehen dieselben Beiträge mit denselben Aktionen — für alle,
+  die dort ein Konto haben.
 - **Liegengebliebenes** verfällt: Nie bearbeitete Beiträge werden nach 30 Tagen
   gelöscht, abgelehnte und zurückgezogene nach 7, alle übrigen nach 45 Tagen.
 - **Mehrere Personen** können gleichzeitig freigeben. Wer zuerst drückt,

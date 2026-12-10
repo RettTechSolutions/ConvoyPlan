@@ -1306,6 +1306,33 @@ nur, solange es in genau dieser Antwort steht (`_oeffentlich`, gemeinsamer
 Zwischenspeicher) — eine eigene Abfrage dort gäbe Bilder vor ihrer Zeit heraus.
 Freigeben und Zurückziehen leeren den Zwischenspeicher der Seite
 (`tests/test_aktionsseite_beitraege_oeffentlich.py`).
+**Presse-Link** (Entwurf `docs/superpowers/specs/2026-12-10-presse-link-und-whatsapp-design.md`,
+Teil 1; Wiki `Presse-Link`): Freigabe ohne Konto und ohne Telegram.
+`services/aktionsseite_freigabe.py` ist die **einzige Stelle für Übergänge**
+von Org-Admin und Presse-Link (`aendern()`, ohne eigene Regeln in den Routen);
+die Tabelle dahinter ist `aktionsseite_telegram.UEBERGAENGE`, dieselbe wie bei
+den Telegram-Knöpfen. `reviewed_by_*` setzt nur `aendern()`: ein Prüfer, die
+anderen werden geleert. `services/aktionsseite_presse.py` hält die Gültigkeit: Token
+`secrets.token_urlsafe(32)`, nur als SHA-256 gespeichert, geprüft **bei jedem
+Aufruf** (`gueltig`), nicht beim Laden der Seite; nicht gesperrt, nicht
+abgelaufen, Seite da, Modul Aktionsseiten frei. Eine abgeschaltete oder
+abgelaufene **Seite** macht den Link nicht ungültig — die Presse soll nach der
+Aktion zurückziehen können. Ablauf höchstens `valid_until` + 7 Tage, ohne
+`valid_until` 90 Tage (`hoechster_ablauf`, gekappt, nie abgelehnt). Jede Route
+lädt über die `tracker_id` des Links; fremde Kennungen geben 404, nicht 403.
+Antworten tragen `no-store`, `no-referrer`, `noindex` (`_PresseRoute`, auch bei
+Fehlern); Fehlversuche zählt `register_failure`. Sichtbar für die Presse:
+Originaltext, den Absender nur bei `show_sender`, nie Telefonnummer oder
+Telegram-Kennung. **Der Hinweis per Mail enthält nie den Link** (ein Token in
+Postfächern lebt ewig): nur Titel und Zahlen je Konvoi, höchstens eine Mail je
+Link und `PRESSE_HINWEIS_PAUSE` (15 min), nur wenn etwas Neues wartet; Adressen
+brauchen SMTP (ohne: 422 beim Speichern), und das Log nennt keine Adressen.
+**Betreiber:** Das Token steht im **Pfad** (`/presse/<token>`,
+`/api/presse/<token>/…`). ConvoyPlan schwärzt es in seinem Zugriffslog
+(`_TokenSchwaerzen`), der Caddy der Standardeinrichtung schreibt gar keins — wer
+ein Zugriffslog am Proxy oder CDN einschaltet, hat das Token dort; das gehört in
+jede Betreiberanleitung, die so etwas empfiehlt. Tests:
+`tests/test_aktionsseite_presse*.py`, `frontend/e2e/presse-link.spec.ts`.
 **Link-Beiträge** (Instagram, YouTube, Facebook, TikTok): `services/aktionsseite_link.py`
 erkennt und bereinigt (https, ohne Abfrage außer YouTubes `v`/`t`, keine ähnlich
 klingenden Domains), der CHECK in `0070` kennt dieselben Dienste (`LINK_DIENSTE`).

@@ -23,6 +23,14 @@ ursprünglichen SemVer-Nummern.
 
 ### Neu
 
+- **Presse-Link: Beiträge ohne Konto freigeben.** Der Org-Admin legt unter Aktionsseiten → Fotos von unterwegs
+  einen Link mit Namen und Ablauf an (einmal sichtbar, mit Kopieren-Knopf und QR-Code). Wer ihn öffnet, sieht die
+  wartenden Beiträge der Seite — Fotos, Videos, Links aus jedem Kanal — und kann freigeben, ablehnen, den Text ändern,
+  terminieren und zurückziehen, auch am Telefon. Gesperrte Links wirken sofort; der Link gilt auch nach Ende der Seite
+  noch bis zu sieben Tage, damit die Presse zurückziehen kann. Optional meldet eine Mail (höchstens alle 15 Minuten,
+  nur Zahlen je Konvoi, bewusst ohne Link), dass Beiträge warten; sie braucht den SMTP-Versand der Instanz. Betreiber:
+  Das Token steht im Pfad der Adresse und gehört nicht in Zugriffslogs von Proxy oder CDN. Anleitung: Wiki,
+  „Presse-Link".
 - **Sicherung im Portal einrichten und verwalten.** Superadmins binden die Sicherung in Admin → System →
   Sicherung selbst ein (statt den Installer per SSH laufen zu lassen; der Installer-Befehl steht als Alternative in
   der Karte), stellen Uhrzeit, Aufbewahrung und Sicherungsverzeichnis ein (mit Mitnahme vorhandener Sicherungen)

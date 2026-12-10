@@ -88,7 +88,8 @@ Die Presse gibt sie dort frei; erst dann erscheinen sie auf der Aktionsseite —
 
 > **Zum Weitergeben:** [Fotos aus dem Konvoi posten](Telegram-Fotos-posten) für
 > alle in der Gruppe, [Presse: Beiträge freigeben](Telegram-Presse-Freigabe) für
-> die Pressestelle. Beide Anleitungen schickt der Bot auch selbst in Kurzform:
+> die Pressestelle in Telegram, [Presse-Link](Presse-Link) für die Freigabe ohne
+> Telegram und ohne Konto. Die Telegram-Anleitungen schickt der Bot auch selbst in Kurzform:
 > als angeheftete Nachricht nach `/verbinden` und als Antwort auf `/presse CODE`.
 
 ### Einrichten
@@ -178,6 +179,18 @@ Die Presse gibt sie dort frei; erst dann erscheinen sie auf der Aktionsseite —
   etwas später, aber sie kommen.
 - Im Org-Admin stehen alle Beiträge mit Zähler („3 warten …") und denselben
   Aktionen — für den Fall, dass in Telegram gerade niemand erreichbar ist.
+- **Presse-Link:** Unter *Fotos von unterwegs → Presse-Links* legt der Admin
+  einen Link an (Name, Ablauf, optional E-Mail-Adressen für den Hinweis). Er
+  steht einmal da, mit Kopieren-Knopf und QR-Code; die Presse speichert ihn als
+  Lesezeichen und gibt damit ohne Konto und ohne Telegram frei — Beiträge aus
+  jedem Kanal. Er gilt bis zur Sperre (wirkt sofort) oder zum Ablauf, höchstens
+  sieben Tage nach „Sichtbar bis“ (ohne Ende 90 Tage), und **auch bei
+  abgeschalteter oder abgelaufener Seite**, damit die Presse zurückziehen kann.
+  Der Hinweis per Mail (höchstens alle 15 Minuten, nur Zahlen, **ohne Link**)
+  braucht den SMTP-Versand der Instanz. **Betreiber:** Das Token steht im Pfad
+  der Adresse; wer ein Zugriffslog am Proxy oder CDN einschaltet (Caddy
+  schreibt standardmäßig keins), hat es dort im Klartext. Alles Weitere:
+  [Presse-Link](Presse-Link).
 - **Gruppe trennen** nimmt keine neuen Fotos mehr an; vorhandene Beiträge
   bleiben. Fotos werden nach 45 Tagen gelöscht, abgelehnte und
   zurückgezogene nach 7, nie bearbeitete nach 30 Tagen.

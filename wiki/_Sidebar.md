@@ -25,7 +25,8 @@
 - [Teilen](Teilen)
 - [Aktionsseite](Aktionsseite)
   - [Fotos posten (Telegram)](Telegram-Fotos-posten)
-  - [Presse: freigeben](Telegram-Presse-Freigabe)
+  - [Presse: freigeben (Telegram)](Telegram-Presse-Freigabe)
+  - [Presse: freigeben (Link)](Presse-Link)
 - [Tracker](Tracker)
 - [Fehler melden & Wünsche](Meldungen)
 

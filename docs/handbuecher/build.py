@@ -57,7 +57,7 @@ BOOKS = [
             ("Bedienung", [W+"Benutzerhandbuch.md", W+"Konvoi-Planung.md", W+"Fahrzeuge.md",
                            W+"Live-Tracking.md", W+"Marschbefehl-Export.md", W+"Teilen.md",
                            W+"Aktionsseite.md", W+"Telegram-Fotos-posten.md",
-                           W+"Telegram-Presse-Freigabe.md", W+"Tracker.md", W+"Rollen.md", W+"Meldungen.md"]),
+                           W+"Telegram-Presse-Freigabe.md", W+"Presse-Link.md", W+"Tracker.md", W+"Rollen.md", W+"Meldungen.md"]),
             ("Fragen & Antworten", [W+"FAQ.md"]),
          ]),
     dict(slug="ConvoyPlan-Betriebshandbuch", title="Betriebs- und Administrationshandbuch", ziel=OEFFENTLICH,
@@ -100,7 +100,7 @@ BOOKS = [
          subtitle="Öffentliche, verzögerte Konvoi-Karte für Presse, Spender und Veranstaltungen",
          product="Convoyplan-EventTracker", parts=[
             ("Aktionsseite in ConvoyPlan", [W+"Aktionsseite.md", W+"Telegram-Fotos-posten.md",
-                                            W+"Telegram-Presse-Freigabe.md"]),
+                                            W+"Telegram-Presse-Freigabe.md", W+"Presse-Link.md"]),
             ("EventTracker betreiben", [E+"README.md", E+"RELEASING.md"]),
          ]),
 ]
