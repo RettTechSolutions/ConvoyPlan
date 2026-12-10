@@ -137,6 +137,12 @@ class Settings(BaseSettings):
     # Abholen von Telegram an/aus. Aus heißt: Bots bleiben eingetragen, es wird
     # nur nicht gefragt (für Instanzen ohne Ausgang nach api.telegram.org).
     telegram_enabled: bool = True
+    # Graph-API von Meta für den WhatsApp-Eingang (services/whatsapp.py). Nur in
+    # Tests anders.
+    whatsapp_api_url: str = "https://graph.facebook.com/v26.0"
+    # WhatsApp an/aus. Aus heißt: Webhook und Versand ruhen, Verbindungen bleiben
+    # eingetragen (für Instanzen ohne Ausgang nach graph.facebook.com).
+    whatsapp_enabled: bool = True
     # Vorschaubilder für Link-Beiträge (YouTube, TikTok) beim Eingang holen
     # (services/aktionsseite_vorschau.py). Aus: Links bleiben ohne Bild.
     link_vorschau_enabled: bool = True
