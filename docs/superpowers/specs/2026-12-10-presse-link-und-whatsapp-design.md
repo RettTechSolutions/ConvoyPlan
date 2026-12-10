@@ -292,9 +292,11 @@ sie trotzdem bemerkt:
   Gruppe ist, wird dort nicht genannt. Ebenso kein Presse-Link: Die Gruppe ist
   größer als die Presse.
 - Gebündelt und gedrosselt: höchstens eine solche Zeile je Gruppe und
-  `PRESSE_HINWEIS_PAUSE`, über den vorhandenen Mechanismus
-  `ansage_grund`/`ansage_at` (neuer Grund `whatsapp`). Bei Telegram-Drosselung
-  (429) entfällt die Zeile, ohne Nachholen. Die E-Mail an die Presse-Links
+  `PRESSE_HINWEIS_PAUSE`, mit eigenem Zeitpunkt `public_tracker_chats.wa_hinweis_at`
+  *(Abweichung vom ersten Entwurf: nicht über `ansage_grund`/`ansage_at` — eine
+  WhatsApp-Zeile würde sonst eine anstehende Telegram-Ansage wie „Seite zu“
+  unterdrücken)*. Die Zeile kommt nur, wenn seit der letzten etwas Neues wartet.
+  Bei Telegram-Drosselung (429) entfällt die Zeile, ohne Nachholen. Die E-Mail an die Presse-Links
   kommt unabhängig davon.
 - Am Karten-Code (`_karte_senden`, `karte_aktualisieren`) ändert sich nichts.
   Die Zeile geht über die vorhandene Bot-API (`TelegramApi`) aus der

@@ -57,6 +57,7 @@ from app.services import (
     aktionsseite_link,
     aktionsseite_video,
     aktionsseite_vorschau,
+    aktionsseite_whatsapp,
     audit,
     org_module,
 )
@@ -1317,6 +1318,13 @@ async def oeffentlich_markieren(jetzt: datetime | None = None) -> int:
             await db.commit()
             markiert += len(posts)
             bot = await db.get(PublicTrackerTelegram, seite.organization_id)
+            if posts:
+                # Hier werden Beiträge öffentlich, gleich auf welchem Weg sie freigegeben
+                # wurden (Telegram-Knopf, Admin, Presse-Link) — und auch ohne Bot.
+                try:
+                    await aktionsseite_whatsapp.absender_benachrichtigen(db, seite, posts, jetzt)
+                except Exception:
+                    logger.exception("WhatsApp: Absender nicht benachrichtigt")
             if posts and bot is not None and bot.status != "ungueltig" and settings.telegram_enabled:
                 api = api_fuer(decrypt_secret(bot.bot_token_enc))
                 for p in posts:

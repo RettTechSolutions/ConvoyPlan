@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from sqlalchemy import delete, or_, select, text
+from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -40,10 +40,12 @@ from app.database import AsyncSessionLocal, engine
 from app.models.public_tracker import (
     BILDER_JE_BEITRAG,
     PublicTracker,
+    PublicTrackerChat,
     PublicTrackerCode,
     PublicTrackerConvoy,
     PublicTrackerPost,
     PublicTrackerPresseLink,
+    PublicTrackerTelegram,
     PublicTrackerWaAbsender,
     PublicTrackerWaEingang,
     PublicTrackerWhatsApp,
@@ -59,6 +61,8 @@ from app.services import (
     org_module,
 )
 from app.services import whatsapp as wa
+from app.services.aktionsseite_presse import PRESSE_HINWEIS_PAUSE
+from app.services.telegram import TelegramFehler
 from app.services.crypto import decrypt_secret, encrypt_secret, kennung_hash
 
 logger = logging.getLogger(__name__)
@@ -95,6 +99,13 @@ VIDEOS_JE_TAG = aktionsseite_beitrag.VIDEOS_JE_TAG
 BILD_MIME = ("image/jpeg", "image/png", "image/webp")
 # Was es hier nicht gibt — dafür ein Hinweis, was geht.
 NICHT_UNTERSTUETZT = ("sticker", "audio", "voice", "location", "contacts", "unsupported")
+
+# Was ein Absender liest, wenn Beiträge von ihm öffentlich sind — wie bei
+# Telegram (``aktionsseite_telegram.TEXT_OEFFENTLICH``), nur ohne Startlink.
+TEXT_WA_OEFFENTLICH = "🌍 {was} aus {konvois} {ist} jetzt auf der Aktionsseite „{seite}“ zu sehen."
+# Die eine Zeile für die Telegram-Gruppe: ohne Foto, Text, Namen, Knöpfe, Link.
+TEXT_HINWEIS_EINS = "📱 1 Beitrag per WhatsApp wartet auf Presse — freigeben im Presse-Link."
+TEXT_HINWEIS_VIELE = "📱 {n} Beiträge per WhatsApp warten auf Presse — freigeben im Presse-Link."
 
 AUDIT_VERBUNDEN = "org.aktionsseite.whatsapp_verbunden"
 
@@ -667,6 +678,140 @@ async def _durchgang(org_id: uuid.UUID, jetzt: datetime, transport) -> int:
         return erledigt
 
 
+# ── Benachrichtigen ────────────────────────────────────────────────────────
+
+
+def _kurz(text_: str, n: int) -> str:
+    return text_ if len(text_) <= n else text_[: n - 1] + "…"
+
+
+def oeffentlich_text(seite: PublicTracker, posts: list[PublicTrackerPost]) -> str:
+    """Was ein Absender liest: nur der öffentliche Text, nie der Rohtext."""
+    namen = {k.convoy_id: k.display_name for k in seite.convoys}
+    konvois = " und ".join(sorted({f"„{namen.get(p.convoy_id, 'dem Konvoi')}“" for p in posts}))
+    if len(posts) == 1:
+        text_ = TEXT_WA_OEFFENTLICH.format(was="Dein Beitrag", konvois=konvois, ist="ist", seite=seite.title)
+        if posts[0].text_public:
+            text_ += f"\n\n„{_kurz(posts[0].text_public, 200)}“"
+        return text_
+    return TEXT_WA_OEFFENTLICH.format(
+        was=f"{len(posts)} Beiträge von dir", konvois=konvois, ist="sind", seite=seite.title
+    )
+
+
+async def absender_benachrichtigen(
+    db: AsyncSession, seite: PublicTracker, posts: list[PublicTrackerPost], jetzt: datetime
+) -> int:
+    """Sagt jedem WhatsApp-Absender, dass Beiträge von ihm jetzt öffentlich sind —
+    eine Nachricht je Person und Aufruf, nicht je Beitrag. Gibt die Zahl der
+    zugestellten zurück.
+
+    Nur innerhalb von ``WA_ANTWORTFENSTER`` nach seiner letzten Nachricht; wer
+    länger still war, erfährt es nicht (Vorlagen-Nachrichten gibt es nicht). Der
+    Aufrufer übergibt nur Beiträge, die gerade öffentlich wurden — Ablehnungen
+    gehören nie dazu. Was scheitert, steht höchstens im Log (mit ``wa_hash[:8]``)
+    und wird nicht wiederholt: eine Benachrichtigung ist Beiwerk."""
+    if not settings.whatsapp_enabled:
+        return 0
+    je_absender: dict[uuid.UUID, list[PublicTrackerPost]] = {}
+    for p in posts:
+        if p.sender_wa_id is not None:
+            je_absender.setdefault(p.sender_wa_id, []).append(p)
+    if not je_absender:
+        return 0
+    zugang = await db.get(PublicTrackerWhatsApp, seite.organization_id)
+    if zugang is None:
+        return 0
+    api = wa.api_fuer(decrypt_secret(zugang.token_enc), zugang.phone_number_id)
+    zeilen = (await db.execute(
+        select(PublicTrackerWaAbsender).where(
+            PublicTrackerWaAbsender.id.in_(je_absender),
+            PublicTrackerWaAbsender.organization_id == seite.organization_id,
+        )
+    )).scalars().all()
+    zugestellt = 0
+    for absender in zeilen:
+        if absender.letzte_nachricht_at is None or jetzt - absender.letzte_nachricht_at >= WA_ANTWORTFENSTER:
+            continue
+        try:
+            await api.text(decrypt_secret(absender.wa_enc), oeffentlich_text(seite, je_absender[absender.id]))
+            zugestellt += 1
+        except Exception as e:  # noqa: BLE001 — Beiwerk, nie die Veröffentlichung gefährden
+            logger.info("WhatsApp: Absender %s nicht benachrichtigt (%s)", absender.wa_hash[:8], _grund(e))
+    return zugestellt
+
+
+async def telegram_hinweis(db: AsyncSession, org_id: uuid.UUID, jetzt: datetime) -> int:
+    """Schreibt in jede verbundene Telegram-Gruppe (oder jedes Thema) eine Zeile,
+    wenn WhatsApp-Beiträge ihres Konvois auf Presse warten. Gibt die Zahl der
+    geschriebenen Zeilen zurück.
+
+    Höchstens eine Zeile je Gruppe und ``PRESSE_HINWEIS_PAUSE`` (Zeitpunkt
+    ``wa_hinweis_at`` am Chat, getrennt von den Telegram-Ansagen), und nur, wenn
+    seit der letzten Zeile etwas Neues wartet — dieselben Beiträge mahnt sie
+    nicht noch einmal. Scheitert Telegram (etwa 429), entfällt die Zeile ohne
+    Nachholen. Nichts davon ist Inhalt des Beitrags: keine Namen, kein Foto, keine Knöpfe."""
+    from app.services import aktionsseite_telegram as tg  # Zyklus: tg importiert dieses Modul
+
+    if not settings.telegram_enabled:
+        return 0
+    bot = await db.get(PublicTrackerTelegram, org_id)
+    if bot is None or bot.status == "ungueltig" or not await org_module.freigegeben(
+        db, org_id, org_module.AKTIONSSEITEN
+    ):
+        return 0
+    chats = (await db.execute(
+        select(PublicTrackerChat, PublicTracker).join(
+            PublicTracker, PublicTracker.id == PublicTrackerChat.tracker_id
+        ).where(PublicTracker.organization_id == org_id)
+    )).all()
+    api = None
+    gesendet = 0
+    for chat, seite in chats:
+        if not aktionsseite.ist_aktiv(seite, jetzt):
+            continue
+        if chat.wa_hinweis_at is not None and jetzt - chat.wa_hinweis_at < PRESSE_HINWEIS_PAUSE:
+            continue
+        wartet = (
+            PublicTrackerPost.tracker_id == chat.tracker_id, PublicTrackerPost.convoy_id == chat.convoy_id,
+            PublicTrackerPost.quelle == "whatsapp", PublicTrackerPost.status == "wartet",
+        )
+        n, neu = (await db.execute(
+            select(
+                func.count(),
+                func.count().filter(
+                    PublicTrackerPost.created_at > (chat.wa_hinweis_at or datetime.min.replace(tzinfo=timezone.utc))
+                ),
+            ).where(*wartet)
+        )).one()
+        if not n or not neu:
+            continue
+        # Erst belegen, dann senden: Läuft die Schleife auf zwei Knoten, schreibt nur einer.
+        belegt = await db.execute(
+            update(PublicTrackerChat).where(
+                PublicTrackerChat.id == chat.id,
+                or_(
+                    PublicTrackerChat.wa_hinweis_at.is_(None),
+                    PublicTrackerChat.wa_hinweis_at <= jetzt - PRESSE_HINWEIS_PAUSE,
+                ),
+            ).values(wa_hinweis_at=jetzt)
+        )
+        await db.commit()
+        if not belegt.rowcount:
+            continue
+        if api is None:
+            api = tg.api_fuer(decrypt_secret(bot.bot_token_enc))
+        try:
+            await api.senden(
+                chat.chat_id, TEXT_HINWEIS_EINS if n == 1 else TEXT_HINWEIS_VIELE.format(n=n),
+                thread_id=chat.thread_id,
+            )
+            gesendet += 1
+        except TelegramFehler as e:
+            logger.info("WhatsApp: Hinweis in der Telegram-Gruppe entfallen (%s)", e.beschreibung)
+    return gesendet
+
+
 def _sperrschluessel(org_id: uuid.UUID) -> int:
     # Eigener Schlüsselraum: Der Telegram-Bot sperrt mit „telegram:“.
     return int.from_bytes(hashlib.sha256(b"whatsapp:" + org_id.bytes).digest()[:8], "big", signed=True)
@@ -732,11 +877,23 @@ async def schleifen_runde(zuletzt_aufgeraeumt: float) -> float:
                         PublicTrackerWhatsApp.organization_id == PublicTrackerWaEingang.organization_id,
                     )
                 )).scalars().all()
+                wartend = (await db.execute(
+                    select(PublicTracker.organization_id).distinct().join(
+                        PublicTrackerPost, PublicTrackerPost.tracker_id == PublicTracker.id
+                    ).where(PublicTrackerPost.quelle == "whatsapp", PublicTrackerPost.status == "wartet")
+                )).scalars().all()
             for org_id in orgs:
                 try:
                     await einmal_verarbeiten(org_id)
                 except Exception:
                     logger.exception("WhatsApp: Durchgang für Organisation %s gescheitert", org_id)
+            # Auch Organisationen ohne neuen Eingang: Die Pause kann gerade verstrichen sein.
+            for org_id in {*orgs, *wartend}:
+                try:
+                    async with AsyncSessionLocal() as db:
+                        await telegram_hinweis(db, org_id, datetime.now(timezone.utc))
+                except Exception:
+                    logger.exception("WhatsApp: Hinweis für Organisation %s gescheitert", org_id)
         except Exception:
             logger.exception("WhatsApp-Schleife: Durchgang gescheitert")
     if time.monotonic() - zuletzt_aufgeraeumt > AUFRAEUMEN_ALLE:
