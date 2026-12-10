@@ -2217,6 +2217,64 @@ export const aktionsseitenApi = {
         api.post<AktionsseiteMitToken>(`/api/org/aktionsseiten/${id}/token`, {}),
     delete: (id: string) => api.delete<void>(`/api/org/aktionsseiten/${id}`),
     preview: (id: string) => api.get<AktionsseiteVorschau>(`/api/org/aktionsseiten/${id}/vorschau`),
+    /** Presse-Links der Seite (Entwurf 2026-12-10, Teil 1). */
+    presseLinks: (id: string) => api.get<PresseLink[]>(`/api/org/aktionsseiten/${id}/presse-links`),
+    presseLinkAnlegen: (id: string, daten: PresseLinkDaten) =>
+        api.post<PresseLinkNeu>(`/api/org/aktionsseiten/${id}/presse-links`, daten),
+    presseLinkSperren: (id: string, linkId: string) =>
+        api.delete<void>(`/api/org/aktionsseiten/${id}/presse-links/${linkId}`),
+};
+
+export interface PresseLink {
+    id: string;
+    name: string;
+    expires_at: string;
+    revoked_at: string | null;
+    emails: string[];
+    created_at: string;
+    gueltig: boolean;
+}
+
+export interface PresseLinkDaten {
+    name: string;
+    /** Ohne Angabe (`null`): so lange wie erlaubt. */
+    expires_at: string | null;
+    emails: string[];
+}
+
+/** Antwort auf das Anlegen: `link` steht nur hier, im Klartext. */
+export interface PresseLinkNeu extends PresseLink {
+    link: string;
+}
+
+/**
+ * Die Presse-Seite hinter dem Link. Ohne Konto: das Token steht im Pfad, der
+ * Aufruf hängt weder Organisation noch Sitzung an — und eine 404 heißt „gilt
+ * nicht mehr", nie „anmelden".
+ */
+export interface PresseSeite {
+    title: string;
+    link_name: string;
+    expires_at: string;
+    konvois: { id: string; display_name: string; color: string | null }[];
+    wartend: number;
+}
+
+const presseWeg = (token: string) => `/api/presse/${encodeURIComponent(token)}`;
+
+export const presseApi = {
+    seite: (token: string) => api.get<PresseSeite>(presseWeg(token), null),
+    beitraege: (token: string, status?: BeitragStatus) =>
+        api.get<AktionsseiteBeitrag[]>(
+            `${presseWeg(token)}/beitraege${status ? `?status=${status}` : ''}`,
+            null
+        ),
+    aendern: (token: string, postId: string, aenderung: BeitragAenderung) =>
+        api.put<AktionsseiteBeitrag>(`${presseWeg(token)}/beitraege/${postId}`, aenderung, null),
+    /** Bilder und Videos lädt der Browser selbst: das Token im Pfad genügt. */
+    bildUrl: (token: string, photoId: string, groesse: 'gross' | 'klein') =>
+        `${presseWeg(token)}/bilder/${photoId}/${groesse}.webp`,
+    videoUrl: (token: string, videoId: string) => `${presseWeg(token)}/videos/${videoId}.mp4`,
 };
 
 // Beiträge aus Telegram (Plan 2026-10-13, § 8.3/8.4): Bot einmal je
@@ -2290,6 +2348,8 @@ export interface AktionsseiteBeitrag {
     video?: { id: string; width: number; height: number; seconds: number; sound: boolean } | null;
     /** Termin der Presse (`/ab`): nicht vor diesem Zeitpunkt. */
     not_before?: string | null;
+    /** Wer entschieden hat: Name des Presse-Links, des Kontos oder „Telegram". */
+    geprueft_von?: string | null;
 }
 
 export interface BeitragAenderung {

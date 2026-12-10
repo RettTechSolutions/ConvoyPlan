@@ -123,6 +123,36 @@ export const feedbackApi = {
 
 // ── Aktionsseiten ────────────────────────────────────────────────────────────
 //
+// Presse-Links (Teil 1 des Entwurfs 2026-12-10): jeder Aufruf landet in
+// `window.__presseAufrufe`; der Klartext-Link steht nur in der Antwort aufs Anlegen.
+
+export interface PresseLink {
+	id: string;
+	name: string;
+	expires_at: string;
+	revoked_at: string | null;
+	emails: string[];
+	created_at: string;
+	gueltig: boolean;
+}
+export interface PresseLinkDaten {
+	name: string;
+	expires_at: string | null;
+	emails: string[];
+}
+export interface PresseLinkNeu extends PresseLink {
+	link: string;
+}
+declare global {
+	interface Window {
+		__presseAufrufe?: [string, ...any[]][];
+	}
+}
+const presseLinks: PresseLink[] = [];
+function presseAufruf(name: string, ...args: unknown[]) {
+	(window.__presseAufrufe ??= []).push([name, ...args]);
+}
+//
 // Die Verwaltung im Org-Admin. Wie beim Melde-Dialog legt der Stub ab, was
 // abgeschickt wurde — die Zusage „der interne Konvoiname geht nicht hinaus"
 // steht im Körper des Aufrufs, nicht auf dem Bildschirm.
@@ -229,6 +259,30 @@ export const aktionsseitenApi = {
 	delete: async (id: string) => {
 		seiten.splice(seiten.findIndex((x) => x.id === id), 1);
 	},
+	presseLinks: async (id: string): Promise<PresseLink[]> => {
+		presseAufruf('presseLinks', id);
+		return structuredClone(presseLinks);
+	},
+	presseLinkAnlegen: async (id: string, d: PresseLinkDaten): Promise<PresseLinkNeu> => {
+		presseAufruf('presseLinkAnlegen', id, d);
+		// Ohne eingerichteten Versand weist der Server Adressen ab (`?smtp_fehlt=1`).
+		if (d.emails.length && new URLSearchParams(location.search).get('smtp_fehlt') === '1') {
+			throw new Error('Ohne eingerichteten SMTP-Versand lassen sich keine Adressen eintragen.');
+		}
+		const z: PresseLink = {
+			id: `l-${presseLinks.length + 1}`, name: d.name,
+			expires_at: d.expires_at ?? '2027-03-01T00:00:00Z', revoked_at: null,
+			emails: d.emails, created_at: '2026-12-27T18:00:00Z', gueltig: true,
+		};
+		presseLinks.unshift(z);
+		return { ...z, link: 'https://einsatz.example.de/presse/tok_PresseNeu_1234' };
+	},
+	presseLinkSperren: async (id: string, linkId: string) => {
+		presseAufruf('presseLinkSperren', id, linkId);
+		const z = presseLinks.find((l) => l.id === linkId)!;
+		z.revoked_at = '2026-12-27T18:05:00Z';
+		z.gueltig = false;
+	},
 	preview: async (): Promise<AktionsseiteVorschau> => ({
 		title: 'Weihnachtskonvois 2026',
 		delay_minutes: 120,
@@ -296,6 +350,7 @@ export interface AktionsseiteBeitrag {
 	link_url?: string | null;
 	link_dienst?: 'instagram' | 'youtube' | 'facebook' | 'tiktok' | null;
 	not_before?: string | null;
+	geprueft_von?: string | null;
 }
 export interface BeitragAenderung {
 	aktion?: 'frei' | 'ablehnen' | 'zurueck';
@@ -337,6 +392,7 @@ if (suche.get('mit_seite') === '1') {
 			id: 'p-frei', convoy_id: 'c-rou', taken_at: '2026-12-27T13:40:00Z', status: 'freigegeben',
 			text_public: 'Grenze geschafft', text_raw: 'Grenze geschafft', sender_name: 'Mia',
 			reviewed_at: '2026-12-27T14:00:00Z', public_since: '2026-12-27T15:41:00Z', photos: [foto('f-3')],
+			geprueft_von: 'Pressestelle Kreisverband',
 		},
 		{
 			id: 'p-link', convoy_id: 'c-rou', taken_at: '2026-12-27T12:00:00Z', status: 'abgelehnt',
