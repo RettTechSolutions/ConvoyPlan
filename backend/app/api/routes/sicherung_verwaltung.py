@@ -392,6 +392,10 @@ async def skripte(
     der Updater den Auftrag liegen, solange der Stack beschäftigt ist; deshalb vorher 409."""
     st = await _status()
     updater_kann(st, "skripte")
+    if st["zustand"] == "nicht_eingebunden":
+        raise HTTPException(409, {"grund": "nicht_moeglich",
+                                  "meldung": "Die Sicherung ist nicht eingebunden — das Einbinden lädt die "
+                                             "Skripte mit."})
     info = st.get("einbinden") or {}
     if not info.get("moeglich"):
         raise HTTPException(409, {"grund": "nicht_moeglich",

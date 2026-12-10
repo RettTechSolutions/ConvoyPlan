@@ -745,6 +745,9 @@ def test_skripte_block():
     assert skripte(auftraege=ARTEN_MIT_SKRIPTE, einbinden=_einb(moeglich=False),
                    offsite=_off())["angeboten"] is False
     assert skripte(auftraege=ARTEN_MIT_SKRIPTE, offsite=_off())["angeboten"] is False
+    # Nicht eingebunden: das Einbinden lädt dieselben Skripte.
+    assert skripte(eingebunden=False, grund="nein", auftraege=ARTEN_MIT_SKRIPTE,
+                   einbinden=_einb(skripte_veraltet=True), offsite=_off())["angeboten"] is False
     alt = sicherung.status(_spiegel(auftraege=ARTEN_MIT_SKRIPTE, einbinden=_einb(skripte_veraltet=True),
                                     gespiegelt_at=_z(timedelta(hours=1))), JETZT)
     assert alt["skripte"]["angeboten"] is False and alt["skripte"]["veraltet"] is False

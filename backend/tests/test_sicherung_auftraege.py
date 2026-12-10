@@ -432,3 +432,11 @@ async def test_skripte_aktualisieren_409_nicht_moeglich(pfade, bestaetigt):
     assert r.status_code == 409 and r.json()["detail"]["grund"] == "nicht_moeglich"
     assert "Quellbau-Variante" in r.json()["detail"]["meldung"]
     assert _auftragsdateien(pfade) == []
+
+
+async def test_skripte_aktualisieren_409_nicht_eingebunden(pfade, bestaetigt):
+    _nicht_eingebunden(pfade, auftraege=ALLE_ARTEN)
+    r = await _call("post", "/api/admin/sicherung/skripte")
+    assert r.status_code == 409 and r.json()["detail"]["grund"] == "nicht_moeglich"
+    assert _auftragsdateien(pfade) == []
+    assert bestaetigt.add.call_count == 0

@@ -44,7 +44,8 @@ Regeln:
   ``None``), ``offsite.typen`` = die ``rclone_typ``-Schlüssel, die das Skript auf dem Host kennt
   (``None`` = unbekannt). ``skripte`` sagt, ob die Karte „Skripte aktualisieren“ anbietet:
   bei ``einbinden.skripte_veraltet`` oder Vorlagen, die in ``typen`` fehlen — nur, wenn der
-  Updater den Auftrag ``skripte`` kennt und ``einbinden.moeglich`` ist.
+  Updater den Auftrag ``skripte`` kennt, ``einbinden.moeglich`` ist und die Sicherung
+  eingebunden ist (vorher lädt das Einbinden dieselben Skripte).
 """
 import re
 from datetime import datetime, timedelta, timezone
@@ -206,13 +207,17 @@ def _typen(spiegel: dict) -> list[str] | None:
     return [x for x in t if _register_schluessel(x) is not None]
 
 
-def _skripte(einbinden: dict | None, auftraege: list[str] | None, typen: list[str] | None) -> dict:
-    """Knopf „Skripte aktualisieren“: bei veralteten Skripten oder Typen, die dem Skript fehlen."""
+def _skripte(einbinden: dict | None, auftraege: list[str] | None, typen: list[str] | None, *,
+             eingebunden: bool) -> dict:
+    """Knopf „Skripte aktualisieren“: bei veralteten Skripten oder Typen, die dem Skript fehlen.
+
+    Nur bei eingebundener Sicherung — vorher lädt das Einbinden dieselben Skripte."""
     fehlend = [k for k, v in offsite_register.VORLAGEN.items()
                if v.weg == "rclone_typ" and k not in (typen or ())]
     veraltet = bool(einbinden and einbinden.get("skripte_veraltet") is True)
     moeglich = bool(einbinden and einbinden.get("moeglich") is True)
-    return {"angeboten": (veraltet or bool(fehlend)) and "skripte" in (auftraege or ()) and moeglich,
+    return {"angeboten": (veraltet or bool(fehlend)) and "skripte" in (auftraege or ()) and moeglich
+            and eingebunden,
             "fehlende_typen": sorted(fehlend), "veraltet": veraltet}
 
 
@@ -377,7 +382,8 @@ def status(spiegel: dict | None, jetzt: datetime) -> dict:
         r["einbinden"] = None
         r["zeitplan"] = None
         r["auftraege"] = None
-    r["skripte"] = _skripte(r["einbinden"], r["auftraege"], r["offsite"]["typen"])
+    r["skripte"] = _skripte(r["einbinden"], r["auftraege"], r["offsite"]["typen"],
+                            eingebunden=r["zustand"] not in ("updater_alt", "nicht_eingebunden"))
     return r
 
 
