@@ -78,14 +78,31 @@ echo "Führe ${#SOURCES[@]} Extracts zusammen (${total_bytes} Bytes roh)…"
 # --network none: Der Merge liest und schreibt ausschliesslich im Volume.
 # Ein Container, der fremde Kartendaten verarbeitet, braucht dafuer keinen
 # Netzzugang — und ohne ihn kann er auch keinen herstellen.
+ROH_NAME=".merge-$$-roh.osm.pbf"
+ROH_PATH="$(dirname "$TARGET")/$ROH_NAME"
+TMP_PATH="$(dirname "$TARGET")/$TMP_NAME"
 if ! docker run --rm --network none -v "${OSM_VOLUME}:/data/osm" "$MERGE_IMAGE" \
-        osmium merge $src_args -o "/data/osm/$TMP_NAME"; then
-    rm -f "$(dirname "$TARGET")/$TMP_NAME"
+        osmium merge $src_args -o "/data/osm/$ROH_NAME"; then
+    rm -f "$ROH_PATH"
     echo "FEHLER: osmium merge fehlgeschlagen" >&2
     exit 1
 fi
 
-TMP_PATH="$(dirname "$TARGET")/$TMP_NAME"
+# Je ID nur die neueste Version. Geofabrik schneidet die Extracts nicht im
+# selben Augenblick: Wird ein Knoten im Ueberlappungsbereich dazwischen
+# bearbeitet, steht er in einer Datei als v2, in der anderen als v3. `osmium
+# merge` verschmilzt nur gleiche Versionen und behaelt beide — GraphHopper
+# bricht dann den Import ab ("Possibly duplicate OSM node ID", so am
+# 2026-12-10 im CI mit Knoten 13119181411, v3 vom Vortag). `time-filter` ohne
+# Zeitpunkt liefert den Stand von jetzt, also genau eine Version je Objekt.
+if ! docker run --rm --network none -v "${OSM_VOLUME}:/data/osm" "$MERGE_IMAGE" \
+        osmium time-filter "/data/osm/$ROH_NAME" -o "/data/osm/$TMP_NAME"; then
+    rm -f "$ROH_PATH" "$TMP_PATH"
+    echo "FEHLER: osmium time-filter fehlgeschlagen" >&2
+    exit 1
+fi
+rm -f "$ROH_PATH"
+
 merged_bytes=$(stat -c%s "$TMP_PATH" 2>/dev/null || stat -f%z "$TMP_PATH" 2>/dev/null || echo 0)
 
 # Plausibilitaetspruefung — und ihre Grenzen.
