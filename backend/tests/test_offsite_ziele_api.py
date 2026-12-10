@@ -904,7 +904,9 @@ async def test_wasabi_als_s3(konten, pfade, post):
     assert f["ziel_art"] == "s3" and f["vorlage"] == "wasabi" and f["s3_secret_key"] == GEHEIM
     assert "rc_typ" not in f and "rc_optionen" not in f
     mails = _an(post, konten["admin"], konten["anderer"])
-    assert mails and all("Wasabi" in m["html"] and "s3.eu-central-1.wasabisys.com" in m["html"] for m in mails)
+    # Der Ziel-Host als ganzes Wort, nicht als Teil eines laengeren Namens.
+    host = re.compile(r"(?<![\w.-])s3\.eu-central-1\.wasabisys\.com(?![\w.-])")
+    assert mails and all("Wasabi" in m["html"] and host.search(m["html"]) for m in mails)
     assert all("convoy-backup" not in m["html"] for m in mails)
 
 
