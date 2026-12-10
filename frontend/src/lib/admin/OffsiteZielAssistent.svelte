@@ -18,8 +18,8 @@
 	import OffsiteZielFelder from './OffsiteZielFelder.svelte';
 	import OnedriveAnmeldung from './OnedriveAnmeldung.svelte';
 	import {
-		auftragAbwarten, fehlerGrund, fehlerText, GRUND_NICHT_ANGEBOTEN, letzteVierPassen, SCHUTZ_TEXT,
-		startWerte, zielBody, type ArtenAntwort, type Vorlage, type VorlageGruppe,
+		auftragAbwarten, fehlerGrund, fehlerText, geheimeLeeren, GRUND_NICHT_ANGEBOTEN, letzteVierPassen, paarFehler,
+		SCHUTZ_TEXT, startWerte, TOKEN_GRUENDE, zielBody, type ArtenAntwort, type Vorlage, type VorlageGruppe,
 	} from './sicherung';
 
 	let { neuLaden, schliessen, onKeinMailversand, onedriveVerfuegbar = false }: {
@@ -47,8 +47,6 @@
 		{ schluessel: 'eigen', name: 'Eigener Server & NAS' },
 		{ schluessel: 'protokoll', name: 'Server-Protokolle' },
 	];
-	/** Gründe der Ablehnung, die zum eingefügten Token gehören: die Meldung steht dort. */
-	const TOKEN_GRUENDE = ['token_abgelaufen', 'onedrive', 'onedrive_laufwerk'];
 
 	let schritt = $state<Schritt>('art');
 	let arten = $state<ArtenAntwort | null>(null);
@@ -123,9 +121,7 @@
 
 	/** Zugangsfelder mit `geheim`, crypt-Werte und Bestätigung; Name, Art und Ziel-Angaben bleiben für einen neuen Versuch. */
 	function geheimesLeeren() {
-		if (vorlage) {
-			for (const f of vorlage.felder) if (f.geheim) werte[f.schluessel] = '';
-		}
+		if (vorlage) geheimeLeeren(vorlage, werte);
 		cryptPasswort = '';
 		cryptSalt = '';
 		bestaetigungEingabe = '';
@@ -148,6 +144,7 @@
 			if (f.pflicht && !w) return false;
 			if (f.typ === 'zahl' && w && !zahlGueltig(w, 1, 65535)) return false;
 		}
+		if (Object.keys(paarFehler(v, werte)).length) return false;
 		if (art === 'onedrive' && !onedriveKonto) return false;
 		if (art === 'webdav' && !(werte.url ?? '').trim().startsWith('https://')) return false;
 		if (art === 'sftp' && !!(werte.passwort ?? '') === !!(werte.schluessel ?? '').trim()) return false;

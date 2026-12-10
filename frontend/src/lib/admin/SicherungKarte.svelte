@@ -42,11 +42,14 @@
 	let skripteLaeuft = $state(false);
 	let skripteFehlerText = $state('');
 	let vorlagen = $state<Vorlage[] | null>(null);
+	/** Einmal gefragt: scheitert die Abfrage, nicht bei jedem Neuladen des Stands (alle 3 s beim Warten) erneut. */
+	let vorlagenAngefragt = false;
 	let weg = false;
 	onDestroy(() => { weg = true; });
 	// Namen der fehlenden Ziele aus dem Register — nur holen, wenn sie gebraucht werden.
 	$effect(() => {
-		if (skripte?.angeboten && skripte.fehlende_typen.length && !vorlagen) {
+		if (skripte?.angeboten && skripte.fehlende_typen.length && !vorlagen && !vorlagenAngefragt) {
+			vorlagenAngefragt = true;
 			sicherungApi.offsiteArten().then((a) => { if (!weg) vorlagen = a.vorlagen; }).catch(() => { /* Schlüssel selbst zeigen */ });
 		}
 	});

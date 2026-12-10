@@ -2,7 +2,10 @@ import type { Page } from '@playwright/test';
 
 /**
  * Antwort von `GET /api/admin/sicherung/offsite/arten`, wie sie `offsite_register.fuer_api`
- * baut (erzeugt aus dem Backend, alle Einträge). `arten()` stellt daraus eine Antwort zusammen:
+ * baut (erzeugt aus dem Backend, alle Einträge; `test_e2e_attrappe_wie_fuer_api` in
+ * `backend/tests/test_offsite_register.py` vergleicht, neu erzeugen in `backend/` mit
+ * `ATTRAPPE_SCHREIBEN=1 pytest tests/test_offsite_register.py -k attrappe`; nur die Zeilen von
+ * GRUPPEN und VORLAGEN werden ersetzt). `arten()` stellt daraus eine Antwort zusammen:
  * ohne `onedrive` fehlt die Gerätecode-Kachel (wie ohne Client-ID), `nichtAngeboten` graut aus.
  */
 

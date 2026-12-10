@@ -241,6 +241,39 @@ export function zielBody(
 	return { art: v.weg, vorlage: v.schluessel, [v.weg]: felder } as { art: VorlageWeg; vorlage: string } & ZielZugang;
 }
 
+/** Gründe der Ablehnung, die zum eingefügten Token gehören: die Meldung steht am Feld. */
+export const TOKEN_GRUENDE = ['token_abgelaufen', 'onedrive', 'onedrive_laufwerk'];
+
+/** Leert die Zugangsdaten im Formular (geheime Felder und Token); Rechner, Benutzer, Ordner bleiben. */
+export function geheimeLeeren(v: Vorlage, werte: Record<string, string>): void {
+	for (const f of v.felder) if (f.geheim || f.typ === 'token' || f.typ === 'passwort') werte[f.schluessel] = '';
+}
+
+/**
+ * Felder, die nur gemeinsam angegeben werden (wie `offsite_register.PAARE`): eine eigene OAuth-App.
+ * Mit nur einer Hälfte bestünde die Probe (das Token käme aus der gemeinsamen App von rclone), und
+ * die erste Erneuerung scheiterte nach der Wartezeit.
+ */
+const PAARE: [string, string][] = [['client_id', 'client_secret']];
+
+/**
+ * Halb ausgefüllte Paare: jedes Feld des Paars steht darin (ungültig), die Meldung am leeren;
+ * leer = alles gut.
+ */
+export function paarFehler(v: Vorlage, werte: Record<string, string>): Record<string, string> {
+	const fehler: Record<string, string> = {};
+	const namen = new Set(v.felder.map((f) => f.schluessel));
+	for (const paar of PAARE) {
+		if (!paar.every((n) => namen.has(n))) continue;
+		const da = paar.filter((n) => (werte[n] ?? '').trim() !== '');
+		if (da.length === 0 || da.length === paar.length) continue;
+		for (const n of paar) {
+			fehler[n] = da.includes(n) ? '' : 'Client-ID und Client-Secret nur zusammen angeben – oder beide leer lassen.';
+		}
+	}
+	return fehler;
+}
+
 /** Befehl für das Token; mit eigener App samt Client-ID und Secret, damit Token und App zusammenpassen. */
 export function tokenBefehl(v: Vorlage, werte: Record<string, string>): string | null {
 	if (!v.befehl) return null;

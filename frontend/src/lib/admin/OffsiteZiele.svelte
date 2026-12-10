@@ -18,8 +18,8 @@
 	import OffsiteZielAssistent from './OffsiteZielAssistent.svelte';
 	import OffsiteZielFelder from './OffsiteZielFelder.svelte';
 	import {
-		auftragAbwarten, fehlerGrund, fehlerText, GRUND_NICHT_ANGEBOTEN, groesse, SCHUTZ_TEXT, zielBody, zielName,
-		type Vorlage,
+		auftragAbwarten, fehlerGrund, fehlerText, geheimeLeeren, GRUND_NICHT_ANGEBOTEN, groesse, paarFehler, SCHUTZ_TEXT,
+		TOKEN_GRUENDE, zielBody, zielName, type Vorlage,
 	} from './sicherung';
 
 	let { ziele, mailversand = true, updaterDa = true, onedriveVerfuegbar = false, neuLaden }: {
@@ -194,13 +194,18 @@
 			await neuLaden();
 		} catch (e: unknown) {
 			const grund = fehlerGrund(e);
+			// Zugangsdaten nie im Formular stehen lassen, auch nicht nach 5xx oder Netzabbruch:
+			// eine verlangte Bestätigung wiederholt den gemerkten Körper (`anmeldung`), nicht das Formular.
+			if (mitZugang) {
+				const zv = zugangVorlage(z);
+				if (zv) geheimeLeeren(zv, zugangWerte);
+			}
 			if (grund === 'bestaetigung_noetig') {
 				anmeldung = { id: z.id, body };
 			} else if (grund === 'kein_mailversand') {
 				kein_mailversand = true;
-			} else if (mitZugang && grund && ['token_abgelaufen', 'onedrive', 'onedrive_laufwerk'].includes(grund)) {
+			} else if (mitZugang && grund && TOKEN_GRUENDE.includes(grund)) {
 				anmeldung = null;
-				zugangWerte.token = '';
 				zugangTokenFehler = fehlerText(e, 'Das Token wurde nicht angenommen.');
 			} else {
 				fehler = fehlerText(e, 'Die Änderung ist fehlgeschlagen.');
@@ -308,7 +313,7 @@
 									<OffsiteZielFelder vorlage={zv} bind:werte={zugangWerte} aendern tokenFehler={zugangTokenFehler} />
 									<div class="knoepfe">
 										<button class="btn-small" onclick={() => speichern(z, undefined, zugangAenderung(zv))}
-											disabled={beschaeftigt !== null || !zv.angeboten || zugangLeer(zv)}
+											disabled={beschaeftigt !== null || !zv.angeboten || zugangLeer(zv) || Object.keys(paarFehler(zv, zugangWerte)).length > 0}
 											data-testid="zugang-speichern">Zugang speichern</button>
 										<button class="btn-small" onclick={zugangLeeren}>Verwerfen</button>
 									</div>

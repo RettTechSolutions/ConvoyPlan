@@ -495,6 +495,31 @@ test('Google Drive: Hinweis auf die Drosselung, eigene App ergänzt den Befehl',
 	});
 });
 
+test('eigene OAuth-App nur ganz: eine Hälfte sperrt Weiter, Meldung am leeren Feld, Befehl ohne App', async ({ page }) => {
+	const { angelegt, karte } = await start(page);
+	const a = await artWaehlen(karte, 'gdrive');
+	await felder(a, { name: 'Drive', aufbewahrung: '30', token: RCLONE_AUSGABE });
+	await expect(weiter(a)).toBeEnabled();
+	await felder(a, { client_id: '1234-abc.apps.googleusercontent.com' });
+	// Mit nur einer Hälfte käme das Token aus der gemeinsamen App: kein halber Befehl, kein Weiter.
+	await expect(a.getByTestId('token-befehl')).toHaveText('rclone authorize "drive"');
+	await expect(weiter(a)).toBeDisabled();
+	await expect(a.getByTestId('feld-client_id')).toHaveAttribute('aria-invalid', 'true');
+	await expect(a.getByTestId('feld-client_secret')).toHaveAttribute('aria-invalid', 'true');
+	await expect(a.getByTestId('paar-fehler-client_secret')).toContainText('nur zusammen');
+	await expect(a.getByTestId('paar-fehler-client_id')).toHaveCount(0);
+	// Andersherum ebenso.
+	await felder(a, { client_id: '', client_secret: 'GOCSPX-abc_1' });
+	await expect(weiter(a)).toBeDisabled();
+	await expect(a.getByTestId('paar-fehler-client_id')).toContainText('nur zusammen');
+	// Beide leer: wieder frei, ohne Meldung.
+	await felder(a, { client_secret: '' });
+	await expect(weiter(a)).toBeEnabled();
+	await expect(a.getByTestId('feld-client_id')).not.toHaveAttribute('aria-invalid', 'true');
+	await expect(a.locator('[data-testid^="paar-fehler-"]')).toHaveCount(0);
+	expect(angelegt).toHaveLength(0);
+});
+
 test('kein Feld außerhalb der Vorlage, auch nach einem Wechsel der Kachel', async ({ page }) => {
 	const { angelegt, karte } = await start(page);
 	const a = await artWaehlen(karte, 'wasabi');

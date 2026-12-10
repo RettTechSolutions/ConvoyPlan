@@ -4,11 +4,12 @@
 	`rclone_typ` der Ordner (`basis`). Beim Ändern heißt leer „bleibt, wie es ist“; Auswahl und
 	Schalter bekommen dafür „unverändert“.
 	Ein Feld vom Typ `token` zeigt den Befehl für `rclone authorize` zum Kopieren und nimmt dessen
-	Ausgabe; `tokenFehler` steht am Feld (abgelaufenes Token). Die Werte gehören dem Aufrufer, der
-	sie auch leert — diese Komponente merkt sich nichts.
+	Ausgabe; `tokenFehler` steht am Feld (abgelaufenes Token). Eine halb ausgefüllte eigene OAuth-App
+	(`paarFehler`) markiert beide Felder, die Meldung steht am leeren; sperren muss der Aufrufer.
+	Die Werte gehören dem Aufrufer, der sie auch leert — diese Komponente merkt sich nichts.
 -->
 <script lang="ts">
-	import { auswahlName, RCLONE_DOWNLOAD, tokenBefehl, type Vorlage, type VorlageFeld } from './sicherung';
+	import { auswahlName, paarFehler, RCLONE_DOWNLOAD, tokenBefehl, type Vorlage, type VorlageFeld } from './sicherung';
 
 	let { vorlage, werte = $bindable(), aendern = false, tokenFehler = '' }: {
 		vorlage: Vorlage;
@@ -19,6 +20,8 @@
 
 	const felder = $derived<VorlageFeld[]>(vorlage.basis ? [...vorlage.felder, vorlage.basis] : vorlage.felder);
 	const befehl = $derived(tokenBefehl(vorlage, werte));
+	/** Eigene OAuth-App halb ausgefüllt: beide Felder ungültig, Meldung am leeren; sperren muss der Aufrufer. */
+	const paar = $derived(paarFehler(vorlage, werte));
 	let kopiert = $state(false);
 
 	async function kopieren() {
@@ -79,9 +82,11 @@
 					data-testid={`feld-${f.schluessel}`}></textarea>
 			{:else}
 				<input type={f.typ === 'passwort' ? 'password' : 'text'} inputmode={f.typ === 'zahl' ? 'numeric' : undefined}
-					autocomplete="off" spellcheck="false" bind:value={werte[f.schluessel]} data-testid={`feld-${f.schluessel}`} />
+					autocomplete="off" spellcheck="false" bind:value={werte[f.schluessel]} data-testid={`feld-${f.schluessel}`}
+					aria-invalid={f.schluessel in paar ? 'true' : undefined} />
 			{/if}
 			{#if f.hilfe}<small class="hint">{f.hilfe}</small>{/if}
+			{#if paar[f.schluessel]}<small class="fehler" role="alert" data-testid={`paar-fehler-${f.schluessel}`}>{paar[f.schluessel]}</small>{/if}
 		</label>
 	{/if}
 {/each}

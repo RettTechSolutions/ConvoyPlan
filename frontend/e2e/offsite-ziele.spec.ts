@@ -11,7 +11,8 @@ import { arten, GRUND_SKRIPTE } from './offsite-arten-attrappe';
  * - nichts davon führt zu einem Download;
  * - der Name der Art kommt aus dem Register (`vorlage`), ein unbekannter Schlüssel steht als er selbst da;
  * - „Zugang ändern“ gibt es für `rclone_typ` mit den Feldern der Vorlage: leer heißt „bleibt“, und
- *   hinaus gehen nur ausgefüllte Felder, immer mit `vorlage`, nach erneuter Anmeldung.
+ *   hinaus gehen nur ausgefüllte Felder, immer mit `vorlage`, nach erneuter Anmeldung; nach jedem
+ *   Fehlschlag (auch 5xx, Netzabbruch) stehen die Zugangsdaten nicht mehr im Formular.
  */
 
 const GB = 1024 ** 3;
@@ -338,6 +339,50 @@ test('Zugang ändern: Token abgelaufen steht am Token-Feld', async ({ page }) =>
 	await f.getByTestId('zugang-speichern').click();
 	await expect(f.getByTestId('token-fehler')).toHaveText(meldung);
 	await expect(f.getByTestId('feld-token')).toHaveValue('');
+});
+
+for (const fall of ['5xx', 'Netzabbruch'] as const) {
+	test(`Zugang ändern: nach ${fall} stehen die Zugangsdaten nicht mehr im Formular`, async ({ page }) => {
+		const { liste } = await system(page, {
+			[`GET ${SZ}`]: stand([rcZiel({ vorlage: 'smb', anbieter: 'smb' })]),
+			[`GET ${SZ}/offsite/arten`]: arten(),
+		});
+		await page.route(`**${SZ}/offsite/ziele/z-b2`, (route) => {
+			if (route.request().method() !== 'PATCH') return route.fallback();
+			return fall === '5xx' ? route.fulfill({ status: 502, json: { detail: 'Bad Gateway' } }) : route.abort('failed');
+		});
+		await liste.getByRole('button', { name: 'Ändern' }).click();
+		await liste.getByTestId('zugang-aendern').click();
+		const f = liste.getByTestId('zugang-formular');
+		await f.getByTestId('feld-host').fill('nas.example.org');
+		await f.getByTestId('feld-pass').fill('Smb-Geheim-9');
+		await f.getByTestId('zugang-speichern').click();
+		await expect(liste.locator('.fehler[role="alert"]').first()).toBeVisible();
+		// Das Passwort ist weg, der Rechner bleibt für einen neuen Versuch.
+		await expect(f.getByTestId('feld-pass')).toHaveValue('');
+		await expect(f.getByTestId('feld-host')).toHaveValue('nas.example.org');
+		const dom = await page.evaluate(() => document.documentElement.outerHTML +
+			Array.from(document.querySelectorAll('input,textarea')).map((e) => (e as HTMLInputElement).value).join('\n'));
+		expect(dom).not.toContain('Smb-Geheim-9');
+	});
+}
+
+test('Zugang ändern: eigene OAuth-App nur ganz, sonst kein Speichern', async ({ page }) => {
+	const { aufrufe, liste } = await system(page, {
+		[`GET ${SZ}`]: stand([rcZiel({ vorlage: 'gdrive', anbieter: 'drive' })]),
+		[`GET ${SZ}/offsite/arten`]: arten(),
+	});
+	await liste.getByRole('button', { name: 'Ändern' }).click();
+	await liste.getByTestId('zugang-aendern').click();
+	const f = liste.getByTestId('zugang-formular');
+	await f.getByTestId('feld-client_secret').fill('GOCSPX-abc_1');
+	await expect(f.getByTestId('zugang-speichern')).toBeDisabled();
+	await expect(f.getByTestId('paar-fehler-client_id')).toContainText('nur zusammen');
+	await expect(f.getByTestId('token-befehl')).toHaveText('rclone authorize "drive"');
+	await f.getByTestId('feld-client_id').fill('1234-abc.apps.googleusercontent.com');
+	await expect(f.getByTestId('zugang-speichern')).toBeEnabled();
+	await expect(f.locator('[data-testid^="paar-fehler-"]')).toHaveCount(0);
+	expect(schreibend(aufrufe)).toHaveLength(0);
 });
 
 test('Zugang ändern gibt es nicht bei den alten Arten und bei unbekannter Vorlage; ausgegraut mit Grund', async ({ page }) => {
