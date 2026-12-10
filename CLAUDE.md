@@ -432,44 +432,51 @@ Das Register der Ziele hat eine eigene Spec (`docs/superpowers/specs/2026-12-09-
   nimmt den Rechner aus `rechner_feld` oder den festen Namen `rechner_fest`); ohne Vorlage heißt ein Ziel wie bisher nach
   seiner Art („S3“, nicht „Amazon S3“). Schlüssel `[a-z0-9_]{1,32}`, **nie umbenennen**. `anbieter` hängt am Weg `s3`
   (jede S3-Voreinstellung darf es wählen, die Löschprobe entscheidet), B2 nativ, Azure und GCS können nur `server`.
-  - **Das Register steht dreimal**: im Backend (`VORLAGEN`), als **Positivliste im Skript** (Block zwischen
-    `# RC-REGISTER-ANFANG` und `# RC-REGISTER-ENDE` in `scripts/offsite-einrichten.sh`, denn das Skript schreibt die
-    `rclone.conf`; Zeilen `typ|backend|option|muster|verschleiern|pflicht`, feste Optionen als `=wert` nur dort, der
-    Ordner als `@basis`, benannte Muster in `_RC_MUSTER`; ERE ohne POSIX-Klassen, damit Python `re` sie gleich liest) und
-    als Attrappe der E2E-Tests (`frontend/e2e/offsite-arten-attrappe.ts`, die Antwort von `fuer_api`, aus dem Backend
-    erzeugt). `tests/test_offsite_register.py` vergleicht Backend und Skript (`test_positivliste_wie_im_skript`: Typen,
-    Backend, Optionen, Verschleiern, Pflicht, Muster gegen das Beispiel jedes Feldes; `test_sperrliste`). **Die Attrappe
-    vergleicht kein Test** — wer das Register ändert, erzeugt sie neu.
-  - **Sperrliste** (`offsite_register.SPERRLISTE`, 20 Optionen: `ssh`, `password_command`, `bearer_token_command`,
-    `key_file`, `pubkey_file`, `known_hosts_file`, `service_account_file`, `ca_cert`, `client_cert`, `client_key`,
-    `server_command`, `path_override`, `md5sum_command`, `sha1sum_command`, `env_auth`, `kerberos_ccache`, `auth_url`,
-    `token_url`, `config_file`, `use_insecure_cipher`): Optionen, die einen Befehl ausführen oder eine Datei auf dem Host
-    lesen, stehen in **keiner** der beiden Listen — ein übernommenes Superadmin-Konto bekäme sonst Code auf dem Host.
-    Darum ist das Dienstkonto bei GCS der Inhalt (`service_account_credentials`), nie die Datei.
-  - **Auftrag**: dazu `rc_typ`, `vorlage`, `rc_optionen` (Zeilen `option=<base64(wert)>`, als Ganzes noch einmal base64,
-    `rc_optionen_kodieren` — so übersteht eine SAS-URL oder ein Token-JSON den Weg) und `rc_basis`. Der Updater reicht sie
-    ungedeutet als `OFFSITE_RC_TYP`, `OFFSITE_RC_OPTIONEN`, `OFFSITE_RC_BASIS` und `OFFSITE_VORLAGE` weiter
-    (`_ziel_rc_pruefen` prüft nur Form, Typ bekannt und kein `anbieter`, sonst `eingabe`). Das Backend prüft vorher
-    gegen die Vorlage (`rc_felder_pruefen`, Fehler nennen nur den Feldnamen), das Skript danach noch einmal gegen seine
-    Positivliste: unbekannte oder doppelte Option, Zeilenumbruch, Wagenrücklauf, NUL oder ein Wert außerhalb des Musters
-    ist `eingabe`. JSON-Felder zieht das Backend auf eine Zeile. Zugang ändern (im Portal nur `rclone_typ`): der Typ
-    wechselt nicht (422 bzw. `eingabe`), fehlende Optionen kommen aus der bisherigen `rclone.conf`, Passwort und Salt
-    bleiben; `rclone`-Ziele ändert weiter nur der Host.
-  - **Fähigkeit des Skripts**: `offsite-einrichten.sh --typen` nennt die Typen; der Updater führt das Skript dafür nicht
-    aus, sondern liest Spalte 1 des Blocks per `sed`/`awk` (`_offsite_typen`) und spiegelt sie als `offsite.typen`
-    (`null` = Skript ohne Block oder alter Updater). `fuer_api` (`GET …/offsite/arten`, ohne Prüfmuster) setzt je Eintrag
-    `angeboten`/`grund`: ohne `ziel_anlegen` in `auftraege` nichts, ohne den Typ in `offsite.typen` ist ein
-    `rclone_typ`-Eintrag ausgegraut („Skripte aktualisieren“) — das Skript kommt vom letzten Release, und eine neue Art
-    darf nicht erst nach der Pflichtmail scheitern.
-  - **Token statt App** (`services/offsite_token.py`, `lesen`): Drive, Dropbox, OneDrive, Box und pCloud nehmen die
-    Ausgabe von `rclone authorize "<backend>"` (der Assistent zeigt den Befehl, `befehl` im Register), als JSON oder in
-    der base64-Form neuerer rclone-Fassungen. Verlangt werden nur `access_token` und `token_type`; `refresh_token` und
-    `expiry` gehen mit, wenn vorhanden (pCloud hat keins — ein ablaufendes Token ohne Refresh muss dann neu eingefügt
-    werden); nichts sonst geht durch, ein Fehler ist immer `ValueError("token")` ohne Teile der Eingabe. Drive und
-    Dropbox kennen optional eine eigene Client-ID (der Befehl wird dann mit ID und Secret gezeigt). **`Feld.automatisch`**
-    (`drive_id`/`drive_type` bei `onedrive_token`): nicht im Formular (`fuer_api` lässt sie aus), ein Client, der sie
-    schickt, bekommt 422; das Backend nimmt sie aus der Ausgabe oder fragt Graph (`onedrive.laufwerk`, `/me/drive`)
-    **vor** `rc_felder_pruefen`. Abgelaufen: 422 `token_abgelaufen`, ohne Mail.
+  **Das Register steht dreimal**: im Backend (`VORLAGEN`), als **Positivliste im Skript** (Block zwischen
+  `# RC-REGISTER-ANFANG` und `# RC-REGISTER-ENDE` in `scripts/offsite-einrichten.sh`, denn das Skript schreibt die
+  `rclone.conf`; Zeilen `typ|backend|option|muster|verschleiern|pflicht`, feste Optionen als `=wert` nur dort, der Ordner
+  als `@basis`, benannte Muster in `_RC_MUSTER`; ERE ohne POSIX-Klassen und ohne Wiederholung über 255, damit Python `re`
+  und bash unter musl sie gleich lesen) und als Attrappe der E2E-Tests (`frontend/e2e/offsite-arten-attrappe.ts`, die
+  Antwort von `fuer_api`). `tests/test_offsite_register.py` vergleicht alle drei: `test_positivliste_wie_im_skript`
+  (Typen, Backend, Optionen, Verschleiern, Pflicht und die Muster selbst, `@druckbar` als gleichbedeutend mit
+  `_DRUCKBAR`), `test_sperrliste` und `test_e2e_attrappe_wie_fuer_api`. Neu erzeugt wird die Attrappe in `backend/` mit
+  `ATTRAPPE_SCHREIBEN=1 pytest tests/test_offsite_register.py -k attrappe` (ersetzt nur die Zeilen von `GRUPPEN` und
+  `VORLAGEN`). Die **Sperrliste** (`offsite_register.SPERRLISTE`, 20 Optionen: `ssh`, `password_command`,
+  `bearer_token_command`, `key_file`, `pubkey_file`, `known_hosts_file`, `service_account_file`, `ca_cert`,
+  `client_cert`, `client_key`, `server_command`, `path_override`, `md5sum_command`, `sha1sum_command`, `env_auth`,
+  `kerberos_ccache`, `auth_url`, `token_url`, `config_file`, `use_insecure_cipher`) nennt Optionen, die einen Befehl
+  ausführen oder eine Datei auf dem Host lesen; sie stehen in **keiner** der beiden Listen — ein übernommenes
+  Superadmin-Konto bekäme sonst Code auf dem Host. Darum ist das Dienstkonto bei GCS der Inhalt
+  (`service_account_credentials`), nie die Datei.
+  Der **Auftrag** trägt dazu `rc_typ`, `vorlage`, `rc_optionen` (Zeilen `option=<base64(wert)>`, als Ganzes noch einmal
+  base64, `rc_optionen_kodieren` — so übersteht eine SAS-URL oder ein Token-JSON den Weg; am Host beide Stufen mit
+  `base64 -w0`, die Hilfe des Skripts zeigt es) und `rc_basis`. Der Updater reicht sie ungedeutet als `OFFSITE_RC_TYP`,
+  `OFFSITE_RC_OPTIONEN`, `OFFSITE_RC_BASIS` und `OFFSITE_VORLAGE` weiter (`_ziel_rc_pruefen` prüft nur Form, Typ bekannt
+  und kein `anbieter`, sonst `eingabe`). Das Backend prüft vorher gegen die Vorlage (`rc_felder_pruefen`, Fehler nennen
+  nur den Feldnamen), das Skript danach noch einmal gegen seine Positivliste: unbekannte oder doppelte Option,
+  Zeilenumbruch, Wagenrücklauf, NUL oder ein Wert außerhalb des Musters ist `eingabe`. JSON-Felder zieht das Backend auf
+  eine Zeile. Zugang ändern (im Portal nur `rclone_typ`): der Typ wechselt nicht (422 bzw. `eingabe`), fehlende Optionen
+  kommen aus der bisherigen `rclone.conf`, Passwort und Salt bleiben; `rclone`-Ziele ändert weiter nur der Host. Die
+  Vorlage erbt `--neu` nur bei gleicher Art (`_vorlage_erben`): ein Wasabi-Ziel, dessen Zugang über die API auf WebDAV
+  wechselt, hieße sonst in Liste und Mails weiter „Wasabi“.
+  **Fähigkeit des Skripts**: `offsite-einrichten.sh --typen` nennt die Typen; der Updater führt das Skript dafür nicht
+  aus, sondern liest Spalte 1 des Blocks per `sed`/`awk` (`_offsite_typen`) und spiegelt sie als `offsite.typen` (`null` =
+  Skript ohne Block oder alter Updater). `fuer_api` (`GET …/offsite/arten`, ohne Prüfmuster) setzt je Eintrag
+  `angeboten`/`grund`: ohne `ziel_anlegen` in `auftraege` nichts, ohne den Typ in `offsite.typen` ist ein
+  `rclone_typ`-Eintrag ausgegraut („Skripte aktualisieren“) — das Skript kommt vom letzten Release, und eine neue Art darf
+  nicht erst nach der Pflichtmail scheitern.
+  **Token statt App** (`services/offsite_token.py`, `lesen`): Drive, Dropbox, OneDrive, Box und pCloud nehmen die Ausgabe
+  von `rclone authorize "<backend>"` (der Assistent zeigt den Befehl, `befehl` im Register), als JSON oder in der
+  base64-Form neuerer rclone-Fassungen. Verlangt werden nur `access_token` und `token_type`; `refresh_token` und `expiry`
+  gehen mit, wenn vorhanden (pCloud hat keins — ein ablaufendes Token ohne Refresh muss dann neu eingefügt werden); nichts
+  sonst geht durch, ein Fehler ist immer `ValueError("token")` ohne Teile der Eingabe. Drive und Dropbox kennen optional
+  eine eigene OAuth-App, **nur ganz** (`offsite_register.PAARE`, im Skript und im Formular `paarFehler` ebenso, auch beim
+  Ändern: beide oder keins): mit nur der Client-ID käme das Token aus der gemeinsamen App von rclone, die Probe bestünde,
+  und die erste Erneuerung scheiterte nach der Wartezeit. Der Befehl erscheint mit ID und Secret nur, wenn beide stehen.
+  **`Feld.automatisch`** (`drive_id`/`drive_type` bei `onedrive_token`): nicht im Formular (`fuer_api` lässt sie aus), ein
+  Client, der sie schickt, bekommt 422; das Backend nimmt sie aus der Ausgabe oder fragt Graph (`onedrive.laufwerk`,
+  `/me/drive`) **vor** `rc_felder_pruefen`. Abgelaufen: 422 `token_abgelaufen`, ohne Mail. Das Formular „Zugang ändern“
+  leert die Zugangsdaten nach jedem Ausgang, auch nach 5xx und Netzabbruch (`geheimeLeeren`).
 - **Zugangsdaten eines Ziels**: Fehlercodes des Einrichtens sind fest (`ok eingabe vorhanden ziel_unlesbar ziel_belegt
   crypt_passt_nicht probe loeschprobe_keine_sperre loeschprobe_unschluessig hostkey rclone_image`) und dieselben im
   Skript und im Updater (`_ZIEL_CODES`); ein neuer Code gehört in beide und in die Texte. `rclone_typ` brachte keinen
