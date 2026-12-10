@@ -650,6 +650,99 @@ auftrag_schreiben einbinden
 lauf auftraege_runde
 [ "$(stat -c %a "$EI/.env")" = 640 ] && [ ! -e "$EI/.env.einbinden.tmp" ]; check $? "Erfolg: Rechte der .env bleiben, keine Kopie zurueck"
 
+echo "── Fall 4g3: Auftrag skripte ───────────────────────────────────────────"
+# Laedt die vier Host-Skripte vom Release-Ref, mit Rechten und Eigentuemer der vorhandenen.
+skripte_aufbau() {
+    einbinden_aufbau; einbinden_env
+    for s in backup.sh offsite.sh offsite-einrichten.sh restore.sh; do printf '#!/bin/bash\n# alt %s\n' "$s" > "$EI/scripts/$s"; done
+    chmod 750 "$EI/scripts/backup.sh"; chmod 700 "$EI/scripts/offsite.sh"
+    chmod 755 "$EI/scripts/offsite-einrichten.sh"; rm -f "$EI/scripts/restore.sh"
+    cp -p "$EI/.env" "$E/env.vorher"
+}
+skripte_unveraendert() {
+    for s in backup.sh offsite.sh offsite-einrichten.sh; do grep -q "# alt $s" "$EI/scripts/$s" || return 1; done
+    [ ! -e "$EI/scripts/restore.sh" ] && [ "$(stat -c %a "$EI/scripts/backup.sh")" = 750 ]
+}
+skripte_aufbau
+auftrag_schreiben skripte
+lauf auftraege_runde
+jq_py "$ERG" "assert d['ok'] is True and d['code']=='ok' and d['art']=='skripte' and d['meldung'], d"; check $? "skripte: Ergebnis ok"
+for s in backup.sh offsite.sh offsite-einrichten.sh restore.sh; do
+    grep -q "^# $s\$" "$EI/scripts/$s"; check $? "skripte: scripts/$s vom Release"
+done
+[ "$(stat -c %a "$EI/scripts/backup.sh")" = 750 ] && [ "$(stat -c %a "$EI/scripts/offsite.sh")" = 700 ] \
+    && [ "$(stat -c %a "$EI/scripts/offsite-einrichten.sh")" = 755 ]; check $? "skripte: Rechte der vorhandenen Dateien bleiben (750, 700, 755)"
+[ "$(stat -c %a "$EI/scripts/restore.sh")" = 755 ]; check $? "skripte: fehlende Datei kommt mit 755"
+[ "$(stat -c '%u:%g' "$EI/scripts/backup.sh")" = "$(id -u):$(id -g)" ]; check $? "skripte: Eigentuemer der vorhandenen Datei bleibt"
+[ -z "$(ls -A "$EI/scripts" | grep '^\.')" ]; check $? "skripte: keine Reste (.neu, Arbeitsverzeichnis) im scripts-Verzeichnis"
+cmp -s "$EI/.env" "$E/env.vorher"; check $? "skripte: .env unberuehrt"
+[ ! -e "$EI/backups" ] && [ ! -e "$TMP/spawn.env" ]; check $? "skripte: kein Ziel angelegt, kein Neustart"
+grep -q 'raw.githubusercontent.com/.*/v9.9.9/scripts/offsite-einrichten.sh' "$DOCKER_PROTO"; check $? "skripte: vom Ref des Kanals"
+grep -q "$EI" "$TMP/status/auftraege.log"; [ $? -ne 0 ]; check $? "skripte: auftraege.log ohne Pfade"
+jq_py "$TMP/status/einbinden-ermittelt.json" "assert d['installation']=='$EI', d"; check $? "skripte: danach neu ermittelt (Spiegel zeigt den neuen Stand)"
+if [ "$(id -u)" = 0 ]; then
+    skripte_aufbau; chown 1234:4321 "$EI/scripts/offsite.sh"
+    auftrag_schreiben skripte
+    lauf auftraege_runde
+    [ "$(stat -c '%u:%g %a' "$EI/scripts/offsite.sh")" = "1234:4321 700" ] && [ "$(stat -c %u "$EI/scripts/restore.sh")" = 0 ]
+    check $? "skripte (root): fremder Eigentuemer bleibt, fehlende Datei gehoert root"
+fi
+# ein Download scheitert: alle oder keines
+skripte_aufbau; rm "$RELEASE_DIR/offsite-einrichten.sh"
+DL_VORHER="$(ls -d /tmp/skripte.* 2>/dev/null | wc -l)"
+auftrag_schreiben skripte
+lauf auftraege_runde
+jq_py "$ERG" "assert d['ok'] is False and d['code']=='download', d"; check $? "skripte: ein Download scheitert -> code download"
+skripte_unveraendert; check $? "skripte: Download scheitert -> keine Datei geaendert"
+[ "$(ls -d /tmp/skripte.* 2>/dev/null | wc -l)" = "$DL_VORHER" ]; check $? "skripte: kein Download-Verzeichnis bleibt in /tmp"
+skripte_aufbau; printf 'kein shebang\n' > "$RELEASE_DIR/restore.sh"
+auftrag_schreiben skripte
+lauf auftraege_runde
+jq_py "$ERG" "assert d['code']=='download', d"; check $? "skripte: Datei ohne #! -> code download"
+skripte_unveraendert; check $? "skripte: ohne #! -> keine Datei geaendert"
+skripte_aufbau; echo '_release_ref_kanal() { return 1; }' >> "$TMP/hooks.sh"
+auftrag_schreiben skripte
+lauf auftraege_runde
+jq_py "$ERG" "assert d['code']=='download', d"; check $? "skripte: Ref nicht ermittelbar -> code download"
+# nicht moeglich: Quellbau-Variante, Compose zu alt — nichts geladen
+skripte_aufbau; rm -f "$TMP/hooks.sh"
+auftrag_schreiben skripte
+lauf auftraege_runde
+jq_py "$ERG" "assert d['ok'] is False and d['code']=='nicht_moeglich', d"; check $? "skripte: update.sh-Variante -> nicht_moeglich"
+skripte_unveraendert && ! grep -q raw.githubusercontent "$DOCKER_PROTO"; check $? "skripte: nicht moeglich -> nichts geladen, nichts geaendert"
+skripte_aufbau; printf 'services: {}\n' > "$E/compose-neu.yml"
+auftrag_schreiben skripte
+lauf auftraege_runde
+jq_py "$ERG" "assert d['code']=='nicht_moeglich', d"; check $? "skripte: Compose zu alt -> nicht_moeglich"
+# Stack beschaeftigt: der Auftrag wartet wie einbinden
+skripte_aufbau
+auftrag_schreiben skripte
+echo '{}' > "$BK/.laeuft"
+BACKUP_DIR="$BK" lauf auftraege_runde
+[ -f "$AUF/$UUID.json" ] && [ ! -e "$ERG" ] && ! grep -q raw.githubusercontent "$DOCKER_PROTO"; check $? "skripte: Backup laeuft -> Auftrag wartet, nichts geladen"
+rm -f "$BK/.laeuft"
+# Schreiben scheitert (scripts nicht beschreibbar): code schreiben, nichts halb ersetzt
+if [ "$(id -u)" != 0 ]; then
+    skripte_aufbau; chmod 555 "$EI/scripts"
+    auftrag_schreiben skripte
+    lauf auftraege_runde
+    chmod 755 "$EI/scripts"
+    jq_py "$ERG" "assert d['ok'] is False and d['code']=='schreiben' and d['meldung'], d"; check $? "skripte: scripts nicht beschreibbar -> code schreiben"
+    skripte_unveraendert; check $? "skripte: Schreiben scheitert -> keine Datei geaendert"
+fi
+# chown scheitert beim Vorbereiten: erst wenn alle .neu bereitliegen, wird getauscht
+skripte_aufbau
+mkdir -p "$TMP/fakechown"
+cat > "$TMP/fakechown/chown" <<'F'
+#!/bin/sh
+exit 1
+F
+chmod +x "$TMP/fakechown/chown"
+auftrag_schreiben skripte
+PATH="$TMP/fakechown:$PATH" lauf auftraege_runde
+jq_py "$ERG" "assert d['code']=='schreiben', d"; check $? "skripte: chown scheitert -> code schreiben"
+skripte_unveraendert && [ -z "$(ls -A "$EI/scripts" | grep '^\.')" ]; check $? "skripte: chown scheitert -> nichts ersetzt, keine Reste"
+
 echo "── Fall 4h: Auftraege warten, unbekannte und fremde Dateien ────────────"
 einbinden_aufbau; einbinden_env
 auftrag_schreiben einbinden
@@ -1017,7 +1110,7 @@ BACKUP_RETENTION_DAYS=21
 '
 # Faehigkeiten: das Backend legt nur Auftraege ab, die hier stehen
 CONVOYPLAN_DIR="$ZI" BACKUP_DIR="$ZB" lauf sicherung_spiegeln
-jq_py "$J" "a=d['auftraege']; assert set(a)=={'einbinden','verzeichnis','zeitplan','ziel_anlegen','ziel_aendern','ziel_pausieren','ziel_fortsetzen','ziel_entfernen','ziel_abbrechen'}, a"
+jq_py "$J" "a=d['auftraege']; assert set(a)=={'einbinden','skripte','verzeichnis','zeitplan','ziel_anlegen','ziel_aendern','ziel_pausieren','ziel_fortsetzen','ziel_entfernen','ziel_abbrechen'}, a"
 check $? "Spiegel: auftraege nennt die Arten, die der Updater ausfuehrt"
 CONVOYPLAN_DIR="" BACKUP_DIR="" lauf sicherung_spiegeln
 jq_py "$J" "assert 'ziel_anlegen' in d['auftraege'], d"; check $? "Spiegel: auftraege auch ohne Einbindung"

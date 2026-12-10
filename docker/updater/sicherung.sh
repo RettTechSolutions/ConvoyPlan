@@ -553,8 +553,8 @@ AUFTRAEGE_DIR="${SICHERUNG_STATUS_DIR}/auftraege"
 # und ein wartender Auftrag verfiele nach 600 s beim Backend. Was waehrend eines
 # Uploads nicht geschehen darf — rclone.conf tauschen —, tut nur offsite_aktivieren,
 # und das wartet selbst (_offsite_laeuft).
-AUFTRAEGE_ARTEN="einbinden verzeichnis zeitplan ziel_anlegen ziel_aendern ziel_pausieren ziel_fortsetzen ziel_entfernen ziel_abbrechen"
-AUFTRAEGE_STACK_ARTEN="einbinden verzeichnis"
+AUFTRAEGE_ARTEN="einbinden skripte verzeichnis zeitplan ziel_anlegen ziel_aendern ziel_pausieren ziel_fortsetzen ziel_entfernen ziel_abbrechen"
+AUFTRAEGE_STACK_ARTEN="einbinden skripte verzeichnis"
 # Verfallsfrist wie VERFALL_S im Backend (services/sicherung_auftrag.py): Was laenger
 # liegt, zeigt das Portal schon als "verfallen" — ausgefuehrt wird es dann auch nicht mehr
 # (sonst liefe etwa die Aktivierung nach einem verfallenen Abbrechen doch). Ergebnis-Code
@@ -595,6 +595,7 @@ _auftrag_text() {
         art) echo "Unbekannter Auftrag." ;;
         pfad) echo "Das Verzeichnis ist nicht erlaubt." ;;
         download) echo "Die Skripte konnten nicht vollständig geladen werden." ;;
+        schreiben) echo "Die Skripte konnten nicht ins Installationsverzeichnis geschrieben werden." ;;
         anlegen) echo "Das Verzeichnis konnte nicht angelegt werden." ;;
         env) echo "Die .env konnte nicht angepasst werden." ;;
         eingabe) echo "Uhrzeit oder Aufbewahrung sind ungültig." ;;
@@ -715,6 +716,27 @@ _sich_env_ergaenzen() {
 
 _einbinden_skripte="backup.sh offsite.sh offsite-einrichten.sh restore.sh"
 
+# Laedt die Skripte aus _einbinden_skripte vom Release-Ref des Kanals nach DIR —
+# alle oder keines: 0 und alle in DIR, sonst != 0 und DIR leer geraeumt. Jede Datei
+# muss nicht leer sein und mit #! beginnen. Gemeinsam fuer einbinden und skripte;
+# die Protokollzeilen tragen die Art des laufenden Auftrags.
+_skripte_laden() {
+    local dir="$1" repo s
+    _release_ref_kanal "Skripte nicht geladen" >/dev/null || {
+        _auftrag_log "${_AUFTRAG_ART}: Ref nicht ermittelbar"
+        return 1; }
+    repo="${GITHUB_REPO:-RettTechSolutions/ConvoyPlan}"
+    for s in ${_einbinden_skripte}; do
+        if ! curl -sf --max-time 30 "https://raw.githubusercontent.com/${repo}/${RELEASE_REF}/scripts/${s}" -o "${dir}/${s}" \
+            || [ ! -s "${dir}/${s}" ] || [ "$(head -c 2 "${dir}/${s}")" != "#!" ]; then
+            _auftrag_log "${_AUFTRAG_ART}: ${s} nicht geladen (${RELEASE_REF})"
+            for s in ${_einbinden_skripte}; do rm -f "${dir:?}/${s}"; done
+            return 1
+        fi
+    done
+    return 0
+}
+
 # .env atomar ersetzen: Kopie mit gleichen Rechten (cp -p) im selben Verzeichnis,
 # neuer Inhalt von stdin hinein, nicht leer, dann mv -f. Scheitert ein Schritt,
 # verschwindet die Kopie und die .env bleibt unberuehrt (voller Datentraeger!).
@@ -779,7 +801,7 @@ _sich_vorfahr() {
 
 _auftrag_einbinden() {
     local datei="$1" uuid="${_AUFTRAG_UUID}" art="${_AUFTRAG_ART}"
-    local inst ziel grund repo dl env_alt env_neu s rc p aufgeloest
+    local inst ziel grund dl env_alt env_neu rc p aufgeloest
     grund="$(_einbinden_stack_grund)"
     if [ -n "${grund}" ]; then
         _auftrag_log "einbinden nicht möglich: ${grund}"
@@ -804,20 +826,12 @@ _auftrag_einbinden() {
     esac
 
     # 1. Skripte vom letzten Release laden — alle oder keines.
-    _release_ref_kanal "Skripte nicht geladen" >/dev/null || {
-        _auftrag_log "einbinden: Ref nicht ermittelbar"
-        _auftrag_ergebnis "${uuid}" "${art}" false download; return 0; }
-    repo="${GITHUB_REPO:-RettTechSolutions/ConvoyPlan}"
     dl="$(mktemp -d /tmp/einbinden.XXXXXX)" || { _auftrag_ergebnis "${uuid}" "${art}" false intern; return 0; }
-    for s in ${_einbinden_skripte}; do
-        if ! curl -sf --max-time 30 "https://raw.githubusercontent.com/${repo}/${RELEASE_REF}/scripts/${s}" -o "${dl}/${s}" \
-            || [ ! -s "${dl}/${s}" ] || [ "$(head -c 2 "${dl}/${s}")" != "#!" ]; then
-            _auftrag_log "einbinden: ${s} nicht geladen (${RELEASE_REF})"
-            rm -rf "${dl}"
-            _auftrag_ergebnis "${uuid}" "${art}" false download
-            return 0
-        fi
-    done
+    if ! _skripte_laden "${dl}"; then
+        rm -rf "${dl}"
+        _auftrag_ergebnis "${uuid}" "${art}" false download
+        return 0
+    fi
 
     # 2. Ziel anlegen (700). Zuerst wird der volle Pfad auf dem Host aufgeloest
     # (Symlinks Komponente fuer Komponente, nur lesend), dann gegen die Pfadregel
@@ -913,6 +927,67 @@ rmdir "$t"' "${inst}" >/dev/null 2>&1; then
     export SICHERUNG_INSTALLATION="${inst}" SICHERUNG_ZIEL="${ziel}"
     sicherung_ermitteln
     _spawn_restart_helper || _auftrag_log "einbinden: Restart-Helper nicht gestartet"
+    return 0
+}
+
+# ── Auftrag skripte ──────────────────────────────────────────────────────────
+# Die vier Host-Skripte vom Release-Ref neu laden (neue Ziel-Arten brauchen ein
+# neues offsite-einrichten.sh). Alle oder keines: erst nach vollstaendigem Download
+# wird geschrieben, und im Hilfscontainer liegen alle als .<name>.neu bereit (mit
+# Rechten und Eigentuemer der vorhandenen Datei; fehlt sie, 755 und der Eigentuemer
+# des Helfers, also root), bevor der erste per mv getauscht wird. Exit 1 = nichts
+# getauscht. Argumente: <inst> <skript>…
+_SKRIPTE_SCHREIBEN='set -e
+d="$1/scripts"; shift
+t="$d/.skripte.$$"
+aufraeumen() { rm -rf "$t"; for f in "$@"; do rm -f "$d/.$f.neu"; done; }
+trap "aufraeumen $*" EXIT
+[ -d "$d" ] || mkdir -p "$d"
+mkdir "$t"
+tar -x -C "$t"
+for f in "$@"; do
+    n="$d/.$f.neu"
+    cp "$t/$f" "$n"
+    if [ -f "$d/$f" ] && [ ! -L "$d/$f" ]; then
+        chown "$(stat -c %u:%g "$d/$f")" "$n"
+        chmod "$(stat -c %a "$d/$f")" "$n"
+    else
+        chmod 755 "$n"
+    fi
+done
+for f in "$@"; do mv -f "$d/.$f.neu" "$d/$f"; done'
+
+_auftrag_skripte() {
+    local uuid="${_AUFTRAG_UUID}" art="${_AUFTRAG_ART}" inst grund dl
+    grund="$(_einbinden_stack_grund)"
+    if [ -n "${grund}" ]; then
+        _auftrag_log "skripte nicht möglich: ${grund}"
+        _auftrag_ergebnis "${uuid}" "${art}" false nicht_moeglich
+        return 0
+    fi
+    inst="$(dirname "${STACK_FILE_PATH}")"
+    case "${inst}" in /*[!A-Za-z0-9._/@+-]*|[!/]*)
+        _auftrag_log "skripte: Installationspfad enthält unerlaubte Zeichen"
+        _auftrag_ergebnis "${uuid}" "${art}" false nicht_moeglich
+        return 0 ;;
+    esac
+    dl="$(mktemp -d /tmp/skripte.XXXXXX)" || { _auftrag_ergebnis "${uuid}" "${art}" false intern; return 0; }
+    if ! _skripte_laden "${dl}"; then
+        rm -rf "${dl}"
+        _auftrag_ergebnis "${uuid}" "${art}" false download
+        return 0
+    fi
+    # shellcheck disable=SC2086
+    if ! tar -c -C "${dl}" ${_einbinden_skripte} | _sich_helfer "${inst}" "${_SKRIPTE_SCHREIBEN}" "${inst}" ${_einbinden_skripte} >/dev/null 2>&1; then
+        rm -rf "${dl}"
+        _auftrag_log "skripte: nicht geschrieben"
+        _auftrag_ergebnis "${uuid}" "${art}" false schreiben
+        return 0
+    fi
+    rm -rf "${dl}"
+    _auftrag_ergebnis "${uuid}" "${art}" true ok
+    _auftrag_log "skripte: fertig (${RELEASE_REF})"
+    sicherung_ermitteln
     return 0
 }
 
