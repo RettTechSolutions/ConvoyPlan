@@ -88,7 +88,7 @@ export function fehlerFelder(e: unknown): { feld: string; meldung: string }[] {
 		.map((f) => ({ feld: typeof f.feld === 'string' ? f.feld : '', meldung: f.meldung }));
 }
 
-const schlafen = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+export const schlafen = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
  * Wartet auf das Ergebnis eines Auftrags, indem sie alle `intervallMs` fragt, höchstens
@@ -104,7 +104,7 @@ const schlafen = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  */
 export async function auftragAbwarten(
 	id: string,
-	opts: { intervallMs: number; hoechstensMs: number; fertig?: () => boolean },
+	opts: { intervallMs: number; hoechstensMs: number; fertig?: () => boolean; okGenuegt?: boolean },
 ): Promise<AuftragStand | 'zeitueberschreitung'> {
 	let vergangen = 0;
 	let letzter: AuftragStand | null = null;
@@ -116,8 +116,9 @@ export async function auftragAbwarten(
 			const a = await sicherungApi.auftrag(id);
 			letzter = a;
 			if (a.status === 'verfallen' || (a.status === 'fertig' && a.ok === false)) return a;
-			// Ohne `fertig` gibt es keine andere Wirkung zu beobachten: das Ergebnis genügt.
-			if (!opts.fertig && a.status === 'fertig' && a.ok === true) return a;
+			// Ohne `fertig` gibt es keine andere Wirkung zu beobachten: das Ergebnis genügt
+			// (mit `okGenuegt` auch neben `fertig`, der Aufrufer prüft die Wirkung danach selbst).
+			if ((!opts.fertig || opts.okGenuegt) && a.status === 'fertig' && a.ok === true) return a;
 		} catch {
 			/* Backend oder Updater startet gerade neu: nächste Runde */
 		}

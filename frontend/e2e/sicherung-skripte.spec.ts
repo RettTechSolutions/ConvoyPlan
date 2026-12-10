@@ -5,7 +5,9 @@ import { artenAusliefern } from './offsite-arten-attrappe';
 /**
  * „Skripte aktualisieren“ (Admin → System → Sicherung): der Knopf steht nur, wenn der Status
  * ihn anbietet, nennt die fehlenden Ziele mit Namen, verlangt erneute Anmeldung und bleibt
- * gesperrt, bis der Status nichts mehr anbietet; ein gescheiterter Auftrag zeigt seine Meldung.
+ * gesperrt, bis der Status nichts mehr anbietet; ein gescheiterter Auftrag zeigt seine Meldung. Gelingt der
+ * Auftrag und fehlen danach dieselben Ziele, hat das Release des Kanals sie nicht: das steht da, statt
+ * nach zwei Minuten „dauert länger“ und denselben Knopf noch einmal anzubieten.
  */
 
 const JETZT = '2026-12-10T12:00:00Z';
@@ -119,6 +121,38 @@ test('Knopf bleibt gesperrt, bis der Status nichts mehr anbietet', async ({ page
 	await expect(knopf).toBeDisabled();
 	fertig = true;
 	await expect(karte.getByTestId('skripte')).toHaveCount(0, { timeout: 10_000 });
+});
+
+test('Auftrag gelungen, Release kennt die Ziele auch nicht: Hinweis auf den Kanal statt Zeitüberschreitung', async ({ page }) => {
+	const { aufrufe, karte } = await karteOeffnen(page, {
+		'GET /api/admin/sicherung/auftraege/s-1': { status: 'fertig', ok: true },
+	});
+	await anmelden(karte);
+	await expect(karte.getByTestId('skripte-kanal')).toContainText('enthält die genannten Ziele noch nicht', { timeout: 30_000 });
+	await expect(karte.getByTestId('skripte-fehler')).toHaveCount(0);
+	// nicht im Kreis: kein neuer Versuch angeboten
+	await expect(karte.getByTestId('skripte-aktualisieren')).toBeDisabled();
+	expect(gesendet(aufrufe, '/skripte')).toHaveLength(1);
+});
+
+test('Auftrag gelungen und Stand bewegt sich: kein Hinweis auf den Kanal', async ({ page }) => {
+	let ergebnisGeholt = false;
+	const { karte } = await karteOeffnen(page, {}, async (p) => {
+		await artenAusliefern(p);
+		await p.route('**/api/admin/sicherung/auftraege/s-1', (route) => {
+			ergebnisGeholt = true;
+			return route.fulfill({ json: { status: 'fertig', ok: true } });
+		});
+		await p.route('**/api/admin/sicherung', (route) =>
+			route.request().method() === 'GET'
+				? route.fulfill({ json: stand(ergebnisGeholt ? { angeboten: true, fehlende_typen: ['unbekannt_x'], veraltet: false } : ANGEBOTEN) })
+				: route.fallback());
+	});
+	await anmelden(karte);
+	await expect(karte.getByTestId('skripte-text')).toHaveText(/: unbekannt_x\.$/, { timeout: 15_000 });
+	await expect(karte.getByTestId('skripte-aktualisieren')).toBeEnabled({ timeout: 15_000 });
+	await expect(karte.getByTestId('skripte-kanal')).toHaveCount(0);
+	await expect(karte.getByTestId('skripte-fehler')).toHaveCount(0);
 });
 
 test('Ergebnis download zeigt eine Meldung', async ({ page }) => {
