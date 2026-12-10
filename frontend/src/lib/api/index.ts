@@ -2304,6 +2304,52 @@ export interface AktionsseiteTelegram {
     presse: { telegram_user_id: number; display_name: string; username: string | null; added_at: string }[];
 }
 
+// WhatsApp (Entwurf 2026-12-10, Teil 2): Nummer einmal je Organisation, Link
+// je Konvoi. Token und App-Secret schickt nur `setzen`; das Prüftoken kommt
+// genau einmal zurück, in der Antwort auf das erste Einrichten.
+
+export interface WhatsAppStand {
+    eingerichtet: boolean;
+    /** Aus (`WHATSAPP_ENABLED`): Einrichten geht, angenommen wird nichts. */
+    aktiv?: boolean;
+    phone_number_id?: string | null;
+    anzeige_nummer?: string | null;
+    /** ok · ungeprueft · ungueltig */
+    status?: string | null;
+    last_error?: string | null;
+    checked_at?: string | null;
+    webhook_url?: string | null;
+    verify_token?: string | null;
+}
+
+export interface WhatsAppZugang {
+    phone_number_id: string;
+    waba_id: string;
+    token: string;
+    app_secret: string;
+}
+
+export interface WhatsAppCode {
+    code: string;
+    link: string;
+    gueltig_bis: string;
+}
+
+export interface AktionsseiteWhatsApp {
+    konvois: { convoy_id: string; verbunden: number }[];
+}
+
+export const aktionsseitenWhatsAppApi = {
+    stand: () => api.get<WhatsAppStand>('/api/org/aktionsseiten/whatsapp'),
+    setzen: (zugang: WhatsAppZugang) => api.put<WhatsAppStand>('/api/org/aktionsseiten/whatsapp', zugang),
+    entfernen: () => api.delete<void>('/api/org/aktionsseiten/whatsapp'),
+    seite: (id: string) => api.get<AktionsseiteWhatsApp>(`/api/org/aktionsseiten/${id}/whatsapp`),
+    code: (id: string, convoyId: string) =>
+        api.post<WhatsAppCode>(`/api/org/aktionsseiten/${id}/konvois/${convoyId}/whatsapp-code`, {}),
+    trennen: (id: string, convoyId: string) =>
+        api.delete<void>(`/api/org/aktionsseiten/${id}/konvois/${convoyId}/whatsapp`),
+};
+
 export const aktionsseitenTelegramApi = {
     bot: () => api.get<TelegramBotStand>('/api/org/aktionsseiten/telegram'),
     botSetzen: (token: string) => api.put<TelegramBotStand>('/api/org/aktionsseiten/telegram', { token }),

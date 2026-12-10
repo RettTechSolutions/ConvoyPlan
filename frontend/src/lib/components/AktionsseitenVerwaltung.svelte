@@ -16,6 +16,7 @@
 	import { onMount } from 'svelte';
 	import LocationSearch from '$lib/components/LocationSearch.svelte';
 	import TelegramBotKarte from '$lib/components/TelegramBotKarte.svelte';
+	import WhatsAppKarte from '$lib/components/WhatsAppKarte.svelte';
 	import FotosVonUnterwegs from '$lib/components/FotosVonUnterwegs.svelte';
 	import {
 		aktionsseitenApi,
@@ -70,6 +71,7 @@
 	let kopiert = $state(false);
 	/** Ohne Bot kommen keine Fotos an — dann gibt es auch keine Codes. */
 	let botBereit = $state(false);
+	let waBereit = $state(false);
 
 	async function neuLaden() {
 		laden = true;
@@ -313,6 +315,7 @@
 </div>
 
 <TelegramBotKarte onStand={(b) => (botBereit = b.eingerichtet && b.status !== 'ungueltig')} />
+<WhatsAppKarte onStand={(w) => (waBereit = w.eingerichtet && w.status === 'ok')} />
 
 {#if neu}
 	<div class="section token-box" data-testid="neues-token">
@@ -499,7 +502,7 @@
 				{/each}
 			</ul>
 			<p class="hint endpunkt">Abruf: <code>{s.endpoint}</code></p>
-			<FotosVonUnterwegs seite={s} {botBereit} />
+			<FotosVonUnterwegs seite={s} {botBereit} {waBereit} />
 
 			{#if vorschau?.id === s.id}
 				<div class="vorschau" data-testid="vorschau">

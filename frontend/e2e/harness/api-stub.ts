@@ -415,6 +415,60 @@ if (suche.get('mit_seite') === '1') {
 	];
 }
 
+// ── WhatsApp (`WhatsAppKarte`, Abschnitt in `FotosVonUnterwegs`) ─────────────
+// Aufrufe landen wie die von Telegram in `window.__telegramAufrufe`.
+export interface WhatsAppStand {
+	eingerichtet: boolean;
+	aktiv?: boolean;
+	phone_number_id?: string | null;
+	anzeige_nummer?: string | null;
+	status?: string | null;
+	last_error?: string | null;
+	checked_at?: string | null;
+	webhook_url?: string | null;
+	verify_token?: string | null;
+}
+export interface WhatsAppZugang { phone_number_id: string; waba_id: string; token: string; app_secret: string }
+export interface WhatsAppCode { code: string; link: string; gueltig_bis: string }
+export interface AktionsseiteWhatsApp { konvois: { convoy_id: string; verbunden: number }[] }
+
+let waStand: WhatsAppStand = { eingerichtet: false, aktiv: suche.get('wa_aus') !== '1' };
+const waVerbunden: Record<string, number> = { 'c-bih': 0, 'c-rou': 2 };
+
+export const aktionsseitenWhatsAppApi = {
+	stand: async (): Promise<WhatsAppStand> => ({ ...waStand, verify_token: null }),
+	setzen: async (zugang: WhatsAppZugang): Promise<WhatsAppStand> => {
+		tgAufruf('waSetzen', zugang);
+		waStand = {
+			eingerichtet: true, aktiv: suche.get('wa_aus') !== '1', phone_number_id: zugang.phone_number_id,
+			anzeige_nummer: '+49 171 5550123', status: 'ok', last_error: null,
+			checked_at: '2026-12-27T18:00:00Z',
+			webhook_url: 'https://plan.example.de/api/whatsapp/webhook/SCHLUESSEL-nur-test',
+		};
+		return { ...waStand, verify_token: 'PRUEFTOKEN-nur-test' };
+	},
+	entfernen: async () => {
+		tgAufruf('waEntfernen');
+		waStand = { eingerichtet: false, aktiv: waStand.aktiv };
+	},
+	seite: async (id: string): Promise<AktionsseiteWhatsApp> => {
+		tgAufruf('waSeite', id);
+		return { konvois: Object.entries(waVerbunden).map(([convoy_id, verbunden]) => ({ convoy_id, verbunden })) };
+	},
+	code: async (id: string, convoyId: string): Promise<WhatsAppCode> => {
+		tgAufruf('waCode', id, convoyId);
+		return {
+			code: 'K7Q-2MX',
+			link: 'https://wa.me/491715550123?text=verbinden%20K7Q-2MX',
+			gueltig_bis: new Date(Date.now() + Number(suche.get('code_s') ?? 86_400) * 1000).toISOString(),
+		};
+	},
+	trennen: async (id: string, convoyId: string) => {
+		tgAufruf('waTrennen', id, convoyId);
+		waVerbunden[convoyId] = 0;
+	},
+};
+
 export const aktionsseitenTelegramApi = {
 	bot: async (): Promise<TelegramBotStand> => ({ ...bot }),
 	botSetzen: async (token: string): Promise<TelegramBotStand> => {

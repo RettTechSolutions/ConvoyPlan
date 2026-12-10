@@ -16,21 +16,28 @@
 	import { onDestroy, onMount } from 'svelte';
 	import PresseFreigabe from '$lib/components/PresseFreigabe.svelte';
 	import PresseLinks from '$lib/components/PresseLinks.svelte';
+	import QrShare from '$lib/components/QrShare.svelte';
 	import {
 		aktionsseitenTelegramApi,
+		aktionsseitenWhatsAppApi,
 		type Aktionsseite,
 		type AktionsseiteBeitrag,
 		type AktionsseiteTelegram,
+		type AktionsseiteWhatsApp,
+		type WhatsAppCode,
 		type TelegramCode
 	} from '$lib/api';
 
-	let { seite, botBereit }: { seite: Aktionsseite; botBereit: boolean } = $props();
+	let { seite, botBereit, waBereit = false }: { seite: Aktionsseite; botBereit: boolean; waBereit?: boolean } =
+		$props();
 
 	let offen = $state(false);
 	let daten = $state<AktionsseiteTelegram | null>(null);
 	let fehler = $state('');
 	let codes = $state<Record<string, TelegramCode>>({});
 	let presseCode = $state<TelegramCode | null>(null);
+	let waDaten = $state<AktionsseiteWhatsApp | null>(null);
+	let waCodes = $state<Record<string, WhatsAppCode>>({});
 	let jetzt = $state(Date.now());
 	let beitraege = $state<AktionsseiteBeitrag[]>([]);
 	let freigabe = $state<PresseFreigabe>();
@@ -42,8 +49,13 @@
 		return !!c && new Date(c.expires_at).getTime() > jetzt;
 	}
 
-	function rest(c: TelegramCode): string {
-		const s = Math.max(0, Math.round((new Date(c.expires_at).getTime() - jetzt) / 1000));
+	function waGueltig(c: WhatsAppCode | null | undefined): c is WhatsAppCode {
+		return !!c && new Date(c.gueltig_bis).getTime() > jetzt;
+	}
+
+	function rest(c: TelegramCode | WhatsAppCode): string {
+		const bis = 'expires_at' in c ? c.expires_at : c.gueltig_bis;
+		const s = Math.max(0, Math.round((new Date(bis).getTime() - jetzt) / 1000));
 		return s >= 3600 ? `${Math.round(s / 3600)} Std.` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} min`;
 	}
 
@@ -52,6 +64,7 @@
 		fehler = '';
 		try {
 			daten = await aktionsseitenTelegramApi.seite(seite.id);
+			waDaten = await aktionsseitenWhatsAppApi.seite(seite.id);
 			if (mitBeitraegen) await freigabe?.neu();
 		} catch (e) {
 			fehler = e instanceof Error ? e.message : 'Laden fehlgeschlagen';
@@ -75,6 +88,29 @@
 			codes = { ...codes, [convoyId]: await aktionsseitenTelegramApi.verbindenCode(seite.id, convoyId) };
 		} catch (e) {
 			fehler = e instanceof Error ? e.message : 'Code fehlgeschlagen';
+		}
+	}
+
+	function waVerbunden(convoyId: string): number {
+		return waDaten?.konvois.find((k) => k.convoy_id === convoyId)?.verbunden ?? 0;
+	}
+
+	async function waCodeFuer(convoyId: string) {
+		try {
+			waCodes = { ...waCodes, [convoyId]: await aktionsseitenWhatsAppApi.code(seite.id, convoyId) };
+		} catch (e) {
+			fehler = e instanceof Error ? e.message : 'Link fehlgeschlagen';
+		}
+	}
+
+	async function waTrennen(convoyId: string, name: string) {
+		if (!confirm(`Alle WhatsApp-Nummern von „${name}" trennen?\n\nSie kommen nicht mehr an; vorhandene Beiträge bleiben. Wer wieder schreiben will, verbindet sich neu.`))
+			return;
+		try {
+			await aktionsseitenWhatsAppApi.trennen(seite.id, convoyId);
+			await laden();
+		} catch (e) {
+			fehler = e instanceof Error ? e.message : 'Trennen fehlgeschlagen';
 		}
 	}
 
@@ -171,6 +207,42 @@
 			{/each}
 		</ul>
 
+		<h4>WhatsApp</h4>
+		{#if !waBereit}
+			<p class="hint gesperrt">Erst oben WhatsApp einrichten — ohne es lässt sich kein Link erzeugen.</p>
+		{/if}
+		<ul class="liste">
+			{#each seite.convoys as k (k.convoy_id)}
+				{@const wc = waCodes[k.convoy_id]}
+				{@const n = waVerbunden(k.convoy_id)}
+				<li data-testid="wa-{k.convoy_id}">
+					<span><strong>{k.display_name}</strong></span>
+					<span class="hint" data-testid="wa-zahl">{n} {n === 1 ? 'Nummer' : 'Nummern'} verbunden</span>
+					{#if n > 0}
+						<button class="btn-small" onclick={() => waTrennen(k.convoy_id, k.display_name)}>alle trennen</button>
+					{/if}
+					{#if waGueltig(wc)}
+						<div class="wa-link">
+							<QrShare
+								url={wc.link}
+								filename="whatsapp-{k.display_name}"
+								printTitle="WhatsApp — {k.display_name}"
+								printNote="Scannen oder antippen, dann Senden: verbindet dein WhatsApp mit dem Konvoi."
+								size={140}
+							/>
+							<span class="code-zeile">
+								<a class="code" href={wc.link} target="_blank" rel="noopener noreferrer" data-testid="wa-link">{wc.link}</a>
+								<button class="btn-small" onclick={() => kopieren(wc.link)}>Link kopieren</button>
+								<span class="hint">gilt noch {rest(wc)}, für mehrere Fahrer</span>
+							</span>
+						</div>
+					{:else}
+						<button class="btn-small" disabled={!waBereit} onclick={() => waCodeFuer(k.convoy_id)}>WhatsApp-Link</button>
+					{/if}
+				</li>
+			{/each}
+		</ul>
+
 		<h4>Presse</h4>
 		<p class="hint">Wer hier steht, gibt in Telegram frei, ändert Texte und zieht zurück.</p>
 		<ul class="liste">
@@ -234,6 +306,7 @@
 	.hint { color: var(--text-muted); font-size: var(--text-sm); margin: .25rem 0; }
 	.gesperrt { font-style: italic; }
 	.fehler { color: var(--color-primary); font-size: var(--text-sm); }
+	.wa-link { display: flex; gap: .75rem; align-items: flex-start; flex-wrap: wrap; width: 100%; }
 	.code-zeile { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
 	.code { font-size: var(--text-sm); padding: .1rem .4rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; user-select: all; }
 	a.code { color: var(--text-1); word-break: break-all; }

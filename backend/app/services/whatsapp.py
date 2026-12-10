@@ -152,3 +152,11 @@ class WhatsAppApi:
         except httpx.HTTPError as e:
             raise WhatsAppFehler(0, type(e).__name__) from None
         return b"".join(teile), mime
+
+
+# Tests setzen hier einen ``httpx.MockTransport``; im Betrieb bleibt es ``None``.
+transport: httpx.AsyncBaseTransport | None = None
+
+
+def api_fuer(token: str, phone_number_id: str) -> WhatsAppApi:
+    return WhatsAppApi(token, phone_number_id, transport=transport)

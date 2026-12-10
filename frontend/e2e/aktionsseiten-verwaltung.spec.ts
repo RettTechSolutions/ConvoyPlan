@@ -117,3 +117,90 @@ test('die Vorschau sagt, dass der Ort einer Pause nicht der echte ist', async ({
 	await expect(v).toContainText('nicht der echte Ort');
 	await expect(v).toContainText('120 Min. verzögert');
 });
+
+// ── WhatsApp (Entwurf 2026-12-10, Teil 2) ────────────────────────────────────
+
+const WA_HUELLE = `${HUELLE}&mit_seite=1`;
+const WA_TOKEN = 'EAAG-NUR-TEST-kein-echtes-Systemnutzer-Token';
+const WA_SECRET = 'nurtestkeinechtesappsecret1234';
+
+async function waEinrichten(page: import('@playwright/test').Page) {
+	const karte = page.getByTestId('whatsapp-karte');
+	await karte.getByLabel('Telefonnummer-ID').fill('109876543210987');
+	await karte.getByLabel('WhatsApp-Business-Konto-ID').fill('208765432109876');
+	await karte.getByLabel('Systemnutzer-Token').fill(WA_TOKEN);
+	await karte.getByLabel('App-Secret').fill(WA_SECRET);
+	await karte.getByRole('button', { name: 'Prüfen und speichern' }).click();
+	return karte;
+}
+
+test('WhatsApp: Token und App-Secret stehen nach dem Speichern nirgends, das Prüftoken nur einmal', async ({ page }) => {
+	await page.goto(WA_HUELLE);
+	const karte = await waEinrichten(page);
+
+	await expect(karte).toContainText('+49 171 5550123');
+	await expect(karte.getByTestId('wa-webhook-url')).toHaveText(/\/api\/whatsapp\/webhook\/SCHLUESSEL/);
+	await expect(karte.getByTestId('wa-pruefung-token')).toHaveText('PRUEFTOKEN-nur-test');
+	await expect(karte).toContainText('messages');
+
+	for (const geheim of [WA_TOKEN, WA_SECRET]) {
+		await expect(page.locator('body')).not.toContainText(geheim);
+		expect(await page.content()).not.toContain(geheim);
+	}
+	const werte = await page.locator('input').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+	expect(werte).not.toContain(WA_TOKEN);
+	expect(werte).not.toContain(WA_SECRET);
+
+	// „Fertig“ nimmt das Prüftoken weg, und es kommt nicht wieder.
+	await karte.getByRole('button', { name: 'Fertig' }).click();
+	await expect(karte.getByTestId('wa-pruefung-token')).toHaveCount(0);
+	await expect(page.locator('body')).not.toContainText('PRUEFTOKEN-nur-test');
+});
+
+test('WhatsApp: ausgeschaltet auf dem Server sagt die Karte es', async ({ page }) => {
+	await page.goto(`${WA_HUELLE}&wa_aus=1`);
+	await expect(page.getByTestId('wa-aus')).toContainText('WHATSAPP_ENABLED');
+});
+
+test('WhatsApp: Link mit QR-Code je Konvoi, Zahl verbundener Nummern, alle trennen', async ({ page }) => {
+	page.on('dialog', (d) => d.accept());
+	await page.goto(WA_HUELLE);
+	const fotos = page.getByTestId('fotos-von-unterwegs');
+	await fotos.locator('summary').click();
+	await expect(fotos).toContainText('Erst oben WhatsApp einrichten');
+	await expect(fotos.getByTestId('wa-c-bih').getByRole('button', { name: 'WhatsApp-Link' })).toBeDisabled();
+
+	await waEinrichten(page);
+	const bosnien = fotos.getByTestId('wa-c-bih');
+	const rumaenien = fotos.getByTestId('wa-c-rou');
+	await expect(bosnien.getByTestId('wa-zahl')).toHaveText('0 Nummern verbunden');
+	await expect(rumaenien.getByTestId('wa-zahl')).toHaveText('2 Nummern verbunden');
+	// Nie eine Nummer, nur die Zahl.
+	await expect(fotos).not.toContainText('4915');
+
+	await bosnien.getByRole('button', { name: 'WhatsApp-Link' }).click();
+	const link = bosnien.getByTestId('wa-link');
+	await expect(link).toHaveAttribute('href', 'https://wa.me/491715550123?text=verbinden%20K7Q-2MX');
+	await expect(link).toHaveAttribute('rel', /noopener/);
+	await expect(bosnien.locator('img')).toBeVisible();
+
+	await rumaenien.getByRole('button', { name: 'alle trennen' }).click();
+	await expect(rumaenien.getByTestId('wa-zahl')).toHaveText('0 Nummern verbunden');
+
+	const gesendet = (await page.evaluate(() => window.__telegramAufrufe)) ?? [];
+	expect(gesendet.filter((a) => a[0] === 'waCode' || a[0] === 'waTrennen')).toEqual([
+		['waCode', 'a-1', 'c-bih'],
+		['waTrennen', 'a-1', 'c-rou'],
+	]);
+});
+
+test('WhatsApp: ein Link verschwindet bei seinem Ablauf, ohne Neuladen', async ({ page }) => {
+	await page.goto(`${WA_HUELLE}&code_s=2`);
+	const fotos = page.getByTestId('fotos-von-unterwegs');
+	await fotos.locator('summary').click();
+	await waEinrichten(page);
+	const bosnien = fotos.getByTestId('wa-c-bih');
+	await bosnien.getByRole('button', { name: 'WhatsApp-Link' }).click();
+	await expect(bosnien.getByTestId('wa-link')).toBeVisible();
+	await expect(bosnien.getByTestId('wa-link')).toHaveCount(0, { timeout: 5000 });
+});

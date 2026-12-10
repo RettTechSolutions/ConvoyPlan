@@ -42,6 +42,7 @@ from app.api.routes import kartengebiet as kartengebiet_router
 from app.api.routes import aktionsseite as aktionsseite_router
 from app.api.routes import aktionsseite_telegram as aktionsseite_telegram_router
 from app.api.routes import aktionsseite_presse as aktionsseite_presse_router
+from app.api.routes import aktionsseite_whatsapp as aktionsseite_whatsapp_router
 from app.api.routes import geraete as geraete_router
 from app.api.routes import public_meta as public_meta_router
 from app.api.routes import version as version_router
@@ -421,6 +422,7 @@ app.include_router(aktionsseite_router.public_router, prefix="/api")
 # Vor org_router: dessen /{tracker_id} finge /telegram sonst ab.
 app.include_router(aktionsseite_telegram_router.router, prefix="/api")
 app.include_router(aktionsseite_presse_router.router, prefix="/api")
+app.include_router(aktionsseite_whatsapp_router.router, prefix="/api")
 app.include_router(aktionsseite_presse_router.public_router, prefix="/api")
 app.include_router(aktionsseite_router.org_router, prefix="/api")
 app.include_router(geraete_router.geraet_router, prefix="/api")
