@@ -29,6 +29,9 @@ from app.models.public_tracker import (
     PublicTrackerPresseLink,
     PublicTrackerTelegram,
     PublicTrackerVideo,
+    PublicTrackerWaAbsender,
+    PublicTrackerWaEingang,
+    PublicTrackerWhatsApp,
     VehiclePositionTrail,
 )
 from app.models.ortungsgeraet import Ortungsgeraet
@@ -54,6 +57,7 @@ __all__ = [
     "PublicTracker", "PublicTrackerConvoy", "VehiclePositionTrail", "Ortungsgeraet",
     "PublicTrackerTelegram", "PublicTrackerChat", "PublicTrackerPresse", "PublicTrackerPresseLink", "PublicTrackerCode",
     "PublicTrackerPost", "PublicTrackerPhoto", "PublicTrackerPhotoData", "PublicTrackerVideo",
+    "PublicTrackerWhatsApp", "PublicTrackerWaAbsender", "PublicTrackerWaEingang",
     "DemoOrigin", "DemoIpAllowlistEntry", "DemoLead", "EmailSperre", "FeedbackReport",
     "DatenbezugAbruf", "DatenbezugSperre", "Datenstand", "Rastplatz", "Wiederherstellungspunkt",
     "SystemMetricSample", "SystemMetricDaily", "UserActivityDay",

@@ -27,7 +27,7 @@ from sqlalchemy import (
     text,
     true,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -184,6 +184,86 @@ class PublicTrackerChat(Base):
     # sie einmal kommt und nicht auf jedes Foto eines Albums.
     ansage_grund: Mapped[str | None] = mapped_column(String(20), nullable=True)
     ansage_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Wann der Bot zuletzt die Zeile „WhatsApp-Beiträge warten“ in die Gruppe
+    # gesetzt hat — eigener Zeitpunkt, ``ansage_*`` bleibt für Telegram.
+    wa_hinweis_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PublicTrackerWhatsApp(Base):
+    """Die WhatsApp-Business-Nummer einer Organisation — eine für alle ihre Seiten.
+
+    Token und App-Secret verschlüsselt über ``services/crypto.py``; das
+    Verify-Token nur als SHA-256. ``webhook_schluessel`` steht in der Adresse
+    des Webhooks und ordnet eine Anfrage der Organisation zu."""
+
+    __tablename__ = "public_tracker_whatsapp"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), primary_key=True
+    )
+    phone_number_id: Mapped[str] = mapped_column(String(32), unique=True)
+    webhook_schluessel: Mapped[str] = mapped_column(String(43), unique=True)
+    waba_id: Mapped[str] = mapped_column(String(32))
+    token_enc: Mapped[str] = mapped_column(Text)
+    app_secret_enc: Mapped[str] = mapped_column(Text)
+    verify_token_hash: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(20), default="ungeprueft")
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PublicTrackerWaAbsender(Base):
+    """Ein Fahrer, der per WhatsApp an genau einen Konvoi schreibt. Die Nummer
+    steht nie im Klartext: ``wa_hash`` (HMAC) zum Wiederfinden, ``wa_enc``
+    (verschlüsselt) zum Antworten. Fällt der Konvoi aus der Seite, fällt die
+    Verbindung mit; die Beiträge bleiben (``sender_wa_id`` wird leer)."""
+
+    __tablename__ = "public_tracker_wa_absender"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tracker_id", "convoy_id"],
+            ["public_tracker_convoys.tracker_id", "public_tracker_convoys.convoy_id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("organization_id", "wa_hash", name="uq_public_tracker_wa_absender_nummer"),
+        Index("ix_public_tracker_wa_absender_konvoi", "tracker_id", "convoy_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    tracker_id: Mapped[uuid.UUID] = mapped_column()
+    convoy_id: Mapped[uuid.UUID] = mapped_column()
+    wa_hash: Mapped[str] = mapped_column(String(64))
+    wa_enc: Mapped[str] = mapped_column(Text)
+    profil_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Für das 24-Stunden-Fenster, in dem WhatsApp freie Antworten erlaubt.
+    letzte_nachricht_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    ansage_grund: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    ansage_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PublicTrackerWaEingang(Base):
+    """Eine angenommene Webhook-Nachricht, die noch verarbeitet wird. Lebt
+    Sekunden bis Minuten; ``wamid`` als Schlüssel fängt doppelte Zustellung ab."""
+
+    __tablename__ = "public_tracker_wa_eingang"
+    __table_args__ = (
+        Index("ix_public_tracker_wa_eingang_org_zeit", "organization_id", "created_at"),
+    )
+
+    wamid: Mapped[str] = mapped_column(String(128), primary_key=True)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE")
+    )
+    nutzlast: Mapped[dict] = mapped_column(JSONB)
+    versuche: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -238,7 +318,7 @@ class PublicTrackerCode(Base):
     """Einmalcode zum Verbinden einer Gruppe, Presse-Code zum Eintragen.
 
     Nur als SHA-256, wie das Abruf-Token. ``verbinden`` nennt den Konvoi,
-    ``presse`` nicht."""
+    ``whatsapp`` nennen den Konvoi, ``presse`` nicht."""
 
     __tablename__ = "public_tracker_codes"
     __table_args__ = (
@@ -247,9 +327,11 @@ class PublicTrackerCode(Base):
             ["public_tracker_convoys.tracker_id", "public_tracker_convoys.convoy_id"],
             ondelete="CASCADE",
         ),
-        CheckConstraint("art IN ('verbinden', 'presse')", name="ck_public_tracker_codes_art"),
         CheckConstraint(
-            "(art = 'verbinden') = (convoy_id IS NOT NULL)",
+            "art IN ('verbinden', 'presse', 'whatsapp')", name="ck_public_tracker_codes_art"
+        ),
+        CheckConstraint(
+            "(art IN ('verbinden', 'whatsapp')) = (convoy_id IS NOT NULL)",
             name="ck_public_tracker_codes_konvoi",
         ),
     )
@@ -292,6 +374,9 @@ class PublicTrackerPost(Base):
             "link_dienst IN (" + ", ".join(f"'{d}'" for d in LINK_DIENSTE) + ")",
             name="ck_public_tracker_posts_link",
         ),
+        CheckConstraint(
+            "quelle IN ('telegram', 'whatsapp')", name="ck_public_tracker_posts_quelle"
+        ),
         Index("ix_public_tracker_posts_konvoi_zeit", "tracker_id", "convoy_id", "taken_at"),
         # Telegram liefert eine Nachricht unter Umständen zweimal; ein Album
         # kommt als mehrere Updates. Beides darf nur einen Beitrag ergeben.
@@ -302,6 +387,11 @@ class PublicTrackerPost(Base):
         Index(
             "uq_public_tracker_posts_album", "chat_id", "media_group_id", unique=True,
             postgresql_where=text("media_group_id IS NOT NULL"),
+        ),
+        # WhatsApp liefert ebenfalls mehrfach zu; ``wamid`` ist je Nachricht eindeutig.
+        Index(
+            "uq_public_tracker_posts_wamid", "wa_message_id", unique=True,
+            postgresql_where=text("wa_message_id IS NOT NULL"),
         ),
     )
 
@@ -314,6 +404,12 @@ class PublicTrackerPost(Base):
     chat_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     message_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     media_group_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    wa_message_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    # Der Absender in WhatsApp; verschwindet er (Konvoi raus, Verbindung beendet),
+    # bleibt der Beitrag ohne ihn.
+    sender_wa_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("public_tracker_wa_absender.id", ondelete="SET NULL"), nullable=True
+    )
     # Die eine Nachricht des Bots je Beitrag, die er bei jedem Wechsel bearbeitet.
     card_message_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     # ``message.date`` — nicht EXIF, das stellt jedes Handy anders und lässt

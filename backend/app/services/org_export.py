@@ -90,7 +90,7 @@ _GEHEIM: dict[str, frozenset[str]] = {
     # Fahrer, Presse) — die gehören Dritten, nicht der Organisation (Plan § 9).
     "public_tracker_posts": frozenset({
         "sender_telegram_id", "sender_name", "reviewed_by_telegram_id",
-        "reviewed_by_presse_link_id",
+        "reviewed_by_presse_link_id", "wa_message_id", "sender_wa_id",
         "chat_id", "message_id", "card_message_id", "media_group_id",
     }),
     # Kein Geheimnis, aber Bytes: die Vorlage geht als Datei hinaus
@@ -127,6 +127,9 @@ NICHT_EXPORTIERT = frozenset({
     "public_tracker_presse", "public_tracker_photo_data",
     # Freigabe-Links der Presse: das Token öffnet die Freigabe, Adressen gehören Dritten.
     "public_tracker_presse_links",
+    # WhatsApp: Token und Secret sind Geheimnisse, Absender sind Nummern Dritter
+    # (nur als Hash und verschlüsselt), der Eingang lebt Minuten.
+    "public_tracker_whatsapp", "public_tracker_wa_absender", "public_tracker_wa_eingang",
 })
 
 # Schlüssel im Branding-JSON, die auf eine Datei in LOGOS_DIR zeigen.
