@@ -11,11 +11,12 @@ import logging
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.config import settings
 from app.database import AsyncSessionLocal
 from app.models.public_tracker import PublicTrackerWaEingang, PublicTrackerWhatsApp
+from app.api.routes.aktionsseite_whatsapp import nutzlast_lesen, nutzlast_packen
 from app.services import whatsapp as wa
 from tests.aktionsseite_fixtures import (  # noqa: F401 — Fixtures, per Import aktiviert
     aktion,
@@ -103,8 +104,22 @@ async def test_annahme_speichert_nachricht_und_kontakt(client, webhook, aktion):
     assert (await _post(client, webhook, _nutzlast())).status_code == 200
     z = await _zeilen()
     assert len(z) == 1 and z[0].wamid == "wamid.A" and z[0].organization_id == aktion.org_id
-    assert z[0].nutzlast["message"]["text"]["body"] == "hi"
-    assert z[0].nutzlast["contact"]["wa_id"] == "4915112345678"
+    gelesen = nutzlast_lesen(z[0].nutzlast)
+    assert gelesen["message"]["text"]["body"] == "hi" and gelesen["message"]["from"] == "4915112345678"
+    assert gelesen["contact"]["wa_id"] == "4915112345678"
+
+
+async def test_nutzlast_ohne_klartext_nummer(client, webhook):
+    await _post(client, webhook, _nutzlast())
+    async with AsyncSessionLocal() as db:
+        roh = (await db.execute(text("select nutzlast::text from public_tracker_wa_eingang"))).scalar_one()
+    assert "4915112345678" not in roh and "Fahrer" not in roh and "wamid" not in roh
+
+
+def test_nutzlast_rundlauf():
+    m, c = {"id": "x", "from": "49151"}, {"wa_id": "49151"}
+    assert nutzlast_lesen(nutzlast_packen(m, c)) == {"message": m, "contact": c}
+    assert nutzlast_lesen(nutzlast_packen(m, None))["contact"] is None
 
 
 async def test_dublette_ein_eintrag(client, webhook):

@@ -332,6 +332,17 @@ async def _zugang(db: AsyncSession, schluessel: str) -> PublicTrackerWhatsApp:
     return z
 
 
+def nutzlast_packen(message: dict, contact: dict | None) -> dict:
+    """Nachricht und Kontakt enthalten Telefonnummern: nur verschlüsselt ablegen."""
+    roh = json.dumps({"message": message, "contact": contact}, separators=(",", ":"))
+    return {"enc": encrypt_secret(roh)}
+
+
+def nutzlast_lesen(nutzlast: dict) -> dict:
+    """Gegenstück zu ``nutzlast_packen``: ``{"message": ..., "contact": ...}``."""
+    return json.loads(decrypt_secret(nutzlast["enc"]))
+
+
 @webhook_router.get("/{schluessel}")
 async def webhook_pruefen(
     schluessel: str,
@@ -391,7 +402,7 @@ async def webhook_annehmen(schluessel: str, request: Request, db: AsyncSession =
         await db.execute(
             pg_insert(PublicTrackerWaEingang)
             .values(wamid=m["id"], organization_id=z.organization_id,
-                    nutzlast={"message": m, "contact": kontakt})
+                    nutzlast=nutzlast_packen(m, kontakt))
             .on_conflict_do_nothing(index_elements=["wamid"])
         )
     await db.commit()
