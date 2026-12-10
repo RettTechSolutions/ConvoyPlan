@@ -3,6 +3,7 @@ Skript (Block ``RC-REGISTER`` in ``scripts/offsite-einrichten.sh``), Sperrliste,
 Prüfung und Kodierung der Optionen, Angebot fürs Portal und Rechner für die Mail."""
 import base64
 import json
+import os
 import pathlib
 import re
 
@@ -37,6 +38,16 @@ def _skript_register() -> tuple[dict[str, list[tuple[str, ...]]], dict[str, str]
 
 def _aufgeloest(muster: str, benannt: dict[str, str]) -> str:
     return benannt[muster] if muster.startswith("@") else muster
+
+
+# Muster, die im Skript anders geschrieben stehen und dasselbe bedeuten: bash unter musl
+# kennt keine Wiederholung über 255, also {1,255}{0,255}{0,2} statt {1,512}.
+GLEICHBEDEUTEND = {r"^[ -~]{1,255}[ -~]{0,255}[ -~]{0,2}$": offsite_register._DRUCKBAR}
+
+
+def _wie_im_backend(muster: str, benannt: dict[str, str]) -> str:
+    text = _aufgeloest(muster, benannt)
+    return GLEICHBEDEUTEND.get(text, text)
 
 
 def _token_json(**mehr) -> dict:
@@ -91,12 +102,18 @@ def test_positivliste_wie_im_skript():
             assert f.verschleiern == (versch == "1"), (typ, name)
             assert f.pflicht == (pflicht == "1"), (typ, name)
             assert re.fullmatch(_aufgeloest(muster, benannt), f.beispiel), (typ, name)
+            # Die Muster selbst, nicht nur die Beispiele: eine Weitung auf einer Seite fiele sonst durch.
+            assert _wie_im_backend(muster, benannt) == f.muster, (typ, name)
         # Feste Optionen setzt nur das Skript.
         fest = {r[2] for r in z if r[3].startswith("=")}
         assert not fest & set(felder), typ
         basis = [r for r in z if r[2] == "@basis"]
         assert len(basis) == 1 and v.basis is not None
         assert re.fullmatch(_aufgeloest(basis[0][3], benannt), v.basis.beispiel), typ
+        assert _wie_im_backend(basis[0][3], benannt) == v.basis.muster, typ
+    # Jedes benannte Muster wird benutzt (keine toten Einträge in _RC_MUSTER).
+    benutzt = {r[3] for z in zeilen.values() for r in z if r[3].startswith("@")}
+    assert benutzt == set(benannt)
 
 
 def test_sperrliste():
@@ -200,6 +217,28 @@ def test_rc_felder_pruefen():
         offsite_register.rc_felder_pruefen(VORLAGEN["wasabi"], {}, None, aendern=False)
 
 
+@pytest.mark.parametrize("vorlage", ["gdrive", "dropbox"])
+def test_eigene_app_nur_ganz(vorlage):
+    """Client-ID und -Secret nur zusammen: mit einer Hälfte bestünde die Probe, und die erste
+    Erneuerung des Tokens scheiterte nach der Wartezeit."""
+    v = VORLAGEN[vorlage]
+    token = {"token": KOMPAKT}
+    assert _fehler(v, {**token, "client_id": "1234-abc"}) == "client_secret"
+    assert _fehler(v, {**token, "client_secret": "GOCSPX-abc"}) == "client_id"
+    assert _fehler(v, {**token, "client_id": "1234-abc", "client_secret": ""}) == "client_secret"
+    assert _fehler(v, {"client_id": "1234-abc"}, basis=None, aendern=True) == "client_secret"
+    assert _fehler(v, {"client_secret": "GOCSPX-abc"}, basis=None, aendern=True) == "client_id"
+    beide = {"client_id": "1234-abc", "client_secret": "GOCSPX-abc"}
+    assert offsite_register.rc_felder_pruefen(v, {**token, **beide}, "cp", aendern=False) == {**token, **beide}
+    assert offsite_register.rc_felder_pruefen(v, token, "cp", aendern=False) == token
+    assert offsite_register.rc_felder_pruefen(v, token, None, aendern=True) == token
+    # Jede Vorlage mit einer Hälfte hat auch die andere.
+    for w in VORLAGEN.values():
+        namen = {f.schluessel for f in w.felder}
+        for paar in offsite_register.PAARE:
+            assert not namen & set(paar) or set(paar) <= namen, w.schluessel
+
+
 def test_kodieren_rundlauf():
     werte = {"sas_url": "https://k.blob.core.windows.net/c?sv=1&sig=a%2B=b+/c\"",
              "token": KOMPAKT, "pass": "a=b&c\"d +/ e"}
@@ -274,3 +313,47 @@ def test_mail_nennt_vorlage():
     assert "Art: Google Drive" in text
     _, text = offsite_ziele.mail_beantragt("Anna", "rclone_typ", "Wolke", None, "2026-12-11T10:00:00Z")
     assert "Art: rclone" in text
+
+
+def test_zugang_ohne_werte_im_repr():
+    """Optionen und Ordner (Bucket, Pfad) stehen nie in einem repr, etwa in einem Log."""
+    from app.schemas.sicherung import RcloneTypZugang
+    z = RcloneTypZugang(felder={"key": "GEHEIM-schluessel"}, basis="eimer-geheim/cp")
+    assert "GEHEIM-schluessel" not in repr(z) and "eimer-geheim" not in repr(z)
+
+
+ATTRAPPE = WURZEL / "frontend" / "e2e" / "offsite-arten-attrappe.ts"
+
+
+def _attrappe_block(text: str, name: str) -> tuple[int, int]:
+    """Zeilenbereich (ohne Klammern) von ``export const <name> … = [`` bis ``];``."""
+    zeilen = text.splitlines()
+    anfang = next(i for i, z in enumerate(zeilen) if z.startswith(f"export const {name}")) + 1
+    ende = next(i for i in range(anfang, len(zeilen)) if zeilen[i] == "];")
+    return anfang, ende
+
+
+def test_e2e_attrappe_wie_fuer_api():
+    """Die Attrappe der E2E-Tests ist die Antwort von ``fuer_api`` (alle Einträge, ohne
+    ``angeboten``/``grund``, die setzt ``arten()``). Neu erzeugen nach einer Änderung am Register:
+    ``ATTRAPPE_SCHREIBEN=1 pytest tests/test_offsite_register.py -k attrappe`` in ``backend/``."""
+    from app.api.routes.sicherung_verwaltung import _GRUPPEN
+    soll = {
+        "GRUPPEN": [dict(g) for g in _GRUPPEN],
+        "VORLAGEN": [{k: w for k, w in v.items() if k not in ("angeboten", "grund")}
+                     for v in offsite_register.fuer_api(list(VORLAGEN), ["ziel_anlegen"], True)],
+    }
+    text = ATTRAPPE.read_text(encoding="utf-8")
+    if os.environ.get("ATTRAPPE_SCHREIBEN") == "1":
+        zeilen = text.splitlines()
+        for name in ("VORLAGEN", "GRUPPEN"):   # hinten zuerst, die Zeilennummern davor bleiben
+            anfang, ende = _attrappe_block("\n".join(zeilen), name)
+            zeilen[anfang:ende] = ["\t" + json.dumps(e, ensure_ascii=False) + "," for e in soll[name]]
+        ATTRAPPE.write_text("\n".join(zeilen) + "\n", encoding="utf-8")
+        text = ATTRAPPE.read_text(encoding="utf-8")
+    zeilen = text.splitlines()
+    for name, erwartet in soll.items():
+        anfang, ende = _attrappe_block(text, name)
+        ist = [json.loads(z.strip().rstrip(",")) for z in zeilen[anfang:ende]]
+        assert ist == erwartet, (f"{ATTRAPPE.name}: {name} weicht vom Register ab — "
+                                 "neu erzeugen mit ATTRAPPE_SCHREIBEN=1 (siehe Docstring)")

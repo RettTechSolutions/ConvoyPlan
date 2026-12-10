@@ -191,6 +191,10 @@ def _token(befehl: str) -> Feld:
                 beispiel=_TOKEN_BEISPIEL)
 
 
+# Felder, die nur gemeinsam oder gar nicht angegeben werden (auch beim Ändern).
+PAARE: tuple[tuple[str, ...], ...] = (("client_id", "client_secret"),)
+
+
 def _eigene_app() -> tuple[Feld, Feld]:
     hilfe = ("Optional: eigene OAuth-App, wenn die gemeinsame App von rclone gedrosselt wird. "
              "Dann den Befehl mit Client-ID und Secret ausführen.")
@@ -497,6 +501,13 @@ def rc_felder_pruefen(v: Vorlage, felder: dict[str, str], basis: str | None, *, 
         for f in v.felder:
             if f.pflicht and f.schluessel not in werte:
                 raise ValueError(f.schluessel)
+    # Eigene OAuth-App nur ganz: mit nur einer Hälfte bestünde die Probe (das Token aus der
+    # gemeinsamen App gilt noch), und die erste Erneuerung scheiterte nach der Wartezeit.
+    for paar in PAARE:
+        if all(name in erlaubt for name in paar):
+            fehlt = [name for name in paar if name not in werte]
+            if 0 < len(fehlt) < len(paar):
+                raise ValueError(fehlt[0])
     if basis == "":
         basis = None
     if (basis is not None or not aendern) and (basis is None or not _basis_gueltig(v.basis.muster, basis)):

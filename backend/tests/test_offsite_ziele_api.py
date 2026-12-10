@@ -948,6 +948,27 @@ async def test_gdrive_token_einfuegen(konten, pfade, post):
     assert post.gesendet == []
 
 
+@pytest.mark.parametrize("haelfte", [{"client_id": "1234-abc.apps.googleusercontent.com"},
+                                     {"client_secret": GEHEIM}])
+async def test_eigene_app_halb_422_vor_mail(konten, pfade, post, haelfte):
+    """Eine halbe eigene OAuth-App bestünde die Probe und scheiterte erst nach der Wartezeit."""
+    _register_spiegel(pfade)
+    login = _login(konten["admin"])
+    r = await _anlegen(login, await _bestaetigung(login), _b2_koerper(
+        name="Drive", vorlage="gdrive",
+        rclone_typ={"felder": {"token": _token_ausgabe(), **haelfte}, "basis": "convoyplan"}))
+    assert r.status_code == 422, r.text
+    fehlt = "client_secret" if "client_id" in haelfte else "client_id"
+    assert r.json()["detail"]["fehler"] == [{"feld": f"rclone_typ.felder.{fehlt}", "meldung": "Ungültiger Wert."}]
+    assert GEHEIM not in r.text and TOKEN_ACCESS not in r.text
+    assert post.gesendet == [] and _auftraege(pfade) == []
+    # Ändern: ebenso nur beide oder keine.
+    _register_spiegel(pfade, ziele=[_ziel(name="Drive", art="rclone_typ", modus="server", vorlage="gdrive")])
+    r = await _aendern(login, await _bestaetigung(login), {"rclone_typ": {"felder": dict(haelfte)}})
+    assert r.status_code == 422, r.text
+    assert post.gesendet == [] and _auftraege(pfade) == []
+
+
 class _Graph:
     def __init__(self, status=200, drive=None):
         self.status = status

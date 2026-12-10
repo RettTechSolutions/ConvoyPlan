@@ -143,7 +143,7 @@ class RcloneTypZugang(BaseModel):
     model_config = ConfigDict(extra="forbid")
     felder: dict[str, Annotated[str, Field(max_length=offsite_register.MAX_WERT)]] = Field(
         default_factory=dict, max_length=32, repr=False)
-    basis: str | None = Field(default=None, max_length=offsite_register.MAX_WERT)
+    basis: str | None = Field(default=None, max_length=offsite_register.MAX_WERT, repr=False)
 
 
 ZUGANG_ARTEN = ("s3", "webdav", "sftp", "onedrive", "rclone_typ")
