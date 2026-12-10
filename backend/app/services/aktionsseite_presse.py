@@ -223,17 +223,19 @@ def _hinweis_sperrschluessel() -> int:
 
 async def presse_hinweis_schleife(intervall: float = 60.0) -> None:
     """Prüft jede Minute, ob Presse-Links einen Hinweis brauchen — im Cluster
-    nur auf einem Knoten (``pg_try_advisory_lock``, ein Schlüssel für alles)."""
-    async with engine.connect() as conn:
-        schluessel = _hinweis_sperrschluessel()
-        if not await conn.scalar(text("SELECT pg_try_advisory_lock(:k)"), {"k": schluessel}):
-            return
-        try:
-            while True:
+    nur auf einem Knoten (``pg_try_advisory_lock``, ein Schlüssel für alles).
+    Ein Knoten ohne Sperre fragt jede Runde neu, falls der andere ausfällt."""
+    schluessel = _hinweis_sperrschluessel()
+    while True:
+        async with engine.connect() as conn:
+            if await conn.scalar(text("SELECT pg_try_advisory_lock(:k)"), {"k": schluessel}):
                 try:
-                    await hinweise_senden()
-                except Exception:
-                    logger.exception("Presse-Hinweis: Durchgang gescheitert")
-                await asyncio.sleep(intervall)
-        finally:
-            await conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": schluessel})
+                    while True:
+                        try:
+                            await hinweise_senden()
+                        except Exception:
+                            logger.exception("Presse-Hinweis: Durchgang gescheitert")
+                        await asyncio.sleep(intervall)
+                finally:
+                    await conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": schluessel})
+        await asyncio.sleep(intervall)
