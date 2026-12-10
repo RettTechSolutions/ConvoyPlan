@@ -86,12 +86,23 @@
 			else if (e.status === 'fertig' && e.ok === true) {
 				// Geladen ist, was das Release hat. Fehlt danach noch dasselbe, hat das Release dieses
 				// Kanals die Ziele nicht (etwa ein älterer Beta-Tag): sagen, nicht im Kreis anbieten.
+				// Nur ein gelungenes Neuladen sagt etwas über den neuen Stand: scheitert jedes, wäre der
+				// Hinweis auf den Kanal eine Behauptung über einen Stand, den die Karte nie gesehen hat.
+				// Gelungen heißt: ein neues Stand-Objekt kam an — `neuLaden` der Admin-Seite schluckt
+				// Fehler selbst und lässt den alten Stand stehen.
+				let geladen = false;
 				for (let t = 0; t <= SKRIPTE_NACHLAUF_MS && !weg; t += SKRIPTE_NACHFRAGEN_MS) {
+					const alt = stand;
 					try { await neuLaden(); } catch { /* nächste Runde */ }
-					if (!unveraendert()) break;
+					if (stand !== alt) geladen = true;
+					if (geladen && !unveraendert()) break;
 					await schlafen(SKRIPTE_NACHFRAGEN_MS);
 				}
 				if (weg) return;
+				if (!geladen) {
+					skripteFehlerText = 'Die Skripte wurden aktualisiert, der neue Stand ließ sich aber nicht laden. Lade den Stand später neu.';
+					return;
+				}
 				skripteKanal = unveraendert();
 				return;
 			}

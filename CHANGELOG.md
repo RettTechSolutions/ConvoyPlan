@@ -47,6 +47,11 @@ ursprünglichen SemVer-Nummern.
   Parsen. **Betreiber:** Die Instanz muss von außen erreichbar sein; abschaltbar mit `WHATSAPP_ENABLED=false`
   (das Aufräumen läuft weiter). Die Quelle eines Beitrags geht nicht an den EventTracker. Anleitungen: Wiki,
   „WhatsApp einrichten“ und „Fotos aus dem Konvoi posten (WhatsApp)“.
+
+## [2026.12.10] – 2026-12-10
+
+### Neu
+
 - **Sicherung im Portal einrichten und verwalten.** Superadmins binden die Sicherung in Admin → System →
   Sicherung selbst ein (statt den Installer per SSH laufen zu lassen; der Installer-Befehl steht als Alternative in
   der Karte), stellen Uhrzeit, Aufbewahrung und Sicherungsverzeichnis ein (mit Mitnahme vorhandener Sicherungen)
@@ -70,6 +75,45 @@ ursprünglichen SemVer-Nummern.
   lesen könnten, nimmt ConvoyPlan nicht an. Die neuen Ziele brauchen aktuelle Skripte auf dem Server: Der Knopf
   **„Skripte aktualisieren"** in der Karte lädt sie vom Release (erneut anmelden, ohne Wartezeit); bis dahin stehen
   sie ausgegraut da. Am Host: `scripts/offsite-einrichten.sh --art rclone_typ`. Anleitung: Wiki, „Kopie außer Haus".
+- **Hinweis auf den zweiten Faktor.** Konten ohne Authenticator-App und ohne Passkey bekommen nach der Anmeldung den
+  Dialog „Konto absichern" und können TOTP oder einen Passkey gleich dort einrichten. „Später erinnern" stellt den
+  Hinweis für sieben Tage zurück, auf allen Geräten; Schließen blendet ihn nur für die aktuelle Seite aus. Er erscheint
+  nur in Planung, Org-Admin und Admin-Portal, nie in Fahrer-Link, Tracking oder Share-Link, und nie für Demo-Konten.
+  Anleitung: Wiki, „Hinweis auf den zweiten Faktor".
+
+### Geändert
+
+- **Frontend auf SvelteKit 3.5.2, adapter-node 6.0.7 und Vite 8.4.2.**
+- **CI:** `actions/setup-node` 7.2.0, `softprops/action-gh-release` 3.0.5.
+
+### Behoben
+
+- **Kopie außer Haus: Eingaben mit Leerzeichen am Rand.** Host, Benutzer, Bucket, Endpoint und ähnliche Felder werden
+  jetzt auch im Backend beschnitten, wie schon im Formular; ein Ziel scheiterte sonst erst an der Probe. Passwörter,
+  Schlüssel und Tokens bleiben, wie sie eingegeben wurden.
+- **Kopie außer Haus: Protokoll des Updaters lesbarer.** Schalter (`true`/`false`) und reine Zahlen in den Optionen eines
+  Ziels werden in `auftraege.log` nicht mehr als Geheimnis geschwärzt.
+- **„Skripte aktualisieren": richtige Meldung, wenn der neue Stand nicht lädt.** Waren die Skripte aktualisiert, ließ
+  sich der Stand danach aber nicht laden, verwies die Karte fälschlich auf den Update-Kanal; jetzt sagt sie, dass
+  nur das Neuladen fehlt.
+
+### Hinweis
+
+- **Die neuen Ziele der Kopie außer Haus brauchen die Skripte dieses Releases auf dem Server.** Im Portal genügt ein
+  Klick auf „Skripte aktualisieren" in der Karte „Sicherung"; eine Installation, deren Sicherung noch nicht eingebunden
+  ist, bekommt sie beim Einbinden. Bis dahin stehen die neuen Ziele ausgegraut da.
+- **Migration `0089`** (Spalte für „Später erinnern" am Konto) läuft beim Update automatisch.
+
+## [2026.12.9] – 2026-12-08
+
+### Neu
+
+- **Instanz-Backup im Portal und Wiederherstellungspunkte je Organisation.** Die Karte „Sicherung" in Admin → System
+  zeigt Stand, letzte Läufe und Fehler des täglichen Backups und startet eines auf Knopfdruck („Jetzt sichern");
+  heruntergeladen oder wiederhergestellt wird die Instanz bewusst nicht im Portal, dafür bleibt `restore.sh` auf dem
+  Host. Org-Admins holen im neuen Reiter „Wiederherstellung" gelöschte Konvois und Fahrzeuge aus einem nächtlichen
+  Wiederherstellungspunkt ihrer Organisation zurück (14 Tage, der jüngste bleibt immer); zurück kommt nur, was heute
+  fehlt, Bestehendes wird nie überschrieben. Anleitung: Wiki, „Backup und Wiederherstellung" und Benutzerhandbuch.
 - **Kopie außer Haus für die Instanz-Sicherung.** Jede fertige Sicherung geht verschlüsselt (rclone crypt)
   an einen S3-Bucket oder ein anderes rclone-Ziel; die Karte „Sicherung" im Portal zeigt Zustand und Schutzstufe
   und startet den Upload auf Knopfdruck („Jetzt hochladen"). Eingerichtet wird auf dem Server mit
@@ -78,6 +122,7 @@ ursprünglichen SemVer-Nummern.
   des Backups hat dafür `TimeoutStartSec=infinity` (Installer erneut ausführen). Der Installer legt beide Skripte
   auf den Host, sobald sie in einem Release stehen — **auf frischen Installationen also erst mit dem nächsten
   Release**; bis dahin meldet er einen Hinweis. Anleitung: Wiki, „Kopie außer Haus".
+- **Der Installer nennt zum Schluss den Deinstaller.**
 
 ### Behoben
 
@@ -94,6 +139,8 @@ ursprünglichen SemVer-Nummern.
 - **Backup-Timer meldet keinen Fehlschlag mehr, wenn schon ein Backup läuft.** `backup.sh` endet dann mit
   Exit 75; die systemd-Unit wertet das als Erfolg. Bestehende Installationen bekommen die Unit mit dem
   nächsten Installer-Lauf.
+- **`install.ps1`/`uninstall.ps1`:** Bei `irm … | iex` schließt sich das Fenster nicht mehr, ohne Konsole brechen sie
+  sauber ab, und leere oder einelementige Docker-Listen scheitern nicht mehr unter StrictMode.
 
 ### Hinweis
 
@@ -1349,7 +1396,9 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.8...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.10...HEAD
+[2026.12.10]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.9...v2026.12.10
+[2026.12.9]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.8...v2026.12.9
 [2026.12.8]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.7...v2026.12.8
 [2026.12.7]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.6...v2026.12.7
 [2026.12.6]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.5...v2026.12.6

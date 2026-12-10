@@ -1757,8 +1757,10 @@ _ziel_env_aus_auftrag() {   # _ziel_env_aus_auftrag <auftragsdatei> <felder>
 }
 # rc_optionen ist base64 von Zeilen option=<base64(wert)>: im Filter steht sonst nur die
 # aeussere Kodierung, und ein Wert, den rclone ausgibt (Benutzer, Rechner, SAS-URL), kaeme ins
-# Protokoll. Jeder entschluesselte Wert ab 4 Zeichen kommt dazu (kuerzere filterten zu viel);
-# gedeutet wird nichts, Ungueltiges prueft das Skript.
+# Protokoll. Jeder entschluesselte Wert ab 4 Zeichen kommt dazu (kuerzere filterten zu viel),
+# ausser Schaltern (true/false) und reinen Zahlen (Port): die sind kein Geheimnis und
+# filterten sonst jede Zeile, in der sie vorkommen. Gedeutet wird sonst nichts, Ungueltiges
+# prueft das Skript.
 _ziel_rc_geheim() {   # _ziel_rc_geheim <rc_optionen>
     local liste zeile wert
     liste="$( { printf '%s' "$1" | base64 -d; } 2>/dev/null)" || return 0
@@ -1766,6 +1768,8 @@ _ziel_rc_geheim() {   # _ziel_rc_geheim <rc_optionen>
         case "${zeile}" in *=*) ;; *) continue ;; esac
         wert="$( { printf '%s' "${zeile#*=}" | base64 -d; } 2>/dev/null)" || continue
         case "${wert}" in *$'\n'*|*$'\r'*) continue ;; esac
+        case "${wert}" in [Tt][Rr][Uu][Ee]|[Ff][Aa][Ll][Ss][Ee]) continue ;; esac
+        case "${wert}" in *[!0-9]*) ;; *) continue ;; esac
         if [ "${#wert}" -ge 4 ]; then _ZIEL_GEHEIM+=("${wert}"); fi
     done <<< "${liste}"
     return 0
