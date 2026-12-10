@@ -1207,6 +1207,7 @@ async def _knopf(lauf: _Lauf, cq: dict) -> None:
     post.status = uebergang[1]
     post.reviewed_by_telegram_id = von["id"]
     post.reviewed_by_user_id = None
+    post.reviewed_by_presse_link_id = None
     post.reviewed_at = lauf.jetzt
     if post.status != "freigegeben":
         post.public_since = None

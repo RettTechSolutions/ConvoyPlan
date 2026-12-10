@@ -27,6 +27,7 @@ from sqlalchemy import (
     text,
     true,
 )
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -203,6 +204,36 @@ class PublicTrackerPresse(Base):
     added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class PublicTrackerPresseLink(Base):
+    """Freigabe-Link für die Presse, ohne Konto — je Aktionsseite, befristet.
+
+    Das Token steht nur als SHA-256 hier, wie das Abruf-Token. ``emails`` sind
+    Adressen, an die der Link verschickt wurde (höchstens fünf); ``hinweis_at``
+    merkt sich, wann zuletzt auf offene Beiträge hingewiesen wurde."""
+
+    __tablename__ = "public_tracker_presse_links"
+    __table_args__ = (
+        CheckConstraint("cardinality(emails) <= 5", name="ck_public_tracker_presse_links_emails"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tracker_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("public_trackers.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(80))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    emails: Mapped[list[str]] = mapped_column(
+        ARRAY(String(254)), default=list, server_default=text("'{}'")
+    )
+    hinweis_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class PublicTrackerCode(Base):
     """Einmalcode zum Verbinden einer Gruppe, Presse-Code zum Eintragen.
 
@@ -306,6 +337,11 @@ class PublicTrackerPost(Base):
     reviewed_by_telegram_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     reviewed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    # Freigabe über einen Presse-Link (ohne Konto): genau eines der drei
+    # ``reviewed_by_*`` ist gesetzt. Der Link kann gelöscht werden, der Beitrag bleibt.
+    reviewed_by_presse_link_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("public_tracker_presse_links.id", ondelete="SET NULL"), nullable=True
     )
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     public_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

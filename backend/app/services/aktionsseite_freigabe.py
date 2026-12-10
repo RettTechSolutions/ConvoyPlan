@@ -85,6 +85,7 @@ def aendern(
         post.status = ziel
         post.reviewed_by_user_id = wer.user_id
         post.reviewed_by_telegram_id = None
+        post.reviewed_by_presse_link_id = wer.presse_link_id
         post.reviewed_at = jetzt
         if ziel != "freigegeben":
             post.public_since = None

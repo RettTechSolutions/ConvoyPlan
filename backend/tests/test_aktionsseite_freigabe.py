@@ -107,3 +107,19 @@ def test_nichts_uebergeben_aendert_nichts():
     post = _post()
     assert _aendern(post) == []
     assert post.status == "wartet"
+
+
+def test_freigeben_durch_presse_link_setzt_nur_den_link():
+    link = uuid.uuid4()
+    post = _post(reviewed_by_user_id=U)
+    _aendern(post, aktion="frei", wer=fg.Pruefer(presse_link_id=link))
+    assert post.reviewed_by_presse_link_id == link
+    assert post.reviewed_by_user_id is None
+    assert post.reviewed_by_telegram_id is None
+
+
+def test_freigeben_durch_konto_leert_den_link():
+    post = _post(reviewed_by_presse_link_id=uuid.uuid4())
+    _aendern(post, aktion="frei")
+    assert post.reviewed_by_user_id == U
+    assert post.reviewed_by_presse_link_id is None
