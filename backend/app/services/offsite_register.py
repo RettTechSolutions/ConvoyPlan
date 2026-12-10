@@ -455,6 +455,14 @@ def _basis_gueltig(muster: str, basis: str) -> bool:
     return not any(teil in (".", "..") for teil in basis.split("/"))
 
 
+def _dienstkonto(objekt: dict, kompakt: str) -> bool:
+    """Nur ein Google-Dienstkonto. Ein ``external_account`` mit ``credential_source``
+    (``executable.command``, ``file``) führte einen Befehl aus oder läse eine Datei auf dem
+    Host, sobald rclone solche Zugänge annimmt; heute nimmt die gepinnte Fassung nur
+    Dienstkonten. Das Skript prüft dasselbe."""
+    return objekt.get("type") == "service_account" and "credential_source" not in kompakt
+
+
 def rc_felder_pruefen(v: Vorlage, felder: dict[str, str], basis: str | None, *, aendern: bool) -> dict[str, str]:
     """Felder eines ``rclone_typ``-Ziels prüfen und bereinigen (JSON kompakt, Token aus der
     Ausgabe von ``rclone authorize``). Leere Werte gelten als nicht angegeben. Beim Ändern
@@ -489,6 +497,8 @@ def rc_felder_pruefen(v: Vorlage, felder: dict[str, str], basis: str | None, *, 
             if not isinstance(objekt, dict):
                 raise ValueError(name)
             wert = json.dumps(objekt, separators=(",", ":"))
+            if name == "service_account_credentials" and not _dienstkonto(objekt, wert):
+                raise ValueError(name)
         if not _wert_passt(f, wert):
             raise ValueError(name)
         werte[name] = wert

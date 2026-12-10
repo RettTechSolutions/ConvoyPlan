@@ -205,6 +205,12 @@ def test_rc_felder_pruefen():
     kompakt = werte["service_account_credentials"]
     assert "\n" not in kompakt and json.loads(kompakt) == sa
     assert "service_account_credentials" in _fehler(VORLAGEN["gcs"], {"service_account_credentials": "[1]"})
+    # Nur ein Dienstkonto: kein external_account, kein credential_source (Befehl oder Datei am Host).
+    for falsch in ({"type": "external_account", "credential_source": {"executable": {"command": "/bin/id"}}},
+                   {**sa, "credential_source": {"file": "/etc/shadow"}},
+                   {"project_id": "p-1"}):
+        assert _fehler(VORLAGEN["gcs"], {"service_account_credentials": json.dumps(falsch)},
+                       basis="eimer") == "service_account_credentials"
     # Token aus der Ausgabe von rclone authorize; Laufwerk aus der neuen Form übernommen.
     blob = base64.b64encode(json.dumps({"token": KOMPAKT, "drive_id": "abc123",
                                         "drive_type": "personal"}).encode()).decode()

@@ -969,6 +969,21 @@ async def test_eigene_app_halb_422_vor_mail(konten, pfade, post, haelfte):
     assert post.gesendet == [] and _auftraege(pfade) == []
 
 
+async def test_gcs_nur_dienstkonto_422_vor_mail(konten, pfade, post):
+    """Ein external_account mit credential_source liefe als Befehl oder Dateizugriff am Host."""
+    _register_spiegel(pfade)
+    login = _login(konten["admin"])
+    fremd = {"type": "external_account", "credential_source": {"executable": {"command": "/bin/id"}}}
+    r = await _anlegen(login, await _bestaetigung(login), _b2_koerper(
+        name="GCS", vorlage="gcs",
+        rclone_typ={"felder": {"service_account_credentials": json.dumps(fremd)}, "basis": "eimer"}))
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"]["fehler"] == [
+        {"feld": "rclone_typ.felder.service_account_credentials", "meldung": "Ungültiger Wert."}]
+    assert "/bin/id" not in r.text
+    assert post.gesendet == [] and _auftraege(pfade) == []
+
+
 class _Graph:
     def __init__(self, status=200, drive=None):
         self.status = status

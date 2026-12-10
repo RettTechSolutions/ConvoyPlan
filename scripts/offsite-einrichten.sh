@@ -60,7 +60,10 @@ CRYPT_REMOTE="convoyplan-offsite"
 #   typ|backend|@basis|muster|0|1       Ordner am Ziel (OFFSITE_RC_BASIS)
 # muster ist ein ERE ohne | und ohne POSIX-Klassen (Python re liest es gleich) oder
 # @name aus _RC_MUSTER. Die Reihenfolge der Zeilen ist die in der rclone.conf.
-# Typen nie umbenennen: sie stehen als OFFSITE_RC_TYP in ziel.env.
+# Typen nie umbenennen: sie stehen als OFFSITE_RC_TYP in ziel.env. Die Optionen eines
+# vorhandenen Typs nie erweitern, sondern einen neuen Typ anlegen: der Spiegel
+# (offsite.typen) nennt nur Typen, nicht ihre Optionen, und ein Host mit dem Skript des
+# letzten Releases lehnte eine neue Option erst nach der Pflichtmail ab (eingabe).
 # RC-REGISTER-ANFANG
 declare -A _RC_MUSTER=(
     [@bool]='^(true|false)$'
@@ -994,6 +997,13 @@ _rc_abschnitt() {
             fi
             if ! _rc_b64_lesen "$b64" wert || [ -z "$wert" ] || ! _rc_wert_pruefen "${erlaubt[$name]}" "$wert"; then
                 _fehler "OFFSITE_RC_OPTIONEN: Wert der Option '$name' ist ungültig."
+                return 2
+            fi
+            # GCS: nur ein Dienstkonto (wie offsite_register._dienstkonto). Ein external_account mit
+            # credential_source liefe als Befehl oder Dateizugriff auf dem Host.
+            if [ "$name" = service_account_credentials ] \
+                && { [[ ! "$wert" =~ \"type\"[[:space:]]*:[[:space:]]*\"service_account\" ]] || [[ "$wert" == *credential_source* ]]; }; then
+                _fehler "OFFSITE_RC_OPTIONEN: service_account_credentials ist kein Dienstkonto (type service_account)."
                 return 2
             fi
             werte[$name]="$wert"

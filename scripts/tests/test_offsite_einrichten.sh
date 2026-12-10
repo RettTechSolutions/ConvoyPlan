@@ -1096,6 +1096,13 @@ rc_abgelehnt "Wert gegen Muster" OFFSITE_RC_TYP=onedrive_token OFFSITE_RC_BASIS=
     OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN" drive_id=d1 drive_type=WERTMARKE)"
 rc_abgelehnt "Wert gegen Muster (pCloud-Host)" OFFSITE_RC_TYP=pcloud OFFSITE_RC_BASIS=cp \
     OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN" hostname=WERTMARKE.example.test)"
+# GCS nur als Dienstkonto: external_account/credential_source liefe als Befehl oder Dateizugriff am Host.
+rc_abgelehnt "GCS external_account" OFFSITE_RC_TYP=gcs OFFSITE_RC_BASIS=b \
+    OFFSITE_RC_OPTIONEN="$(rc_opt service_account_credentials='{"type":"external_account","credential_source":{"executable":{"command":"/bin/WERTMARKE"}}}')"
+rc_abgelehnt "GCS Dienstkonto mit credential_source" OFFSITE_RC_TYP=gcs OFFSITE_RC_BASIS=b \
+    OFFSITE_RC_OPTIONEN="$(rc_opt service_account_credentials='{"type":"service_account","credential_source":{"file":"/etc/WERTMARKE"}}')"
+rc_abgelehnt "GCS ohne type" OFFSITE_RC_TYP=gcs OFFSITE_RC_BASIS=b \
+    OFFSITE_RC_OPTIONEN="$(rc_opt service_account_credentials='{"project_id":"WERTMARKE"}')"
 rc_abgelehnt "Abschnittskopf im Wert" OFFSITE_RC_TYP=smb OFFSITE_RC_BASIS=s \
     OFFSITE_RC_OPTIONEN="$(rc_opt host='[convoyplan-offsite]WERTMARKE' user=u pass=p)"
 rc_abgelehnt "Abschnittskopf als Option" "${GD[@]}" OFFSITE_RC_OPTIONEN="$(rc_opt token="$TOKEN" '[convoyplan-offsite]=WERTMARKE')"
