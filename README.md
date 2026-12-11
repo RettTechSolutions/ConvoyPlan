@@ -44,9 +44,10 @@ ConvoyPlan ist eine selbst gehostete Web-Anwendung, die Einsatzorganisationen (B
 - 📄 **Marschbefehl-PDF nach FwDV 100, Anlage 4** (oder aus eigener Word-Vorlage), **Roadbook (Karte + Navigationsanweisungen) sowie GPX- und JSON-Export** für Weitergabe und Nachbearbeitung.
 - 📡 **Live-Tracking per WebSocket** mit Fahrzeugstatus, Mannschaftsstärke, Betriebsstofflage (inkl. Reichweite für Verbrenner und E-Fahrzeuge), Projektion auf die Route und Wegpunkt-/Kanalwechsel-Meldungen.
 - 📞 **Leitstellen und Kanalwechsel** – global gepflegt, je Organisation anpassbar mit Vorschlag an den Betreiber; selbst gehostete Instanzen gleichen den Bestand mit dem zentralen Katalog ab (signierte, geprüfte Stände; Lizenz mit dem Datenmodul `daten-leitstellen` bzw. `daten-rastplaetze`).
+- 📣 **Öffentliche Aktionsseite** – Konvois verzögert und vergröbert öffentlich zeigen (Hilfskonvois, Presse); Fotos, Videos und Links von unterwegs per Telegram oder WhatsApp, freigegeben von der Pressestelle im Telegram-Bot oder über einen **Presse-Link** ohne Konto.
 - 🌤️ **Wetter- und Verkehrsdaten** über Open-Meteo, Overpass, Autobahn-API, offene Feeds und optional HERE/TomTom.
 - 🏢 **Multi-Tenancy** mit Org-Code-Slug, org-spezifischem Branding, Rollenmodell, vollständiger Datenisolation und freischaltbarem Kartengebiet je Organisation.
-- 🔒 **Sicherheit & Datenschutz** – MFA/TOTP, Passkeys (WebAuthn) mit Hinweis „Konto absichern“ für Konten ohne zweiten Faktor, Security-Härtung, Audit-Log, DSGVO-Werkzeuge, Backup/Restore mit Sicherungsstand und „Jetzt sichern“ im Admin-Portal, optional verschlüsselter **Kopie außer Haus** (S3 mit Object Lock, OneDrive oder ein anderes rclone-Ziel) sowie nächtlichen **Wiederherstellungspunkten je Organisation** für versehentlich gelöschte Konvois und Fahrzeuge.
+- 🔒 **Sicherheit & Datenschutz** – MFA/TOTP, Passkeys (WebAuthn) mit Hinweis „Konto absichern“ für Konten ohne zweiten Faktor, Security-Härtung, Audit-Log, DSGVO-Werkzeuge, Backup/Restore, im Admin-Portal einzurichten und zu verwalten (Einbinden, Verzeichnis, Uhrzeit, Aufbewahrung, „Jetzt sichern“), optional verschlüsselter **Kopie außer Haus** an eines von 29 Zielen – S3 mit Object Lock, OneDrive, Google Drive, Dropbox, WebDAV, SFTP und weitere –, ebenfalls im Portal angelegt sowie nächtlichen **Wiederherstellungspunkten je Organisation** für versehentlich gelöschte Konvois und Fahrzeuge.
 - 🔄 **Auto-Updater** mit Kanälen (Stable/Beta/Nightly, LTS mit Wartungsvertrag), Demo-Modus und Lizenzaktivierung über die Admin-UI.
 - 📱 **PWA & Capacitor** für installierbare Web-App und native App-Wrapper.
 - 🤖 **MCP-Server für KI-Programme** – Konvois, Fahrzeuge, Wegpunkte, Routen und Status über einen Model-Context-Protocol-Server anbinden; standardmäßig aus, Zugriff nur nach Zustimmung eines Benutzers und gedeckelt durch dessen Rolle, ohne jede Löschmöglichkeit.
@@ -144,6 +145,8 @@ Die Markdown-Quellen dazu liegen im Ordner [`wiki/`](wiki/). Bei jedem Push auf 
 | [Marschbefehl & Export](https://github.com/RettTechSolutions/ConvoyPlan/wiki/Marschbefehl-Export) | PDF-Marschbefehl sowie GPX-/JSON-Export |
 | [Rollen & Berechtigungen](https://github.com/RettTechSolutions/ConvoyPlan/wiki/Rollen) | Rollenmodell und Zugriffsrechte |
 | [Teilen](https://github.com/RettTechSolutions/ConvoyPlan/wiki/Teilen) | Öffentliche Freigabelinks ohne Login |
+| [Aktionsseite](https://github.com/RettTechSolutions/ConvoyPlan/wiki/Aktionsseite) | Konvois öffentlich zeigen, Fotos per Telegram oder WhatsApp |
+| [Presse-Link](https://github.com/RettTechSolutions/ConvoyPlan/wiki/Presse-Link) | Beiträge ohne Konto und ohne Telegram freigeben |
 | [Fehler melden & Wünsche](https://github.com/RettTechSolutions/ConvoyPlan/wiki/Meldungen) | Melde-Knopf in der App mit Bildschirmfoto, Auswertung im Adminportal |
 | [Systemübersicht](https://github.com/RettTechSolutions/ConvoyPlan/wiki/Systemuebersicht) | Hardware-, Container- und Nutzungskennzahlen, System-API-Keys, PRTG-Anbindung, öffentliche Statusseite |
 | [Verkehrsdaten](https://github.com/RettTechSolutions/ConvoyPlan/wiki/Verkehrsdaten) | Baustellen/Sperrungen und Live-Verkehrslage einrichten |
