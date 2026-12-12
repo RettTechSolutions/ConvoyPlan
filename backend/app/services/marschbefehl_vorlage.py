@@ -624,7 +624,7 @@ def _fehlertext(exc: Exception) -> str:
 
 
 def _fuellen(vorlage: bytes, werte: dict) -> bytes:
-    from docxtpl import DocxTemplate
+    from docform import DocxTemplate
 
     try:
         tpl = DocxTemplate(io.BytesIO(vorlage))

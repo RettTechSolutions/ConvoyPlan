@@ -69,6 +69,6 @@ webauthn==3.0.1
 # (app/services/marschbefehl_vorlage.py). docxtpl ist LGPL-2.1 und wird nur
 # eingebunden, nicht verändert. python-docx und Jinja2 benutzt der Code direkt
 # (Beispielvorlage, Sandbox), deshalb gepinnt; lxml kommt mit.
-docxtpl==0.20.2
+docform==1.1.0
 python-docx==1.2.0
 Jinja2==3.1.6
