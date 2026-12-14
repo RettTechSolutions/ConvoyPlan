@@ -5,15 +5,15 @@ Zwei Tabellen (``fahrt_punkte``, ``fahrt_plaene``), der Schalter
 und die Löschfrist je Organisation. Spec:
 ``docs/superpowers/specs/2026-12-14-fahrtaufzeichnung-design.md``.
 
-Revision ID: 0092
-Revises: 0091
+Revision ID: 0093
+Revises: 0092
 Create Date: 2026-12-14
 """
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0092"
-down_revision = "0091"
+revision = "0093"
+down_revision = "0092"
 branch_labels = None
 depends_on = None
 

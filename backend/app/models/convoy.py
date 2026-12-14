@@ -66,7 +66,7 @@ class Convoy(Base):
     verteiler: Mapped[str | None] = mapped_column(Text, nullable=True)
     unterschrift_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     unterschrift_dienststellung: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    # Fahrtaufzeichnung (Migration 0092): nur mit Schalter wird die gefahrene
+    # Fahrtaufzeichnung (Migration 0093): nur mit Schalter wird die gefahrene
     # Strecke gespeichert; ``abgeschlossen_at`` ist der Zeitpunkt des Wechsels
     # nach ``completed`` (NULL, solange nicht abgeschlossen).
     fahrt_aufzeichnen: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
