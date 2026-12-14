@@ -184,7 +184,7 @@ async def test_create_convoy_records_audit(monkeypatch):
     from app.schemas.convoy import ConvoyCreate
 
     calls = _audit_spy(monkeypatch, "app.api.routes.convoys")
-    monkeypatch.setattr(convoys, "_serialize_convoy", lambda c: {"ok": True})
+    monkeypatch.setattr(convoys, "_serialize_convoy", lambda c, **_: {"ok": True})
 
     user = MagicMock(spec=User); user.id = uuid.uuid4(); user.email = "p@example.com"
     org = MagicMock(spec=Organization); org.id = uuid.uuid4()
@@ -213,7 +213,7 @@ async def test_update_convoy_records_changed_fields(monkeypatch):
     from app.schemas.convoy import ConvoyUpdate
 
     calls = _audit_spy(monkeypatch, "app.api.routes.convoys")
-    monkeypatch.setattr(convoys, "_serialize_convoy", lambda c: {"ok": True})
+    monkeypatch.setattr(convoys, "_serialize_convoy", lambda c, **_: {"ok": True})
 
     user = MagicMock(spec=User); user.id = uuid.uuid4(); user.email = "p@example.com"
     org = MagicMock(spec=Organization); org.id = uuid.uuid4()

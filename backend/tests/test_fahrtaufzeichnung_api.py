@@ -211,6 +211,26 @@ async def test_loeschen_nur_admin_mit_audit(client, fahrt):
     assert j["fahrzeuge"] == [] and j["plaene"] == []
 
 
+async def test_loeschen_ohne_aufzeichnung_ohne_audit(client, fahrt):
+    url = f"/api/convoys/{fahrt.convoy_id}/fahrt"
+    assert (await client.delete(url, headers=h(fahrt.admin))).status_code == 204
+    assert await _audit(fahrt.org_id, "convoy.fahrt_geloescht") == []
+
+
+async def test_fahrt_vorhanden_am_konvoi(client, fahrt):
+    """Ob Punkte vorliegen, steht am Konvoi — in Liste, Einzelabruf und nach dem Speichern."""
+    assert (await _holen(client, fahrt))["fahrt_vorhanden"] is False
+    await _daten_anlegen(fahrt)
+    assert (await _holen(client, fahrt))["fahrt_vorhanden"] is True
+    liste = (await client.get("/api/convoys/", headers=h(fahrt.admin))).json()
+    assert next(k for k in liste if k["id"] == str(fahrt.convoy_id))["fahrt_vorhanden"] is True
+    # Auf „Planung" zurückgesetzt und ausgeschaltet: die Punkte bleiben, also auch das Feld.
+    r = await _put(client, fahrt, fahrt.admin, {"status": "planning", "fahrt_aufzeichnen": False})
+    assert r.json()["fahrt_vorhanden"] is True
+    await client.delete(f"/api/convoys/{fahrt.convoy_id}/fahrt", headers=h(fahrt.admin))
+    assert (await _holen(client, fahrt))["fahrt_vorhanden"] is False
+
+
 async def test_geloeschtes_fahrzeug_bleibt_mit_name(client, fahrt):
     await _daten_anlegen(fahrt)
     async with AsyncSessionLocal() as db:
@@ -351,6 +371,11 @@ async def test_org_einstellung(client, fahrt):
     r = await client.put(url, json={"aufbewahrung_tage": 30}, headers=h(fahrt.admin))
     assert r.status_code == 200 and r.json() == {"aufbewahrung_tage": 30}
     assert (await client.get(url, headers=h(fahrt.admin))).json() == {"aufbewahrung_tage": 30}
+    eintraege = await _audit(fahrt.org_id, "org.fahrt_aufbewahrung_geaendert")
+    assert [e.detail for e in eintraege] == [{"vorher": 90, "nachher": 30}]
+    # Unverändert gespeichert: kein weiterer Eintrag.
+    await client.put(url, json={"aufbewahrung_tage": 30}, headers=h(fahrt.admin))
+    assert len(await _audit(fahrt.org_id, "org.fahrt_aufbewahrung_geaendert")) == 1
     # Nur der Org-Admin.
     assert (await client.put(url, json={"aufbewahrung_tage": 30}, headers=h(fahrt.planer))).status_code == 403
     assert (await client.get(url, headers=h(fahrt.planer))).status_code == 403

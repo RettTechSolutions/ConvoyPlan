@@ -419,6 +419,21 @@ async def test_verspaetete_fixes_nicht_weggeduennt(client, org):
     assert len([p for p in punkte if p.quelle is None]) == 1
 
 
+async def test_wiederholtes_buendel_nicht_doppelt(client, org):
+    """Ging die Antwort verloren, schickt der Tracker dasselbe Bündel noch einmal.
+    Die Fix-Zeiten sind nicht neuer als die gespeicherten — ``noetig`` lässt sie
+    durch, der eindeutige Index hält sie draußen."""
+    await _konvoi(org.konvoi, fahrt_aufzeichnen=True)
+    _, kopf = await _eingerichtet(client, org)
+    fixes = [_fix(300 - i * 60, 11.0 + i * 0.01) for i in range(5)]
+    for _ in range(2):
+        r = await client.post("/api/geraete/positionen", json={"fixes": fixes}, headers=kopf)
+        assert r.status_code == 200, r.text
+    punkte = await _punkte(org.konvoi)
+    assert len(punkte) == 5
+    assert len({p.recorded_at for p in punkte}) == 5
+
+
 async def test_ausgeschaltet_kostet_keine_abfrage_je_position(aktion, monkeypatch):
     """Ein Konvoi ohne Aufzeichnung: nach dem ersten Blick nur noch der Zwischenspeicher."""
     await _konvoi(aktion.convoy_id, status="running")

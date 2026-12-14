@@ -29,6 +29,7 @@ from datetime import datetime, timedelta, timezone
 from typing import NamedTuple
 
 from sqlalchemy import insert, select, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.convoy import Convoy
@@ -277,8 +278,12 @@ async def aufzeichnen(
     if letzter is None and await _erster_punkt_des_konvois(db, convoy_id):
         await plan_einfrieren(db, convoy_id, t)
     name = (await db.execute(select(Vehicle.name).where(Vehicle.id == vehicle_id))).scalar_one_or_none()
-    await db.execute(
-        insert(FahrtPunkt).values(
+    # ON CONFLICT: ein wiederholtes Tracker-Bündel (Antwort verloren) trägt
+    # dieselben Fix-Zeiten — ``noetig`` lässt sie als „verspätet" durch, der
+    # eindeutige Index hält sie draußen.
+    ergebnis = await db.execute(
+        pg_insert(FahrtPunkt).values(
+            id=uuid.uuid4(),
             convoy_id=convoy_id,
             vehicle_id=vehicle_id,
             # Das Fahrzeug hat (noch) keine eigene Farbe; die Spalte hält Platz.
@@ -288,9 +293,9 @@ async def aufzeichnen(
             lat=lat,
             lon=lon,
             quelle=quelle,
-        )
+        ).on_conflict_do_nothing()
     )
-    return True
+    return bool(ergebnis.rowcount)
 
 
 class SpurPunkt(NamedTuple):

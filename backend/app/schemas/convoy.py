@@ -200,6 +200,8 @@ class ConvoyResponse(BaseModel):
     unterschrift_name: str | None = None
     unterschrift_dienststellung: str | None = None
     fahrt_aufzeichnen: bool = False
+    # Liegen Punkte der Fahrtaufzeichnung vor? Steuert Kartenebene und Exporte.
+    fahrt_vorhanden: bool = False
 
     model_config = {"from_attributes": True}
 

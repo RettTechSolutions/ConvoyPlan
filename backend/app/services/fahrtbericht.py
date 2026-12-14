@@ -42,8 +42,12 @@ def _zeit(t: datetime) -> str:
     return t.astimezone(ZONE).strftime("%d.%m.%Y %H:%M")
 
 
-def _uhr(t: datetime) -> str:
-    return t.astimezone(ZONE).strftime("%H:%M")
+def _bis(von: datetime, bis: datetime) -> str:
+    """Ende eines Zeitraums: nur die Uhrzeit, wenn es derselbe Tag ist wie der Anfang
+    (Ortszeit), sonst mit Datum — ein Marsch über Mitternacht soll nicht rückwärts lesen."""
+    if von.astimezone(ZONE).date() == bis.astimezone(ZONE).date():
+        return bis.astimezone(ZONE).strftime("%H:%M")
+    return _zeit(bis)
 
 
 def _dauer(s: float) -> str:
@@ -101,7 +105,12 @@ def _abschnitt(pdf: _PDF, titel: str) -> None:
     pdf.set_font("DV", "", 9)
 
 
-def _tabelle(pdf: _PDF, kopf: tuple[str, ...], zeilen: list[tuple[str, ...]], breiten: tuple[float, ...]) -> None:
+# Eine Zelle ist Text oder eine Farbe (RGB): dann wird sie damit gefüllt, ohne Text —
+# auf Papier ordnet niemand „#dc2626" einer Linie zu, ein Farbfeld schon.
+Zelle = str | tuple[int, int, int]
+
+
+def _tabelle(pdf: _PDF, kopf: tuple[str, ...], zeilen: list[tuple[Zelle, ...]], breiten: tuple[float, ...]) -> None:
     breite = pdf.w - pdf.l_margin - pdf.r_margin
     summe = sum(breiten)
     with pdf.table(
@@ -117,7 +126,10 @@ def _tabelle(pdf: _PDF, kopf: tuple[str, ...], zeilen: list[tuple[str, ...]], br
         for z in zeilen:
             zeile = tabelle.row()
             for c in z:
-                zeile.cell(c)
+                if isinstance(c, tuple):
+                    zeile.cell("", style=FontFace(fill_color=c))
+                else:
+                    zeile.cell(c)
 
 
 def generate_fahrtbericht(
@@ -172,13 +184,12 @@ def generate_fahrtbericht(
     geplant = f"{fmt_km(daten.plaene[-1].distance_m / 1000)} km" if daten.plaene and daten.plaene[-1].distance_m else "-"
     zeilen = []
     for i, fz in enumerate(auswertung.fahrzeuge):
-        r, g, b = PALETTE[i % len(PALETTE)]
         zeilen.append((
-            fz.name, f"#{r:02x}{g:02x}{b:02x}", _zeit(fz.anfang), _zeit(fz.ende),
+            fz.name, PALETTE[i % len(PALETTE)], _zeit(fz.anfang), _zeit(fz.ende),
             f"{fmt_km(fz.strecke_m / 1000)} km", geplant,
             fmt_duration(int((fz.ende - fz.anfang).total_seconds())),
         ))
-    _tabelle(pdf, ("Fahrzeug", "Farbe", "Erste Position", "Letzte Position", "Gefahren", "Geplant", "Fahrzeit"),
+    _tabelle(pdf, ("Fahrzeug", "Farbe", "Erste Position", "Letzte Position", "Gefahren", "Geplant", "Dauer"),
              zeilen, (22, 11, 20, 20, 12, 12, 11))
 
     _abschnitt(pdf, "Halte")
@@ -195,7 +206,7 @@ def generate_fahrtbericht(
     if auswertung.abweichungen:
         _tabelle(
             pdf, ("Fahrzeug", "Von", "Bis", "Größter Abstand", "km auf Plan"),
-            [(a.name, _zeit(a.beginn), _uhr(a.ende), f"{a.max_abstand_m / 1000:.1f} km".replace(".", ","),
+            [(a.name, _zeit(a.beginn), _bis(a.beginn, a.ende), f"{a.max_abstand_m / 1000:.1f} km".replace(".", ","),
               fmt_km(a.km_plan) if a.km_plan is not None else "-") for a in auswertung.abweichungen],
             (22, 22, 10, 16, 14),
         )

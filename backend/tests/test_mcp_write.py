@@ -241,6 +241,40 @@ async def test_fremder_konvoi_laesst_sich_nicht_beschreiben():
 
 
 @pytest.mark.asyncio
+async def test_fahrtaufzeichnung_ueber_mcp_schalten():
+    """Der Schalter ist über MCP setzbar, ``False`` schaltet aus (nicht „weggelassen“),
+    und beide Wege stehen mit Quelle ``mcp`` im Protokoll."""
+    async with seeded() as fx, mcp_app() as (_app, client):
+        reg, token, session = await _sitzung(client, fx.planer, fx.org_a)
+        konvoi = str(fx.convoy_a.id)
+
+        async def schalter():
+            async with AsyncSessionLocal() as db:
+                return (await db.get(Convoy, fx.convoy_a.id)).fahrt_aufzeichnen
+
+        async def protokoll(aktion):
+            async with AsyncSessionLocal() as db:
+                return (await db.execute(
+                    select(AuditLog).where(AuditLog.org_id == fx.org_a.id, AuditLog.action == aktion)
+                )).scalars().all()
+
+        await _werkzeug(client, token, session, "konvoi_aktualisieren",
+                        {"konvoi_id": konvoi, "fahrt_aufzeichnen": True})
+        assert await schalter() is True
+        an = await protokoll("convoy.fahrt_aufzeichnen_an")
+        assert len(an) == 1 and an[0].detail["source"] == "mcp"
+        aufruf = await protokoll("mcp.tool.call")
+        assert aufruf[-1].detail["felder"] == ["fahrt_aufzeichnen"]
+
+        await _werkzeug(client, token, session, "konvoi_aktualisieren",
+                        {"konvoi_id": konvoi, "fahrt_aufzeichnen": False})
+        assert await schalter() is False
+        aus = await protokoll("convoy.fahrt_aufzeichnen_aus")
+        assert len(aus) == 1 and aus[0].detail["source"] == "mcp"
+        await purge_clients([reg["client_id"]])
+
+
+@pytest.mark.asyncio
 async def test_schreibaufruf_hinterlaesst_genau_eine_spur():
     """Wer später nachvollziehen muss, wie eine Kolonne zu ihrem Auftrag kam,
     muss sehen, dass hier ein Modell gehandelt hat — und über welchen Client."""

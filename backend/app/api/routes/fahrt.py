@@ -168,9 +168,12 @@ async def fahrt_loeschen(
     db: AsyncSession = Depends(get_db),
 ) -> None:
     user, org, convoy = await _konvoi(convoy_id, ctx, db, "delete")
-    await db.execute(delete(FahrtPunkt).where(FahrtPunkt.convoy_id == convoy_id))
-    await db.execute(delete(FahrtPlan).where(FahrtPlan.convoy_id == convoy_id))
+    punkte = await db.execute(delete(FahrtPunkt).where(FahrtPunkt.convoy_id == convoy_id))
+    plaene = await db.execute(delete(FahrtPlan).where(FahrtPlan.convoy_id == convoy_id))
     await db.commit()
+    # Nichts gelöscht, nichts zu protokollieren: 204 trotzdem, das Ergebnis ist dasselbe.
+    if not punkte.rowcount and not plaene.rowcount:
+        return
     await audit.record(
         db, audit.CONVOY_FAHRT_GELOESCHT, request=request, actor_id=user.id,
         actor_email=user.email, org_id=org.id, target_type="convoy",
@@ -194,15 +197,24 @@ async def einstellung_lesen(ctx: OrgCtx = Depends(get_org_context)) -> FahrtEins
 @org_router.put("", response_model=FahrtEinstellung)
 async def einstellung_setzen(
     data: FahrtEinstellung,
+    request: Request,
     ctx: OrgCtx = Depends(get_org_context),
     db: AsyncSession = Depends(get_db),
 ) -> FahrtEinstellung:
-    _, org = _admin(ctx)
+    user, org = _admin(ctx)
     if not AUFBEWAHRUNG_MIN <= data.aufbewahrung_tage <= AUFBEWAHRUNG_MAX:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
             f"Aufbewahrung: {AUFBEWAHRUNG_MIN} bis {AUFBEWAHRUNG_MAX} Tage",
         )
+    vorher = org.fahrt_aufbewahrung_tage
     org.fahrt_aufbewahrung_tage = data.aufbewahrung_tage
     await db.commit()
+    if vorher != data.aufbewahrung_tage:
+        # Eine kürzere Frist löscht beim nächsten Durchgang Fahrten — wer das war, gehört ins Protokoll.
+        await audit.record(
+            db, audit.ORG_FAHRT_AUFBEWAHRUNG, request=request, actor_id=user.id,
+            actor_email=user.email, org_id=org.id, target_type="organization",
+            target_id=org.id, detail={"vorher": vorher, "nachher": data.aufbewahrung_tage},
+        )
     return FahrtEinstellung(aufbewahrung_tage=org.fahrt_aufbewahrung_tage)

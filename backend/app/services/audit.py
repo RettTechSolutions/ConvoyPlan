@@ -70,6 +70,8 @@ CONVOY_DELETED = "convoy.deleted"
 CONVOY_FAHRT_AN = "convoy.fahrt_aufzeichnen_an"
 CONVOY_FAHRT_AUS = "convoy.fahrt_aufzeichnen_aus"
 CONVOY_FAHRT_GELOESCHT = "convoy.fahrt_geloescht"
+# Löschfrist der Fahrtaufzeichnung je Organisation (alte und neue Tage).
+ORG_FAHRT_AUFBEWAHRUNG = "org.fahrt_aufbewahrung_geaendert"
 SHARE_LINK_CREATED = "convoy.share_link.created"
 SHARE_LINK_REVOKED = "convoy.share_link.revoked"
 # Eine Marschbefehl-Vorlage enthält Ausdrücke, die der Server auswertet (in

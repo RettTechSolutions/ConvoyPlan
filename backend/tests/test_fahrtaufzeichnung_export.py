@@ -67,7 +67,7 @@ def test_gpx_tracks_zeiten_und_luecke():
 def test_gpx_mehrere_plaene_tragen_den_beginn():
     spaeter = ausw.Plan(T0 + timedelta(hours=1), [(10.0, 50.0), (10.1, 50.1)], [])
     gpx = gpxpy.parse(build_fahrt_gpx("K", [PLAN, spaeter], [("A", _punkte([0]))]))
-    assert [t.name for t in gpx.tracks][:2] == ["Geplant (ab 09:00)", "Geplant (ab 10:00)"]
+    assert [t.name for t in gpx.tracks][:2] == ["Geplant (ab 14.12. 09:00)", "Geplant (ab 14.12. 10:00)"]
 
 
 # ── Endpunkte ────────────────────────────────────────────────────────────────
@@ -156,3 +156,63 @@ async def test_pdf_nennt_abweichung_und_luecke(client, fahrt, monkeypatch, gedru
     zone = ZoneInfo("Europe/Berlin")
     assert datetime.fromisoformat(ab["beginn"]).astimezone(zone).strftime("%d.%m.%Y %H:%M") in text
     assert datetime.fromisoformat(lk["ende"]).astimezone(zone).strftime("%d.%m.%Y %H:%M") in text
+
+
+# ── PDF, rein ────────────────────────────────────────────────────────────────
+
+
+def _bericht(monkeypatch, gedruckt, abweichung_ende):
+    """Ein Bericht aus gestellten Daten; gibt Text und alle Füllfarben (RGB 0–255) zurück."""
+    import re
+    import zlib
+
+    from types import SimpleNamespace
+
+    from app.schemas.fahrt import FahrtAbweichung, FahrtAntwort, FahrtFahrzeug
+    from app.services import fahrtbericht
+    from app.services.fahrtaufzeichnung import FahrtDaten, FahrzeugSpur, SpurPunkt
+
+    spur = FahrzeugSpur(None, "LKW 1", None, [SpurPunkt(T0, 50.0, 10.0, "tracker"),
+                                               SpurPunkt(T0 + timedelta(hours=20), 50.1, 10.0, "tracker")])
+    antwort = FahrtAntwort(
+        aufzeichnen=True,
+        fahrzeuge=[FahrtFahrzeug(vehicle_id=None, name="LKW 1", farbe=None, punkte=[],
+                                 anfang=T0, ende=T0 + timedelta(hours=20), strecke_m=11000)],
+        abweichungen=[FahrtAbweichung(vehicle_id=None, name="LKW 1", beginn=T0 + timedelta(hours=14),
+                                      ende=abweichung_ende, max_abstand_m=3000, km_plan=4.0)],
+    )
+    pdf = fahrtbericht.generate_fahrtbericht(
+        SimpleNamespace(name="Konvoi"), "Org", FahrtDaten(True, [], [spur]), antwort, None, T0,
+    )
+    # Füllfarben stehen als ``r g b rg`` (0–1) in den Inhaltsströmen.
+    farben = set()
+    for strom in re.findall(rb"stream\r?\n(.*?)endstream", pdf, re.S):
+        try:
+            inhalt = zlib.decompress(strom)
+        except zlib.error:
+            continue
+        for r, g, b in re.findall(rb"([\d.]+) ([\d.]+) ([\d.]+) rg", inhalt):
+            farben.add(tuple(round(float(x) * 255) for x in (r, g, b)))
+    return _text(gedruckt), farben
+
+
+def test_pdf_farbe_als_farbfeld_und_dauer(monkeypatch, gedruckt):
+    from app.services.fahrtbericht import PALETTE
+
+    text, farben = _bericht(monkeypatch, gedruckt, T0 + timedelta(hours=15))
+    assert PALETTE[0] in farben
+    assert "#dc2626" not in text
+    assert "Dauer" in text and "Fahrzeit" not in text
+
+
+def test_pdf_abweichung_bis_mit_datum_ueber_mitternacht(monkeypatch, gedruckt):
+    # Beginn 14.12. 23:00 Ortszeit, Ende 15.12. 00:30.
+    text, _ = _bericht(monkeypatch, gedruckt, T0 + timedelta(hours=15, minutes=30))
+    assert "14.12.2026 23:00" in text and "15.12.2026 00:30" in text
+
+
+def test_pdf_abweichung_bis_am_selben_tag_nur_uhrzeit(monkeypatch, gedruckt):
+    # Beginn 23:00, Ende 23:40 Ortszeit.
+    text, _ = _bericht(monkeypatch, gedruckt, T0 + timedelta(hours=14, minutes=40))
+    assert "14.12.2026 23:00" in text
+    assert "14.12.2026 23:40" not in text and "23:40" in text

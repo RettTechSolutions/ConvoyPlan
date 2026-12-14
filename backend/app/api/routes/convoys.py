@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select, delete
+from sqlalchemy import delete, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -11,6 +11,7 @@ from app.api.guards import get_convoy_access, ROLE_ORDER
 from app.api.routes import kartengebiet as kartengebiet_routes
 from app.database import get_db
 from app.models.convoy import Convoy, ConvoyVehicle
+from app.models.fahrtaufzeichnung import FahrtPunkt
 from app.models.vehicle import Vehicle
 from app.models.waypoint import Waypoint
 from app.schemas.convoy import (
@@ -52,7 +53,32 @@ async def _gebiet_pruefen(db: AsyncSession, org_id: uuid.UUID, punkte) -> None:
         await kartengebiet_routes.durchsetzen(db, org_id, punkte, streng=False)
 
 
-def _serialize_convoy(convoy: Convoy) -> dict:
+async def _fahrt_vorhanden(db: AsyncSession, convoy_ids: list[uuid.UUID]) -> set[uuid.UUID]:
+    """Die Konvois unter ``convoy_ids``, zu denen Punkte der Fahrtaufzeichnung
+    vorliegen. Eine Abfrage für alle, je Konvoi ein EXISTS — es endet am ersten
+    Punkt (Index mit ``convoy_id`` vorn), statt alle Punkte zu lesen."""
+    if not convoy_ids:
+        return set()
+    zeilen = await db.execute(
+        select(Convoy.id).where(
+            Convoy.id.in_(convoy_ids),
+            exists().where(FahrtPunkt.convoy_id == Convoy.id),
+        )
+    )
+    return set(zeilen.scalars().all())
+
+
+async def _serialize_convoys(db: AsyncSession, convoys) -> list[dict]:
+    convoys = list(convoys)
+    vorhanden = await _fahrt_vorhanden(db, [c.id for c in convoys])
+    return [_serialize_convoy(c, fahrt_vorhanden=c.id in vorhanden) for c in convoys]
+
+
+async def _serialize_one(db: AsyncSession, convoy: Convoy) -> dict:
+    return (await _serialize_convoys(db, [convoy]))[0]
+
+
+def _serialize_convoy(convoy: Convoy, *, fahrt_vorhanden: bool = False) -> dict:
     data = {
         "id": convoy.id,
         "name": convoy.name,
@@ -100,6 +126,7 @@ def _serialize_convoy(convoy: Convoy) -> dict:
         "unterschrift_name": convoy.unterschrift_name,
         "unterschrift_dienststellung": convoy.unterschrift_dienststellung,
         "fahrt_aufzeichnen": convoy.fahrt_aufzeichnen,
+        "fahrt_vorhanden": fahrt_vorhanden,
         # Ganze Zeile statt Feldauswahl: `ConvoyVehicleItem` hat für jedes Feld
         # einen Vorgabewert, also fällt ein hier vergessenes nicht auf — die
         # Antwort enthält es dann als `null`, und das Eingetragene sieht beim
@@ -125,7 +152,7 @@ async def list_convoys(
     result = await db.execute(
         _convoy_query_for_org(org.id).order_by(Convoy.created_at.desc())
     )
-    return [_serialize_convoy(c) for c in result.scalars().all()]
+    return await _serialize_convoys(db, result.scalars().all())
 
 
 @router.post("/", response_model=ConvoyResponse, status_code=status.HTTP_201_CREATED)
@@ -175,7 +202,7 @@ async def get_convoy(
         raise HTTPException(status_code=404, detail="Convoy not found")
     if convoy.organization_id != org.id:
         raise HTTPException(status_code=404, detail="Convoy not found")
-    return _serialize_convoy(convoy)
+    return await _serialize_one(db, convoy)
 
 
 @router.put("/{convoy_id}", response_model=ConvoyResponse)
@@ -236,14 +263,19 @@ async def update_convoy(
         target_id=convoy_id, detail={"name": convoy.name, "changed": changed},
     )
     if convoy.fahrt_aufzeichnen != fahrt_vorher:
+        detail = {"name": convoy.name}
+        # Das MCP-Werkzeug ``konvoi_aktualisieren`` ruft diese Route ohne Anfrage auf;
+        # wer die Aufzeichnung einschaltet, soll im Protokoll erkennbar sein.
+        if request is None:
+            detail["source"] = audit.SOURCE_MCP
         await audit.record(
             db, audit.CONVOY_FAHRT_AN if convoy.fahrt_aufzeichnen else audit.CONVOY_FAHRT_AUS,
             request=request, actor_id=user.id, actor_email=user.email, org_id=org.id,
-            target_type="convoy", target_id=convoy_id, detail={"name": convoy.name},
+            target_type="convoy", target_id=convoy_id, detail=detail,
         )
 
     result = await db.execute(_convoy_query_for_org(org.id).where(Convoy.id == convoy_id))
-    return _serialize_convoy(result.scalar_one())
+    return await _serialize_one(db, result.scalar_one())
 
 
 @router.delete("/{convoy_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -382,7 +414,7 @@ async def reorder_convoy_vehicles(
     await db.commit()
 
     refreshed = await db.execute(_convoy_query_for_org(org.id).where(Convoy.id == convoy_id))
-    return _serialize_convoy(refreshed.scalar_one())
+    return await _serialize_one(db, refreshed.scalar_one())
 
 
 @router.patch("/{convoy_id}/vehicles/{vehicle_id}")
@@ -628,7 +660,7 @@ async def list_sub_convoys(
     result = await db.execute(
         _convoy_query_for_org(org.id).where(Convoy.parent_convoy_id == convoy_id)
     )
-    return [_serialize_convoy(c) for c in result.scalars().all()]
+    return await _serialize_convoys(db, result.scalars().all())
 
 
 @router.post("/{convoy_id}/sub-convoys", response_model=ConvoyResponse, status_code=status.HTTP_201_CREATED)

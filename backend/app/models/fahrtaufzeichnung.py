@@ -12,7 +12,12 @@ from app.database import Base
 
 class FahrtPunkt(Base):
     __tablename__ = "fahrt_punkte"
-    __table_args__ = (Index("ix_fahrt_punkte_cv_t", "convoy_id", "vehicle_id", "recorded_at"),)
+    # Eindeutig: ein Tracker wiederholt ein Bündel, dessen Antwort verloren ging;
+    # ``aufzeichnen`` fügt mit ON CONFLICT DO NOTHING ein. NULL (Fahrzeug gelöscht)
+    # kollidiert nicht — dorthin schreibt niemand mehr.
+    __table_args__ = (
+        Index("ix_fahrt_punkte_cv_t", "convoy_id", "vehicle_id", "recorded_at", unique=True),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     convoy_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("convoys.id", ondelete="CASCADE"))

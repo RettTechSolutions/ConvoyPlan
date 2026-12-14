@@ -50,7 +50,8 @@ def build_fahrt_gpx(
     for plan in plaene:
         titel = "Geplant"
         if len(plaene) > 1:
-            titel += f" (ab {plan.gueltig_ab.astimezone(_ZONE):%H:%M})"
+            # Mit Datum: ein Marsch über mehrere Tage hat jede Uhrzeit mehrmals.
+            titel += f" (ab {plan.gueltig_ab.astimezone(_ZONE):%d.%m. %H:%M})"
         track = gpxpy.gpx.GPXTrack(name=titel)
         segment = gpxpy.gpx.GPXTrackSegment()
         track.segments.append(segment)

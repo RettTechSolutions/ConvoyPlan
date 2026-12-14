@@ -164,6 +164,7 @@ def register(mcp) -> None:
         verteiler: str | None = None,
         unterschrift_name: str | None = None,
         unterschrift_dienststellung: str | None = None,
+        fahrt_aufzeichnen: bool | None = None,
         start_lat: float | None = None,
         start_lon: float | None = None,
         ziel_lat: float | None = None,
@@ -205,6 +206,9 @@ def register(mcp) -> None:
             verteiler: Verteiler.
             unterschrift_name: Unterschrift: Name.
             unterschrift_dienststellung: Unterschrift: Dienststellung.
+            fahrt_aufzeichnen: Fahrtaufzeichnung an (true) oder aus (false). Aufgezeichnet
+                wird die gefahrene Strecke jedes Fahrzeugs, solange der Konvoi läuft;
+                Fahrer sehen einen Hinweis. Ausschalten löscht nichts.
             start_lat: Breitengrad des Startpunkts.
             start_lon: Längengrad des Startpunkts.
             ziel_lat: Breitengrad des Zielpunkts.
@@ -236,6 +240,9 @@ def register(mcp) -> None:
                 "verteiler": verteiler,
                 "unterschrift_name": unterschrift_name,
                 "unterschrift_dienststellung": unterschrift_dienststellung,
+                # ``False`` ist ein Wert („ausschalten“), kein Weglassen — der Filter
+                # unten prüft deshalb auf ``None``, nicht auf Wahrheit.
+                "fahrt_aufzeichnen": fahrt_aufzeichnen,
             }
             payload = {k: v for k, v in felder.items() if v is not None}
             if status is not None and status not in ("planning", "active", "completed"):

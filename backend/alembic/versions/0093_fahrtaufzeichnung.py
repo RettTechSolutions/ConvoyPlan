@@ -53,8 +53,10 @@ def upgrade() -> None:
         sa.Column("lon", sa.Float(), nullable=False),
         sa.Column("quelle", sa.String(20), nullable=True),
     )
+    # Eindeutig: ein wiederholtes Tracker-Bündel (Antwort verloren) speichert nichts doppelt.
     op.create_index(
-        "ix_fahrt_punkte_cv_t", "fahrt_punkte", ["convoy_id", "vehicle_id", "recorded_at"]
+        "ix_fahrt_punkte_cv_t", "fahrt_punkte", ["convoy_id", "vehicle_id", "recorded_at"],
+        unique=True,
     )
 
     op.create_table(
