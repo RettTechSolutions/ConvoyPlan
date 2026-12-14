@@ -182,8 +182,10 @@ export interface Convoy {
 	verteiler?: string | null;
 	unterschrift_name?: string | null;
 	unterschrift_dienststellung?: string | null;
-	/** Fahrtaufzeichnung an (Migration 0092); fehlt bei älteren Servern. */
+	/** Fahrtaufzeichnung an (Migration 0093); fehlt bei älteren Servern. */
 	fahrt_aufzeichnen?: boolean;
+	/** Liegen aufgezeichnete Punkte vor? Steuert Kartenebene und Exporte. */
+	fahrt_vorhanden?: boolean;
 }
 
 export interface KanalwechselEntry {

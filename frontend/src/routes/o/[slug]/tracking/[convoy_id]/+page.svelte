@@ -16,7 +16,7 @@
 		fahrzeugWaehlen, type VehicleStatusInfo,
 	} from '$lib/stores/tracking';
 	import FahrtHinweis from '$lib/fahrt/FahrtHinweis.svelte';
-	import { zuFeatureCollection } from '$lib/fahrt/ebene';
+	import { planFeatureCollection, zuFeatureCollection } from '$lib/fahrt/ebene';
 	import { BELEGT_HINWEIS } from '$lib/tracking/belegung';
 	import { TRACKER_HINWEIS, trackerHaeltPosition } from '$lib/tracking/positionsquelle';
 	import BetriebsstoffBadge from '$lib/components/BetriebsstoffBadge.svelte';
@@ -233,8 +233,17 @@
 	let fahrtLive = $state<Map<string, FahrtPunkt[]>>(new Map());
 	// Stand der Positionen beim Einschalten: was schon da war, gehört nicht zur neuen Linie.
 	let fahrtBasis = new Map<string, string | undefined>();
-	const fahrtKnopf = $derived(darfFahrt && (fahrtAn || zeigeFahrt || (convoy?.status ?? 'planning') !== 'planning'));
+	// Der Knopf steht, wenn aufgezeichnet wird oder Punkte vorliegen (`fahrt_vorhanden`
+	// beim Laden). War die Aufzeichnung in dieser Ansicht an, bleibt er auch nach dem
+	// Ausschalten — inzwischen können Punkte entstanden sein, die das Laden nicht kannte.
+	let fahrtWarAn = $state(false);
+	$effect(() => { if (fahrtAn) fahrtWarAn = true; });
+	const fahrtKnopf = $derived(
+		darfFahrt && (fahrtAn || fahrtWarAn || zeigeFahrt || !!convoy?.fahrt_vorhanden),
+	);
 	const fahrtGeojson = $derived(zeigeFahrt && fahrt ? zuFeatureCollection(fahrt, fahrtLive) : null);
+	// Der Plan zur Fahrt — die Route, die während der Fahrt galt, nicht die aktuelle.
+	const fahrtPlanGeojson = $derived(zeigeFahrt && fahrt ? planFeatureCollection(fahrt) : null);
 
 	async function fahrtUmschalten() {
 		if (zeigeFahrt) { zeigeFahrt = false; return; }
@@ -1499,6 +1508,7 @@
 			waypoints={convoy?.waypoints ?? []}
 			routeGeojson={routeGeojson}
 			fahrtGeojson={fahrtGeojson}
+			fahrtPlanGeojson={fahrtPlanGeojson}
 			livePositions={$livePositions}
 			vehicleNames={vehicleNames}
 			vehicleColors={vehicleColors}

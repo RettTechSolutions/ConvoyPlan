@@ -20,7 +20,8 @@ const vorMin = (min: number) => new Date(Date.now() - min * 60_000).toISOString(
 /** Antwort von `GET …/fahrt` mit zwei Fahrzeugen; das zweite hat eine Lücke über 10 min. */
 const FAHRT = {
 	aufzeichnen: true,
-	plaene: [],
+	// Der Plan zur Fahrt — absichtlich nicht die Route des Konvois: die Karte zeigt ihn eigens.
+	plaene: [{ gueltig_ab: vorMin(70), geojson: { type: 'LineString', coordinates: [[9.9, 49.78], [10.02, 49.88]] } }],
 	fahrzeuge: [
 		{
 			vehicle_id: 'v-hlf', name: 'HLF 20', farbe: null,
@@ -126,6 +127,7 @@ test.describe('Tracking-Ansicht', () => {
 		await knopf.click();
 		await expect.poll(() => fahrtAbrufe()).toEqual(['GET']);
 		await expect(ebene(page)).toHaveAttribute('data-fahrt-linien', '2');
+		await expect(ebene(page)).toHaveAttribute('data-fahrt-plaene', '1');
 		const punkte = Number(await ebene(page).getAttribute('data-fahrt-punkte'));
 
 		senden({ type: 'position', vehicle_id: 'v-hlf', lat: 49.9, lon: 10.1, speed_kmh: 60, heading: 0 });
@@ -192,21 +194,47 @@ test.describe('Planung', () => {
 		await expect(ebene).toHaveAttribute('data-fahrt-linien', '0');
 		expect(abrufe.filter((p) => p.endsWith('/fahrt'))).toEqual([]);
 
+		await expect(ebene).toHaveAttribute('data-fahrt-plaene', '0');
 		await page.getByRole('button', { name: /Gefahrene Strecke/ }).click();
 		await expect(ebene).toHaveAttribute('data-fahrt-linien', '2');
 		// Zwei Stücke beim MTW (Lücke von 29 min), eins beim HLF.
 		await expect(ebene).toHaveAttribute('data-fahrt-stuecke', '3');
+		// Der Plan zur Fahrt als eigene Linie, neben der aktuellen Route.
+		await expect(ebene).toHaveAttribute('data-fahrt-plaene', '1');
 		expect(abrufe.filter((p) => p.endsWith('/fahrt'))).toEqual([`/api/convoys/${CONVOY}/fahrt`]);
 
 		await page.getByRole('button', { name: /Gefahrene Strecke/ }).click();
 		await expect(ebene).toHaveAttribute('data-fahrt-linien', '0');
+		await expect(ebene).toHaveAttribute('data-fahrt-plaene', '0');
+	});
+
+	test('ohne Aufzeichnung und ohne Punkte: keine Ebene, keine Exporte — auch abgeschlossen', async ({ page }) => {
+		await planung(page, {
+			[`GET /api/convoys/${CONVOY}`]: { ...KONVOI, status: 'completed', fahrt_aufzeichnen: false, fahrt_vorhanden: false },
+			'GET /api/convoys/': [{ ...KONVOI, status: 'completed', fahrt_aufzeichnen: false, fahrt_vorhanden: false }],
+		});
+		await expect(page.getByRole('checkbox', { name: 'Fahrt aufzeichnen' })).toBeVisible();
+		await expect(page.getByRole('button', { name: /Gefahrene Strecke/ })).toHaveCount(0);
+		await tab(page, 'Export').click();
+		await expect(page.getByRole('button', { name: /Fahrtbericht \(PDF\)/ })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: /Aufzeichnung löschen/ })).toHaveCount(0);
+	});
+
+	test('wieder in Planung, aber Punkte vorhanden: Ebene und Exporte bleiben', async ({ page }) => {
+		await planung(page, {
+			[`GET /api/convoys/${CONVOY}`]: { ...KONVOI, status: 'planning', fahrt_aufzeichnen: false, fahrt_vorhanden: true },
+			'GET /api/convoys/': [{ ...KONVOI, status: 'planning', fahrt_aufzeichnen: false, fahrt_vorhanden: true }],
+		});
+		await expect(page.getByRole('button', { name: /Gefahrene Strecke/ })).toBeVisible();
+		await tab(page, 'Export').click();
+		await expect(page.getByRole('button', { name: /Fahrtbericht \(PDF\)/ })).toBeVisible();
 	});
 
 	test('Exporte: Knöpfe und Kontextmenü rufen GPX und Fahrtbericht', async ({ page }) => {
 		const abrufe = getAbrufe(page);
 		await planung(page, {
-			[`GET /api/convoys/${CONVOY}`]: { ...KONVOI, status: 'completed', fahrt_aufzeichnen: false },
-			'GET /api/convoys/': [{ ...KONVOI, status: 'completed', fahrt_aufzeichnen: false }],
+			[`GET /api/convoys/${CONVOY}`]: { ...KONVOI, status: 'completed', fahrt_aufzeichnen: false, fahrt_vorhanden: true },
+			'GET /api/convoys/': [{ ...KONVOI, status: 'completed', fahrt_aufzeichnen: false, fahrt_vorhanden: true }],
 			[`GET /api/convoys/${CONVOY}/export/fahrt.gpx`]: {},
 			[`GET /api/convoys/${CONVOY}/export/fahrtbericht.pdf`]: {},
 		});
@@ -229,8 +257,8 @@ test.describe('Planung', () => {
 
 	test('Admin: „Aufzeichnung löschen" fragt nach und schickt DELETE', async ({ page }) => {
 		const aufrufe = await planung(page, {
-			[`GET /api/convoys/${CONVOY}`]: { ...KONVOI, status: 'completed', fahrt_aufzeichnen: false },
-			'GET /api/convoys/': [{ ...KONVOI, status: 'completed', fahrt_aufzeichnen: false }],
+			[`GET /api/convoys/${CONVOY}`]: { ...KONVOI, status: 'completed', fahrt_aufzeichnen: false, fahrt_vorhanden: true },
+			'GET /api/convoys/': [{ ...KONVOI, status: 'completed', fahrt_aufzeichnen: false, fahrt_vorhanden: true }],
 		});
 		await tab(page, 'Export').click();
 		page.once('dialog', (d) => d.dismiss());
@@ -240,13 +268,16 @@ test.describe('Planung', () => {
 		await expect.poll(() => aufrufe.filter((a) => a.methode === 'DELETE')).toEqual([
 			{ methode: 'DELETE', pfad: `/api/convoys/${CONVOY}/fahrt`, koerper: null },
 		]);
+		// Gelöscht und nicht eingeschaltet: nichts mehr da, also auch keine Exporte.
+		await expect(page.getByRole('button', { name: /Fahrtbericht \(PDF\)/ })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: /Aufzeichnung löschen/ })).toHaveCount(0);
 	});
 
 	test('Planer: kein „Aufzeichnung löschen"', async ({ page }) => {
 		await planung(page, {
 			'GET /api/auth/me': alsRolle('planer'),
-			[`GET /api/convoys/${CONVOY}`]: { ...KONVOI, status: 'completed' },
-			'GET /api/convoys/': [{ ...KONVOI, status: 'completed' }],
+			[`GET /api/convoys/${CONVOY}`]: { ...KONVOI, status: 'completed', fahrt_vorhanden: true },
+			'GET /api/convoys/': [{ ...KONVOI, status: 'completed', fahrt_vorhanden: true }],
 		});
 		await tab(page, 'Export').click();
 		await expect(page.getByRole('button', { name: /Fahrtbericht \(PDF\)/ })).toBeVisible();

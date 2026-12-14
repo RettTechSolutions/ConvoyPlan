@@ -40,6 +40,11 @@
 		 * `properties.farbe`, gestrichelt über der geplanten Route.
 		 */
 		fahrtGeojson?: FeatureCollection | null;
+		/**
+		 * Plan zur Fahrt (`planFeatureCollection`): die Fassungen der Route, die
+		 * während der Fahrt galten — grau gepunktet, neben der Live-Route.
+		 */
+		fahrtPlanGeojson?: FeatureCollection | null;
 		onMapClick?: (lat: number, lon: number) => void;
 		onMapMove?: (lat: number, lon: number) => void;
 		/** When true, every map click fires onMapClick regardless of mapMode */
@@ -85,6 +90,7 @@
 		closuresGeojson = null,
 		flowGeojson = null,
 		fahrtGeojson = null,
+		fahrtPlanGeojson = null,
 		onMapClick,
 		onMapMove,
 		clickEnabled = false,
@@ -270,6 +276,16 @@
 
 			// Gefahrene Strecke — über der geplanten Route, schmaler und gestrichelt,
 			// damit beide Linien nebeneinander lesbar bleiben.
+			// Plan zur Fahrt: dünn, grau, gepunktet — keine Fahrzeugfarbe und nicht das
+			// Blau der Live-Route. Unter den gefahrenen Linien.
+			map.addSource('fahrt-plan', { type: 'geojson', data: empty() });
+			map.addLayer({
+				id: 'fahrt-plan-line',
+				type: 'line',
+				source: 'fahrt-plan',
+				layout: { 'line-join': 'round', 'line-cap': 'round' },
+				paint: { 'line-color': '#475569', 'line-width': 2.5, 'line-dasharray': [0.1, 2], 'line-opacity': 0.9 },
+			});
 			map.addSource('fahrt', { type: 'geojson', data: empty() });
 			map.addLayer({
 				id: 'fahrt-line',
@@ -844,6 +860,17 @@
 		fahrtStand = { linien: fc.features.length, stuecke, punkte };
 	});
 
+	// Plan zur Fahrt; Zahl der Fassungen am Container wie bei den Linien.
+	let fahrtPlaene = $state(0);
+	$effect(() => {
+		if (!ready) return;
+		const src = map.getSource('fahrt-plan') as maplibregl.GeoJSONSource | undefined;
+		if (!src) return;
+		const fc = (fahrtPlanGeojson as FeatureCollection) ?? empty();
+		src.setData(fc);
+		fahrtPlaene = fc.features.length;
+	});
+
 	// Karte folgt dem Hell-/Dunkel-Design der App
 	$effect(() => {
 		const theme = $themeStore;
@@ -858,6 +885,7 @@
 	data-fahrt-linien={fahrtStand.linien}
 	data-fahrt-stuecke={fahrtStand.stuecke}
 	data-fahrt-punkte={fahrtStand.punkte}
+	data-fahrt-plaene={fahrtPlaene}
 ></div>
 
 <style>

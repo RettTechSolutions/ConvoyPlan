@@ -28,7 +28,7 @@
 	} from '$lib/api';
 	import { MAX_JE_ROLLE, formatStaerke, gesamt, sollAus } from '$lib/tracking/staerke';
 	import { loadPlanungsUmriss } from '$lib/map/region';
-	import { zuFeatureCollection } from '$lib/fahrt/ebene';
+	import { planFeatureCollection, zuFeatureCollection } from '$lib/fahrt/ebene';
 
 	// svelte-dnd-action keys items by a top-level `id`; ConvoyVehicleItem has none,
 	// so we attach the vehicle id for the march-order drag list.
@@ -84,6 +84,8 @@
 	let zeigeFahrt = $state(false);
 	let fahrt = $state<FahrtAntwort | null>(null);
 	const fahrtGeojson = $derived(zeigeFahrt && fahrt ? zuFeatureCollection(fahrt) : null);
+	// Der Plan zur Fahrt — die Route, die während der Fahrt galt, nicht die aktuelle.
+	const fahrtPlanGeojson = $derived(zeigeFahrt && fahrt ? planFeatureCollection(fahrt) : null);
 	// [lat, lon] — wird von handleMapMove gesetzt und in fetchClosures gelesen.
 	let mapCenter = $state<[number, number]>([50.7, 11.5]);
 	const ROUTENWAHL: Record<string, string> = {
@@ -1020,21 +1022,33 @@
 
 	// ── Fahrtaufzeichnung ────────────────────────────────────────────
 	// Schalten, ansehen und exportieren wie `GET …/fahrt`: Planer und Admin.
-	// Löschen nur Admin. Knopf und Exporte gibt es, sobald aufgezeichnet wird
-	// oder werden konnte (Konvoi nicht mehr in Planung) — ob schon Punkte da
-	// sind, wüsste die Seite erst nach einem Abruf, und aus heißt: keiner.
+	// Löschen nur Admin. Knopf und Exporte gibt es, wenn aufgezeichnet wird
+	// oder Punkte vorliegen (`fahrt_vorhanden` vom Server) — auch bei einem
+	// Konvoi, der wieder in Planung steht.
 	const darfFahrt = $derived(darfKonvoiStatus);
 	const fahrtKnopf = $derived(
-		darfFahrt && !!selected && (!!selected.fahrt_aufzeichnen || selected.status !== 'planning' || zeigeFahrt),
+		darfFahrt && !!selected && (!!selected.fahrt_aufzeichnen || !!selected.fahrt_vorhanden || zeigeFahrt),
 	);
+	/** Einen Konvoi in der Liste ändern; `selected` nur, wenn er noch gewählt ist. */
+	function konvoiFelderSetzen(id: string, felder: Partial<Convoy>) {
+		convoyList = convoyList.map((x) => (x.id === id ? { ...x, ...felder } : x));
+		convoys.set(convoyList);
+		if (selected?.id === id) konvoiStatusGeaendert({ ...selected, ...felder });
+	}
 	let fahrtSchaltet = $state(false);
 	async function fahrtAufzeichnenSetzen(schalter: HTMLInputElement) {
 		if (!selected) return;
+		// Vor dem Warten festhalten: wechselt die Auswahl währenddessen, gilt die
+		// Antwort trotzdem dem Konvoi, an dem geschaltet wurde.
+		const id = selected.id;
 		const an = schalter.checked;
 		fahrtSchaltet = true;
 		try {
-			await convoysApi.update(selected.id, { fahrt_aufzeichnen: an });
-			konvoiStatusGeaendert({ ...selected, fahrt_aufzeichnen: an });
+			const antwort = await convoysApi.update(id, { fahrt_aufzeichnen: an });
+			konvoiFelderSetzen(id, {
+				fahrt_aufzeichnen: an,
+				...(antwort?.fahrt_vorhanden !== undefined ? { fahrt_vorhanden: antwort.fahrt_vorhanden } : {}),
+			});
 		} catch (e) {
 			// Der Haken zeigt, was gilt — nicht den abgelehnten Wunsch.
 			schalter.checked = !an;
@@ -1056,10 +1070,12 @@
 	async function fahrtLoeschen() {
 		if (!selected) return;
 		if (!confirm(`Aufzeichnung von „${selected.name}" löschen? Gefahrene Strecken und Plan zur Fahrt gehen verloren.`)) return;
+		const id = selected.id;
 		try {
-			await fahrtApi.fahrtLoeschen(selected.id);
+			await fahrtApi.fahrtLoeschen(id);
 			fahrt = null;
 			zeigeFahrt = false;
+			konvoiFelderSetzen(id, { fahrt_vorhanden: false });
 		} catch (e) {
 			error = e instanceof Error ? e.message : 'Aufzeichnung konnte nicht gelöscht werden';
 		}
@@ -2440,6 +2456,7 @@
 			closuresGeojson={showClosures ? closures : null}
 			flowGeojson={showFlow ? flow : null}
 			fahrtGeojson={fahrtGeojson}
+			fahrtPlanGeojson={fahrtPlanGeojson}
 			onMapClick={handleMapClick}
 			onMapMove={handleMapMove}
 			umrissLaden={() => loadPlanungsUmriss(kartengebietApi.get)}

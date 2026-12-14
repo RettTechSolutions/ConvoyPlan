@@ -5,7 +5,7 @@
  * (Multi-)Linie. Eine Lücke von mehr als `LUECKE_S` ohne Punkt wird nicht
  * überbrückt: die Linie bricht dort ab, wie im Fahrtbericht („keine Daten").
  */
-import type { Feature, FeatureCollection, MultiLineString } from 'geojson';
+import type { Feature, FeatureCollection, Geometry, MultiLineString } from 'geojson';
 import type { FahrtAntwort, FahrtPunkt } from '$lib/api';
 
 /** Wie `fahrtaufzeichnung.LUECKE_S` im Backend: länger ohne Punkt ist eine Lücke. */
@@ -87,4 +87,26 @@ export function zuFeatureCollection(
 		linie(i++, vehicle_id, '', null, [...punkte]);
 	}
 	return { type: 'FeatureCollection', features };
+}
+
+/**
+ * Die Fassungen des Plans zur Fahrt (`plaene[].geojson`) als eigene Linien.
+ *
+ * Verglichen wird mit der Route, die während der Fahrt galt — nicht mit der
+ * aktuellen, die danach neu berechnet worden sein kann. Die Karte zeigt sie
+ * deshalb neben der Live-Route; `gueltig_ab` steht an jeder Linie.
+ */
+export function planFeatureCollection(
+	antwort: Pick<FahrtAntwort, 'plaene'>,
+): FeatureCollection<Geometry, { gueltig_ab: string; fassung: number }> {
+	return {
+		type: 'FeatureCollection',
+		features: antwort.plaene
+			.filter((p) => p.geojson && (p.geojson.type === 'LineString' || p.geojson.type === 'MultiLineString'))
+			.map((p, i) => ({
+				type: 'Feature',
+				geometry: p.geojson,
+				properties: { gueltig_ab: p.gueltig_ab, fassung: i },
+			})),
+	};
 }
