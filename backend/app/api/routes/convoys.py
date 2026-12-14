@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select, delete
@@ -97,6 +98,7 @@ def _serialize_convoy(convoy: Convoy) -> dict:
         "verteiler": convoy.verteiler,
         "unterschrift_name": convoy.unterschrift_name,
         "unterschrift_dienststellung": convoy.unterschrift_dienststellung,
+        "fahrt_aufzeichnen": convoy.fahrt_aufzeichnen,
         # Ganze Zeile statt Feldauswahl: `ConvoyVehicleItem` hat für jedes Feld
         # einen Vorgabewert, also fällt ein hier vergessenes nicht auf — die
         # Antwort enthält es dann als `null`, und das Eingetragene sieht beim
@@ -198,12 +200,21 @@ async def update_convoy(
         if v is not None or k in MARSCHBEFEHL_FELDER
     }
     await _gebiet_pruefen(db, org.id, [("Der Startpunkt", data.start_point), ("Das Ziel", data.end_point)])
+    fahrt_vorher = convoy.fahrt_aufzeichnen
+    status_vorher = convoy.status
     for key, value in update_data.items():
         setattr(convoy, key, value)
     if data.start_point:
         convoy.start_point = geo_svc.point_to_wkt(data.start_point.lat, data.start_point.lon)
     if data.end_point:
         convoy.end_point = geo_svc.point_to_wkt(data.end_point.lat, data.end_point.lon)
+    # Abschlusszeitpunkt der Fahrtaufzeichnung: gesetzt beim Wechsel nach
+    # ``completed``, gelöscht beim Wechsel zurück.
+    if convoy.status != status_vorher:
+        if convoy.status == "completed":
+            convoy.abgeschlossen_at = datetime.now(timezone.utc)
+        elif status_vorher == "completed":
+            convoy.abgeschlossen_at = None
     await db.commit()
 
     changed = sorted(update_data.keys())
@@ -216,6 +227,12 @@ async def update_convoy(
         actor_email=user.email, org_id=org.id, target_type="convoy",
         target_id=convoy_id, detail={"name": convoy.name, "changed": changed},
     )
+    if convoy.fahrt_aufzeichnen != fahrt_vorher:
+        await audit.record(
+            db, audit.CONVOY_FAHRT_AN if convoy.fahrt_aufzeichnen else audit.CONVOY_FAHRT_AUS,
+            request=request, actor_id=user.id, actor_email=user.email, org_id=org.id,
+            target_type="convoy", target_id=convoy_id, detail={"name": convoy.name},
+        )
 
     result = await db.execute(_convoy_query_for_org(org.id).where(Convoy.id == convoy_id))
     return _serialize_convoy(result.scalar_one())

@@ -117,6 +117,7 @@ class ConvoyUpdate(BaseModel):
     verteiler: str | None = None
     unterschrift_name: str | None = None
     unterschrift_dienststellung: str | None = None
+    fahrt_aufzeichnen: bool | None = None
 
 
 class ConvoyVehicleItem(BaseModel):
@@ -198,6 +199,7 @@ class ConvoyResponse(BaseModel):
     verteiler: str | None = None
     unterschrift_name: str | None = None
     unterschrift_dienststellung: str | None = None
+    fahrt_aufzeichnen: bool = False
 
     model_config = {"from_attributes": True}
 

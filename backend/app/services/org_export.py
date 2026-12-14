@@ -54,6 +54,7 @@ from app.models.leitstelle import Leitstelle
 from app.models.marschbefehl_vorlage import MarschbefehlVorlage
 from app.models.org_mcp_policy import OrganizationMcpPolicy
 from app.models.organization import Organization, UserOrganization
+from app.models.fahrtaufzeichnung import FahrtPlan, FahrtPunkt
 from app.models.ortungsgeraet import Ortungsgeraet
 from app.models.public_tracker import (
     PublicTracker,
@@ -108,6 +109,7 @@ EXPORTIERT = frozenset({
     "convoy_share_links", "leitstellen", "api_keys", "organization_mcp_policies",
     "user_activity_days", "audit_logs",
     "public_trackers", "public_tracker_convoys", "vehicle_position_trail",
+    "fahrt_punkte", "fahrt_plaene",
     "ortungsgeraete", "public_tracker_posts", "public_tracker_photos",
     "public_tracker_videos", "marschbefehl_vorlagen",
 })
@@ -270,6 +272,22 @@ async def build_org_export(db: AsyncSession, org: Organization) -> dict:
                 select(VehiclePositionTrail)
                 .where(VehiclePositionTrail.convoy_id.in_(convoy_ids))
                 .order_by(VehiclePositionTrail.convoy_id, VehiclePositionTrail.recorded_at),
+            )
+        ],
+        "fahrtaufzeichnung": [
+            zeile(p) for p in await _alle(
+                db,
+                select(FahrtPunkt)
+                .where(FahrtPunkt.convoy_id.in_(convoy_ids))
+                .order_by(FahrtPunkt.convoy_id, FahrtPunkt.recorded_at),
+            )
+        ],
+        "fahrt_plaene": [
+            zeile(p) for p in await _alle(
+                db,
+                select(FahrtPlan)
+                .where(FahrtPlan.convoy_id.in_(convoy_ids))
+                .order_by(FahrtPlan.convoy_id, FahrtPlan.gueltig_ab),
             )
         ],
         "share_links": [
