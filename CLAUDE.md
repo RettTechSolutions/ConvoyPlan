@@ -1502,19 +1502,26 @@ bleibt unverändert.
   Gerät bekommt trotzdem `schweigen`. Der Status zählt zur **Zeit des Punktes**, nicht zur Ankunft.
 - **Gerätezeit, Ausdünnung nur nach vorn.** `MIN_ABSTAND_M` 50, `KURS_GRAD` 25 ab `KURS_AB_M` 15, im Stand
   alle `STAND_S` 300, nie unter `MIN_S` 5. Ein Punkt mit Zeit ≤ dem letzten gespeicherten (Tracker-Bündel aus dem
-  Funkloch, nachdem das Telefon mit Serverzeit schrieb) wird **nie** weggedünnt. Telefonpunkte tragen die
+  Funkloch, nachdem das Telefon mit Serverzeit schrieb) wird **nie** weggedünnt. Ein **wiederholtes** Bündel
+  (Antwort verloren) hält der eindeutige Index `(convoy_id, vehicle_id, recorded_at)` draußen — eingefügt wird mit
+  `ON CONFLICT DO NOTHING`. Telefonpunkte tragen die
   **Eingangszeit am Server** (`quelle` `NULL`), Tracker die GNSS-Zeit (`quelle` `tracker`).
 - **Der Plan zur Fahrt** (`fahrt_plaene`): beim ersten Punkt eines Konvois friert `plan_einfrieren` die geltende
   Route samt Wegpunkten ein (Kopie); `routing.calculate_route` ruft `umgeplant` **in einem SAVEPOINT** — ein
   Fehler dort darf die Routenberechnung nicht zurückrollen — und legt bei laufender Aufzeichnung eine weitere
   Fassung an, nach `completed` keine mehr. Karte, Abweichungen, GPX und PDF vergleichen mit der Fassung, die zur
-  Zeit des Punktes galt. Ohne Route beim ersten Punkt: kein Plan, der Bericht sagt es.
+  Zeit des Punktes galt. Die Kartenebene zeichnet die Fassungen (`plaene[].geojson`) als eigene Linie
+  (`fahrt-plan-line`, grau gepunktet, `planFeatureCollection` in `$lib/fahrt/ebene.ts`) neben die aktuelle Route. Ohne
+  Route beim ersten Punkt: kein Plan, der Bericht sagt es.
 - **Fahrzeuge überleben den Pool.** `vehicle_id` ist `SET NULL`, Name und Farbe stehen in der Zeile; GET, GPX und
   PDF liefern ein später gelöschtes Fahrzeug weiter.
 - **Rechte.** Lesen und Exportieren `admin`/`planer` (`get_convoy_access(…, require="write")`), Löschen
   (`DELETE …/fahrt`) nur `admin`; Beobachter, Fahrer, Fahrer-, Lese- und Share-Links sehen keine Daten (403/404),
   kein MCP-Werkzeug liest die Aufzeichnung. Den Schalter setzen `admin`/`planer` über die REST-API
-  (`update_convoy` über MCP kennt das Feld nicht, ein MCP-Client kann ihn nicht setzen); Audit `convoy.fahrt_aufzeichnen_an`/`_aus`/`convoy.fahrt_geloescht`. Ausschalten löscht nichts.
+  und über MCP (`konvoi_aktualisieren`, Parameter `fahrt_aufzeichnen`; `False` ist ein Wert, kein Weglassen); Audit
+  `convoy.fahrt_aufzeichnen_an`/`_aus` (über MCP mit `detail.source = mcp`, erkannt an `request is None`),
+  `convoy.fahrt_geloescht` (nur, wenn etwas gelöscht wurde), `org.fahrt_aufbewahrung_geaendert` (alte und neue
+  Tage). Ausschalten löscht nichts.
 - **Hinweis „Fahrt wird aufgezeichnet"** (`FahrtHinweis.svelte`, nicht wegklickbar) in Fahrer-Link und angemeldeter
   Tracking-Ansicht; `TrackPublic` trägt `fahrt_aufzeichnen` für **alle** Link-Arten, also sieht ihn auch ein
   Lese-Link. Beim Umschalten geht der Frame `fahrt_aufzeichnung` über `broadcast_neu` (nur Verbindungen mit
@@ -1532,11 +1539,14 @@ bleibt unverändert.
   `ABWEICHUNG_MIN_M` 1000, Halt ab `HALT_S` 300 in `HALT_RADIUS_M` 150 (Wegpunkt ≤ `HALT_WEGPUNKT_M` 500), Lücke
   über `LUECKE_S` 600 — Linie unterbrochen, nie überbrückt. Sie läuft per `asyncio.to_thread` (rund 4 s CPU bei 30
   Fahrzeugen × 5 000 Punkten), nie in der Event-Loop; der Abstand zur Planlinie geht über einen STRtree.
-- **Sichtbarkeit der Knöpfe** (Planung): „Gefahrene Strecke" und die Exporte erscheinen, wenn aufgezeichnet wird,
-  der Status nicht `planning` ist oder die Ebene an ist. Ein auf `planning` zurückgesetzter Konvoi mit
-  ausgeschaltetem Schalter blendet sie aus, obwohl Punkte da sind (steht im Wiki).
+- **Sichtbarkeit der Knöpfe** (Planung und Tracking): „Gefahrene Strecke" und die Exporte erscheinen, wenn
+  aufgezeichnet wird, Punkte vorliegen (`fahrt_vorhanden` am Konvoi, ein EXISTS je Konvoi in einer Abfrage für die
+  ganze Liste, `convoys._fahrt_vorhanden`) oder die Ebene an ist — nicht nach Status. Nach dem Löschen setzt die
+  Planung das Feld selbst auf `false`; nach dem Umschalten übernimmt sie es aus der Antwort.
 - **Der PDF-Bericht** trägt den Funkloch-Hinweis (wörtlich im Code) nur, wenn Telefonpunkte darin stehen; die
-  Karte entsteht über `static_map` auch ohne Kachelserver.
+  Karte entsteht über `static_map` auch ohne Kachelserver. Die Spalte „Farbe" ist ein Farbfeld (`PALETTE`), kein
+  Hex-Text; „Dauer" ist erste bis letzte Position samt Lücken; „Bis" einer Abweichung trägt ein Datum, wenn der Tag
+  wechselt. Im GPX heißen Planfassungen „Geplant (ab TT.MM. HH:MM)", Europe/Berlin.
 
 Tests: `tests/test_fahrtaufzeichnung.py` (Regeln, dann durch die App an allen vier Schreibstellen),
 `tests/test_fahrt_auswertung.py`, `tests/test_fahrtaufzeichnung_api.py` (Rechte, Frist, Audit, gelöschtes
