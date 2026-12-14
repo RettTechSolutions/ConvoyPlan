@@ -122,13 +122,23 @@ def _strecke(a: Punkt, b: Punkt) -> float:
     return haversine_m(a.lon, a.lat, b.lon, b.lat)
 
 
-def abweichungen(punkte: list[Punkt], plaene: list[Plan]) -> list[Abweichung]:
+def vorbereiten(plaene: list[Plan]) -> dict[int, "_Linie"]:
+    """Die Planlinien einmal bauen (shapely-Linie und Baum sind der teure Teil) und
+    für mehrere Fahrzeuge an ``abweichungen(linien=…)`` reichen."""
+    return {id(p): _Linie(p) for p in plaene}
+
+
+def abweichungen(
+    punkte: list[Punkt], plaene: list[Plan], linien: dict[int, "_Linie"] | None = None
+) -> list[Abweichung]:
     """Abschnitte weiter als ``ABWEICHUNG_M`` von der Planung, länger als ``ABWEICHUNG_MIN_M``.
 
     Jeder Punkt wird mit der Fassung gemessen, die zu seiner Zeit galt. Eine Lücke
-    beendet den Abschnitt.
+    beendet den Abschnitt. ``linien`` aus ``vorbereiten(plaene)`` spart bei mehreren
+    Fahrzeugen den Neubau.
     """
-    linien = {id(p): _Linie(p) for p in plaene}
+    if linien is None:
+        linien = vorbereiten(plaene)
     ergebnis: list[Abweichung] = []
     lauf: list[tuple[Punkt, float, _Linie]] = []
 

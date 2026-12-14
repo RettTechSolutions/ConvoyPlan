@@ -26,6 +26,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from typing import NamedTuple
 
 from sqlalchemy import insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -292,6 +293,15 @@ async def aufzeichnen(
     return True
 
 
+class SpurPunkt(NamedTuple):
+    """Ein aufgezeichneter Punkt ohne ORM-Ballast (bei 150 000 Punkten zählt es)."""
+
+    recorded_at: datetime
+    lat: float
+    lon: float
+    quelle: str | None
+
+
 @dataclass
 class FahrzeugSpur:
     """Die Punkte eines Fahrzeugs, nach Zeit sortiert, mit Name und Farbe von der Zeile."""
@@ -299,7 +309,7 @@ class FahrzeugSpur:
     vehicle_id: uuid.UUID | None
     name: str
     farbe: str | None
-    punkte: list[FahrtPunkt] = field(default_factory=list)
+    punkte: list[SpurPunkt] = field(default_factory=list)
 
 
 @dataclass
@@ -314,7 +324,8 @@ async def daten_laden(db: AsyncSession, convoy_id: uuid.UUID) -> FahrtDaten:
 
     Name und Farbe kommen aus der Punktzeile, nicht aus dem Fahrzeug: wurde es
     nach dem Marsch aus dem Pool gelöscht (``vehicle_id`` NULL), bleibt die Fahrt
-    lesbar. Gelöschte Fahrzeuge ohne Kennung werden nach Namen zusammengefasst."""
+    lesbar. Gelöschte Fahrzeuge ohne Kennung werden nach Namen zusammengefasst.
+    Nur die gebrauchten Spalten, als Tupel."""
     schalter = (
         await db.execute(select(Convoy.fahrt_aufzeichnen).where(Convoy.id == convoy_id))
     ).scalar_one_or_none()
@@ -326,17 +337,18 @@ async def daten_laden(db: AsyncSession, convoy_id: uuid.UUID) -> FahrtDaten:
         ).scalars()
     )
     spuren: dict[object, FahrzeugSpur] = {}
-    zeilen = (
-        await db.execute(
-            select(FahrtPunkt).where(FahrtPunkt.convoy_id == convoy_id).order_by(FahrtPunkt.recorded_at)
+    zeilen = await db.stream(
+        select(
+            FahrtPunkt.vehicle_id, FahrtPunkt.fahrzeug_name, FahrtPunkt.fahrzeug_farbe,
+            FahrtPunkt.recorded_at, FahrtPunkt.lat, FahrtPunkt.lon, FahrtPunkt.quelle,
         )
-    ).scalars()
-    for z in zeilen:
-        schluessel = z.vehicle_id if z.vehicle_id is not None else ("name", z.fahrzeug_name)
+        .where(FahrtPunkt.convoy_id == convoy_id)
+        .order_by(FahrtPunkt.recorded_at)
+    )
+    async for vid, name, farbe, t, lat, lon, quelle in zeilen:
+        schluessel = vid if vid is not None else ("name", name)
         spur = spuren.get(schluessel)
         if spur is None:
-            spur = spuren[schluessel] = FahrzeugSpur(
-                z.vehicle_id, z.fahrzeug_name, z.fahrzeug_farbe
-            )
-        spur.punkte.append(z)
+            spur = spuren[schluessel] = FahrzeugSpur(vid, name, farbe)
+        spur.punkte.append(SpurPunkt(t, lat, lon, quelle))
     return FahrtDaten(bool(schalter), plaene, list(spuren.values()))

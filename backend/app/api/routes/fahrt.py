@@ -5,6 +5,7 @@ nur ``admin`` löscht. Share- und Fahrer-Links haben kein Org-Token und kommen
 hier nie an Daten; kein MCP-Werkzeug liest die Aufzeichnung. Ausgewertet wird
 beim Abruf (``fahrt_auswertung``), gespeichert wird nichts davon.
 """
+import asyncio
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -49,6 +50,15 @@ async def fahrt_lesen(
 ) -> FahrtAntwort:
     await _konvoi(convoy_id, ctx, db, "write")
     daten = await fahrtaufzeichnung.daten_laden(db, convoy_id)
+    # Rechnen und Zusammenbauen blockiert; in der Event-Loop stünden alle
+    # Tracking-WebSockets der Instanz still.
+    return await asyncio.to_thread(antwort_bauen, daten)
+
+
+def antwort_bauen(daten: fahrtaufzeichnung.FahrtDaten) -> FahrtAntwort:
+    """Auswertung und Antwort aus geladenen Daten (rein, ohne Datenbank).
+
+    Die Planlinien werden einmal für alle Fahrzeuge gebaut."""
     plaene = [
         ausw.Plan(
             gueltig_ab=p.gueltig_ab,
@@ -57,6 +67,7 @@ async def fahrt_lesen(
         )
         for p in daten.plaene
     ]
+    linien = ausw.vorbereiten(plaene)
     antwort = FahrtAntwort(
         aufzeichnen=daten.aufzeichnen,
         plaene=[FahrtPlanAntwort(gueltig_ab=p.gueltig_ab, geojson=p.geojson) for p in daten.plaene],
@@ -76,7 +87,7 @@ async def fahrt_lesen(
         antwort.abweichungen += [
             FahrtAbweichung(**kopf, beginn=a.beginn, ende=a.ende,
                             max_abstand_m=a.max_abstand_m, km_plan=a.km_plan)
-            for a in ausw.abweichungen(punkte, plaene)
+            for a in ausw.abweichungen(punkte, plaene, linien)
         ]
         antwort.halte += [
             FahrtHalt(**kopf, beginn=h.beginn, dauer_s=h.dauer_s, lat=h.lat, lon=h.lon,
