@@ -1513,8 +1513,8 @@ bleibt unverändert.
   PDF liefern ein später gelöschtes Fahrzeug weiter.
 - **Rechte.** Lesen und Exportieren `admin`/`planer` (`get_convoy_access(…, require="write")`), Löschen
   (`DELETE …/fahrt`) nur `admin`; Beobachter, Fahrer, Fahrer-, Lese- und Share-Links sehen keine Daten (403/404),
-  kein MCP-Werkzeug liest die Aufzeichnung. Den Schalter setzen `admin`/`planer` (auch `update_convoy` über
-  MCP); Audit `convoy.fahrt_aufzeichnen_an`/`_aus`/`convoy.fahrt_geloescht`. Ausschalten löscht nichts.
+  kein MCP-Werkzeug liest die Aufzeichnung. Den Schalter setzen `admin`/`planer` über die REST-API
+  (`update_convoy` über MCP kennt das Feld nicht, ein MCP-Client kann ihn nicht setzen); Audit `convoy.fahrt_aufzeichnen_an`/`_aus`/`convoy.fahrt_geloescht`. Ausschalten löscht nichts.
 - **Hinweis „Fahrt wird aufgezeichnet"** (`FahrtHinweis.svelte`, nicht wegklickbar) in Fahrer-Link und angemeldeter
   Tracking-Ansicht; `TrackPublic` trägt `fahrt_aufzeichnen` für **alle** Link-Arten, also sieht ihn auch ein
   Lese-Link. Beim Umschalten geht der Frame `fahrt_aufzeichnung` über `broadcast_neu` (nur Verbindungen mit
