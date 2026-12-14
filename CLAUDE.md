@@ -1222,6 +1222,14 @@ Drei Dinge, die man kennen muss:
   `frontend/e2e/fahrzeug-belegung.spec.ts` hält die Zusagen an der Oberfläche fest.
   Anwenderdoku: `wiki/Live-Tracking.md`, „Ein Fahrzeug, ein Gerät".
 
+**Kartenansicht für die Begleit-App** (`routes/track/[slug]/karte/+page.svelte`): Die App zeigt sie im
+WebView neben ihrem eigenen Live-Kanal. Eine eigene Route, kein Modus der Track-Seite — dort steckt die
+Fahrer-Logik, und ein vergessenes `if` belegte aus dem WebView das Fahrzeug, das die App gerade belegt.
+Sie **liest nur**: kein `client=` am Kanal, kein gesendeter Frame, kein Passwortformular (das Token legt
+die App in `sessionStorage`, Schlüssel `track_token_<slug>` wie die Track-Seite). Wer dort etwas
+ergänzt, das sendet, bricht die Belegung. Test: `frontend/e2e/track-karte.spec.ts`. Anwenderdoku:
+`wiki/Live-Tracking.md`, „Die Karte in der Begleit-App".
+
 ### Aktionsseite: öffentlich, verzögert, vergröbert
 
 Eine Organisation kann Konvois öffentlich zeigen (Hilfskonvois, Presse,
