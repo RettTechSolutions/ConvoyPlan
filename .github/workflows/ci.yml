@@ -221,8 +221,11 @@ jobs:
       matrix:
         shard: [1, 2]
     # Ein Deckel, damit ein hängender Schritt nicht stundenlang einen Runner
-    # belegt, statt als Fehlschlag sichtbar zu werden.
-    timeout-minutes: 15
+    # belegt, statt als Fehlschlag sichtbar zu werden. Der Deckel zählt den
+    # Pull des Job-Containers mit: am 2026-12-14 brauchte das Playwright-Image
+    # von MCR allein 11 Minuten, die Tests danach liefen grün in den Abbruch
+    # bei 15 und warfen #884 aus der Merge Queue. 25 lassen dafür Luft.
+    timeout-minutes: 25
     # Im Playwright-Image steckt Chromium bereits — es gibt nichts zu
     # installieren. `npx playwright install` blieb auf dem Runner nach dem
     # Download beim Entpacken stehen, ohne Ausgabe und ohne Abbruch, unter
