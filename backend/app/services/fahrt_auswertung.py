@@ -19,6 +19,8 @@ from shapely.geometry import LineString, Point
 
 from app.services import route_steps as route_steps_svc
 from app.services.fahrtaufzeichnung import (
+    FahrtDaten,
+    FahrzeugSpur,
     ABWEICHUNG_M,
     ABWEICHUNG_MIN_M,
     HALT_RADIUS_M,
@@ -65,6 +67,22 @@ class Halt:
 class Luecke:
     beginn: datetime
     ende: datetime
+
+
+def plaene_aus(daten: FahrtDaten) -> list[Plan]:
+    """Die gespeicherten Plan-Fassungen als Auswertungs-Eingabe (eine Stelle für Antwort, GPX, PDF)."""
+    return [
+        Plan(
+            gueltig_ab=p.gueltig_ab,
+            coords=[(c[0], c[1]) for c in p.geojson.get("coordinates", [])],
+            wegpunkte=p.wegpunkte or [],
+        )
+        for p in daten.plaene
+    ]
+
+
+def punkte_aus(spur: FahrzeugSpur) -> list[Punkt]:
+    return [Punkt(z.recorded_at, z.lat, z.lon, z.quelle) for z in spur.punkte]
 
 
 def plan_zur_zeit(plaene: list[Plan], t: datetime) -> Plan | None:

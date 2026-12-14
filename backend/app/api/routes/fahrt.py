@@ -6,9 +6,12 @@ hier nie an Daten; kein MCP-Werkzeug liest die Aufzeichnung. Ausgewertet wird
 beim Abruf (``fahrt_auswertung``), gespeichert wird nichts davon.
 """
 import asyncio
+import logging
 import uuid
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import Response
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,7 +28,13 @@ from app.schemas.fahrt import (
     FahrtLuecke,
     FahrtPlanAntwort,
 )
+from app.api.routes.routing import _attachment
 from app.services import audit, fahrt_auswertung as ausw, fahrtaufzeichnung
+from app.services import export as export_svc
+from app.services import fahrtbericht as bericht_svc
+from app.services import static_map as static_map_svc
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/convoys", tags=["fahrt"])
 org_router = APIRouter(prefix="/org/fahrtaufzeichnung", tags=["fahrt"])
@@ -59,21 +68,14 @@ def antwort_bauen(daten: fahrtaufzeichnung.FahrtDaten) -> FahrtAntwort:
     """Auswertung und Antwort aus geladenen Daten (rein, ohne Datenbank).
 
     Die Planlinien werden einmal für alle Fahrzeuge gebaut."""
-    plaene = [
-        ausw.Plan(
-            gueltig_ab=p.gueltig_ab,
-            coords=[(c[0], c[1]) for c in p.geojson.get("coordinates", [])],
-            wegpunkte=p.wegpunkte or [],
-        )
-        for p in daten.plaene
-    ]
+    plaene = ausw.plaene_aus(daten)
     linien = ausw.vorbereiten(plaene)
     antwort = FahrtAntwort(
         aufzeichnen=daten.aufzeichnen,
         plaene=[FahrtPlanAntwort(gueltig_ab=p.gueltig_ab, geojson=p.geojson) for p in daten.plaene],
     )
     for spur in daten.spuren:
-        punkte = [ausw.Punkt(z.recorded_at, z.lat, z.lon, z.quelle) for z in spur.punkte]
+        punkte = ausw.punkte_aus(spur)
         antwort.fahrzeuge.append(FahrtFahrzeug(
             vehicle_id=spur.vehicle_id,
             name=spur.name,
@@ -98,6 +100,64 @@ def antwort_bauen(daten: fahrtaufzeichnung.FahrtDaten) -> FahrtAntwort:
             FahrtLuecke(**kopf, beginn=lk.beginn, ende=lk.ende) for lk in ausw.luecken(punkte)
         ]
     return antwort
+
+
+async def _daten_mit_punkten(convoy_id: uuid.UUID, ctx: OrgCtx, db: AsyncSession):
+    user, org, convoy = await _konvoi(convoy_id, ctx, db, "write")
+    daten = await fahrtaufzeichnung.daten_laden(db, convoy_id)
+    if not daten.spuren:
+        raise HTTPException(status_code=404, detail="Noch keine Fahrt aufgezeichnet")
+    return org, convoy, daten
+
+
+def _dateiname(convoy, art: str, endung: str) -> str:
+    return f"{art}_{convoy.name.replace(' ', '_')}.{endung}"
+
+
+@router.get("/{convoy_id}/export/fahrt.gpx")
+async def export_fahrt_gpx(
+    convoy_id: uuid.UUID,
+    ctx: OrgCtx = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    _, convoy, daten = await _daten_mit_punkten(convoy_id, ctx, db)
+
+    def bauen() -> str:
+        return export_svc.build_fahrt_gpx(
+            convoy.name, ausw.plaene_aus(daten),
+            [(spur.name, ausw.punkte_aus(spur)) for spur in daten.spuren],
+        )
+
+    xml = await asyncio.to_thread(bauen)
+    return Response(
+        content=xml, media_type="application/gpx+xml",
+        headers=_attachment(_dateiname(convoy, "Fahrt", "gpx")),
+    )
+
+
+@router.get("/{convoy_id}/export/fahrtbericht.pdf")
+async def export_fahrtbericht(
+    convoy_id: uuid.UUID,
+    ctx: OrgCtx = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    org, convoy, daten = await _daten_mit_punkten(convoy_id, ctx, db)
+    auswertung = await asyncio.to_thread(antwort_bauen, daten)
+    route, extra, marker = await asyncio.to_thread(bericht_svc.karten_linien, daten)
+    # Ohne Karte gibt es trotzdem einen Bericht — Zahlen und Listen sind der Kern.
+    try:
+        map_jpeg = await static_map_svc.render_route_map(route, marker, extra_lines=extra)
+    except Exception:
+        logger.exception("Fahrtbericht: Karte für Konvoi %s gescheitert", convoy_id)
+        map_jpeg = None
+    pdf = await asyncio.to_thread(
+        bericht_svc.generate_fahrtbericht,
+        convoy, org.name, daten, auswertung, map_jpeg, datetime.now(timezone.utc),
+    )
+    return Response(
+        content=pdf, media_type="application/pdf",
+        headers=_attachment(_dateiname(convoy, "Fahrtbericht", "pdf")),
+    )
 
 
 @router.delete("/{convoy_id}/fahrt", status_code=status.HTTP_204_NO_CONTENT)

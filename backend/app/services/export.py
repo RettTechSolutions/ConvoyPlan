@@ -1,8 +1,11 @@
 import json
+from datetime import timezone
 from typing import Any
 
 import gpxpy
 import gpxpy.gpx
+
+from app.services import fahrt_auswertung as ausw
 
 
 def build_gpx(convoy_name: str, waypoints: list[Any], route_coords: list[list[float]]) -> str:
@@ -27,6 +30,49 @@ def build_gpx(convoy_name: str, waypoints: list[Any], route_coords: list[list[fl
                 description=wp.get("notes", ""),
             )
             gpx.waypoints.append(wpt)
+
+    return gpx.to_xml()
+
+
+def build_fahrt_gpx(
+    convoy_name: str,
+    plaene: list[ausw.Plan],
+    fahrzeuge: list[tuple[str, list[ausw.Punkt]]],
+) -> str:
+    """GPX der aufgezeichneten Fahrt: je Plan-Fassung ein Track „Geplant", je Fahrzeug
+    ein Track mit Zeitstempeln (eine Lücke beginnt ein neues Segment), die Wegpunkte
+    des ersten Plans als ``<wpt>``."""
+    gpx = gpxpy.gpx.GPX()
+    gpx.name = convoy_name
+
+    for plan in plaene:
+        titel = "Geplant"
+        if len(plaene) > 1:
+            titel += f" (ab {plan.gueltig_ab.astimezone(timezone.utc):%H:%M})"
+        track = gpxpy.gpx.GPXTrack(name=titel)
+        segment = gpxpy.gpx.GPXTrackSegment()
+        track.segments.append(segment)
+        for lon, lat in plan.coords:
+            segment.points.append(gpxpy.gpx.GPXTrackPoint(lat, lon))
+        gpx.tracks.append(track)
+
+    for name, punkte in fahrzeuge:
+        punkte = sorted(punkte, key=lambda p: p.t)
+        neu_ab = {lk.ende for lk in ausw.luecken(punkte)}
+        track = gpxpy.gpx.GPXTrack(name=name)
+        segment = None
+        for p in punkte:
+            if segment is None or p.t in neu_ab:
+                segment = gpxpy.gpx.GPXTrackSegment()
+                track.segments.append(segment)
+            segment.points.append(gpxpy.gpx.GPXTrackPoint(p.lat, p.lon, time=p.t))
+        gpx.tracks.append(track)
+
+    for wp in (plaene[0].wegpunkte if plaene else []):
+        if wp.get("lat") is not None and wp.get("lon") is not None:
+            gpx.waypoints.append(
+                gpxpy.gpx.GPXWaypoint(latitude=wp["lat"], longitude=wp["lon"], name=wp.get("name", ""))
+            )
 
     return gpx.to_xml()
 
