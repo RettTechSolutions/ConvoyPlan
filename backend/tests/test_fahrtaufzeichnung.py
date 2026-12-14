@@ -350,6 +350,21 @@ async def test_spaetes_buendel_ohne_schalter_nichts(client, org):
     assert await _punkte(org.konvoi) == []
 
 
+async def test_spaetes_buendel_gesperrte_organisation_nichts(client, org):
+    """Tracker-Modul entzogen: das Gerät schweigt, und es wird nichts geschrieben —
+    auch nicht in die Fahrtaufzeichnung."""
+    from app.services import org_module
+
+    _, kopf = await _eingerichtet(client, org)
+    await _abschliessen_vor(org, 1)
+    async with AsyncSessionLocal() as db:
+        await org_module.setzen(db, org.org_id, {org_module.TRACKER: False})
+        await db.commit()
+    r = await client.post("/api/geraete/positionen", json={"fixes": [_fix(4200)]}, headers=kopf)
+    assert r.status_code == 200, r.text
+    assert await _punkte(org.konvoi) == []
+
+
 async def test_spaetes_buendel_nach_25_stunden_nichts(client, org, monkeypatch):
     """Abschluss vor 25 h: nichts mehr. Die Plausibilität verwürfe Fixes über 24 h
     ohnehin; sie wird hier geweitet, damit die Frist der Aufzeichnung selbst greift."""

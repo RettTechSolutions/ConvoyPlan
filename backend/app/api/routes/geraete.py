@@ -121,7 +121,9 @@ async def _laufende_konvois(db: AsyncSession, geraet: Ortungsgeraet) -> list[uui
             Convoy.organization_id == geraet.organization_id,
             Convoy.status.in_(og.LAUFEND),
         )
-        .order_by(Convoy.created_at)
+        # Fest geordnet: je Konvoi kann eine Sperre fallen (fahrtaufzeichnung),
+        # und zwei Bündel sollen sie in derselben Reihenfolge nehmen.
+        .order_by(Convoy.id)
     )
     return list(rows.scalars().all())
 
@@ -384,6 +386,7 @@ async def _nachlauf_aufzeichnen(
                 Convoy.fahrt_aufzeichnen.is_(True),
                 Convoy.abgeschlossen_at >= jetzt - fahrtaufzeichnung.NACHLAUF,
             )
+            .order_by(Convoy.id)
         )
     ).all()
     if not konvois or await _schweigt(db, geraet.organization_id):
