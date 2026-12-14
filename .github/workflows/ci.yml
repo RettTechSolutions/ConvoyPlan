@@ -303,6 +303,55 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Auf pull_request ist HEAD der Merge-Commit (main + PR), HEAD^1 der
+          # aktuelle main. Ihr Unterschied ist genau das, was der PR aendert —
+          # auch wenn main seit dem Fork weitergelaufen ist.
+          fetch-depth: 2
+
+      # Abhaengigkeiten, Images, Workflows und Installer aendert nur, wer im
+      # Repo selbst arbeitet (eigene Branches, Dependabot), nie ein Fork-PR.
+      # Anlass: #880 wollte docxtpl gegen einen einen Monat alten Fork tauschen,
+      # ungefragt, vom Autor des Forks — genau die Bibliothek, die fremde
+      # Vorlagen verarbeitet. Ein solcher PR soll nicht von Aufmerksamkeit
+      # abhaengen. Hier und nicht als eigener Job, weil dieser Job schon
+      # Pflicht-Check ist; ein neuer braeuchte einen erneuten Ruleset-Import.
+      # Ein Kommentar am PR geht nicht: Fork-PRs bekommen ein Token ohne
+      # Schreibrecht. Wer einen solchen Beitrag doch will, uebernimmt die
+      # Commits auf einen eigenen Branch (CONTRIBUTING.md).
+      # Test: .github/workflows/tests/test_fork_abhaengigkeiten.sh
+      - name: Abhaengigkeiten aus Forks
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$HEAD_REPO" = "$REPO" ]; then
+            echo "PR aus dem Repo selbst — nichts zu pruefen."
+            exit 0
+          fi
+          geschuetzt='(^|/)requirements[^/]*\.txt$|(^|/)pyproject\.toml$|(^|/)package(-lock)?\.json$|(^|/)\.npmrc$|(^|/)Dockerfile[^/]*$|(^|/)docker-compose[^/]*\.ya?ml$|^\.github/|^\.trivyignore$|^scripts/(un)?install\.(sh|ps1)$'
+          if ! dateien="$(git diff --name-only HEAD^1 HEAD)"; then
+            echo "::error::Aenderungen des PRs nicht lesbar — im Zweifel gesperrt."
+            exit 1
+          fi
+          treffer="$(printf '%s\n' "$dateien" | grep -E "$geschuetzt" || true)"
+          if [ -z "$treffer" ]; then
+            echo "Fork-PR ohne geschuetzte Dateien."
+            exit 0
+          fi
+          while IFS= read -r f; do
+            echo "::error file=$f::Aus einem Fork nicht aenderbar (siehe CONTRIBUTING.md)."
+          done <<< "$treffer"
+          {
+            echo "### Geschützte Dateien in einem Fork-PR"
+            echo
+            echo "Abhängigkeiten, Images, Workflows und Installer werden nur im Repo selbst geändert."
+            echo "Bitte zuerst ein Issue eröffnen; siehe CONTRIBUTING.md."
+            echo
+            printf '%s\n' "$treffer" | sed 's/.*/- `&`/'
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          exit 1
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

@@ -135,6 +135,24 @@ Eine Actions-Policy, die `pull_request_target` erlaubt, ist **nicht** nötig.
 > `GITHUB_TOKEN` zurück und schreibt eine Warnung ins Job-Log — Auto-Merge wird
 > aktiviert, der PR landet aber nicht in der Queue.
 
+## 5. Fork-PRs: CI nur nach Freigabe
+
+**Settings → Actions → General → Approval for running fork pull request
+workflows from contributors** auf **„Require approval for all external
+contributors“** stellen.
+
+Ohne diese Einstellung laufen Workflows aus Fork-PRs von früheren Mitwirkenden
+ohne Rückfrage. Das Token dort ist nur lesend, Secrets fehlen. Trotzdem soll
+fremder Code nicht unbesehen auf unseren Runnern laufen.
+
+Unabhängig davon sperrt der Schritt *Abhaengigkeiten aus Forks* im Pflicht-Check
+*Security – Dependency Audit* jeden Fork-PR, der Abhängigkeiten, Dockerfiles,
+Compose-Dateien, `.github/` oder die Installer ändert (Anlass: #880; Regeln für
+Mitwirkende in `CONTRIBUTING.md`, Test
+`.github/workflows/tests/test_fork_abhaengigkeiten.sh`). Ein angenommener
+Beitrag dieser Art wird auf einen eigenen Branch übernommen
+(`git fetch <fork> <branch> && git cherry-pick …`), nicht aus dem Fork gemergt.
+
 ## Nutzung im Alltag
 
 1. Branch erstellen, Änderungen pushen, **Pull Request** öffnen.
