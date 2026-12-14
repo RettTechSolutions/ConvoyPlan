@@ -396,6 +396,17 @@ verdient (Halt oder Ausfall, Abweichung vom Soll, knapper Betriebsstoff,
 schwacher Akku), steht hervorgehoben. Die Blase bleibt aktuell, solange sie
 offen ist.
 
+### Die Karte in der Begleit-App
+
+Die Begleit-App hat einen Reiter **Karte**. Er zeigt dieselbe Karte wie dieser Link, aber nur die
+Karte: Route, Wegpunkte und die Fahrzeuge live, dazu drei Knöpfe — **Route** (ganze Strecke),
+**Konvoi** (alle Fahrzeuge) und **Ich** (folgt dem eigenen Fahrzeug, sobald in der App eins
+gewählt ist). Diese Ansicht liest nur: Sie belegt kein Fahrzeug und sendet keine Position, das tut
+die App selbst. Sie braucht eine Verbindung; ohne Netz sagt der Reiter das.
+
+Im Browser liegt sie unter `/track/<link>/karte`, für einen eigenen Fahrzeugknopf mit
+`?fahrzeug=<Fahrzeugkennung>`.
+
 ---
 
 ## Verbindungsüberwachung

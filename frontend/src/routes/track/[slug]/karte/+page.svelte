@@ -1,0 +1,180 @@
+<script lang="ts">
+	// Nur die Karte eines Tracking-Links — für den Reiter „Karte" der Begleit-App,
+	// die sie in einem WebView zeigt (Repo Convoyplan-Companion).
+	//
+	// Eine eigene Route und kein Modus der Track-Seite daneben: Die trägt die
+	// ganze Fahrer-Logik (Belegung, GPS senden, Status), und ein vergessenes `if`
+	// dort belegte aus dem WebView heraus das Fahrzeug, das die App selbst gerade
+	// belegt — „ein Fahrzeug, ein Gerät" (`services/belegung.py`). Diese Seite
+	// **liest nur**: kein `client=` am Kanal (ohne Kennung bekommt sie keine
+	// Belegungsnachrichten) und kein einziger gesendeter Frame (wer nichts
+	// sendet, belegt nichts). `frontend/e2e/track-karte.spec.ts` hält das fest.
+	//
+	// Das Sitzungstoken eines Passwortlinks legt die App vor dem Laden in den
+	// `sessionStorage` (derselbe Schlüssel wie die Track-Seite) — nie in die
+	// Adresse. Fehlt es, gibt es hier keine Eingabemaske: Das Passwort gehört in
+	// die App, nicht in einen WebView ohne Tastaturführung.
+	import { onDestroy, onMount } from 'svelte';
+	import { page } from '$app/state';
+	import MapView from '$lib/components/MapView.svelte';
+	import { trackApi, isTrackGate, type TrackPayload, type TrackPosition, type VehiclePosition, type Waypoint } from '$lib/api';
+	import { statusColor } from '$lib/tracking/status';
+	import { createLiveSocket, CLOSE_UNAUTHORIZED, type LiveSocket } from '$lib/tracking/socket';
+
+	const slug = $derived(page.params.slug!);
+	/** Das eigene Fahrzeug der App, für „Mein Fahrzeug". */
+	const eigenesFahrzeug = $derived(page.url.searchParams.get('fahrzeug'));
+
+	let data = $state<TrackPayload | null>(null);
+	let hinweis = $state('');
+	let livePositions = $state<Map<string, VehiclePosition>>(new Map());
+	let liveStatuses = $state<Map<string, string>>(new Map());
+	let folgen = $state<string | null>(null);
+	let mapView = $state<ReturnType<typeof MapView>>();
+	let live: LiveSocket | null = null;
+
+	const vehicleNames = $derived(new Map((data?.vehicles ?? []).map((v) => [v.id, v.callsign || v.name])));
+	const vehicleColors = $derived(
+		new Map((data?.vehicles ?? []).map((v) => [v.id, statusColor(liveStatuses.get(v.id) ?? v.vehicle_status ?? 'planned')]))
+	);
+	/** Nur ein Fahrzeug, das im Konvoi steht — sonst folgte der Knopf ins Leere. */
+	const meinFahrzeug = $derived(
+		eigenesFahrzeug && (data?.vehicles ?? []).some((v) => v.id === eigenesFahrzeug) ? eigenesFahrzeug : null
+	);
+
+	function gespeichertesToken(): string | undefined {
+		try { return sessionStorage.getItem(`track_token_${slug}`) ?? undefined; } catch { return undefined; }
+	}
+
+	function alsPosition(p: TrackPosition): VehiclePosition {
+		return {
+			vehicle_id: p.vehicle_id, lat: p.lat, lon: p.lon,
+			speed_kmh: p.speed_kmh, heading: p.heading,
+			recorded_at: p.recorded_at, quelle: p.quelle ?? null,
+		};
+	}
+
+	async function laden() {
+		hinweis = '';
+		try {
+			const result = await trackApi.get(slug, gespeichertesToken());
+			if (isTrackGate(result)) {
+				data = null;
+				hinweis = 'Dieser Link ist mit einem Passwort geschützt. Öffne ihn in der App neu.';
+				return;
+			}
+			data = result;
+			livePositions = new Map(result.positions.map((p) => [p.vehicle_id, alsPosition(p)]));
+			liveStatuses = new Map();
+			verbinden();
+		} catch (e) {
+			hinweis = (e as Error).message || 'Tracking-Link nicht erreichbar.';
+		}
+	}
+
+	function verbinden() {
+		live?.close();
+		live = createLiveSocket({
+			url: () => {
+				const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+				// Bewusst ohne `client=`: siehe oben.
+				const token = gespeichertesToken();
+				const query = token ? `?${new URLSearchParams({ token })}` : '';
+				return `${proto}//${window.location.host}/api/ws/track/${slug}${query}`;
+			},
+			onState: () => {},
+			onFatal: (code) => {
+				data = null;
+				hinweis = code === CLOSE_UNAUTHORIZED
+					? 'Die Sitzung ist abgelaufen. Öffne den Link in der App neu.'
+					: 'Dieser Tracking-Link ist nicht mehr gültig.';
+			},
+			onMessage: (raw) => {
+				const msg = raw as Record<string, unknown>;
+				if (msg.type === 'status_update') {
+					if (typeof msg.vehicle_id === 'string' && typeof msg.vehicle_status === 'string') {
+						liveStatuses = new Map(liveStatuses).set(msg.vehicle_id, msg.vehicle_status);
+					}
+					return;
+				}
+				if (msg.type === 'position_cleared') {
+					if (typeof msg.vehicle_id === 'string') {
+						const next = new Map(livePositions);
+						next.delete(msg.vehicle_id);
+						livePositions = next;
+					}
+					return;
+				}
+				// Alles andere mit `type` (Belegung, Quittung, Stärke …) geht die Karte nichts an.
+				if (msg.type !== undefined) return;
+				if (typeof msg.vehicle_id !== 'string' || typeof msg.lat !== 'number' || typeof msg.lon !== 'number') return;
+				livePositions = new Map(livePositions).set(msg.vehicle_id, {
+					vehicle_id: msg.vehicle_id, lat: msg.lat, lon: msg.lon,
+					speed_kmh: typeof msg.speed_kmh === 'number' ? msg.speed_kmh : null,
+					heading: typeof msg.heading === 'number' ? msg.heading : null,
+					recorded_at: new Date().toISOString(),
+					quelle: msg.quelle === 'tracker' ? 'tracker' : null,
+				});
+			},
+		});
+		live.connect();
+	}
+
+	function zeigeRoute() { folgen = null; mapView?.showRoute(); }
+	function zeigeKonvoi() { folgen = null; mapView?.showConvoy(); }
+	function folgeMir() { if (meinFahrzeug) folgen = meinFahrzeug; }
+
+	onMount(() => { void laden(); });
+	onDestroy(() => live?.close());
+</script>
+
+<svelte:head>
+	<title>Karte · {data?.name ?? 'ConvoyPlan'}</title>
+	<meta name="robots" content="noindex" />
+</svelte:head>
+
+<div class="karte">
+	{#if data}
+		<MapView
+			bind:this={mapView}
+			waypoints={data.waypoints as unknown as Waypoint[]}
+			routeGeojson={data.geojson}
+			{livePositions}
+			{vehicleNames}
+			{vehicleColors}
+			followVehicleId={folgen}
+			onFollowEnd={() => (folgen = null)}
+		/>
+		<div class="knoepfe">
+			{#if data.geojson}
+				<button class="knopf" aria-label="Ganze Route" onclick={zeigeRoute}>🗺️ Route</button>
+			{/if}
+			{#if livePositions.size > 0}
+				<button class="knopf" aria-label="Ganzer Konvoi" onclick={zeigeKonvoi}>🚐 Konvoi</button>
+			{/if}
+			{#if meinFahrzeug}
+				<button class="knopf" class:aktiv={folgen === meinFahrzeug} aria-label="Mein Fahrzeug" aria-pressed={folgen === meinFahrzeug} onclick={folgeMir}>📍 Ich</button>
+			{/if}
+		</div>
+	{:else if hinweis}
+		<p class="hinweis" data-testid="karte-hinweis">{hinweis}</p>
+	{/if}
+</div>
+
+<style>
+	:global(body) { margin: 0; }
+	.karte { position: fixed; inset: 0; background: var(--bg); }
+	.knoepfe {
+		position: absolute; z-index: 5; display: flex; gap: .5rem; justify-content: center;
+		left: max(.75rem, env(safe-area-inset-left)); right: max(.75rem, env(safe-area-inset-right));
+		/* Über der OSM-Nennung, die am Telefon zweizeilig ist. */
+		bottom: calc(max(.75rem, env(safe-area-inset-bottom)) + 2.5rem);
+	}
+	.knopf {
+		background: var(--color-primary); color: white; border: none; padding: .55rem .9rem;
+		border-radius: 22px; font-size: var(--text-sm); font-weight: 600; cursor: pointer;
+		box-shadow: 0 2px 8px rgba(0,0,0,.35); white-space: nowrap;
+	}
+	.knopf.aktiv { outline: 2px solid white; outline-offset: -4px; }
+	.hinweis { margin: 0; padding: 2rem 1.25rem; color: var(--text-2); text-align: center; font-family: system-ui, sans-serif; }
+</style>
