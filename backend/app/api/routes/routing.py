@@ -897,12 +897,16 @@ async def calculate_route(
 
     # Fahrtaufzeichnung: im laufenden Marsch eine neue Fassung des Plans zur
     # Fahrt — Zusatz wie der Kanalwechsel, die Berechnung scheitert daran nie.
+    # In einem SAVEPOINT: scheitert es, geht nur dessen Arbeit zurück; ein
+    # Rollback der äußeren Transaktion ließe ``convoy`` und ``route`` verfallen,
+    # und das Nachladen in der Antwort scheiterte (MissingGreenlet).
     try:
-        if await fahrt_svc.umgeplant(db, convoy):
+        async with db.begin_nested():
+            neu = await fahrt_svc.umgeplant(db, convoy)
+        if neu:
             await db.commit()
     except Exception:
         logger.exception("Fahrtaufzeichnung: Plan-Fassung für Konvoi %s fehlgeschlagen", convoy_id)
-        await db.rollback()
 
     # Fuel analysis
     fuel_analysis = _halteanalyse(convoy, route_data["distance_m"], route_coords, convoy_duration_s, faehren)

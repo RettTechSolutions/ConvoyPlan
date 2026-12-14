@@ -440,7 +440,7 @@ async def test_ausgeschaltet_kostet_keine_abfrage_je_position(aktion, monkeypatc
 # ── Umplanung im Marsch ───────────────────────────────────────────────────
 
 
-async def _berechnen(client, aktion, monkeypatch) -> None:
+async def _berechnen(client, aktion, monkeypatch) -> dict:
     """Route über den echten Endpunkt berechnen, GraphHopper gestellt."""
     from geoalchemy2.shape import from_shape
     from shapely.geometry import Point
@@ -456,6 +456,7 @@ async def _berechnen(client, aktion, monkeypatch) -> None:
     monkeypatch.setattr(routing_svc, "httpx", _graphhopper([_Antwort(200, _pfad({}))], []))
     r = await client.post(f"/api/convoys/{aktion.convoy_id}/calculate-route", headers=h(aktion.admin))
     assert r.status_code == 200, r.text
+    return r.json()
 
 
 async def _route_aufraeumen(aktion) -> None:
@@ -531,13 +532,15 @@ async def test_fehler_in_der_plan_fassung_laesst_berechnung_nicht_scheitern(akti
     await _konvoi(aktion.convoy_id, status="running", fahrt_aufzeichnen=True)
     await _route_anlegen(aktion)
 
-    async def kaputt(db, convoy):
+    async def kaputt(db, convoy_id, gueltig_ab):
         raise RuntimeError("kaputt")
 
     try:
         await _rest(client, aktion, aktion.spitze, 12.1)
-        monkeypatch.setattr(fa, "umgeplant", kaputt)
-        await _berechnen(client, aktion, monkeypatch)
+        monkeypatch.setattr(fa, "plan_einfrieren", kaputt)
+        antwort = await _berechnen(client, aktion, monkeypatch)
+        assert antwort["distance_m"] > 0 and antwort["routing_params"] is not None
+        assert "fuel_analysis" in antwort and antwort["geojson"]
         assert len(await _plaene(aktion.convoy_id)) == 1
     finally:
         await _wegpunkte_loeschen(aktion)
