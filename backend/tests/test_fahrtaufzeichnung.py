@@ -18,8 +18,10 @@ from app.models.share_link import ConvoyShareLink
 from app.models.waypoint import Waypoint
 from app.services import fahrtaufzeichnung as fa
 from app.services import geometry as geo_svc
+from app.services import routing as routing_svc
 from tests.aktionsseite_fixtures import aktion, client, h, reset_db_engine  # noqa: F401 — Fixtures
 from tests.test_alarm_quittung import FakeSocket
+from tests.test_gewichtsgrenzen import COORDS, _Antwort, _graphhopper, _pfad
 from tests.test_tracker_geraete import _eingerichtet, _fix, _position, org  # noqa: F401 — Fixture org
 
 JETZT = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
@@ -433,3 +435,110 @@ async def test_ausgeschaltet_kostet_keine_abfrage_je_position(aktion, monkeypatc
         for i in range(5):
             assert not await fa.aufzeichnen(db, aktion.convoy_id, aktion.spitze, 48.5, 12.1 + i)
     assert aufrufe == []
+
+
+# ── Umplanung im Marsch ───────────────────────────────────────────────────
+
+
+async def _berechnen(client, aktion, monkeypatch) -> None:
+    """Route über den echten Endpunkt berechnen, GraphHopper gestellt."""
+    from geoalchemy2.shape import from_shape
+    from shapely.geometry import Point
+
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            update(Convoy).where(Convoy.id == aktion.convoy_id).values(
+                start_point=from_shape(Point(*COORDS[0]), srid=4326),
+                end_point=from_shape(Point(*COORDS[-1]), srid=4326),
+            )
+        )
+        await db.commit()
+    monkeypatch.setattr(routing_svc, "httpx", _graphhopper([_Antwort(200, _pfad({}))], []))
+    r = await client.post(f"/api/convoys/{aktion.convoy_id}/calculate-route", headers=h(aktion.admin))
+    assert r.status_code == 200, r.text
+
+
+async def _route_aufraeumen(aktion) -> None:
+    async with AsyncSessionLocal() as db:
+        await db.execute(delete(Route).where(Route.convoy_id == aktion.convoy_id))
+        await db.commit()
+
+
+async def test_neuberechnung_waehrend_fahrt_neue_fassung(aktion, client, monkeypatch):
+    await _konvoi(aktion.convoy_id, status="running", fahrt_aufzeichnen=True)
+    await _route_anlegen(aktion)
+    try:
+        await _rest(client, aktion, aktion.spitze, 12.1)
+        assert len(await _plaene(aktion.convoy_id)) == 1
+        vorher = datetime.now(timezone.utc)
+        await _berechnen(client, aktion, monkeypatch)
+        plaene = sorted(await _plaene(aktion.convoy_id), key=lambda p: p.gueltig_ab)
+        assert len(plaene) == 2
+        assert abs((plaene[1].gueltig_ab - vorher).total_seconds()) < 30
+        assert plaene[1].gueltig_ab > plaene[0].gueltig_ab
+    finally:
+        await _wegpunkte_loeschen(aktion)
+        await _route_aufraeumen(aktion)
+
+
+async def test_neuberechnung_nach_abschluss_keine_fassung(aktion, client, monkeypatch):
+    await _konvoi(aktion.convoy_id, status="running", fahrt_aufzeichnen=True)
+    await _route_anlegen(aktion)
+    try:
+        await _rest(client, aktion, aktion.spitze, 12.1)
+        await _konvoi(aktion.convoy_id, status="completed", abgeschlossen_at=datetime.now(timezone.utc))
+        await _berechnen(client, aktion, monkeypatch)
+        assert len(await _plaene(aktion.convoy_id)) == 1
+    finally:
+        await _wegpunkte_loeschen(aktion)
+        await _route_aufraeumen(aktion)
+
+
+async def test_neuberechnung_vor_erstem_punkt_keine_fassung(aktion, client, monkeypatch):
+    await _konvoi(aktion.convoy_id, status="running", fahrt_aufzeichnen=True)
+    try:
+        await _berechnen(client, aktion, monkeypatch)
+        assert await _plaene(aktion.convoy_id) == []
+    finally:
+        await _route_aufraeumen(aktion)
+
+
+async def test_neuberechnung_mit_schalter_aus_keine_fassung(aktion, client, monkeypatch):
+    await _konvoi(aktion.convoy_id, status="running", fahrt_aufzeichnen=False)
+    await _route_anlegen(aktion)
+    try:
+        await _berechnen(client, aktion, monkeypatch)
+        assert await _plaene(aktion.convoy_id) == []
+    finally:
+        await _wegpunkte_loeschen(aktion)
+        await _route_aufraeumen(aktion)
+
+
+async def test_neuberechnung_nach_erstem_punkt_ohne_route_legt_ersten_plan_an(aktion, client, monkeypatch):
+    await _konvoi(aktion.convoy_id, status="running", fahrt_aufzeichnen=True)
+    try:
+        await _rest(client, aktion, aktion.spitze, 12.1)
+        assert len(await _punkte(aktion.convoy_id)) == 1
+        assert await _plaene(aktion.convoy_id) == []
+        await _berechnen(client, aktion, monkeypatch)
+        [plan] = await _plaene(aktion.convoy_id)
+        assert plan.geojson["type"] == "LineString"
+    finally:
+        await _route_aufraeumen(aktion)
+
+
+async def test_fehler_in_der_plan_fassung_laesst_berechnung_nicht_scheitern(aktion, client, monkeypatch):
+    await _konvoi(aktion.convoy_id, status="running", fahrt_aufzeichnen=True)
+    await _route_anlegen(aktion)
+
+    async def kaputt(db, convoy):
+        raise RuntimeError("kaputt")
+
+    try:
+        await _rest(client, aktion, aktion.spitze, 12.1)
+        monkeypatch.setattr(fa, "umgeplant", kaputt)
+        await _berechnen(client, aktion, monkeypatch)
+        assert len(await _plaene(aktion.convoy_id)) == 1
+    finally:
+        await _wegpunkte_loeschen(aktion)
+        await _route_aufraeumen(aktion)

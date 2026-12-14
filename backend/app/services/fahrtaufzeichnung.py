@@ -190,6 +190,34 @@ async def plan_einfrieren(db: AsyncSession, convoy_id: uuid.UUID, gueltig_ab: da
     return True
 
 
+async def umgeplant(db: AsyncSession, convoy: Convoy) -> bool:
+    """Neue Plan-Fassung nach einer Berechnung, solange der Konvoi fährt.
+
+    Nur bei eingeschaltetem Schalter und Status in ``LAUFEND``, und nur, wenn
+    die Fahrt schon begonnen hat: ein Plan oder ein Punkt existiert. Ohne beides
+    ist es die Berechnung vor dem ersten Punkt; hatte der erste Punkt keine Route
+    (kein Plan), legt diese Berechnung den ersten Plan an. Nach dem Abschluss
+    entsteht nichts mehr — der Vergleich bleibt beim Plan zur Fahrt. Committet
+    nicht."""
+    if not convoy.fahrt_aufzeichnen or convoy.status not in LAUFEND:
+        return False
+    # Dieselbe Sperre wie beim ersten Punkt in ``aufzeichnen``: kein zweiter erster Plan.
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(:k)"),
+        {"k": knoten.sperrschluessel(f"fahrtplan:{convoy.id}")},
+    )
+    plan = (
+        await db.execute(select(FahrtPlan.id).where(FahrtPlan.convoy_id == convoy.id).limit(1))
+    ).first()
+    if plan is None:
+        punkt = (
+            await db.execute(select(FahrtPunkt.id).where(FahrtPunkt.convoy_id == convoy.id).limit(1))
+        ).first()
+        if punkt is None:
+            return False
+    return await plan_einfrieren(db, convoy.id, datetime.now(timezone.utc))
+
+
 async def _erster_punkt_des_konvois(db: AsyncSession, convoy_id: uuid.UUID) -> bool:
     """Weder Punkt noch Plan: dann gehört zu diesem Punkt der Plan zur Fahrt.
 

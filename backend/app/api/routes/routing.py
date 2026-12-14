@@ -46,6 +46,7 @@ from app.services import pdf as pdf_svc
 from app.services import roadbook as roadbook_svc
 from app.services import static_map as static_map_svc
 from app.services import faehre as faehre_svc
+from app.services import fahrtaufzeichnung as fahrt_svc
 from app.services import fuel as fuel_svc
 from app.services import halte_vorschlag
 from app.services import overpass as overpass_svc
@@ -893,6 +894,15 @@ async def calculate_route(
         kanalwechsel = []
     route.kanalwechsel = kanalwechsel
     await db.commit()
+
+    # Fahrtaufzeichnung: im laufenden Marsch eine neue Fassung des Plans zur
+    # Fahrt — Zusatz wie der Kanalwechsel, die Berechnung scheitert daran nie.
+    try:
+        if await fahrt_svc.umgeplant(db, convoy):
+            await db.commit()
+    except Exception:
+        logger.exception("Fahrtaufzeichnung: Plan-Fassung für Konvoi %s fehlgeschlagen", convoy_id)
+        await db.rollback()
 
     # Fuel analysis
     fuel_analysis = _halteanalyse(convoy, route_data["distance_m"], route_coords, convoy_duration_s, faehren)
