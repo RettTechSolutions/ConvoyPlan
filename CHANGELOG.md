@@ -21,6 +21,8 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.11] – 2026-12-14
+
 ### Neu
 
 - **Lkw-Verbote und Anliegerstraßen werden gemieden.** Bisher kannte die Routenberechnung weder Lkw-Durchfahrtsverbote
@@ -31,6 +33,11 @@ ursprünglichen SemVer-Nummern.
   einem Wegpunkt), steht im neuen Block „Lkw-Verbote und Zufahrt", im Marschbefehl (auch als Liste `durchfahrtsverbote` in der Word-Vorlage) und im Roadbook. **Der
   Routing-Graph wird beim Update einmal neu gebaut**; bis dahin wird ohne die neuen Regeln geroutet. Bestehende
   Routen neu berechnen.
+
+- **Kartenansicht für die Begleit-App.** Unter `/track/<slug>/karte` liefert die Instanz nur die Karte eines
+  Konvois: Route, Wegpunkte, Fahrzeuge live und drei Ausschnitte (Route, Konvoi, eigenes Fahrzeug per
+  `?fahrzeug=`). Die Seite liest nur und belegt kein Fahrzeug, damit sie im WebView der App nicht mit deren
+  Belegung konkurriert. Anleitung: Wiki, „Live-Tracking".
 
 - **Presse-Link: Beiträge ohne Konto freigeben.** Der Org-Admin legt unter Aktionsseiten → Fotos von unterwegs
   einen Link mit Namen und Ablauf an (einmal sichtbar, mit Kopieren-Knopf und QR-Code). Wer ihn öffnet, sieht die
@@ -56,6 +63,22 @@ ursprünglichen SemVer-Nummern.
   Parsen. **Betreiber:** Die Instanz muss von außen erreichbar sein; abschaltbar mit `WHATSAPP_ENABLED=false`
   (das Aufräumen läuft weiter). Die Quelle eines Beitrags geht nicht an den EventTracker. Anleitungen: Wiki,
   „WhatsApp einrichten“ und „Fotos aus dem Konvoi posten (WhatsApp)“.
+
+### Behoben
+
+- **Ein Update erzeugte den Instanzschlüssel neu, die Lizenz galt nicht mehr.** Brachte ein Update ein neues
+  Updater-Image, startete der Updater sich über einen Hilfscontainer neu — und Docker Compose erzeugte dabei auch
+  das Backend neu, allerdings ohne die `.env` des Hosts. Ohne `MFA_ENCRYPTION_KEY` war der gespeicherte
+  Instanzschlüssel nicht lesbar, ein neuer entstand, die gebundene Lizenz v3 galt nicht mehr (ebenso fehlten bis
+  zum nächsten Deploy `INSTANCE_MODE` & Co.). Derselbe Neustart folgt auf „Sicherung einbinden" und den
+  Verzeichniswechsel. Der Hilfscontainer startet jetzt nur noch den Updater (`--no-deps`).
+
+### Hinweis
+
+- **Der Routing-Graph wird beim Update einmal neu gebaut** (`hgv` und `road_access` im Graphen). Je nach Region
+  dauert das wie bei früheren Neuaufbauten eine Dreiviertelstunde oder länger; bis der neue Graph steht, routet
+  das Backend ohne die neuen Regeln. Update außerhalb einer Lage legen und danach bestehende Routen neu berechnen.
+- **Migrationen `0090` bis `0092`** (Presse-Links, WhatsApp, Lkw-Verbote an der Route) laufen beim Update automatisch.
 
 ## [2026.12.10] – 2026-12-10
 
@@ -134,13 +157,6 @@ ursprünglichen SemVer-Nummern.
 - **Der Installer nennt zum Schluss den Deinstaller.**
 
 ### Behoben
-
-- **Ein Update erzeugte den Instanzschlüssel neu, die Lizenz galt nicht mehr.** Brachte ein Update ein neues
-  Updater-Image, startete der Updater sich über einen Hilfscontainer neu — und Docker Compose erzeugte dabei auch
-  das Backend neu, allerdings ohne die `.env` des Hosts. Ohne `MFA_ENCRYPTION_KEY` war der gespeicherte
-  Instanzschlüssel nicht lesbar, ein neuer entstand, die gebundene Lizenz v3 galt nicht mehr (ebenso fehlten bis
-  zum nächsten Deploy `INSTANCE_MODE` & Co.). Derselbe Neustart folgt auf „Sicherung einbinden" und den
-  Verzeichniswechsel. Der Hilfscontainer startet jetzt nur noch den Updater (`--no-deps`).
 
 - **Kopie außer Haus: abgebrochener Upload hält nichts mehr auf.** Ersetzt ein Update den Updater mitten in einem
   Upload aus dem Portal, blockierte die liegengebliebene Laufmarke automatische Updates und „Jetzt hochladen“ bis zu
@@ -1412,7 +1428,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.10...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.11...HEAD
+[2026.12.11]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.10...v2026.12.11
 [2026.12.10]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.9...v2026.12.10
 [2026.12.9]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.8...v2026.12.9
 [2026.12.8]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.7...v2026.12.8
