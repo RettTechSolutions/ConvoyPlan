@@ -922,13 +922,32 @@ Findet GraphHopper mit den Sperren keine Verbindung, nennt die 422 die Werte
 
 Das **Roadbook** setzt alle drei Listen als Zeilen ohne Nummer an ihren Kilometer
 (`roadbook.hinweis_rows`, `mit_hinweisen`) — auch die freien Stellen: „4,5 m, +85 cm"
-sagt der Besatzung, wo sie nicht bremsen muss. Die Symbole ↕ ⚖ ⚠ stehen in DejaVu
-Sans; wer die Schrift tauscht, prüft sie.
+sagt der Besatzung, wo sie nicht bremsen muss. Die Symbole ↕ ⚖ ⚠ ⊘ stehen in DejaVu
+Sans; wer die Schrift tauscht, prüft sie (`test_das_symbol_steht_in_der_schrift`).
+
+**Lkw-Verbote und Zufahrtsbeschränkungen** (`services/durchfahrtsverbote.py`,
+`routes.durchfahrtsverbote`, Migration `0092`, `DurchfahrtsVerbote.svelte`): Bis 2026-12
+kannte der Graph weder `hgv` noch `road_access`, ein 12-Tonner fuhr wie ein Pkw (gemeldet:
+TÖL 5 und An der Osterleite, beide `hgv=no`, Altstadt Murnau über `motor_vehicle=destination`).
+Beide stehen jetzt in `ENCODED_VALUES` und damit im Fingerprint (`test_entrypoint_graph_zustand.sh`,
+Fall 4d). `routing._zufahrtsregeln`: `road_access` gilt für **jeden** Verband (`NO` sperrt, alles
+außer `YES`/`OTHER` mit `_ANLIEGER_FAKTOR`), `hgv` nur, wenn `durchfahrtsverbote.ist_lkw` —
+schwerstes Fahrzeug **über 3,5 t** (Zeichen 253; ohne Gewicht keine Lkw-Regel, die Liste sagt
+`unbekannt`). `hgv == NO` sperrt, `DESTINATION`/`DELIVERY`/`AGRICULTURAL` wie „Anlieger frei",
+`DISCOURAGED` 0,3. Die Werte sind die Enums `Hgv`/`RoadAccess` von GraphHopper 10.2 — ein
+unbekannter Wert ließe **jede** Anfrage scheitern (`test_die_regeln_nennen_nur_werte_die_graphhopper_kennt`;
+wer `GH_VERSION` hebt, prüft die Enums). Ohne `hgv`/`road_access` im Graphen derselbe Rückfall wie beim
+Gewicht (Liste `None`). Gelistet wird nur, was die Route trotzdem befährt, Stufen `betroffen`/`unbekannt`/
+`frei`; der Marschbefehl liest die Spalte über `route`, nicht über ein weiteres Argument. Die Texte
+stehen zweimal: `durchfahrtsverbote.TEXTE` und `$lib/route/verbote.ts`. In der Word-Vorlage als Liste
+`durchfahrtsverbote` (`marschbefehl_vorlage.kontext`, `LISTEN`, Beispiel), mit denselben Einträgen wie im PDF
+(`hinweispflichtig`).
 
 Tests: `tests/test_durchfahrtshoehen.py`, `tests/test_bruecken_ohne_hoehe.py`,
-`tests/test_gewichtsgrenzen.py`, `tests/test_roadbook.py` (Hinweise),
-`frontend/e2e/durchfahrtshoehen.spec.ts`, `frontend/e2e/gewichtsgrenzen.spec.ts`.
-Anwenderdoku: `wiki/Konvoi-Planung.md`, „Durchfahrtshöhen" und „Gewichtsgrenzen".
+`tests/test_gewichtsgrenzen.py`, `tests/test_lkw_verbote.py`, `tests/test_roadbook.py` (Hinweise),
+`frontend/e2e/durchfahrtshoehen.spec.ts`, `frontend/e2e/gewichtsgrenzen.spec.ts`,
+`frontend/e2e/lkw-verbote.spec.ts`. Anwenderdoku: `wiki/Konvoi-Planung.md`, „Durchfahrtshöhen",
+„Gewichtsgrenzen" und „Lkw-Verbote und Zufahrtsbeschränkungen".
 
 ### Leitstellen: Anpassung je Organisation, Änderung per Vorschlag
 

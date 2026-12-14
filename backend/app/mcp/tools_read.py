@@ -729,6 +729,9 @@ def register(mcp) -> None:
                 # Gewichtsgrenzen aus OSM (Brücken, Lkw-Verbote); stufe
                 # ueberschritten/knapp/frei/unbekannt. None: nicht ermittelt.
                 "gewichtsgrenzen": route.gewichtsgrenzen,
+                # Lkw-Verbote (art lkw, gilt über 3,5 t) und Zufahrtsbeschränkungen
+                # (art zufahrt) aus OSM; stufe betroffen/unbekannt/frei. None: nicht ermittelt.
+                "durchfahrtsverbote": route.durchfahrtsverbote,
             }
             if mit_geometrie:
                 data["geometrie_geojson"] = geo_svc.linestring_to_geojson(route.geometry)

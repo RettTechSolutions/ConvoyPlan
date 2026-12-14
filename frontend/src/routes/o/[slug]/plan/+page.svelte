@@ -24,7 +24,7 @@
 		convoysApi, vehiclesApi, orgsApi, overpassApi, trafficApi, authApi, kartengebietApi,
 		type Convoy, type Vehicle, type Organization,
 		type FuelAnalysis, type FuelStation, type Waypoint, type RoadPreference,
-		type KanalwechselEntry, type ConvoyVehicleItem, type DurchfahrtshoeheEntry, type RouteResult, type BrueckenPruefung, type GewichtsgrenzeEntry, type FaehreEntry,
+		type KanalwechselEntry, type ConvoyVehicleItem, type DurchfahrtshoeheEntry, type RouteResult, type BrueckenPruefung, type GewichtsgrenzeEntry, type DurchfahrtsverbotEntry, type FaehreEntry,
 	} from '$lib/api';
 	import { MAX_JE_ROLLE, formatStaerke, gesamt, sollAus } from '$lib/tracking/staerke';
 	import { loadPlanungsUmriss } from '$lib/map/region';
@@ -42,6 +42,7 @@
 	import { haltegrundText } from '$lib/route/haltegrund';
 	import KonvoiStatusSchalter from '$lib/components/KonvoiStatusSchalter.svelte';
 	import GewichtsGrenzen from '$lib/components/GewichtsGrenzen.svelte';
+	import DurchfahrtsVerbote from '$lib/components/DurchfahrtsVerbote.svelte';
 	import RouteHinweisMarke from '$lib/components/RouteHinweisMarke.svelte';
 	import { routeHinweise } from '$lib/route/hinweise';
 	import { vermerkeJeWegpunkt, vermerkText } from '$lib/route/halte';
@@ -59,7 +60,7 @@
 	// changes on every recalculation (avoids issues with the `unknown` type not
 	// being deeply proxied, which prevented the map from updating on re-clicks).
 	let routeGeojson = $state<Geometry | null>(null);
-	let route = $state<{ distance_m: number | null; duration_s: number | null; fuel_analysis: FuelAnalysis | null; kanalwechsel: KanalwechselEntry[]; durchfahrtshoehen: DurchfahrtshoeheEntry[] | null; bruecken: BrueckenPruefung | null; fahrzeughoehe_m: number | null; gewichtsgrenzen: GewichtsgrenzeEntry[] | null; faehren?: FaehreEntry[] | null; fahrzeuggewicht_t: number | null; achslast_t: number | null; planned_departure?: string | null; planned_arrival?: string | null } | null>(null);
+	let route = $state<{ distance_m: number | null; duration_s: number | null; fuel_analysis: FuelAnalysis | null; kanalwechsel: KanalwechselEntry[]; durchfahrtshoehen: DurchfahrtshoeheEntry[] | null; bruecken: BrueckenPruefung | null; fahrzeughoehe_m: number | null; gewichtsgrenzen: GewichtsgrenzeEntry[] | null; durchfahrtsverbote: DurchfahrtsverbotEntry[] | null; faehren?: FaehreEntry[] | null; fahrzeuggewicht_t: number | null; achslast_t: number | null; planned_departure?: string | null; planned_arrival?: string | null } | null>(null);
 	let fuelStations = $state<FuelStation[]>([]);
 	let showFuelStations = $state(false);
 	let fuelStationsLoading = $state(false);
@@ -275,6 +276,7 @@
 				bruecken: r.bruecken ?? null,
 				fahrzeughoehe_m: fahrzeughoehe(r),
 				gewichtsgrenzen: r.gewichtsgrenzen ?? null,
+				durchfahrtsverbote: r.durchfahrtsverbote ?? null,
 				faehren: r.faehren ?? null,
 				fahrzeuggewicht_t: fahrzeuggewicht(r),
 				achslast_t: achslast(r),
@@ -973,7 +975,7 @@
 		try {
 			const r = await convoysApi.calculateRoute(selected.id);
 			routeGeojson = r.geojson;
-			route = { distance_m: r.distance_m, duration_s: r.duration_s, fuel_analysis: r.fuel_analysis, kanalwechsel: r.kanalwechsel ?? [], durchfahrtshoehen: r.durchfahrtshoehen ?? null, bruecken: null, fahrzeughoehe_m: fahrzeughoehe(r), gewichtsgrenzen: r.gewichtsgrenzen ?? null, faehren: r.faehren ?? null, fahrzeuggewicht_t: fahrzeuggewicht(r), achslast_t: achslast(r), planned_departure: r.planned_departure ?? null, planned_arrival: r.planned_arrival ?? null };
+			route = { distance_m: r.distance_m, duration_s: r.duration_s, fuel_analysis: r.fuel_analysis, kanalwechsel: r.kanalwechsel ?? [], durchfahrtshoehen: r.durchfahrtshoehen ?? null, bruecken: null, fahrzeughoehe_m: fahrzeughoehe(r), gewichtsgrenzen: r.gewichtsgrenzen ?? null, durchfahrtsverbote: r.durchfahrtsverbote ?? null, faehren: r.faehren ?? null, fahrzeuggewicht_t: fahrzeuggewicht(r), achslast_t: achslast(r), planned_departure: r.planned_departure ?? null, planned_arrival: r.planned_arrival ?? null };
 			fuelStations = [];
 			showFuelStations = false;
 			activeRoute.set(r);
@@ -1763,6 +1765,11 @@
 								fahrzeuggewichtT={route.fahrzeuggewicht_t}
 								achslastT={route.achslast_t}
 								ohneGewicht={selected?.convoy_vehicles.filter((cv) => !cv.vehicle.weight_kg).length ?? 0}
+								onZeigen={zeigeStelle}
+							/>
+							<DurchfahrtsVerbote
+								eintraege={route.durchfahrtsverbote}
+								fahrzeuggewichtT={route.fahrzeuggewicht_t}
 								onZeigen={zeigeStelle}
 							/>
 						{/if}

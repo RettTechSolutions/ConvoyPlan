@@ -7,6 +7,7 @@ import httpx
 from httpx import ReadTimeout, Timeout
 
 from app.config import settings
+from app.services import durchfahrtsverbote as durchfahrtsverbote_svc
 from app.services import route_steps as route_steps_svc
 from app.services.kartengebiet import AREA_ID
 
@@ -216,6 +217,32 @@ def _gewichtsregeln(gewicht_t: float) -> list[dict[str, str]]:
     ]
 
 
+# Lkw-Verbote und Zufahrtsbeschränkungen (services/durchfahrtsverbote.py).
+# Gemieden mit demselben Faktor wie „Anlieger frei" beim Gewicht: ein Ziel
+# dahinter bleibt erreichbar. „Für Lkw nicht empfohlen" nur leicht.
+_LKW_MEIDEN = "hgv == DESTINATION || hgv == DELIVERY || hgv == AGRICULTURAL"
+_ZUFAHRT_MEIDEN = (
+    "road_access == DESTINATION || road_access == CUSTOMERS || road_access == DELIVERY"
+    " || road_access == FORESTRY || road_access == AGRICULTURAL || road_access == PRIVATE"
+)
+_LKW_NICHT_EMPFOHLEN_FAKTOR = "0.3"
+
+
+def _zufahrtsregeln(vehicle_params: dict[str, Any] | None) -> list[dict[str, str]]:
+    """Zufahrt für jeden Verband, Lkw-Verbote nur über 3,5 t (``durchfahrtsverbote.ist_lkw``)."""
+    regeln = [
+        {"if": "road_access == NO", "multiply_by": "0"},
+        {"if": _ZUFAHRT_MEIDEN, "multiply_by": _ANLIEGER_FAKTOR},
+    ]
+    if durchfahrtsverbote_svc.ist_lkw((vehicle_params or {}).get("max_weight_t")):
+        regeln += [
+            {"if": "hgv == NO", "multiply_by": "0"},
+            {"if": _LKW_MEIDEN, "multiply_by": _ANLIEGER_FAKTOR},
+            {"if": "hgv == DISCOURAGED", "multiply_by": _LKW_NICHT_EMPFOHLEN_FAKTOR},
+        ]
+    return regeln
+
+
 def _payload(
     points: list[dict[str, float]],
     vehicle_params: dict[str, Any] | None,
@@ -223,8 +250,13 @@ def _payload(
     mit_gewicht: bool,
     mit_faehre: bool = True,
     gebiet: list[dict] | None = None,
+    mit_zufahrt: bool = True,
 ) -> dict[str, Any]:
     details = ["road_class", "max_speed", "max_height"]
+    if mit_zufahrt:
+        # Lkw-Verbote und Zufahrtsbeschränkungen als Hinweis
+        # (services/durchfahrtsverbote.py), gemieden unten im Custom Model.
+        details += ["hgv", "road_access"]
     if mit_faehre:
         # Fähren erkennen und ihre Dauer (aus dem OSM-Tag `duration`) nehmen —
         # services/faehre.py. `time` ist GraphHoppers Pkw-Zeit je Kante und wird
@@ -256,6 +288,8 @@ def _payload(
     if mit_gewicht and vehicle_params and "max_axle_load_t" in vehicle_params:
         # Achslast kennt keine Ausnahme im Graphen — gesperrt wird immer.
         sperren.append({"if": f"max_axle_load < {vehicle_params['max_axle_load_t']}", "multiply_by": "0"})
+    if mit_zufahrt:
+        sperren += _zufahrtsregeln(vehicle_params)
 
     custom_model: dict[str, Any] = {}
     if gebiet:
@@ -351,10 +385,11 @@ async def calculate_route(
     # „nicht ermittelt".
     gewicht = True
     faehre = True
+    zufahrt = True
     while True:
         try:
             data = await _anfrage(
-                _payload(points, vehicle_params, road_preference, gewicht, faehre, gebiet)
+                _payload(points, vehicle_params, road_preference, gewicht, faehre, gebiet, zufahrt)
             )
             break
         except (RoutingOutOfBoundsError, RoutingNoConnectionError):
@@ -363,6 +398,11 @@ async def calculate_route(
             if gewicht and ("max_weight" in str(exc) or "max_axle_load" in str(exc)):
                 logger.warning("GraphHopper graph without max_weight/max_axle_load — routing without weight limits")
                 gewicht = False
+            elif zufahrt and ("hgv" in str(exc) or "road_access" in str(exc)):
+                # Graph von vor hgv/road_access (Container noch nicht neu gebaut):
+                # ohne Lkw-Verbote routen statt gar nicht, die Liste bleibt „nicht ermittelt".
+                logger.warning("GraphHopper graph without hgv/road_access — routing without truck restrictions")
+                zufahrt = False
             elif faehre and "road_environment" in str(exc):
                 # Ohne Fährerkennung routen statt gar nicht; die Liste bleibt „nicht ermittelt".
                 logger.warning("GraphHopper graph without road_environment — routing without ferry detection")
@@ -383,6 +423,9 @@ async def calculate_route(
         "max_weight_details": details.get("max_weight", []) if gewicht else None,
         "max_weight_except_details": details.get("max_weight_except", []) if gewicht else None,
         "max_axle_load_details": details.get("max_axle_load", []) if gewicht else None,
+        # None: der Graph kennt hgv/road_access nicht — nicht dasselbe wie [].
+        "hgv_details": details.get("hgv", []) if zufahrt else None,
+        "road_access_details": details.get("road_access", []) if zufahrt else None,
         # None: nicht ermittelt (Graph ohne road_environment) — nicht dasselbe wie [].
         "road_environment_details": details.get("road_environment", []) if faehre else None,
         "time_details": details.get("time", []) if faehre else None,

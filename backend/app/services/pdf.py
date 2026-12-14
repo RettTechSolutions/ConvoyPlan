@@ -5,6 +5,7 @@ from typing import Any
 from fpdf import FPDF
 
 from app.services import durchfahrtshoehe as hoehe_svc
+from app.services import durchfahrtsverbote as verbote_svc
 from app.services import gewichtsgrenzen as gewicht_svc
 from app.services import route_steps as route_steps_svc
 
@@ -343,6 +344,53 @@ def _gewichtsgrenzen(
         "Angaben aus OpenStreetMap (auch Lkw-Durchfahrtsverbote), Gewicht auf 0,1 t, Achslast auf 0,5 t "
         "gerundet; verglichen mit dem schwersten Fahrzeug bzw. der größten Achslast im Verband. "
         "Maßgeblich ist die Beschilderung vor Ort."
+    )
+    pdf.multi_cell(0, 4, "\n".join(zeilen), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_text_color(0, 0, 0)
+    pdf.ln(2)
+
+
+def _durchfahrtsverbote(
+    pdf: _PDF,
+    eintraege: list[dict],
+    fahrzeuggewicht_t: float | None,
+    total_w: float,
+) -> None:
+    """Lkw-Verbote und Zufahrtsbeschränkungen, die die Route nicht umfahren konnte
+    (services/durchfahrtsverbote.py). Gilt ein Lkw-Verbot nicht (Verband bis 3,5 t),
+    steht es nicht da.
+    """
+    _subsection(pdf, "Lkw-Verbote und Zufahrtsbeschränkungen")
+    zeigen = verbote_svc.hinweispflichtig(eintraege)
+    if zeigen:
+        cols = [(25, "km"), (75, "Beschränkung"), (0, "Hinweis")]
+        cols[-1] = (total_w - sum(c[0] for c in cols[:-1]), "Hinweis")
+        _table_header(pdf, cols)
+        pdf.set_font("DV", "", 8)
+        fill = False
+        for e in zeigen:
+            pdf.set_fill_color(245, 246, 250) if fill else pdf.set_fill_color(255, 255, 255)
+            pdf.cell(cols[0][0], 6, f"{e.get('km', 0):.1f} km".replace(".", ","), border=1, fill=fill)
+            pdf.cell(cols[1][0], 6, verbote_svc.text(e.get("art", ""), e.get("wert", "")), border=1, fill=fill)
+            hinweis = ", ".join(t for t in (
+                route_steps_svc.abschnitt_text(e.get("laenge_m")),
+                "Fahrzeuggewicht fehlt" if e.get("stufe") == "unbekannt" else "",
+            ) if t)
+            pdf.cell(cols[2][0], 6, hinweis, border=1, fill=fill, new_x="LMARGIN", new_y="NEXT")
+            fill = not fill
+    pdf.set_font("DV", "", 7.5)
+    pdf.set_text_color(80, 80, 80)
+    zeilen = []
+    if not zeigen:
+        zeilen.append("Die Route führt durch kein bekanntes Lkw-Verbot und keine Zufahrtsbeschränkung.")
+    if fahrzeuggewicht_t is None:
+        zeilen.append(
+            "Kein Fahrzeuggewicht erfasst – die Route meidet Lkw-Verbote (über 3,5 t) deshalb nicht."
+        )
+    zeilen.append(
+        "Angaben aus OpenStreetMap. Lkw-Verbote und Bereiche „Anlieger frei“ meidet die Route, wo es "
+        "einen anderen Weg gibt; was hier steht, ließ sich nicht umfahren – meist die Zufahrt zu einem "
+        "Wegpunkt. Maßgeblich ist die Beschilderung vor Ort."
     )
     pdf.multi_cell(0, 4, "\n".join(zeilen), new_x="LMARGIN", new_y="NEXT")
     pdf.set_text_color(0, 0, 0)
@@ -721,6 +769,10 @@ def generate_marschbefehl(
         _gewichtsgrenzen(
             pdf, gewichtsgrenzen, vehicles, params.get("max_weight_t"), total_w, params.get("max_axle_load_t")
         )
+    # Lkw-Verbote und Zufahrtsbeschränkungen — None: nicht ermittelt, dann nichts.
+    verbote = getattr(route, "durchfahrtsverbote", None)
+    if verbote is not None:
+        _durchfahrtsverbote(pdf, verbote, params.get("max_weight_t"), total_w)
 
     # ── 4. Versorgung ─────────────────────────────────────────────────────────
     _section(pdf, "4", "Versorgung")

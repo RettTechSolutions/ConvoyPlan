@@ -20,6 +20,7 @@ from typing import Any, Iterable
 
 from fpdf.fonts import FontFace
 
+from app.services import durchfahrtsverbote as verbote_svc
 from app.services import route_steps as route_steps_svc
 from app.services.pdf import PURPOSE_LABELS, TYPE_LABELS, _PDF, halt_vermerk
 from app.services.static_map import END_COLOR, START_COLOR, STOP_COLOR, WAYPOINT_COLOR, Marker
@@ -235,6 +236,19 @@ def hinweis_rows(route: Any) -> list[Row]:
             0, "⚖", f"{art} {_t(e['grenze_t'])}", _m_von(e) / 1000, 0.0, "hinweis",
             " · ".join(teile), "warnung" if e.get("stufe") == "ueberschritten" else "",
         )))
+    for e in getattr(route, "durchfahrtsverbote", None) or []:
+        # Ein Lkw-Verbot, das für den Verband nicht gilt (alle bis 3,5 t), ist kein Hinweis.
+        if e.get("stufe") == "frei":
+            continue
+        teile = []
+        if (laenge := route_steps_svc.abschnitt_text(e.get("laenge_m"))):
+            teile.append(laenge)
+        if e.get("stufe") == "unbekannt":
+            teile.append("Fahrzeuggewicht fehlt")
+        out.append((_m_von(e), Row(
+            0, "⊘", verbote_svc.text(e.get("art", ""), e.get("wert", "")), _m_von(e) / 1000, 0.0, "hinweis",
+            " · ".join(teile), "warnung" if e.get("stufe") == "betroffen" else "",
+        )))
     for b in ((getattr(route, "bruecken", None) or {}).get("eintraege") or []):
         if b.get("schnellstrasse"):
             continue
@@ -400,7 +414,9 @@ def generate_roadbook(
         "Anweisungen aus der Routenberechnung (GraphHopper, OpenStreetMap). Vor Ort gilt die "
         "Beschilderung. „bei km“: Kilometrierung ab Start; „dann“: Strecke bis zur nächsten Anweisung. "
         "↕ Durchfahrtshöhe und ⚖ Gewichtsgrenze aus OpenStreetMap, verglichen mit dem höchsten bzw. "
-        "schwersten Fahrzeug; ⚠ Brücke über der Route ohne bekannte Höhe.",
+        "schwersten Fahrzeug; ⊘ Lkw-Verbot oder Zufahrtsbeschränkung (Anlieger, Lieferverkehr …), "
+        "die die Route nicht umfahren konnte – meist die Zufahrt zu einem Wegpunkt; "
+        "⚠ Brücke über der Route ohne bekannte Höhe.",
     )
     pdf.set_text_color(0, 0, 0)
     return bytes(pdf.output())

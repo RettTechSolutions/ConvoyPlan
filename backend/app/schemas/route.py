@@ -139,6 +139,22 @@ class DurchfahrtshoeheEntry(BaseModel):
     stufe: Literal["eng", "knapp", "frei", "unbekannt"]
 
 
+class DurchfahrtsverbotEntry(BaseModel):
+    """Lkw-Verbot oder Zufahrtsbeschränkung an der Route (services/durchfahrtsverbote.py)."""
+
+    km: float
+    m: int
+    lat: float
+    lon: float
+    laenge_m: int
+    linie: list[list[float]] | None = None
+    # "lkw": OSM hgv (Zeichen 253, gilt über 3,5 t); "zufahrt": motor_vehicle/access.
+    art: Literal["lkw", "zufahrt"]
+    # GraphHoppers Wert, klein geschrieben: "no", "destination", "delivery" …
+    wert: str
+    stufe: Literal["betroffen", "unbekannt", "frei"]
+
+
 class GewichtsgrenzeEntry(BaseModel):
     km: float
     m: int
@@ -193,6 +209,8 @@ class RouteResponse(BaseModel):
     bruecken: BrueckenPruefung | None = None
     # None = nicht ermittelt, [] = keine bekannte Gewichtsgrenze.
     gewichtsgrenzen: list[GewichtsgrenzeEntry] | None = None
+    # None = nicht ermittelt, [] = kein bekanntes Lkw-Verbot, keine Zufahrtsbeschränkung.
+    durchfahrtsverbote: list[DurchfahrtsverbotEntry] | None = None
     # None = nicht ermittelt, [] = keine Fähre. duration_s enthält die Überfahrten.
     faehren: list[FaehreEntry] | None = None
     # Abmarschzeit und geplante Ankunft am Ziel. Beide werden auf derselben

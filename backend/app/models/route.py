@@ -34,6 +34,9 @@ class Route(Base):
     # Gewichtsgrenzen entlang der Route (services/gewichtsgrenzen.py). None =
     # nicht ermittelt (alte Route, Import, Graph ohne max_weight).
     gewichtsgrenzen: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # Lkw-Verbote und Zufahrtsbeschränkungen (services/durchfahrtsverbote.py).
+    # None = nicht ermittelt (alte Route, Import, Graph ohne hgv/road_access).
+    durchfahrtsverbote: Mapped[list | None] = mapped_column(JSON, nullable=True)
     # Fährabschnitte (services/faehre.py): Reisezeit ohne Lenkzeit. None =
     # nicht ermittelt (alte Route, Import, Graph ohne road_environment).
     faehren: Mapped[list | None] = mapped_column(JSON, nullable=True)

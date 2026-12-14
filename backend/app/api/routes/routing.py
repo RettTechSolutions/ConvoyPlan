@@ -37,6 +37,7 @@ from app.services import rastplatz_empfehlung as rastplatz_svc
 from app.services import rastplatz_abgleich
 from app.services import rastplatz_sid
 from app.services import rastplatz_sid_lauf as sid_lauf
+from app.services import durchfahrtsverbote as verbote_svc
 from app.services import gewichtsgrenzen as gewicht_svc
 from app.services import routing as routing_svc
 from app.services import schedule as schedule_svc
@@ -272,13 +273,16 @@ def _keine_verbindung_message(vehicle_params: dict[str, Any]) -> str:
         grenzen.append(f"Gewicht {vehicle_params['max_weight_t']:.1f} t".replace(".", ","))
     if "max_axle_load_t" in vehicle_params:
         grenzen.append(f"Achslast {vehicle_params['max_axle_load_t']:.1f} t".replace(".", ","))
+    lkw = bool(verbote_svc.ist_lkw(vehicle_params.get("max_weight_t")))
     if not grenzen:
         return "Zwischen den Punkten wurde keine befahrbare Verbindung gefunden."
     return (
         "Keine Route gefunden, die die Grenzen des Verbands einhält ("
         + ", ".join(grenzen)
-        + "). Jeder Weg führt unter einer zu niedrigen Brücke durch oder über eine "
-        "Gewichts- oder Achslastgrenze. Fahrzeugdaten, Start, Ziel und Wegpunkte prüfen."
+        + "). Jeder Weg führt unter einer zu niedrigen Brücke durch, über eine "
+        "Gewichts- oder Achslastgrenze"
+        + (" oder durch ein Lkw-Verbot" if lkw else "")
+        + ". Fahrzeugdaten, Start, Ziel und Wegpunkte prüfen."
     )
 
 
@@ -607,6 +611,7 @@ async def get_route(
         durchfahrtshoehen=route.durchfahrtshoehen,
         bruecken=route.bruecken,
         gewichtsgrenzen=route.gewichtsgrenzen,
+        durchfahrtsverbote=route.durchfahrtsverbote,
         faehren=route.faehren,
         planned_departure=route_planned_departure,
         planned_arrival=route_planned_arrival,
@@ -796,6 +801,18 @@ async def calculate_route(
         )
     )
 
+    # Lkw-Verbote und Zufahrtsbeschränkungen — dasselbe Gewicht, nach dem oben
+    # entschieden wurde, ob ein Lkw-Verbot gilt (services/durchfahrtsverbote.py).
+    durchfahrtsverbote = (
+        None if route_data.get("hgv_details") is None
+        else verbote_svc.verbote(
+            route_data["hgv_details"],
+            route_data.get("road_access_details") or [],
+            coords,
+            vehicle_params.get("max_weight_t"),
+        )
+    )
+
     # Persist route
     line = LineString(coords)
     route = existing_route
@@ -808,6 +825,7 @@ async def calculate_route(
         route.durchfahrtshoehen = durchfahrtshoehen
         route.schnellstrassen = schnellstrassen
         route.gewichtsgrenzen = gewichtsgrenzen
+        route.durchfahrtsverbote = durchfahrtsverbote
         route.faehren = faehren
         # Gesucht wurde an der alten Linie.
         route.bruecken = None
@@ -822,6 +840,7 @@ async def calculate_route(
             durchfahrtshoehen=durchfahrtshoehen,
             schnellstrassen=schnellstrassen,
             gewichtsgrenzen=gewichtsgrenzen,
+            durchfahrtsverbote=durchfahrtsverbote,
             faehren=faehren,
         )
         db.add(route)
@@ -910,6 +929,7 @@ async def calculate_route(
         "durchfahrtshoehen": durchfahrtshoehen,
         "bruecken": None,
         "gewichtsgrenzen": gewichtsgrenzen,
+        "durchfahrtsverbote": durchfahrtsverbote,
         "faehren": faehren,
         "planned_departure": route_planned_departure,
         "planned_arrival": route_planned_arrival,

@@ -115,6 +115,26 @@ def test_leere_felder_sind_leer_nicht_strich():
     assert k["fahrzeuge"] == [] and k["kanalwechsel"] == []
 
 
+def test_lkw_verbote_stehen_im_kontext():
+    """Wie im PDF: nur, was hinweispflichtig ist; freie Stellen fallen weg,
+    ohne Fahrzeuggewicht sagt der Hinweis es."""
+    route = SimpleNamespace(
+        distance_m=None, duration_s=None, durchfahrtshoehen=None, gewichtsgrenzen=None,
+        durchfahrtsverbote=[
+            {"km": 112.4, "laenge_m": 1800, "art": "lkw", "wert": "no", "stufe": "betroffen"},
+            {"km": 150.0, "laenge_m": 50, "art": "lkw", "wert": "destination", "stufe": "frei"},
+            {"km": 201.7, "laenge_m": 40, "art": "zufahrt", "wert": "destination", "stufe": "unbekannt"},
+        ],
+    )
+    k = mv.kontext(_leerer_konvoi(), [], [], route)
+    assert k["durchfahrtsverbote"] == [
+        {"km": "112,4 km", "beschraenkung": "Lkw-Verbot", "laenge": "auf 1,8 km", "hinweis": ""},
+        {"km": "201,7 km", "beschraenkung": "Nur Anlieger", "laenge": "", "hinweis": "Fahrzeuggewicht fehlt"},
+    ]
+    text = _text(mv.fuellen(mv.beispielvorlage(), k))
+    assert "Lkw-Verbote und Zufahrtsbeschränkungen" in text and "Lkw-Verbot" in text
+
+
 # ── Beispielvorlage ──────────────────────────────────────────────────────
 
 

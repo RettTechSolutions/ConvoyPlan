@@ -46,7 +46,7 @@ BLOCK="$TMP/graph_zustand.sh"
 sed -n '/^# ── GRAPH_ZUSTAND_ANFANG/,/^# ── GRAPH_ZUSTAND_ENDE/p' "$ENTRYPOINT" > "$BLOCK"
 
 GH_VERSION_TEST='10.2'
-FP="dach-latest.osm.pbf|car_access, car_average_speed, road_class, max_speed, max_height, max_weight, max_weight_except, max_axle_load|turn_costs: motorcar, motor_vehicle|graphhopper: $GH_VERSION_TEST"
+FP="dach-latest.osm.pbf|car_access, car_average_speed, road_class, max_speed, max_height, max_weight, max_weight_except, max_axle_load, hgv, road_access|turn_costs: motorcar, motor_vehicle|graphhopper: $GH_VERSION_TEST"
 
 # Fuehrt den echten Block gegen ein vorbereitetes Verzeichnis aus und gibt den
 # gewaehlten REBUILD_REASON zurueck ("KEINER", wenn nicht neu gebaut wird).
@@ -118,6 +118,19 @@ case "$grund" in
     *)         r="nein ($grund)" ;;
 esac
 check "Graph ohne turn_costs im Fingerprint wird neu gebaut" "$r" "ja"
+
+# ── Fall 4d: Bestand ohne hgv/road_access wird neu gebaut ───────────────────
+# Graphen von vor 2026-12 kennen keine Lkw-Verbote. Ohne Neubau fiele das Backend
+# dauerhaft auf Routing ohne sie zurueck. Derselbe Fingerprint wie damals.
+D4d="$TMP/ohne_lkw_verbote"; mkdir -p "$D4d"
+printf 'x' > "$D4d/edges"
+printf '%s' "${FP/, hgv, road_access/}" > "$D4d/.graph_fingerprint"
+grund="$(run_block "$D4d")"
+case "$grund" in
+    *"Encoded Values"*) r=ja ;;
+    *)                  r="nein ($grund)" ;;
+esac
+check "Graph ohne hgv/road_access im Fingerprint wird neu gebaut" "$r" "ja"
 
 # ── Fall 4c: Graph einer anderen GraphHopper-Fassung wird neu gebaut ────────
 # Das Speicherformat wechselt zwischen den Versionen (9.1 -> 10.2: edges 22 ->
