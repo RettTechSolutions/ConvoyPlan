@@ -26,7 +26,7 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import insert, select
+from sqlalchemy import insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.convoy import Convoy
@@ -35,6 +35,7 @@ from app.models.route import Route
 from app.models.vehicle import Vehicle
 from app.models.waypoint import Waypoint
 from app.services import geometry as geo_svc
+from app.services import knoten
 from app.services.ortungsgeraet import LAUFEND
 from app.services.positionsverlauf import abstand_m
 
@@ -190,7 +191,15 @@ async def plan_einfrieren(db: AsyncSession, convoy_id: uuid.UUID, gueltig_ab: da
 
 
 async def _erster_punkt_des_konvois(db: AsyncSession, convoy_id: uuid.UUID) -> bool:
-    """Weder Punkt noch Plan: dann gehört zu diesem Punkt der Plan zur Fahrt."""
+    """Weder Punkt noch Plan: dann gehört zu diesem Punkt der Plan zur Fahrt.
+
+    Unter einer Sperre je Konvoi bis zum Ende der Transaktion: Kommen die ersten
+    Punkte zweier Fahrzeuge gleichzeitig, sieht der zweite den Plan des ersten,
+    statt einen zweiten anzulegen."""
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(:k)"),
+        {"k": knoten.sperrschluessel(f"fahrtplan:{convoy_id}")},
+    )
     punkt = (
         await db.execute(select(FahrtPunkt.id).where(FahrtPunkt.convoy_id == convoy_id).limit(1))
     ).first()

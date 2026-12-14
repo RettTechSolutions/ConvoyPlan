@@ -1,5 +1,6 @@
 """Fahrtaufzeichnung: erst die Regeln ohne Datenbank (Annahme und Ausdünnung),
 dann der Weg durch die App an allen vier Schreibstellen und der Plan zur Fahrt."""
+import asyncio
 import math
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -10,7 +11,7 @@ from sqlalchemy import delete, select, update
 from app.api.routes import track as track_module
 from app.api.routes import tracking as tracking_module
 from app.database import AsyncSessionLocal
-from app.models.convoy import Convoy
+from app.models.convoy import Convoy, ConvoyVehicle
 from app.models.fahrtaufzeichnung import FahrtPlan, FahrtPunkt
 from app.models.route import Route
 from app.models.share_link import ConvoyShareLink
@@ -19,7 +20,7 @@ from app.services import fahrtaufzeichnung as fa
 from app.services import geometry as geo_svc
 from tests.aktionsseite_fixtures import aktion, client, h, reset_db_engine  # noqa: F401 — Fixtures
 from tests.test_alarm_quittung import FakeSocket
-from tests.test_tracker_geraete import _eingerichtet, _fix, org  # noqa: F401 — Fixture org
+from tests.test_tracker_geraete import _eingerichtet, _fix, _position, org  # noqa: F401 — Fixture org
 
 JETZT = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
 T0 = datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc)
@@ -299,28 +300,86 @@ async def test_ohne_route_kein_plan(aktion, client):
     assert await _plaene(aktion.convoy_id) == []
 
 
-async def test_spaetes_tracker_buendel_nach_abschluss(org):
-    """Status ``completed`` seit einer Stunde, die Fixes stammen von davor: gespeichert.
-
-    Über ``/api/geraete/positionen`` kommt ein solches Bündel heute nicht an
-    (``_laufende_konvois`` kennt nur laufende Konvois, das Gerät bekommt
-    ``schweigen``); geprüft wird deshalb, was ``_eintragen`` je Fix aufruft."""
-    jetzt = datetime.now(timezone.utc)
-    abgeschlossen = jetzt - timedelta(hours=1)
+async def _abschliessen_vor(org, stunden: float) -> datetime:
+    abgeschlossen = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=stunden)
     await _konvoi(org.konvoi, status="completed", fahrt_aufzeichnen=True, abgeschlossen_at=abgeschlossen)
-    fixe = [abgeschlossen - timedelta(minutes=10 - i) for i in range(3)]
+    return abgeschlossen
+
+
+async def test_spaetes_tracker_buendel_nach_abschluss(client, org):
+    """Status ``completed`` seit einer Stunde, das Bündel trägt Fixes von davor:
+    sie landen in der Aufzeichnung — und nur dort."""
+    _, kopf = await _eingerichtet(client, org)
+    abgeschlossen = await _abschliessen_vor(org, 1)
+    davor = [_fix(3600 + 600 - i * 60, 11.0 + i * 0.01) for i in range(3)]  # 10, 9, 8 min vor Abschluss
+    danach = _fix(1800, 11.5)  # nach dem Abschluss: gehört nicht mehr zur Fahrt
+    r = await client.post("/api/geraete/positionen", json={"fixes": [*davor, danach]}, headers=kopf)
+    assert r.status_code == 200, r.text
+    assert r.json()["modus"] == "schweigen"
+    punkte = await _punkte(org.konvoi)
+    erwartet = [datetime.strptime(f["t"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) for f in davor]
+    assert [p.recorded_at for p in punkte] == erwartet
+    assert all(p.recorded_at < abgeschlossen and p.quelle == "tracker" for p in punkte)
+    # Keine Live-Position, kein Status: der Konvoi ist abgeschlossen.
+    assert await _position(org.konvoi, org.hlf) is None
     async with AsyncSessionLocal() as db:
-        ergebnisse = [
-            await fa.aufzeichnen(db, org.konvoi, org.hlf, 47.8, 11.0 + i * 0.01, jetzt=t, quelle="tracker")
-            for i, t in enumerate(fixe)
-        ]
-        # Ein Fix nach dem Abschluss gehört nicht mehr zur Fahrt.
-        danach = await fa.aufzeichnen(
-            db, org.konvoi, org.hlf, 47.8, 11.5, jetzt=abgeschlossen + timedelta(minutes=1), quelle="tracker"
+        assert (await db.get(ConvoyVehicle, (org.konvoi, org.hlf))).vehicle_status == "planned"
+
+
+async def test_spaetes_buendel_nicht_bei_uebersteuertem_tracker(client, org):
+    _, kopf = await _eingerichtet(client, org)
+    await _abschliessen_vor(org, 1)
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            update(ConvoyVehicle)
+            .where(ConvoyVehicle.convoy_id == org.konvoi, ConvoyVehicle.vehicle_id == org.hlf)
+            .values(tracker_uebersteuert_at=datetime.now(timezone.utc))
         )
         await db.commit()
-    assert ergebnisse == [True, True, True] and danach is False
-    assert [p.recorded_at for p in await _punkte(org.konvoi)] == fixe
+    r = await client.post("/api/geraete/positionen", json={"fixes": [_fix(4200)]}, headers=kopf)
+    assert r.status_code == 200, r.text
+    assert await _punkte(org.konvoi) == []
+
+
+async def test_spaetes_buendel_ohne_schalter_nichts(client, org):
+    _, kopf = await _eingerichtet(client, org)
+    await _abschliessen_vor(org, 1)
+    await _konvoi(org.konvoi, fahrt_aufzeichnen=False)
+    r = await client.post("/api/geraete/positionen", json={"fixes": [_fix(4200)]}, headers=kopf)
+    assert r.status_code == 200, r.text
+    assert await _punkte(org.konvoi) == []
+
+
+async def test_spaetes_buendel_nach_25_stunden_nichts(client, org, monkeypatch):
+    """Abschluss vor 25 h: nichts mehr. Die Plausibilität verwürfe Fixes über 24 h
+    ohnehin; sie wird hier geweitet, damit die Frist der Aufzeichnung selbst greift."""
+    from app.services import ortungsgeraet
+
+    monkeypatch.setattr(ortungsgeraet, "VERGANGENHEIT_MAX", timedelta(hours=48))
+    _, kopf = await _eingerichtet(client, org)
+    await _abschliessen_vor(org, 25)
+    r = await client.post("/api/geraete/positionen", json={"fixes": [_fix(26 * 3600)]}, headers=kopf)
+    assert r.status_code == 200, r.text
+    assert r.json()["angenommen"] == 0
+    assert await _punkte(org.konvoi) == []
+
+
+async def test_erste_plaene_gleichzeitig_nur_einer(aktion):
+    """Zwei Fahrzeuge, erster Punkt in zwei Transaktionen zugleich: ein Plan."""
+    await _konvoi(aktion.convoy_id, status="running", fahrt_aufzeichnen=True)
+    await _route_anlegen(aktion)
+    try:
+        async def erster(vehicle_id, lon):
+            async with AsyncSessionLocal() as db:
+                await fa.aufzeichnen(db, aktion.convoy_id, vehicle_id, 48.5, lon)
+                await asyncio.sleep(0.2)  # Transaktion offen halten
+                await db.commit()
+
+        await asyncio.gather(erster(aktion.spitze, 12.1), erster(aktion.schluss, 12.4))
+        assert len(await _punkte(aktion.convoy_id)) == 2
+        assert len(await _plaene(aktion.convoy_id)) == 1
+    finally:
+        await _wegpunkte_loeschen(aktion)
 
 
 async def test_verspaetete_fixes_nicht_weggeduennt(client, org):
