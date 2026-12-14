@@ -55,7 +55,7 @@ Live mitzusehen ist Nebensache; eine zuschaltbare Ebene in der Tracking-Ansicht 
 
 - Spalte `convoys.fahrt_aufzeichnen` (bool, Standard `false`), Migration neu.
 - Setzen dürfen Rollen `admin` und `planer` der Organisation (wie andere Konvoifelder),
-  auch über MCP (`update_convoy`), dort im Audit mit Quelle `mcp`. Jedes Ein- und Ausschalten
+  auch über MCP (`konvoi_aktualisieren`), dort im Audit mit Quelle `mcp`. Jedes Ein- und Ausschalten
   steht im Audit-Log (`convoy.fahrt_aufzeichnen_an` / `…_aus`).
 - Ausschalten beendet das Aufzeichnen, löscht aber nichts. Löschen ist ein eigener Knopf
   („Aufzeichnung löschen", nur `admin`, Audit).
@@ -187,7 +187,7 @@ Schalterzustand (der Hinweis gilt auch für sie), nicht die Daten.
 - Inhalt: Kopf (Konvoi, Organisation, Zeitraum, Exportzeit); **Karte** mit geplanter Route und
   gefahrenen Linien — `static_map.render_route_map` wird dafür um weitere Linien mit eigener
   Farbe erweitert (heute eine Route); je Fahrzeug eine Zeile: erste und letzte Position,
-  Strecke gefahren gegen geplant, Fahrzeit; Liste der Halte; Liste der Abweichungen;
+  Strecke gefahren gegen geplant, Dauer (erste bis letzte Position, Lücken eingeschlossen); Liste der Halte; Liste der Abweichungen;
   Hinweise (unten).
 - Fällt der Kachelserver aus, entsteht der Bericht trotzdem (wie beim Roadbook).
 
