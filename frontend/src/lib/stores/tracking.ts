@@ -85,6 +85,12 @@ export const belegungAbgelehnt = writable<string | null>(null);
 export const positionAbgelehnt = writable<string | null>(null);
 /** Fahrzeuge, für die die Führung den Tracker übersteuert hat — das Telefon gilt. */
 export const trackerUebersteuert = writable<ReadonlySet<string>>(new Set());
+/**
+ * Fahrtaufzeichnung, wie der Kanal sie zuletzt meldete (Frame
+ * `fahrt_aufzeichnung`). `null`, solange keiner kam — dann gilt das Feld
+ * `fahrt_aufzeichnen` des geladenen Konvois.
+ */
+export const fahrtAufzeichnung = writable<boolean | null>(null);
 
 const belegung = createBelegung({
 	send: (frame) => {
@@ -144,6 +150,7 @@ export async function connectTracking(convoyId: string) {
 	// previous convoy. Auto-reconnects go through openSocket() and keep them.
 	trackingAlerts.set([]);
 	alarmQuittungen.set(new Map());
+	fahrtAufzeichnung.set(null);
 	desiredConvoyId = convoyId;
 	connection.connecting();
 	ensureOnlineHandler();
@@ -229,6 +236,12 @@ async function openSocket(convoyId: string) {
 				if (parsed.tracker_uebersteuert) next.add(parsed.vehicle_id); else next.delete(parsed.vehicle_id);
 				return next;
 			});
+			return;
+		} else if (data.type === 'fahrt_aufzeichnung') {
+			// Vor dem Positionszweig, wie `alarm_quittiert`: Der Server schickt den
+			// Frame nur an Verbindungen mit Gerätekennung.
+			const an = (parsed as { an?: unknown }).an;
+			if (typeof an === 'boolean') fahrtAufzeichnung.set(an);
 			return;
 		} else if (data.type === 'alarm_quittiert') {
 			// Vor dem Positionszweig unten: Der läse jede unbekannte Nachricht als

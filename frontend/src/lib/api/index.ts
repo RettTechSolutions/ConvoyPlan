@@ -182,6 +182,8 @@ export interface Convoy {
 	verteiler?: string | null;
 	unterschrift_name?: string | null;
 	unterschrift_dienststellung?: string | null;
+	/** Fahrtaufzeichnung an (Migration 0092); fehlt bei älteren Servern. */
+	fahrt_aufzeichnen?: boolean;
 }
 
 export interface KanalwechselEntry {
@@ -565,6 +567,39 @@ export const convoysApi = {
 		),
 };
 
+// Fahrtaufzeichnung: gefahrene Strecke je Fahrzeug neben dem Plan zur Fahrt
+// (backend/app/api/routes/fahrt.py). Lesen nur admin/planer, Löschen nur admin.
+/** Ein Punkt der gefahrenen Strecke: Länge, Breite, Zeit (ISO). */
+export type FahrtPunkt = [number, number, string];
+export interface FahrtFahrzeug {
+	/** `null`, wenn das Fahrzeug inzwischen aus dem Pool gelöscht wurde. */
+	vehicle_id: string | null;
+	name: string;
+	farbe: string | null;
+	punkte: FahrtPunkt[];
+	anfang: string;
+	ende: string;
+	strecke_m: number;
+}
+export interface FahrtAntwort {
+	aufzeichnen: boolean;
+	plaene: { gueltig_ab: string; geojson: Geometry }[];
+	fahrzeuge: FahrtFahrzeug[];
+	abweichungen: { vehicle_id: string | null; name: string; beginn: string; ende: string; max_abstand_m: number; km_plan: number | null }[];
+	halte: { vehicle_id: string | null; name: string; beginn: string; dauer_s: number; lat: number; lon: number; wegpunkt: string | null }[];
+	luecken: { vehicle_id: string | null; name: string; beginn: string; ende: string }[];
+}
+export interface FahrtEinstellung { aufbewahrung_tage: number }
+
+export const fahrtApi = {
+	fahrt: (convoyId: string) => api.get<FahrtAntwort>(`/api/convoys/${convoyId}/fahrt`),
+	fahrtLoeschen: (convoyId: string) => api.delete(`/api/convoys/${convoyId}/fahrt`),
+	/** Löschfrist der Organisation (Org-Admin), 7–730 Tage. */
+	fahrtEinstellung: () => api.get<FahrtEinstellung>('/api/org/fahrtaufzeichnung'),
+	fahrtEinstellungSetzen: (tage: number) =>
+		api.put<FahrtEinstellung>('/api/org/fahrtaufzeichnung', { aufbewahrung_tage: tage }),
+};
+
 // V3: Tracking
 export const trackingApi = {
 	getPositions: (convoyId: string) => api.get<VehiclePosition[]>(`/api/convoys/${convoyId}/positions`),
@@ -813,6 +848,8 @@ export interface TrackPayload {
 	/** Fehlt bei Instanzen vor dieser Änderung. */
 	route_steps?: RouteStep[];
 	vehicles: TrackVehicle[]; positions: TrackPosition[];
+	/** Zeichnet der Konvoi die Fahrt auf? Fehlt bei älteren Servern. */
+	fahrt_aufzeichnen?: boolean;
 }
 export interface TrackGate {
 	requires_password: true;

@@ -61,6 +61,7 @@ export function trackPayload(
 	scope: 'track' | 'driver',
 	fahrzeuge?: TrackFahrzeug[],
 	positionen?: ReturnType<typeof position>[],
+	fahrtAufzeichnen = false,
 ) {
 	return {
 		name: 'Verlegung Nord',
@@ -78,6 +79,7 @@ export function trackPayload(
 		kanalwechsel: [],
 		vehicles: fahrzeuge ?? [fahrzeug()],
 		positions: positionen ?? [],
+		fahrt_aufzeichnen: fahrtAufzeichnen,
 	};
 }
 
@@ -107,6 +109,8 @@ export async function mockTrack(
 		password?: string;
 		fahrzeuge?: TrackFahrzeug[];
 		positionen?: ReturnType<typeof position>[];
+		/** Zeichnet der Konvoi die Fahrt auf (`TrackPublic.fahrt_aufzeichnen`)? */
+		fahrtAufzeichnen?: boolean;
 	},
 ) {
 	let freigeschaltet = !opts.password;
@@ -128,7 +132,7 @@ export async function mockTrack(
 			});
 			return;
 		}
-		await route.fulfill({ json: trackPayload(opts.scope, opts.fahrzeuge, opts.positionen) });
+		await route.fulfill({ json: trackPayload(opts.scope, opts.fahrzeuge, opts.positionen, opts.fahrtAufzeichnen) });
 	});
 }
 
