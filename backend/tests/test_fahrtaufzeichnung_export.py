@@ -1,7 +1,7 @@
 """Fahrtaufzeichnung: GPX und PDF-Fahrtbericht (Task 7)."""
-import shutil
-import subprocess
 from datetime import datetime, timedelta, timezone
+
+from zoneinfo import ZoneInfo
 
 import gpxpy
 import pytest
@@ -11,7 +11,9 @@ from app.config import settings
 from app.database import AsyncSessionLocal
 from app.models.convoy import Convoy
 from app.models.fahrtaufzeichnung import FahrtPunkt
+from app.models.fahrtaufzeichnung import FahrtPlan
 from app.services import fahrt_auswertung as ausw
+from app.services import pdf as pdf_svc
 from app.services.export import build_fahrt_gpx
 from tests.aktionsseite_fixtures import aktion, client, h, reset_db_engine  # noqa: F401
 from tests.test_fahrtaufzeichnung_api import _daten_anlegen, fahrt, rollen  # noqa: F401
@@ -24,13 +26,28 @@ def _punkte(minuten, quelle=None):
     return [ausw.Punkt(T0 + timedelta(minutes=m), 50.0 + m * 0.001, 10.0, quelle) for m in minuten]
 
 
-def _pdf_text(inhalt: bytes) -> str:
-    if shutil.which("pdftotext") is None:
-        pytest.skip("pdftotext fehlt")
-    text = subprocess.run(
-        ["pdftotext", "-", "-"], input=inhalt, capture_output=True, check=True
-    ).stdout.decode()
-    return " ".join(text.split())  # Zeilenumbrüche des Satzes ignorieren
+@pytest.fixture
+def gedruckt(monkeypatch):
+    """Jeder Text, den das PDF setzt (cell, multi_cell, Tabellenzellen), als ein Text."""
+    texte: list[str] = []
+    cell, multi_cell = pdf_svc._PDF.cell, pdf_svc._PDF.multi_cell
+
+    def _cell(self, w=None, h=None, text="", *a, **k):
+        texte.append(str(text).strip())
+        return cell(self, w, h, text, *a, **k)
+
+    def _multi_cell(self, w, h=None, text="", *a, **k):
+        texte.append(str(text).strip())
+        return multi_cell(self, w, h, text, *a, **k)
+
+    monkeypatch.setattr(pdf_svc._PDF, "cell", _cell)
+    monkeypatch.setattr(pdf_svc._PDF, "multi_cell", _multi_cell)
+
+    return texte
+
+
+def _text(texte: list[str]) -> str:
+    return " ".join(" ".join(texte).split())
 
 
 # ── GPX ──────────────────────────────────────────────────────────────────────
@@ -50,7 +67,7 @@ def test_gpx_tracks_zeiten_und_luecke():
 def test_gpx_mehrere_plaene_tragen_den_beginn():
     spaeter = ausw.Plan(T0 + timedelta(hours=1), [(10.0, 50.0), (10.1, 50.1)], [])
     gpx = gpxpy.parse(build_fahrt_gpx("K", [PLAN, spaeter], [("A", _punkte([0]))]))
-    assert [t.name for t in gpx.tracks][:2] == ["Geplant (ab 08:00)", "Geplant (ab 09:00)"]
+    assert [t.name for t in gpx.tracks][:2] == ["Geplant (ab 09:00)", "Geplant (ab 10:00)"]
 
 
 # ── Endpunkte ────────────────────────────────────────────────────────────────
@@ -67,18 +84,18 @@ async def test_gpx_endpunkt(client, fahrt):
     assert "attachment" in r.headers["content-disposition"]
 
 
-async def test_pdf_ohne_kachelserver_nennt_inhalt(client, fahrt, monkeypatch):
+async def test_pdf_ohne_kachelserver_nennt_inhalt(client, fahrt, monkeypatch, gedruckt):
     monkeypatch.setattr(settings, "roadbook_tile_url", "")
     await _daten_anlegen(fahrt)
     r = await client.get(f"/api/convoys/{fahrt.convoy_id}/export/fahrtbericht.pdf", headers=h(fahrt.planer))
     assert r.status_code == 200, r.text
     assert r.content.startswith(b"%PDF")
-    text = _pdf_text(r.content)
+    text = _text(gedruckt)
     assert "LKW 1" in text and "Abweichungen" in text
     assert FUNKLOCH in text  # Telefonpunkte (quelle NULL)
 
 
-async def test_pdf_nur_tracker_ohne_funkloch_hinweis(client, fahrt, monkeypatch):
+async def test_pdf_nur_tracker_ohne_funkloch_hinweis(client, fahrt, monkeypatch, gedruckt):
     monkeypatch.setattr(settings, "roadbook_tile_url", "")
     await _daten_anlegen(fahrt)
     async with AsyncSessionLocal() as db:
@@ -86,15 +103,16 @@ async def test_pdf_nur_tracker_ohne_funkloch_hinweis(client, fahrt, monkeypatch)
         await db.commit()
     r = await client.get(f"/api/convoys/{fahrt.convoy_id}/export/fahrtbericht.pdf", headers=h(fahrt.admin))
     assert r.status_code == 200
-    assert FUNKLOCH not in _pdf_text(r.content)
+    assert FUNKLOCH not in _text(gedruckt)
+    assert "LKW 1" in _text(gedruckt)
 
 
-async def test_pdf_ohne_plan_sagt_es(client, fahrt, monkeypatch):
+async def test_pdf_ohne_plan_sagt_es(client, fahrt, monkeypatch, gedruckt):
     monkeypatch.setattr(settings, "roadbook_tile_url", "")
     await _daten_anlegen(fahrt, mit_plan=False)
     r = await client.get(f"/api/convoys/{fahrt.convoy_id}/export/fahrtbericht.pdf", headers=h(fahrt.admin))
     assert r.status_code == 200
-    assert "keine geplante Route zur Fahrt" in _pdf_text(r.content)
+    assert "keine geplante Route zur Fahrt" in _text(gedruckt)
 
 
 async def test_ohne_punkte_404(client, fahrt):
@@ -112,3 +130,29 @@ async def test_beobachter_403(client, fahrt):
     for pfad in ("fahrt.gpx", "fahrtbericht.pdf"):
         r = await client.get(f"/api/convoys/{fahrt.convoy_id}/export/{pfad}", headers=h(fahrt.beobachter))
         assert r.status_code == 403
+
+
+async def test_pdf_nennt_abweichung_und_luecke(client, fahrt, monkeypatch, gedruckt):
+    monkeypatch.setattr(settings, "roadbook_tile_url", "")
+    t0 = datetime.now(timezone.utc) - timedelta(hours=2)
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(Convoy).where(Convoy.id == fahrt.convoy_id).values(fahrt_aufzeichnen=True))
+        db.add(FahrtPlan(convoy_id=fahrt.convoy_id, gueltig_ab=t0,
+                         geojson={"type": "LineString", "coordinates": [[10.0, 50.0], [10.0, 50.1]]},
+                         distance_m=11000, duration_s=600, wegpunkte=[]))
+        # ~3,5 km neben dem Plan, 3 km Weg; danach 30 min ohne Position.
+        zeiten = [0, 1, 2, 3, 33]
+        for m, lat in zip(zeiten, (50.0, 50.01, 50.02, 50.03, 50.04)):
+            db.add(FahrtPunkt(convoy_id=fahrt.convoy_id, vehicle_id=fahrt.spitze, fahrzeug_name="LKW 1",
+                              recorded_at=t0 + timedelta(minutes=m), lat=lat, lon=10.05))
+        await db.commit()
+    r = await client.get(f"/api/convoys/{fahrt.convoy_id}/export/fahrtbericht.pdf", headers=h(fahrt.admin))
+    assert r.status_code == 200
+    j = (await client.get(f"/api/convoys/{fahrt.convoy_id}/fahrt", headers=h(fahrt.admin))).json()
+    assert len(j["abweichungen"]) >= 1 and len(j["luecken"]) == 1
+    text = _text(gedruckt)
+    assert "Keine Abweichungen" not in text and "Keine Lücken" not in text
+    ab, lk = j["abweichungen"][0], j["luecken"][0]
+    zone = ZoneInfo("Europe/Berlin")
+    assert datetime.fromisoformat(ab["beginn"]).astimezone(zone).strftime("%d.%m.%Y %H:%M") in text
+    assert datetime.fromisoformat(lk["ende"]).astimezone(zone).strftime("%d.%m.%Y %H:%M") in text

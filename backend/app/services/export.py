@@ -1,11 +1,13 @@
 import json
-from datetime import timezone
+from zoneinfo import ZoneInfo
 from typing import Any
 
 import gpxpy
 import gpxpy.gpx
 
 from app.services import fahrt_auswertung as ausw
+
+_ZONE = ZoneInfo("Europe/Berlin")  # Namen sind Beschriftung wie im PDF; <time> bleibt UTC
 
 
 def build_gpx(convoy_name: str, waypoints: list[Any], route_coords: list[list[float]]) -> str:
@@ -48,7 +50,7 @@ def build_fahrt_gpx(
     for plan in plaene:
         titel = "Geplant"
         if len(plaene) > 1:
-            titel += f" (ab {plan.gueltig_ab.astimezone(timezone.utc):%H:%M})"
+            titel += f" (ab {plan.gueltig_ab.astimezone(_ZONE):%H:%M})"
         track = gpxpy.gpx.GPXTrack(name=titel)
         segment = gpxpy.gpx.GPXTrackSegment()
         track.segments.append(segment)
