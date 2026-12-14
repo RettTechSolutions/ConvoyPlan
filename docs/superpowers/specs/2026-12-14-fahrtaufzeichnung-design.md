@@ -1,6 +1,6 @@
 # Fahrtaufzeichnung: gefahrene Strecke neben der geplanten
 
-Stand: 2026-12-14, Entwurf
+Stand: 2026-12-14, freigegeben
 
 ## Wozu
 
@@ -124,14 +124,45 @@ Fahrer ist nicht vorgesehen (sie hielte die Dokumentation an einem Telefon fest)
 
 ### Ansehen: Kartenebene „Gefahrene Strecke"
 
-- `GET /api/convoys/{id}/fahrt` → je Fahrzeug Name, Farbe, Punkte (`[lon, lat, t]`,
-  Zeit als ISO), Anfang, Ende, Anzahl; Leserecht am Konvoi.
+- `GET /api/convoys/{id}/fahrt` → Plan-Fassungen und je Fahrzeug Name, Farbe, Punkte
+  (`[lon, lat, t]`, Zeit als ISO), Anfang, Ende, Anzahl; nur `admin`/`planer`.
 - Planung (Konvoi geöffnet) und Tracking-Ansicht: Knopf „Gefahrene Strecke" (in der
   Tracking-Ansicht im Kartenmenü „⋯", am Telefon dort). Aus = nichts geladen. An = je
   Fahrzeug eine Linie in Fahrzeugfarbe, gestrichelt oder schmaler als die geplante Route,
   darüber gezeichnet. In der Tracking-Ansicht wächst die Linie mit den Live-Positionen weiter,
   ohne erneuten Abruf.
 - Der Knopf erscheint nur, wenn es Punkte gibt oder die Aufzeichnung an ist.
+
+### Plan zur Fahrt (eingefrorene Route)
+
+Entscheidung des Auftraggebers (2026-12-14): Verglichen wird mit der Route, die **zur Fahrt**
+galt, nicht mit der jeweils aktuellen. `routes` hat eine Zeile je Konvoi, und jede
+Neuberechnung überschreibt sie.
+
+- Tabelle `fahrt_plaene`: `id`, `convoy_id` (`CASCADE`), `gueltig_ab` (timestamptz),
+  `geometrie` (GeoJSON-LineString wie `routes.geojson`), `distance_m`, `duration_s`,
+  Wegpunkte als JSON (Name, Typ, Lage, Reihenfolge — Kopie, keine FK).
+- Angelegt beim **ersten aufgezeichneten Punkt** eines Konvois (in `aufzeichnen`, in derselben
+  Transaktion), falls es eine Route gibt.
+- **Umplanung im laufenden Marsch**: Wird die Route neu berechnet, während der Schalter an ist
+  und es schon einen Plan gibt, kommt eine weitere Zeile mit `gueltig_ab` = Zeit der
+  Neuberechnung dazu (Aufruf in `calculate_route` nach dem Speichern). Nach `completed`
+  entsteht keine neue Fassung mehr.
+- Ohne Route beim ersten Punkt: kein Plan; die nächste Berechnung legt den ersten an.
+- Karte, Abweichungen, GPX („Geplant", je Fassung ein Track) und PDF benutzen die Fassungen,
+  ein Punkt wird mit der Fassung verglichen, die zu seiner Zeit galt. Der Bericht nennt jede
+  Umplanung mit Zeitpunkt. Gibt es keinen Plan, steht die gefahrene Strecke allein da, mit
+  Hinweis „keine geplante Route zur Fahrt".
+- Gelöscht mit derselben Frist wie die Punkte, Org-Export enthält sie.
+
+### Wer sieht die Aufzeichnung
+
+Entscheidung des Auftraggebers (2026-12-14): **nur Rollen `admin` und `planer`** der
+Organisation (`require="write"` in `get_convoy_access`). Das gilt für `GET …/fahrt`, beide
+Exporte, die Kartenebene in Planung und Tracking und für MCP (kein Werkzeug liest die
+Aufzeichnung in diesem Schritt). Beobachter, Fahrer, Fahrer-Links, Lese-Links und Share-Links
+sehen sie nicht; für sie bleibt die Tracking-Ansicht wie heute. Beobachter sehen den
+Schalterzustand (der Hinweis gilt auch für sie), nicht die Daten.
 
 ### Abweichungen (für Bericht und Karte)
 
