@@ -150,6 +150,8 @@ class TrackPublic(BaseModel):
     route_steps: list[RouteStep] = []
     vehicles: list[TrackVehicle]
     positions: list[TrackPosition]
+    # Hinweis „Fahrt wird aufgezeichnet“ für Fahrer und Tracking-Ansicht.
+    fahrt_aufzeichnen: bool = False
 
 
 class TrackGate(BaseModel):

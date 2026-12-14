@@ -42,6 +42,9 @@ class Organization(Base):
     # NULL = Standard aus ``services/ortungsgeraet.TAKT``; erlaubt ist nur
     # ``BUENDEL_WAHL``.
     tracker_buendel_s: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Wie lange eine Fahrtaufzeichnung nach dem letzten Punkt des Konvois
+    # aufbewahrt wird (Tage, 7–730; Migration 0093).
+    fahrt_aufbewahrung_tage: Mapped[int] = mapped_column(Integer, default=90, server_default="90")
 
     owner: Mapped["User"] = relationship(foreign_keys=[owner_id])
     members: Mapped[list["UserOrganization"]] = relationship(back_populates="organization", cascade="all, delete-orphan")

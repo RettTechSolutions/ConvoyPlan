@@ -5,16 +5,18 @@
 	import { kontextmenue, oeffnen as menueOeffnen, kopieren, ortEintraege, koordinatenText, TRENNER, type Eintraege } from '$lib/kontextmenue/menue';
 	import AppLogo from '$lib/components/AppLogo.svelte';
 	import LiveIndicator from '$lib/components/LiveIndicator.svelte';
-	import { convoysApi, trackingApi, type Convoy, type VehiclePosition, type RouteResult, type TrackerAmFahrzeug } from '$lib/api';
+	import { convoysApi, fahrtApi, trackingApi, type Convoy, type FahrtAntwort, type FahrtPunkt, type VehiclePosition, type RouteResult, type TrackerAmFahrzeug } from '$lib/api';
 	import { ApiError } from '$lib/api/client';
 	import {
 		livePositions, vehicleStatuses, trackingAlerts, connectTracking, disconnectTracking,
 		sendPosition, trackingActive, trackingConnection, gpsRevoked, acknowledgeAlert, dismissAlert,
 		alarmQuittungen,
 		acknowledgeAllAlerts, vehicleStaerken, vehicleBetriebsstoff, fremdBelegt, belegungAbgelehnt,
-		positionAbgelehnt, trackerUebersteuert,
+		positionAbgelehnt, trackerUebersteuert, fahrtAufzeichnung,
 		fahrzeugWaehlen, type VehicleStatusInfo,
 	} from '$lib/stores/tracking';
+	import FahrtHinweis from '$lib/fahrt/FahrtHinweis.svelte';
+	import { planFeatureCollection, zuFeatureCollection } from '$lib/fahrt/ebene';
 	import { BELEGT_HINWEIS } from '$lib/tracking/belegung';
 	import { TRACKER_HINWEIS, trackerHaeltPosition } from '$lib/tracking/positionsquelle';
 	import BetriebsstoffBadge from '$lib/components/BetriebsstoffBadge.svelte';
@@ -219,6 +221,58 @@
 	 */
 	// Wie `PUT /api/convoys/{id}`: ab Planer.
 	const darfKonvoiStatus = $derived(['planer', 'admin'].includes($orgStore?.user_role ?? ''));
+
+	// ── Fahrtaufzeichnung ────────────────────────────────────────────
+	// Der Hinweis gilt für alle (auch Beobachter), die Ebene nur für Planer
+	// und Admin — wie `GET …/fahrt` (`require="write"`). Aus heißt: nichts
+	// geladen. An wächst die Linie mit den Live-Positionen, ohne neuen Abruf.
+	const fahrtAn = $derived($fahrtAufzeichnung ?? convoy?.fahrt_aufzeichnen ?? false);
+	const darfFahrt = $derived(darfKonvoiStatus);
+	let zeigeFahrt = $state(false);
+	let fahrt = $state<FahrtAntwort | null>(null);
+	let fahrtLive = $state<Map<string, FahrtPunkt[]>>(new Map());
+	// Stand der Positionen beim Einschalten: was schon da war, gehört nicht zur neuen Linie.
+	let fahrtBasis = new Map<string, string | undefined>();
+	// Der Knopf steht, wenn aufgezeichnet wird oder Punkte vorliegen (`fahrt_vorhanden`
+	// beim Laden). War die Aufzeichnung in dieser Ansicht an, bleibt er auch nach dem
+	// Ausschalten — inzwischen können Punkte entstanden sein, die das Laden nicht kannte.
+	let fahrtWarAn = $state(false);
+	$effect(() => { if (fahrtAn) fahrtWarAn = true; });
+	const fahrtKnopf = $derived(
+		darfFahrt && (fahrtAn || fahrtWarAn || zeigeFahrt || !!convoy?.fahrt_vorhanden),
+	);
+	const fahrtGeojson = $derived(zeigeFahrt && fahrt ? zuFeatureCollection(fahrt, fahrtLive) : null);
+	// Der Plan zur Fahrt — die Route, die während der Fahrt galt, nicht die aktuelle.
+	const fahrtPlanGeojson = $derived(zeigeFahrt && fahrt ? planFeatureCollection(fahrt) : null);
+
+	async function fahrtUmschalten() {
+		if (zeigeFahrt) { zeigeFahrt = false; return; }
+		try {
+			fahrt = await fahrtApi.fahrt(convoyId);
+			fahrtBasis = new Map([...$livePositions.values()].map((p) => [p.vehicle_id, p.recorded_at]));
+			fahrtLive = new Map();
+			zeigeFahrt = true;
+		} catch {
+			error = 'Gefahrene Strecke konnte nicht geladen werden';
+		}
+	}
+
+	$effect(() => {
+		const positionen = $livePositions;
+		if (!zeigeFahrt || !fahrtAn) return;
+		untrack(() => {
+			let geaendert = false;
+			const next = new Map(fahrtLive);
+			for (const p of positionen.values()) {
+				if (!p.recorded_at || p.recorded_at === fahrtBasis.get(p.vehicle_id)) continue;
+				const liste = next.get(p.vehicle_id) ?? [];
+				if (liste.at(-1)?.[2] === p.recorded_at) continue;
+				next.set(p.vehicle_id, [...liste, [p.lon, p.lat, p.recorded_at]]);
+				geaendert = true;
+			}
+			if (geaendert) fahrtLive = next;
+		});
+	});
 	const darfMelden = $derived($orgStore != null && $orgStore.user_role !== 'beobachter');
 
 	/** Die eigene, bereits gemeldete Stärke — Ausgangsstand für eine Korrektur. */
@@ -1374,6 +1428,8 @@
 			</div>
 		{/if}
 
+		{#if fahrtAn}<FahrtHinweis />{/if}
+
 		<div class="map-controls" class:offen={kartenKnoepfeOffen} use:kartenKnoepfeSchliessen>
 			<button
 				class="ctrl-more"
@@ -1408,6 +1464,18 @@
 					<span aria-hidden="true">🚐</span><span class="ctrl-text">Konvoi</span>
 				</button>
 			{/if}
+			{#if fahrtKnopf}
+				<button
+					class="map-ctrl-btn"
+					class:active={zeigeFahrt}
+					onclick={fahrtUmschalten}
+					title={zeigeFahrt ? 'Gefahrene Strecke ausblenden' : 'Gefahrene Strecke neben der geplanten Route zeigen'}
+					aria-label="Gefahrene Strecke"
+					aria-pressed={zeigeFahrt}
+				>
+					<span aria-hidden="true">🛣️</span><span class="ctrl-text">Gefahrene Strecke</span>
+				</button>
+			{/if}
 			<button class="map-ctrl-btn" onclick={() => { headingUp = false; mapView?.resetNorth(); }} title="Nach Norden ausrichten" aria-label="Norden">
 				<span aria-hidden="true">🧭</span><span class="ctrl-text">Norden</span>
 			</button>
@@ -1439,6 +1507,8 @@
 			endPoint={convoy?.end_point}
 			waypoints={convoy?.waypoints ?? []}
 			routeGeojson={routeGeojson}
+			fahrtGeojson={fahrtGeojson}
+			fahrtPlanGeojson={fahrtPlanGeojson}
 			livePositions={$livePositions}
 			vehicleNames={vehicleNames}
 			vehicleColors={vehicleColors}

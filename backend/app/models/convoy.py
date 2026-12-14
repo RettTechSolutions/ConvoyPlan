@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 
 from geoalchemy2 import Geometry
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -66,6 +66,11 @@ class Convoy(Base):
     verteiler: Mapped[str | None] = mapped_column(Text, nullable=True)
     unterschrift_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     unterschrift_dienststellung: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # Fahrtaufzeichnung (Migration 0093): nur mit Schalter wird die gefahrene
+    # Strecke gespeichert; ``abgeschlossen_at`` ist der Zeitpunkt des Wechsels
+    # nach ``completed`` (NULL, solange nicht abgeschlossen).
+    fahrt_aufzeichnen: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    abgeschlossen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     owner: Mapped["User"] = relationship(back_populates="convoys")
     org: Mapped["Organization | None"] = relationship(back_populates="convoys", foreign_keys=[organization_id])

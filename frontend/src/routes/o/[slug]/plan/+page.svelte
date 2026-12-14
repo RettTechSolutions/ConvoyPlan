@@ -21,13 +21,14 @@
 	import { activeConvoy, activeRoute, convoys } from '$lib/stores/convoy';
 	import { mapMode } from '$lib/stores/map';
 	import {
-		convoysApi, vehiclesApi, orgsApi, overpassApi, trafficApi, authApi, kartengebietApi,
-		type Convoy, type Vehicle, type Organization,
+		convoysApi, vehiclesApi, orgsApi, overpassApi, trafficApi, authApi, kartengebietApi, fahrtApi,
+		type Convoy, type Vehicle, type Organization, type FahrtAntwort,
 		type FuelAnalysis, type FuelStation, type Waypoint, type RoadPreference,
 		type KanalwechselEntry, type ConvoyVehicleItem, type DurchfahrtshoeheEntry, type RouteResult, type BrueckenPruefung, type GewichtsgrenzeEntry, type DurchfahrtsverbotEntry, type FaehreEntry,
 	} from '$lib/api';
 	import { MAX_JE_ROLLE, formatStaerke, gesamt, sollAus } from '$lib/tracking/staerke';
 	import { loadPlanungsUmriss } from '$lib/map/region';
+	import { planFeatureCollection, zuFeatureCollection } from '$lib/fahrt/ebene';
 
 	// svelte-dnd-action keys items by a top-level `id`; ConvoyVehicleItem has none,
 	// so we attach the vehicle id for the march-order drag list.
@@ -79,6 +80,12 @@
 	let flow = $state<FeatureCollection | null>(null);
 	let showFlow = $state(false);
 	let flowProvider = $state<string | null>(null);
+	// Gefahrene Strecke (Fahrtaufzeichnung). Aus heißt: nichts geladen.
+	let zeigeFahrt = $state(false);
+	let fahrt = $state<FahrtAntwort | null>(null);
+	const fahrtGeojson = $derived(zeigeFahrt && fahrt ? zuFeatureCollection(fahrt) : null);
+	// Der Plan zur Fahrt — die Route, die während der Fahrt galt, nicht die aktuelle.
+	const fahrtPlanGeojson = $derived(zeigeFahrt && fahrt ? planFeatureCollection(fahrt) : null);
 	// [lat, lon] — wird von handleMapMove gesetzt und in fetchClosures gelesen.
 	let mapCenter = $state<[number, number]>([50.7, 11.5]);
 	const ROUTENWAHL: Record<string, string> = {
@@ -241,6 +248,8 @@
 		activeRoute.set(null);
 		fuelStations = [];
 		showFuelStations = false;
+		zeigeFahrt = false;
+		fahrt = null;
 		loadStoredRoute(c.id);
 	}
 
@@ -714,6 +723,7 @@
 				TRENNER,
 				r && { label: 'Sperrungen anzeigen', art: 'schalter', an: showClosures, aktion: toggleClosures },
 				r && flowProvider && { label: 'Verkehrslage anzeigen', art: 'schalter', an: showFlow, aktion: toggleFlow },
+				r && fahrtKnopf && { label: 'Gefahrene Strecke', art: 'schalter', an: zeigeFahrt, aktion: fahrtUmschalten },
 				TRENNER,
 				...ortEintraege(lat, lon),
 			];
@@ -761,6 +771,8 @@
 			{ label: 'Marschbefehl…', icon: '📋', aktion: openBefehlModal },
 			{ label: 'Roadbook (PDF)', icon: '🧭', aus: routeGeojson ? false : 'Zuerst die Route berechnen', aktion: () => downloadExport('roadbook') },
 			{ label: 'GPX herunterladen', icon: '📍', aktion: () => downloadExport('gpx') },
+			fahrtKnopf && { label: 'Fahrt (GPX)', icon: '🛣️', aktion: () => downloadExport('fahrt.gpx') },
+			fahrtKnopf && { label: 'Fahrtbericht (PDF)', icon: '📑', aktion: () => downloadExport('fahrtbericht.pdf') },
 			TRENNER,
 			{ label: 'Tracking-Ansicht öffnen', icon: '🔴', aktion: () => window.open(`/o/${page.params.slug}/tracking/${r.id}`, '_blank') },
 			kopieren('Link kopieren', r.share_token ? `${window.location.origin}/share/${r.share_token}` : null, '🔗'),
@@ -1007,6 +1019,67 @@
 	// Wie `PUT /api/convoys/{id}`: ab Planer.
 	const darfKonvoiStatus = $derived(['planer', 'admin'].includes($orgStore?.user_role ?? ''));
 	const darfBrueckenSuchen = $derived($orgStore?.user_role !== 'beobachter');
+
+	// ── Fahrtaufzeichnung ────────────────────────────────────────────
+	// Schalten, ansehen und exportieren wie `GET …/fahrt`: Planer und Admin.
+	// Löschen nur Admin. Knopf und Exporte gibt es, wenn aufgezeichnet wird
+	// oder Punkte vorliegen (`fahrt_vorhanden` vom Server) — auch bei einem
+	// Konvoi, der wieder in Planung steht.
+	const darfFahrt = $derived(darfKonvoiStatus);
+	const fahrtKnopf = $derived(
+		darfFahrt && !!selected && (!!selected.fahrt_aufzeichnen || !!selected.fahrt_vorhanden || zeigeFahrt),
+	);
+	/** Einen Konvoi in der Liste ändern; `selected` nur, wenn er noch gewählt ist. */
+	function konvoiFelderSetzen(id: string, felder: Partial<Convoy>) {
+		convoyList = convoyList.map((x) => (x.id === id ? { ...x, ...felder } : x));
+		convoys.set(convoyList);
+		if (selected?.id === id) konvoiStatusGeaendert({ ...selected, ...felder });
+	}
+	let fahrtSchaltet = $state(false);
+	async function fahrtAufzeichnenSetzen(schalter: HTMLInputElement) {
+		if (!selected) return;
+		// Vor dem Warten festhalten: wechselt die Auswahl währenddessen, gilt die
+		// Antwort trotzdem dem Konvoi, an dem geschaltet wurde.
+		const id = selected.id;
+		const an = schalter.checked;
+		fahrtSchaltet = true;
+		try {
+			const antwort = await convoysApi.update(id, { fahrt_aufzeichnen: an });
+			konvoiFelderSetzen(id, {
+				fahrt_aufzeichnen: an,
+				...(antwort?.fahrt_vorhanden !== undefined ? { fahrt_vorhanden: antwort.fahrt_vorhanden } : {}),
+			});
+		} catch (e) {
+			// Der Haken zeigt, was gilt — nicht den abgelehnten Wunsch.
+			schalter.checked = !an;
+			error = e instanceof Error ? e.message : 'Fahrtaufzeichnung konnte nicht geändert werden';
+		} finally {
+			fahrtSchaltet = false;
+		}
+	}
+	async function fahrtUmschalten() {
+		if (zeigeFahrt) { zeigeFahrt = false; return; }
+		if (!selected) return;
+		try {
+			fahrt = await fahrtApi.fahrt(selected.id);
+			zeigeFahrt = true;
+		} catch {
+			error = 'Gefahrene Strecke konnte nicht geladen werden';
+		}
+	}
+	async function fahrtLoeschen() {
+		if (!selected) return;
+		if (!confirm(`Aufzeichnung von „${selected.name}" löschen? Gefahrene Strecken und Plan zur Fahrt gehen verloren.`)) return;
+		const id = selected.id;
+		try {
+			await fahrtApi.fahrtLoeschen(id);
+			fahrt = null;
+			zeigeFahrt = false;
+			konvoiFelderSetzen(id, { fahrt_vorhanden: false });
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'Aufzeichnung konnte nicht gelöscht werden';
+		}
+	}
 	function brueckenSucheZuruecksetzen() {
 		brueckenLauf++;
 		brueckenSuche = 'idle';
@@ -1375,7 +1448,7 @@
         .sort((a, b) => a.position - b.position);
     }
   });
-	async function downloadExport(format: 'gpx' | 'json' | 'pdf' | 'docx' | 'roadbook') {
+	async function downloadExport(format: 'gpx' | 'json' | 'pdf' | 'docx' | 'roadbook' | 'fahrt.gpx' | 'fahrtbericht.pdf') {
 		if (!selected) return;
 		try {
 			const res = await fetch(`/api/convoys/${selected.id}/export/${format}`, {
@@ -1396,6 +1469,8 @@
 			a.download =
 				format === 'roadbook' ? `Roadbook ${selected.name}.pdf`
 				: format === 'docx' ? `Marschbefehl ${selected.name}.docx`
+				: format === 'fahrt.gpx' ? `Fahrt ${selected.name}.gpx`
+				: format === 'fahrtbericht.pdf' ? `Fahrtbericht ${selected.name}.pdf`
 				: `${selected.name}.${format}`;
 			document.body.appendChild(a);
 			a.click();
@@ -1517,6 +1592,25 @@
 							{#if selected.auftrag}<details><summary><strong>Auftrag</strong></summary><p class="detail-text">{selected.auftrag}</p></details>{/if}
 						</details>
 					</div>
+					{#if darfFahrt}
+						<div class="fahrt-zeile">
+							<label class="fahrt-schalter" title="Gefahrene Strecke jedes Fahrzeugs speichern, solange der Konvoi läuft. Wer fährt, sieht einen Hinweis.">
+								<input
+									type="checkbox"
+									checked={!!selected.fahrt_aufzeichnen}
+									disabled={fahrtSchaltet}
+									onchange={(e) => fahrtAufzeichnenSetzen(e.currentTarget as HTMLInputElement)}
+								/>
+								Fahrt aufzeichnen
+							</label>
+							{#if fahrtKnopf}
+								<button class="btn-map" class:active={zeigeFahrt} aria-pressed={zeigeFahrt} onclick={fahrtUmschalten}>🛣️ Gefahrene Strecke</button>
+							{/if}
+						</div>
+						{#if zeigeFahrt && fahrt && fahrt.fahrzeuge.length === 0}
+							<p class="hint">Noch keine Fahrt aufgezeichnet.</p>
+						{/if}
+					{/if}
 					<div class="map-actions" data-tour="map-actions">
 						<button class="btn-map" class:active={$mapMode === 'set-start'} onclick={() => mapMode.set($mapMode === 'set-start' ? 'idle' : 'set-start')}>📍 Start</button>
 						<button class="btn-map" class:active={$mapMode === 'set-end'} onclick={() => mapMode.set($mapMode === 'set-end' ? 'idle' : 'set-end')}>🏁 Ziel</button>
@@ -2171,6 +2265,16 @@
 							<button class="btn-export" onclick={() => downloadExport('roadbook')} disabled={!routeGeojson} title={routeGeojson ? 'Karte und alle Navigationsanweisungen als PDF zum Ausdrucken' : 'Zuerst die Route berechnen'}>🧭 Roadbook (PDF)</button>
 							<button class="btn-export" onclick={() => navigator.clipboard.writeText(`${window.location.origin}/share/${selected?.share_token}`)}>🔗 Link kopieren</button>
 						</div>
+						{#if fahrtKnopf}
+							<div class="section-header" style="margin-top:1rem"><strong>Fahrtaufzeichnung</strong></div>
+							<div class="export-grid">
+								<button class="btn-export" onclick={() => downloadExport('fahrt.gpx')} title="Gefahrene Strecke je Fahrzeug und die geplante Route als GPX">🛣️ Fahrt (GPX)</button>
+								<button class="btn-export" onclick={() => downloadExport('fahrtbericht.pdf')} title="Karte geplant gegen gefahren, Zeiten, Halte und Abweichungen">📑 Fahrtbericht (PDF)</button>
+								{#if $orgStore?.user_role === 'admin'}
+									<button class="btn-export danger" onclick={fahrtLoeschen}>🗑 Aufzeichnung löschen</button>
+								{/if}
+							</div>
+						{/if}
 						<div data-tour="tracking">
 							<div class="section-header" style="margin-top:1rem"><strong>Live-Tracking</strong></div>
 							<div style="margin-bottom:.5rem">
@@ -2351,6 +2455,8 @@
 			routeGeojson={routeGeojson}
 			closuresGeojson={showClosures ? closures : null}
 			flowGeojson={showFlow ? flow : null}
+			fahrtGeojson={fahrtGeojson}
+			fahrtPlanGeojson={fahrtPlanGeojson}
 			onMapClick={handleMapClick}
 			onMapMove={handleMapMove}
 			umrissLaden={() => loadPlanungsUmriss(kartengebietApi.get)}
@@ -2751,6 +2857,9 @@
 	.btn-export { display: block; padding: .45rem .75rem; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); border-radius: 4px; font-size: var(--text-sm); text-decoration: none; cursor: pointer; text-align: left; }
 	.btn-export.active { background: rgba(226,61,40,.3); border-color: var(--color-primary); }
 	.btn-export:disabled { opacity: .5; cursor: not-allowed; }
+	.btn-export.danger { color: #f44336; }
+	.fahrt-zeile { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
+	.fahrt-schalter { display: flex; align-items: center; gap: .35rem; font-size: var(--text-sm); cursor: pointer; }
 
 	.route-actions { margin-top: .75rem; }
 	.route-info { font-size: var(--text-sm); color: var(--text-2); margin: .4rem 0; }

@@ -16,7 +16,7 @@
     import { orgStore } from '$lib/stores/org';
     import { kontextmenue, kopieren, TRENNER, type Eintraege } from '$lib/kontextmenue/menue';
     import { feedbackStore } from '$lib/stores/feedback';
-    import { orgLeistellenApi, orgsApi, convoysApi, trackingApi, type Leitstelle, type LeistelleDetail, type OrgMember } from '$lib/api';
+    import { orgLeistellenApi, orgsApi, convoysApi, trackingApi, fahrtApi, type Leitstelle, type LeistelleDetail, type OrgMember } from '$lib/api';
     import { brandingStore, applyBranding, setOrgBranding, BRANDING_DEFAULTS } from '$lib/stores/branding';
     import { orgBrandingApi, orgMcpApi, type BrandingUpdate, type OrgMcpPolicy, type OrgMcpConnection } from '$lib/api';
     import { orgModuleApi, kartengebietApi, funktionenApi, type OrgKartengebiet, type OrgModul, type OrgModule } from '$lib/api';
@@ -84,6 +84,7 @@
         await Promise.all([
             loadMembers(), loadLeitstellen(), frei('branding') ? loadBranding() : undefined,
             activeTab === 'gps' ? loadGpsShares() : undefined,
+            activeTab === 'gps' ? loadFahrtFrist() : undefined,
             activeTab === 'ki' && frei('ki') ? loadKi() : undefined,
             activeTab === 'kartengebiet' ? loadKartengebiet() : undefined,
         ]);
@@ -384,6 +385,42 @@
     let gpsShares = $state<GpsShare[]>([]);
     let gpsLoading = $state(false);
     let gpsError = $state('');
+
+    // ── Fahrtaufzeichnung: Löschfrist ──
+    // Gezählt ab dem letzten Punkt eines Konvois (backend/app/api/routes/fahrt.py).
+    const FAHRT_FRIST_MIN = 7;
+    const FAHRT_FRIST_MAX = 730;
+    let fahrtFrist = $state<number | null>(null);
+    let fahrtFristGespeichert = $state<number | null>(null);
+    let fahrtFristFehler = $state('');
+    let fahrtFristLaeuft = $state(false);
+
+    async function loadFahrtFrist() {
+        fahrtFristFehler = '';
+        try {
+            fahrtFrist = fahrtFristGespeichert = (await fahrtApi.fahrtEinstellung()).aufbewahrung_tage;
+        } catch (e) {
+            fahrtFristFehler = e instanceof Error ? e.message : 'Löschfrist konnte nicht geladen werden';
+        }
+    }
+
+    async function fahrtFristSpeichern() {
+        const tage = Number(fahrtFrist);
+        if (!Number.isInteger(tage) || tage < FAHRT_FRIST_MIN || tage > FAHRT_FRIST_MAX) {
+            fahrtFristFehler = `Bitte ${FAHRT_FRIST_MIN} bis ${FAHRT_FRIST_MAX} Tage angeben.`;
+            return;
+        }
+        fahrtFristFehler = '';
+        fahrtFristLaeuft = true;
+        try {
+            fahrtFristGespeichert = (await fahrtApi.fahrtEinstellungSetzen(tage))?.aufbewahrung_tage ?? tage;
+            fahrtFrist = fahrtFristGespeichert;
+        } catch (e) {
+            fahrtFristFehler = e instanceof Error ? e.message : 'Löschfrist konnte nicht gespeichert werden';
+        } finally {
+            fahrtFristLaeuft = false;
+        }
+    }
 
     async function loadGpsShares() {
         gpsLoading = true;
@@ -695,7 +732,7 @@
     <TabLeiste aktiv={activeTab}>
         <button class="tab" class:active={activeTab === 'mitglieder'} onclick={() => { activeTab = 'mitglieder'; loadMembers(); }}>Mitglieder</button>
         <button class="tab" class:active={activeTab === 'leitstellen'} onclick={() => (activeTab = 'leitstellen')}>Leitstellen</button>
-        <button class="tab" class:active={activeTab === 'gps'} onclick={() => { activeTab = 'gps'; loadGpsShares(); }}>GPS-Freigaben</button>
+        <button class="tab" class:active={activeTab === 'gps'} onclick={() => { activeTab = 'gps'; loadGpsShares(); loadFahrtFrist(); }}>GPS-Freigaben</button>
         <button class="tab" class:active={activeTab === 'tracker'} class:inaktiv={gesperrt('tracker')} title={gesperrt('tracker') ? MODUL_GESPERRT : undefined} onclick={() => (activeTab = 'tracker')}>{#if gesperrt('tracker')}🔒 {/if}Tracker</button>
         <button class="tab" class:active={activeTab === 'aktion'} class:inaktiv={gesperrt('aktionsseiten')} title={gesperrt('aktionsseiten') ? MODUL_GESPERRT : undefined} onclick={() => (activeTab = 'aktion')}>{#if gesperrt('aktionsseiten')}🔒 {/if}Aktionsseiten</button>
         <button class="tab" class:active={activeTab === 'marschbefehl'} onclick={() => (activeTab = 'marschbefehl')}>Marschbefehl</button>
@@ -1015,6 +1052,31 @@
                     </tbody>
                 </table>
             {/if}
+        </div>
+    {/if}
+
+    {#if activeTab === 'gps'}
+        <div class="section" use:klappbar={'org-fahrtaufzeichnung'}>
+            <div class="section-header">
+                <strong>Fahrtaufzeichnung</strong>
+            </div>
+            <p class="hint" style="margin:0 0 .75rem">
+                Zeichnet ein Konvoi seine Fahrt auf (Schalter in der Planung), werden die gefahrenen
+                Strecken so lange aufbewahrt und danach gelöscht — gezählt ab dem letzten Punkt der
+                Fahrt. Erlaubt sind {FAHRT_FRIST_MIN} bis {FAHRT_FRIST_MAX} Tage.
+            </p>
+            {#if fahrtFristFehler}
+                <div class="error-bar" role="alert">{fahrtFristFehler} <button onclick={() => (fahrtFristFehler = '')}>✕</button></div>
+            {/if}
+            <div class="fahrt-frist">
+                <label>
+                    Aufbewahrung in Tagen
+                    <input type="number" min={FAHRT_FRIST_MIN} max={FAHRT_FRIST_MAX} step="1" bind:value={fahrtFrist} disabled={fahrtFrist === null && !fahrtFristFehler} />
+                </label>
+                <button class="btn-small" onclick={fahrtFristSpeichern} disabled={fahrtFristLaeuft || fahrtFrist === null || fahrtFrist === fahrtFristGespeichert}>
+                    Löschfrist speichern
+                </button>
+            </div>
         </div>
     {/if}
 
@@ -1381,6 +1443,9 @@
     .hint { color: var(--text-muted); font-size: var(--text-sm); }
     code { background: var(--surface-2); padding: .1rem .3rem; border-radius: 3px; font-size: var(--text-xs); font-family: monospace; color: var(--text-1); }
 
+    .fahrt-frist { display: flex; align-items: flex-end; flex-wrap: wrap; gap: .5rem; }
+    .fahrt-frist label { display: flex; flex-direction: column; gap: .25rem; font-size: var(--text-sm); }
+    .fahrt-frist input { width: 7rem; padding: .35rem .5rem; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); color: var(--text-1); }
     .btn-small { padding: .2rem .5rem; font-size: var(--text-xs); border-radius: 3px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); cursor: pointer; }
     .btn-small:hover { background: var(--surface-1); }
     .btn-small.danger { border-color: var(--color-primary); color: var(--color-primary); }

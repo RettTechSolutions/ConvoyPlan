@@ -35,6 +35,7 @@ from app.models.public_tracker import (
     VehiclePositionTrail,
 )
 from app.models.ortungsgeraet import Ortungsgeraet
+from app.models.fahrtaufzeichnung import FahrtPlan, FahrtPunkt
 from app.models.feedback import FeedbackReport
 from app.models.demo_ip_allowlist import DemoIpAllowlistEntry
 from app.models.demo_lead import DemoLead
@@ -55,6 +56,7 @@ __all__ = [
     "OrganizationKartengebiet",
     "KartengebietUmriss",
     "PublicTracker", "PublicTrackerConvoy", "VehiclePositionTrail", "Ortungsgeraet",
+    "FahrtPunkt", "FahrtPlan",
     "PublicTrackerTelegram", "PublicTrackerChat", "PublicTrackerPresse", "PublicTrackerPresseLink", "PublicTrackerCode",
     "PublicTrackerPost", "PublicTrackerPhoto", "PublicTrackerPhotoData", "PublicTrackerVideo",
     "PublicTrackerWhatsApp", "PublicTrackerWaAbsender", "PublicTrackerWaEingang",

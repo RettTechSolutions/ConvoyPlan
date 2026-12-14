@@ -18,8 +18,8 @@ zählt über beide Wege nur einmal.
 
 Dies ist die **vierte** Stelle, die ``VehiclePosition`` schreibt — neben
 Fahrer-Link, REST und WebSocket der angemeldeten Ansicht. Deshalb ruft sie wie
-die drei anderen ``positionsverlauf.aufzeichnen`` auf, achtet auf
-``is_recently_cleared`` („GPS-Freigabe zurücksetzen" gilt auch für einen
+die drei anderen ``positionsverlauf.aufzeichnen`` und ``fahrtaufzeichnung.aufzeichnen``
+auf, achtet auf ``is_recently_cleared`` („GPS-Freigabe zurücksetzen" gilt auch für einen
 Tracker) und hebt ein geplantes Fahrzeug beim ersten Fix auf ``en_route``.
 
 Der dritte Router (``track_router``) nimmt Rahmen an, die die Begleit-App über BLE
@@ -54,7 +54,9 @@ from app.models.ortungsgeraet import Ortungsgeraet
 from app.models.share_link import ConvoyShareLink
 from app.models.vehicle import Vehicle
 from app.models.vehicle_position import VehiclePosition
-from app.services import alarm_quittung, audit, firmware_angebot, org_module, positionsquelle, positionsverlauf
+from app.services import (
+    alarm_quittung, audit, fahrtaufzeichnung, firmware_angebot, org_module, positionsquelle, positionsverlauf,
+)
 from app.services import belegung
 from app.services import nahfunk
 from app.services import share_links as share_links_svc
@@ -119,7 +121,9 @@ async def _laufende_konvois(db: AsyncSession, geraet: Ortungsgeraet) -> list[uui
             Convoy.organization_id == geraet.organization_id,
             Convoy.status.in_(og.LAUFEND),
         )
-        .order_by(Convoy.created_at)
+        # Fest geordnet: je Konvoi kann eine Sperre fallen (fahrtaufzeichnung),
+        # und zwei Bündel sollen sie in derselben Reihenfolge nehmen.
+        .order_by(Convoy.id)
     )
     return list(rows.scalars().all())
 
@@ -342,6 +346,7 @@ async def _positionen_verarbeiten(
     buendel = og.buendel_s(await _org_takt(db, geraet))
     geraet.unterbrochen_ab = og.unterbrochen_ab(antwort["modus"], daten.get("ruhe"), jetzt, buendel)
     geraet.gps_gestoert_ab = og.gps_gestoert_ab(gps_alt, geraet.unterbrochen_ab, len(fixes), jetzt, buendel)
+    gelesen = fixes
     if antwort["modus"] != "senden":
         # Kein Ort für die Position: das Gerät erfährt es aus der Antwort und
         # hört auf. Was schon unterwegs war, zählt als verworfen.
@@ -351,7 +356,56 @@ async def _positionen_verarbeiten(
     if fixes:
         for convoy_id in await _laufende_konvois(db, geraet):
             ereignisse += await _eintragen(db, convoy_id, geraet.vehicle_id, fixes)
+    # Unabhängig von der Antwort: ein Bündel aus dem Funkloch, das erst nach dem
+    # Abschluss ankommt, gehört noch zur Fahrt (nur in die Fahrtaufzeichnung).
+    if gelesen:
+        await _nachlauf_aufzeichnen(db, geraet, gelesen, jetzt)
     return {"angenommen": len(fixes), "verworfen": verworfen, **antwort}, ereignisse
+
+
+async def _nachlauf_aufzeichnen(
+    db: AsyncSession, geraet: Ortungsgeraet, fixes: list[og.Fix], jetzt: datetime
+) -> None:
+    """Fixes von vor dem Abschluss in kürzlich abgeschlossene Konvois — nur in die
+    Fahrtaufzeichnung (``services/fahrtaufzeichnung.py``, ``NACHLAUF``).
+
+    Keine ``VehiclePosition``, kein Positionsverlauf, kein Broadcast, kein
+    Statuswechsel: der Konvoi ist abgeschlossen, das Gerät hört ``schweigen``.
+    Es gelten dieselben Sperren wie beim Schreiben (Plansperre, Lizenz, Modul)
+    und dieselbe Übersteuerung durch die Führung wie im laufenden Konvoi."""
+    if geraet.vehicle_id is None:
+        return
+    konvois = (
+        await db.execute(
+            select(Convoy.id, Convoy.abgeschlossen_at)
+            .join(ConvoyVehicle, ConvoyVehicle.convoy_id == Convoy.id)
+            .where(
+                ConvoyVehicle.vehicle_id == geraet.vehicle_id,
+                Convoy.organization_id == geraet.organization_id,
+                Convoy.status == "completed",
+                Convoy.fahrt_aufzeichnen.is_(True),
+                Convoy.abgeschlossen_at >= jetzt - fahrtaufzeichnung.NACHLAUF,
+            )
+            .order_by(Convoy.id)
+        )
+    ).all()
+    if not konvois or await _schweigt(db, geraet.organization_id):
+        return
+    for convoy_id, abgeschlossen_at in konvois:
+        if tracking_manager.is_recently_cleared(str(convoy_id), str(geraet.vehicle_id)):
+            continue
+        cv = await db.get(ConvoyVehicle, (convoy_id, geraet.vehicle_id))
+        # Wie ``positionsquelle.tracker_sendet``, aber ohne sich den Tracker zu
+        # merken: in einem abgeschlossenen Konvoi gibt es keinen Vorrang mehr.
+        if cv is None or positionsquelle.entscheiden(
+            "tracker", True, cv.tracker_uebersteuert_at is not None
+        ) != "annehmen":
+            continue
+        for fix in fixes:
+            if fix.t < abgeschlossen_at:
+                await fahrtaufzeichnung.aufzeichnen(
+                    db, convoy_id, geraet.vehicle_id, fix.lat, fix.lon, jetzt=fix.t, quelle="tracker"
+                )
 
 
 @geraet_router.post("/meldungen")
@@ -442,9 +496,13 @@ async def _eintragen(
         where=VehiclePosition.recorded_at < stmt.excluded.recorded_at,
     )
     await db.execute(stmt)
-    # Der Verlauf bekommt jeden Fix mit seiner GNSS-Zeit; ausgedünnt wird dort.
+    # Verlauf und Fahrtaufzeichnung bekommen jeden Fix mit seiner GNSS-Zeit;
+    # ausgedünnt wird dort.
     for fix in fixes:
         await positionsverlauf.aufzeichnen(db, convoy_id, vehicle_id, fix.lat, fix.lon, jetzt=fix.t)
+        await fahrtaufzeichnung.aufzeichnen(
+            db, convoy_id, vehicle_id, fix.lat, fix.lon, jetzt=fix.t, quelle="tracker"
+        )
     ereignisse: list[tuple[str, dict[str, Any]]] = [(
         str(convoy_id),
         {

@@ -38,7 +38,7 @@ from app.services import betriebsstoff as betriebsstoff_svc
 from app.services import belegung
 from app.services import geometry as geo_svc
 from app.services import positionsquelle
-from app.services import positionsverlauf
+from app.services import fahrtaufzeichnung, positionsverlauf
 from app.services import route_steps as route_steps_svc
 from app.services import share_links as share_links_svc
 from app.services import staerke as staerke_svc
@@ -169,6 +169,7 @@ async def _build_payload(convoy_id: uuid.UUID, db: AsyncSession, scope: str = "t
         route_steps=steps,
         vehicles=vehicles,
         positions=track_positions,
+        fahrt_aufzeichnen=bool(convoy.fahrt_aufzeichnen),
     )
 
 
@@ -268,6 +269,7 @@ async def _ingest_driver_position(
         )
         await db.execute(stmt)
         await positionsverlauf.aufzeichnen(db, convoy_uuid, vehicle_id, lat, lon)
+        await fahrtaufzeichnung.aufzeichnen(db, convoy_uuid, vehicle_id, lat, lon, quelle=None)
         auto_status = None
         if cv.vehicle_status == "planned":
             cv.vehicle_status = "en_route"

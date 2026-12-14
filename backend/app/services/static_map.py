@@ -20,7 +20,7 @@ import math
 from collections import OrderedDict
 from dataclasses import dataclass
 from io import BytesIO
-from typing import Awaitable, Callable
+from typing import Awaitable, Callable, Sequence
 
 import httpx
 from PIL import Image, ImageDraw, ImageFont
@@ -223,14 +223,23 @@ async def render_route_map(
     width: int = 1600,
     height: int = 1050,
     fetch: TileFetcher | None = None,
+    extra_lines: Sequence[tuple[Sequence[tuple[float, float]], tuple[int, int, int]]] = (),
 ) -> bytes:
     """Render the route (``[lon, lat]`` pairs) with markers as a JPEG.
+
+    ``extra_lines`` sind weitere Linien mit eigener Farbe (Fahrtbericht: gefahrene
+    Strecken); die Route bleibt die erste und liegt darunter, der Ausschnitt
+    umfasst alle.
 
     Geladen wird im Event-Loop, gezeichnet im Thread: Zusammensetzen, Linie und
     JPEG sind reine CPU-Arbeit und hielten sonst jede andere Anfrage auf.
     """
     route = [(float(c[0]), float(c[1])) for c in coords]
-    view = fit_view(route + [(m.lon, m.lat) for m in markers], width, height)
+    extra = [([(float(c[0]), float(c[1])) for c in pts], farbe) for pts, farbe in extra_lines]
+    view = fit_view(
+        route + [p for pts, _ in extra for p in pts] + [(m.lon, m.lat) for m in markers],
+        width, height,
+    )
 
     template = settings.roadbook_tile_url
     tiles: list[tuple[int, int, bytes]] = []
@@ -240,7 +249,7 @@ async def render_route_map(
         headers = {"User-Agent": f"ConvoyPlan/{settings.app_version} (Roadbook)"}
         async with httpx.AsyncClient(timeout=_TILE_TIMEOUT_S, headers=headers) as client:
             tiles = await _fetch_tiles(view, http_tile_fetcher(client, template))
-    return await asyncio.to_thread(_draw, view, tiles, route, markers)
+    return await asyncio.to_thread(_draw, view, tiles, route, markers, extra)
 
 
 def _draw(
@@ -248,6 +257,7 @@ def _draw(
     tiles: list[tuple[int, int, bytes]],
     route: list[tuple[float, float]],
     markers: list[Marker],
+    extra: list[tuple[list[tuple[float, float]], tuple[int, int, int]]] = (),
 ) -> bytes:
     img = Image.new("RGB", (view.width, view.height), FALLBACK_BG)
     has_tiles = False
@@ -265,6 +275,11 @@ def _draw(
     if len(line) >= 2:
         draw.line(line, fill=CASING_COLOR, width=stroke + 6, joint="curve")
         draw.line(line, fill=ROUTE_COLOR, width=stroke, joint="curve")
+    for pts, farbe in extra:
+        spur = [view.project(lon, lat) for lon, lat in pts]
+        if len(spur) >= 2:
+            draw.line(spur, fill=CASING_COLOR, width=stroke + 4, joint="curve")
+            draw.line(spur, fill=farbe, width=stroke, joint="curve")
     radius = max(10, view.width // 80)
     for m in markers:
         x, y = view.project(m.lon, m.lat)

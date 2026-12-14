@@ -324,6 +324,16 @@ lassen sich im Admin-Bereich sofort löschen.
 
 ---
 
+## Fahrtaufzeichnung
+
+Optional und je Konvoi: Ein Planer oder Admin schaltet **Fahrt aufzeichnen** ein ([Konvoi-Planung](Konvoi-Planung#gefahrene-strecke-aufzeichnen)). Ohne diesen Schalter wird nichts gespeichert, und wer fährt, sieht den Hinweis „Fahrt wird aufgezeichnet" – eine stille Aufzeichnung gibt es nicht. Ein- und Ausschalten (auch über die KI-Schnittstelle, dann mit Quelle `mcp`), Löschen und eine geänderte Löschfrist stehen im Audit-Log. Ausgeschaltet wirkt es auf jedem Server der Instanz spätestens nach etwa einer Minute; Positionen, die in dieser Zeit ankommen, können noch gespeichert werden.
+
+- **Was gespeichert wird:** je Fahrzeug Zeit, Breite und Länge (ausgedünnt: etwa alle 50 m oder bei einer Kursänderung, im Stand alle fünf Minuten), dazu Fahrzeugname und -farbe, ob die Position vom Tracker oder vom Telefon kam, und eine Kopie der geplanten Route samt Wegpunkten zum Zeitpunkt der Fahrt. Gespeichert wird nur, solange der Konvoi aktiv oder laufend ist (nachgereichte Tracker-Positionen noch bis 24 Stunden nach dem Abschluss).
+- **Wie lange:** nach der Frist der Organisation (Org-Admin → GPS-Freigaben, 7 bis 730 Tage, Vorgabe 90), gezählt ab dem letzten Punkt der Fahrt. Admins können eine Aufzeichnung jederzeit löschen. Sie liegt in der Datenbank und damit im Backup und im Organisations-Export.
+- **Wer sie sieht:** nur *Admin* und *Planer* der Organisation – in der Karte, als GPX und als PDF-Fahrtbericht. Beobachter, Fahrer, Fahrer-, Lese- und Share-Links sowie die KI-Schnittstelle kommen nicht an die Strecke heran. Die öffentliche Aktionsseite ist davon unabhängig (verzögert und vergröbert).
+
+---
+
 ## Backup & Restore
 
 ### Was gesichert werden muss

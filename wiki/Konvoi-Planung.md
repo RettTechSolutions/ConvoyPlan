@@ -224,6 +224,33 @@ Diese Angaben erscheinen im PDF-Marschbefehl und in der Routenansicht.
 
 ---
 
+## Gefahrene Strecke aufzeichnen
+
+Nach einem Marsch zeigt ConvoyPlan auf Wunsch, welchen Weg die Fahrzeuge tatsächlich genommen haben – neben der geplanten Route. Gedacht ist das für die Nachbereitung („Wo wichen wir ab, wo standen wir?") und als Dokumentation. Die Aufzeichnung ist **standardmäßig aus** und gilt je Konvoi.
+
+**Einschalten:** Im Reiter **Plan** den Schalter **Fahrt aufzeichnen** setzen (Rollen *Admin* und *Planer*; eine angebundene KI kann ihn über die [KI-Schnittstelle](MCP-Server) ebenso setzen, das Audit-Log nennt dann die Quelle `mcp`). Gespeichert wird nur, solange der Konvoi **aktiv** oder **laufend** ist und ein Fahrzeug seine Position sendet – ein Fahrzeug ohne Sender hat keine Linie. Fahrer sehen dabei dauerhaft den Hinweis „Fahrt wird aufgezeichnet". Ausschalten beendet die Aufzeichnung, löscht aber nichts.
+
+**Die Karte:** Der Knopf **Gefahrene Strecke** blendet je Fahrzeug eine gestrichelte Linie in der Fahrzeugfarbe ein und dazu, dünn und grau gepunktet, die **Route, die zur Fahrt galt** (bei Umplanung jede Fassung) – neben der aktuellen Route, die danach neu berechnet worden sein kann. Wo länger als zehn Minuten keine Position ankam, ist die Linie unterbrochen – es wird nichts überbrückt. In der Tracking-Ansicht (am Telefon im Kartenmenü „⋯") wächst die Linie live mit.
+
+**Geplant gegen gefahren:** Verglichen wird mit der Route, die **zur Fahrt** galt, nicht mit der später berechneten. Wird die Route im laufenden Marsch neu berechnet, merkt sich ConvoyPlan die neue Fassung mit Zeitpunkt; nach dem Abschluss entstehen keine mehr.
+
+**Exporte** (Exportbereich der Planung, Abschnitt „Fahrtaufzeichnung"):
+
+- **Fahrt (GPX):** ein Track je Fahrzeug mit Zeitstempeln, die geplante Route als Track „Geplant" (bei Umplanung je Fassung einer, mit Datum und Uhrzeit ihres Beginns, z. B. „Geplant (ab 14.12. 09:00)") und die Wegpunkte.
+- **Fahrtbericht (PDF):** Karte geplant gegen gefahren, je Fahrzeug seine Farbe (als Farbfeld, wie auf der Karte), Zeitraum, gefahrene gegen geplante Strecke und Dauer (von der ersten bis zur letzten Position, Lücken eingeschlossen), die **Halte** (Stillstand ab fünf Minuten, mit dem nächsten geplanten Wegpunkt), die **Abweichungen** (mehr als 300 m von der geplanten Route entfernt, über mindestens einen Kilometer) und die Umplanungen.
+
+**Löschen:** **Aufzeichnung löschen** (nur *Admin*) entfernt Punkte und Plan dieses Konvois. Sonst löscht ConvoyPlan automatisch nach der Frist der Organisation (Org-Admin → GPS-Freigaben, 7 bis 730 Tage, Vorgabe 90), gezählt ab dem **letzten** Punkt der Fahrt.
+
+**Gut zu wissen:**
+
+- Positionen vom **Fahrer-Link** tragen die Zeit, zu der sie bei ConvoyPlan **ankamen**. Im Funkloch gepufferte Positionen erscheinen deshalb zeitlich gestaucht am Ende der Lücke; der Bericht weist darauf hin. Fest eingebaute [Tracker](Tracker) senden ihre GNSS-Zeit; ihre Bündel nach einem Funkloch werden auch noch bis 24 Stunden nach dem Abschließen des Konvois eingeordnet, sofern die Fixes vor dem Abschluss entstanden.
+- Ansehen und Exportieren dürfen nur *Admin* und *Planer*. Beobachter, Fahrer und Links (Fahrer-, Lese- und Share-Link) sehen nur den Hinweis, nie die Strecke; auch die KI-Schnittstelle liest sie nicht.
+- Die Knöpfe „Gefahrene Strecke" und die Exporte erscheinen, wenn aufgezeichnet wird oder Punkte gespeichert sind – auch bei einem Konvoi, der zurück in die Planung gesetzt wurde. Ein Konvoi, der nie aufgezeichnet hat, zeigt sie nicht.
+- Die Begleit-App zeigt den Hinweis „Fahrt wird aufgezeichnet" erst nach ihrem nächsten Update; aufgezeichnet wird trotzdem.
+- Wird ein Fahrzeug nach dem Marsch aus dem Pool gelöscht, bleibt seine Strecke mit Name und Farbe bis zum Ablauf der Frist erhalten.
+
+---
+
 ## Unterkonvois
 
 Konvois können hierarchisch strukturiert werden. Ein **Übergeordneter Konvoi** kann mehrere **Unterkonvois** enthalten, die jeweils eigenständige Routen und Fahrzeuglisten haben.

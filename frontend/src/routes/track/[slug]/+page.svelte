@@ -34,10 +34,15 @@
 	import { createBelegung, geraeteKennung, BELEGT_HINWEIS } from '$lib/tracking/belegung';
 	import { TRACKER_HINWEIS, istPositionAbgelehnt, istPositionsquelle, trackerHaeltPosition } from '$lib/tracking/positionsquelle';
 	import { reiterMerken } from '$lib/reiter-merken.svelte';
+	import FahrtHinweis from '$lib/fahrt/FahrtHinweis.svelte';
 
 	const slug = $derived(page.params.slug!);
 
 	let data = $state<TrackPayload | null>(null);
+	// Fahrtaufzeichnung: der letzte Frame `fahrt_aufzeichnung` gilt vor dem
+	// Stand beim Laden — so erscheint der Hinweis, sobald die Führung einschaltet.
+	let fahrtLive = $state<boolean | null>(null);
+	const fahrtAufgezeichnet = $derived(fahrtLive ?? data?.fahrt_aufzeichnen ?? false);
 	let gate = $state<TrackGate | null>(null);
 	let error = $state('');
 	let loading = $state(true);
@@ -355,6 +360,10 @@
 					return;
 				}
 				const msg = raw as Record<string, unknown> & { type?: string; vehicle_id?: unknown; lat?: unknown };
+				if (msg.type === 'fahrt_aufzeichnung') {
+					if (typeof msg.an === 'boolean') fahrtLive = msg.an;
+					return;
+				}
 				if (msg.type === 'status_update') {
 					if (typeof msg.vehicle_id === 'string' && typeof msg.vehicle_status === 'string') {
 						const next = new Map(liveStatuses);
@@ -1003,6 +1012,7 @@
 			{#if isDriver && manualMode && transmitting}
 				<div class="map-hint-bar">Tippe auf die Karte, um deine Position zu senden</div>
 			{/if}
+			{#if fahrtAufgezeichnet}<FahrtHinweis />{/if}
 
 			<!-- Oben mittig übereinander: erst das eigene Manöver, darunter die
 			     Ankündigung des nächsten Streckenpunkts. -->

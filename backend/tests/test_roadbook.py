@@ -398,3 +398,20 @@ async def test_endpunkt_ohne_route_meldet_404(monkeypatch):
     with pytest.raises(HTTPException) as fehler:
         await routen.export_roadbook(uuid.uuid4(), db=_Db(None), current_user=None)
     assert fehler.value.status_code == 404
+
+
+async def test_karte_mit_zusatzlinien_zeichnet_sie_und_bezieht_sie_ein():
+    async def nichts(z, x, y):
+        return None
+
+    rot = (200, 30, 30)
+    # Die Zusatzlinie liegt weit außerhalb der Route; ohne Einbezug läge sie außerhalb des Bildes.
+    jpeg = await static_map.render_route_map(
+        [[9.18, 48.78], [9.19, 48.79]], [], 400, 260, fetch=nichts,
+        extra_lines=[([(11.5, 50.0), (11.6, 50.1)], rot)],
+    )
+    bild = Image.open(BytesIO(jpeg)).convert("RGB")
+    treffer = sum(
+        1 for p in bild.get_flattened_data() if abs(p[0] - rot[0]) < 40 and p[1] < 80 and p[2] < 80
+    )
+    assert treffer > 20

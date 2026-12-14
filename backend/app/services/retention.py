@@ -7,7 +7,7 @@ the `retention` cron container via `python -m app.jobs.retention`.
 import logging
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_ as sa_and, delete, exists, func, or_ as sa_or
+from sqlalchemy import and_ as sa_and, delete, exists, func, or_ as sa_or, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -15,6 +15,8 @@ from app.models.audit_log import AuditLog
 from app.models.oauth_client import OAuthClient
 from app.models.oauth_code import OAuthCode
 from app.models.oauth_refresh_token import OAuthRefreshToken
+from app.models.convoy import Convoy
+from app.models.fahrtaufzeichnung import FahrtPlan, FahrtPunkt
 from app.models.organization import Organization
 from app.models.public_tracker import PublicTrackerCode, PublicTrackerPost, VehiclePositionTrail
 from app.models.share_link import ConvoyShareLink
@@ -50,6 +52,35 @@ async def purge_old_position_trail(db: AsyncSession, max_age_days: int) -> int:
             VehiclePositionTrail.recorded_at < _cutoff(days=max_age_days)
         )
     )
+    return result.rowcount or 0
+
+
+async def purge_fahrten(db: AsyncSession) -> int:
+    """Fahrtaufzeichnungen löschen, deren letzter Punkt älter ist als die Frist der
+    Organisation (``fahrt_aufbewahrung_tage``). Gezählt ab dem letzten Punkt des
+    Konvois, nicht je Punkt: eine laufende Fahrt wird nie angeschnitten. Punkte und
+    Pläne gehen zusammen; liefert die Zahl gelöschter Punkte."""
+    jetzt = datetime.now(timezone.utc)
+    letzter = (
+        select(
+            FahrtPunkt.convoy_id.label("convoy_id"),
+            func.max(FahrtPunkt.recorded_at).label("letzter"),
+        )
+        .group_by(FahrtPunkt.convoy_id)
+        .subquery()
+    )
+    faellig = (
+        select(letzter.c.convoy_id)
+        .join(Convoy, Convoy.id == letzter.c.convoy_id)
+        .join(Organization, Organization.id == Convoy.organization_id)
+        .where(
+            letzter.c.letzter
+            < jetzt - Organization.fahrt_aufbewahrung_tage * func.make_interval(0, 0, 0, 1)
+        )
+    )
+    # Plan ohne Punkte (Konvoi nie gefahren) bleibt bis zum Löschen des Konvois.
+    await db.execute(delete(FahrtPlan).where(FahrtPlan.convoy_id.in_(faellig)))
+    result = await db.execute(delete(FahrtPunkt).where(FahrtPunkt.convoy_id.in_(faellig)))
     return result.rowcount or 0
 
 
@@ -342,6 +373,7 @@ async def run_all(db: AsyncSession) -> dict[str, int]:
         "position_trail": await purge_old_position_trail(
             db, settings.retention_position_trail_days
         ),
+        "fahrten": await purge_fahrten(db),
         "beitraege": await purge_old_beitraege(db, settings.retention_position_trail_days),
         "beitrag_codes": await purge_expired_beitrag_codes(db),
         "audit_logs": await purge_old_audit_logs(db, settings.retention_audit_days),

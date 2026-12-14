@@ -462,6 +462,14 @@ Passwortlink erscheint wieder die Passwortabfrage.
 
 ---
 
+## Fahrtaufzeichnung
+
+Hat die Planung für den Konvoi **Fahrt aufzeichnen** eingeschaltet ([Konvoi-Planung](Konvoi-Planung#gefahrene-strecke-aufzeichnen)), steht im Fahrer-Link und in der Tracking-Ansicht links unten dauerhaft **„Fahrt wird aufgezeichnet"**. Der Hinweis lässt sich nicht wegklicken und erscheint auch in einem Lese-Link. Er kommt beim Umschalten ohne Neuladen; Geräte ohne Kennung (ältere App-Fassungen) sehen ihn erst beim nächsten Laden. Die **Begleit-App** zeigt ihn erst nach ihrem eigenen Update – aufgezeichnet wird ab dem Umschalten trotzdem.
+
+Planer und Admins schalten in der Tracking-Ansicht über das Kartenmenü („⋯") die Ebene **Gefahrene Strecke** zu: je Fahrzeug eine Linie in seiner Farbe, die mit den Live-Positionen weiterwächst, und grau gepunktet die Route, die zur Fahrt galt. Der Knopf steht da, solange aufgezeichnet wird oder schon Punkte gespeichert sind. Beobachter und Fahrer sehen nur den Hinweis.
+
+---
+
 ## Öffentliche Lageübersicht
 
 Über einen [Tracking-Link](Teilen) können auch Personen ohne Login mitverfolgen.

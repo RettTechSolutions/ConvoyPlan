@@ -47,9 +47,9 @@ def test_bewegt_jede_minute_stehend_alle_fuenf():
 # ── Jede Schreibstelle zeichnet auf ────────────────────────────────────────
 
 
-def _schreibende_funktionen(modul) -> dict[str, bool]:
+def _schreibende_funktionen(modul, modul_name: str = "positionsverlauf") -> dict[str, bool]:
     """Funktionen, die ``pg_insert(VehiclePosition)`` aufrufen — und ob sie
-    auch ``positionsverlauf.aufzeichnen`` aufrufen."""
+    auch ``<modul_name>.aufzeichnen`` aufrufen."""
     baum = ast.parse(inspect.getsource(modul))
     ergebnis = {}
     for f in ast.walk(baum):
@@ -64,19 +64,30 @@ def _schreibende_funktionen(modul) -> dict[str, bool]:
         if schreibt:
             ergebnis[f.name] = any(
                 isinstance(c.func, ast.Attribute) and c.func.attr == "aufzeichnen"
-                and isinstance(c.func.value, ast.Name) and c.func.value.id == "positionsverlauf"
+                and isinstance(c.func.value, ast.Name) and c.func.value.id == modul_name
                 for c in aufrufe
             )
     return ergebnis
 
 
-def test_jede_schreibstelle_zeichnet_auf():
-    gefunden = {
-        **_schreibende_funktionen(track),
-        **_schreibende_funktionen(tracking),
-        **_schreibende_funktionen(geraete),
+def _alle_schreibstellen(modul_name: str) -> dict[str, bool]:
+    return {
+        **_schreibende_funktionen(track, modul_name),
+        **_schreibende_funktionen(tracking, modul_name),
+        **_schreibende_funktionen(geraete, modul_name),
     }
+
+
+def test_jede_schreibstelle_zeichnet_auf():
+    gefunden = _alle_schreibstellen("positionsverlauf")
     # Heute vier: Fahrer-Link, REST, WebSocket, Ortungsgerät. Kommt eine dazu, steht sie hier.
+    assert len(gefunden) == 4, gefunden
+    assert all(gefunden.values()), gefunden
+
+
+def test_jede_schreibstelle_zeichnet_fahrt_auf():
+    """Dieselben vier Stellen rufen auch die Fahrtaufzeichnung."""
+    gefunden = _alle_schreibstellen("fahrtaufzeichnung")
     assert len(gefunden) == 4, gefunden
     assert all(gefunden.values()), gefunden
 
