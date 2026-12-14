@@ -34,6 +34,15 @@ ursprünglichen SemVer-Nummern.
   Routing-Graph wird beim Update einmal neu gebaut**; bis dahin wird ohne die neuen Regeln geroutet. Bestehende
   Routen neu berechnen.
 
+- **Fahrtaufzeichnung: gefahrene Strecke neben der geplanten.** Je Konvoi lässt sich „Fahrt aufzeichnen“
+  zuschalten; dann speichert die Instanz die tatsächlich gefahrene Strecke jedes Fahrzeugs (ausgedünnt, aus
+  Fahrer-Link, App und Tracker) und friert die Route ein, die dabei galt — bei einer Umplanung unterwegs als neue
+  Fassung. Planung und Tracking zeigen beides übereinander, dazu Abweichungen (über 300 m auf mindestens 1 km), Halte
+  und Lücken; Export als GPX und als PDF-Fahrtbericht. Fahrer-Link und Tracking sagen „Fahrt wird aufgezeichnet“.
+  Ohne Schalter wird nichts gespeichert; gelöscht wird nach einer Frist je Organisation (Standard 90 Tage, im
+  Org-Admin 7–730). Lesen und Exportieren nur Admin und Planer, Löschen nur Admin. Anleitung: Wiki,
+  „Konvoi-Planung“.
+
 - **Kartenansicht für die Begleit-App.** Unter `/track/<slug>/karte` liefert die Instanz nur die Karte eines
   Konvois: Route, Wegpunkte, Fahrzeuge live und drei Ausschnitte (Route, Konvoi, eigenes Fahrzeug per
   `?fahrzeug=`). Die Seite liest nur und belegt kein Fahrzeug, damit sie im WebView der App nicht mit deren
