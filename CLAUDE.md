@@ -2621,6 +2621,13 @@ Was in `.github/workflows/ci.yml` blockierend läuft, ist die verbindliche Liste
   (`.github/repo-setup-checklist.md`). Eine Actions-Policy, die nur `pull_request_target`
   erlaubt, ist eine Erlaubnisliste und sperrt dem Workflow jeden anderen Auslöser.
   Test: `.github/workflows/tests/test_auto_merge_update_typ.sh`.
+- **Fork-PRs ändern keine Abhängigkeiten.** Der erste Schritt im Pflicht-Check
+  *Security – Dependency Audit* lässt jeden PR aus einem Fork scheitern, der
+  Manifeste, Lockfiles, Dockerfiles, Compose-Dateien, `.trivyignore`, `.github/` oder
+  die Installer berührt. Verglichen wird `HEAD^1..HEAD` des Merge-Commits, deshalb
+  braucht der Checkout `fetch-depth: 2`. Anlass war #880: docxtpl sollte ungefragt
+  gegen einen einen Monat alten Fork des Autors getauscht werden. Wer die Liste
+  ändert, zieht `CONTRIBUTING.md` und `test_fork_abhaengigkeiten.sh` mit.
 - **Docker Hub über einen Spiegel** — jeder Job, der Images zieht, beginnt nach dem
   Checkout mit `./.github/actions/docker-spiegel` (Daemon auf `mirror.gcr.io`). Ohne
   Anmeldung teilen sich die Runner das Pull-Limit von Docker Hub, und am 2026-10-09
