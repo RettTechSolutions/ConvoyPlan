@@ -28,7 +28,7 @@ ursprünglichen SemVer-Nummern.
   Gewichtssperre, gemeldet bei einer Sammeltour über die TÖL 5 und durch die Altstadt von Murnau. Jetzt sperrt die
   Route Lkw-Verbote, sobald das schwerste Fahrzeug mehr als 3,5 t wiegt, und meidet „Lkw-Verbot, Anlieger frei"
   sowie Anlieger-, Liefer- und Privatwege für jeden Verband. Was sich nicht umfahren ließ (meist die Zufahrt zu
-  einem Wegpunkt), steht im neuen Block „Lkw-Verbote und Zufahrt", im Marschbefehl und im Roadbook. **Der
+  einem Wegpunkt), steht im neuen Block „Lkw-Verbote und Zufahrt", im Marschbefehl (auch als Liste `durchfahrtsverbote` in der Word-Vorlage) und im Roadbook. **Der
   Routing-Graph wird beim Update einmal neu gebaut**; bis dahin wird ohne die neuen Regeln geroutet. Bestehende
   Routen neu berechnen.
 

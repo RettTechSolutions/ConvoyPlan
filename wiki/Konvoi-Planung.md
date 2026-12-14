@@ -202,7 +202,7 @@ Wiegt das schwerste Fahrzeug im Verband **mehr als 3,5 t**, meidet die Routenber
 
 Für **jeden** Verband, auch ohne Gewicht, meidet sie **Zufahrtsbeschränkungen**: „Anlieger frei" für alle Kraftfahrzeuge (`motor_vehicle=destination`), Lieferverkehr, Kunden, Forst- und Landwirtschaftswege und Privatwege. Ein Konvoi ist keins davon. „Durchfahrt verboten" ist gesperrt.
 
-Gemieden heißt: Gibt es einen anderen Weg, nimmt die Route ihn — auch wenn er ein paar Kilometer länger ist. Führt sie trotzdem durch so eine Stelle, steht sie im Block **Lkw-Verbote und Zufahrt** (Tab **Route**) mit Kilometer und Länge, der Block ist dann rot und aufgeklappt, und der Reiter **Route** trägt eine rote Marke. Meist ist es die Zufahrt zu einem Wegpunkt, der selbst in einem Anliegerbereich liegt (Schule in der Altstadt, Schulhof). Die Stellen stehen außerdem im Marschbefehl (unter 3., „Besondere Einzelheiten") und im Roadbook (Symbol ⊘).
+Gemieden heißt: Gibt es einen anderen Weg, nimmt die Route ihn — auch wenn er ein paar Kilometer länger ist. Führt sie trotzdem durch so eine Stelle, steht sie im Block **Lkw-Verbote und Zufahrt** (Tab **Route**) mit Kilometer und Länge, der Block ist dann rot und aufgeklappt, und der Reiter **Route** trägt eine rote Marke. Meist ist es die Zufahrt zu einem Wegpunkt, der selbst in einem Anliegerbereich liegt (Schule in der Altstadt, Schulhof). Die Stellen stehen außerdem im Marschbefehl (unter 3., „Besondere Einzelheiten"; in der Word-Vorlage als Liste `durchfahrtsverbote`) und im Roadbook (Symbol ⊘).
 
 **Ohne Fahrzeuggewicht** weiß ConvoyPlan nicht, ob der Verband ein Lkw ist: Lkw-Verbote werden dann nicht gemieden, sondern nur mit „Gewicht fehlt" aufgeführt. Gewicht beim schwersten Fahrzeug eintragen und die Route neu berechnen.
 

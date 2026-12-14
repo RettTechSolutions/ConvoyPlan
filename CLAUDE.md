@@ -939,8 +939,9 @@ unbekannter Wert ließe **jede** Anfrage scheitern (`test_die_regeln_nennen_nur_
 wer `GH_VERSION` hebt, prüft die Enums). Ohne `hgv`/`road_access` im Graphen derselbe Rückfall wie beim
 Gewicht (Liste `None`). Gelistet wird nur, was die Route trotzdem befährt, Stufen `betroffen`/`unbekannt`/
 `frei`; der Marschbefehl liest die Spalte über `route`, nicht über ein weiteres Argument. Die Texte
-stehen zweimal: `durchfahrtsverbote.TEXTE` und `$lib/route/verbote.ts`. Nicht in der Word-Vorlage
-(`marschbefehl_vorlage.kontext`) — wer sie dort aufnimmt, zieht `FELDER`/`LISTEN` und das Beispiel mit.
+stehen zweimal: `durchfahrtsverbote.TEXTE` und `$lib/route/verbote.ts`. In der Word-Vorlage als Liste
+`durchfahrtsverbote` (`marschbefehl_vorlage.kontext`, `LISTEN`, Beispiel), mit denselben Einträgen wie im PDF
+(`hinweispflichtig`).
 
 Tests: `tests/test_durchfahrtshoehen.py`, `tests/test_bruecken_ohne_hoehe.py`,
 `tests/test_gewichtsgrenzen.py`, `tests/test_lkw_verbote.py`, `tests/test_roadbook.py` (Hinweise),
