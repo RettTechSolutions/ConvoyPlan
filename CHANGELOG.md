@@ -23,6 +23,15 @@ ursprünglichen SemVer-Nummern.
 
 ### Neu
 
+- **Lkw-Verbote und Anliegerstraßen werden gemieden.** Bisher kannte die Routenberechnung weder Lkw-Durchfahrtsverbote
+  (`hgv=no`) noch „Anlieger frei" (`motor_vehicle=destination`) — ein 12-Tonner fuhr wie ein Pkw mit Höhen- und
+  Gewichtssperre, gemeldet bei einer Sammeltour über die TÖL 5 und durch die Altstadt von Murnau. Jetzt sperrt die
+  Route Lkw-Verbote, sobald das schwerste Fahrzeug mehr als 3,5 t wiegt, und meidet „Lkw-Verbot, Anlieger frei"
+  sowie Anlieger-, Liefer- und Privatwege für jeden Verband. Was sich nicht umfahren ließ (meist die Zufahrt zu
+  einem Wegpunkt), steht im neuen Block „Lkw-Verbote und Zufahrt", im Marschbefehl (auch als Liste `durchfahrtsverbote` in der Word-Vorlage) und im Roadbook. **Der
+  Routing-Graph wird beim Update einmal neu gebaut**; bis dahin wird ohne die neuen Regeln geroutet. Bestehende
+  Routen neu berechnen.
+
 - **Presse-Link: Beiträge ohne Konto freigeben.** Der Org-Admin legt unter Aktionsseiten → Fotos von unterwegs
   einen Link mit Namen und Ablauf an (einmal sichtbar, mit Kopieren-Knopf und QR-Code). Wer ihn öffnet, sieht die
   wartenden Beiträge der Seite — Fotos, Videos, Links aus jedem Kanal — und kann freigeben, ablehnen, den Text ändern,

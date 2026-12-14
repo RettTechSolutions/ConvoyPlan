@@ -46,8 +46,10 @@ from jinja2 import StrictUndefined, TemplateError, UndefinedError
 from jinja2.sandbox import ImmutableSandboxedEnvironment, SecurityError
 
 from app.services import durchfahrtshoehe as hoehe_svc
+from app.services import durchfahrtsverbote as verbote_svc
 from app.services import gewichtsgrenzen as gewicht_svc
 from app.services import pdf as pdf_svc
+from app.services import route_steps as route_steps_svc
 from app.services.pdf import (
     MARSCHFORM_LABELS,
     PURPOSE_LABELS,
@@ -221,6 +223,12 @@ LISTEN: tuple[Liste, ...] = (
         Feld("reserve", "Reserve zum schwersten Fahrzeug"),
         Feld("ausnahme", "Ausnahme (Anlieger frei, …)"),
         Feld("hinweis", "ÜBER DER GRENZE, knapp, …"),
+    )),
+    Liste("durchfahrtsverbote", "Lkw-Verbote und Zufahrtsbeschränkungen, die die Route nicht umfahren konnte", (
+        Feld("km", "Kilometer"),
+        Feld("beschraenkung", "z. B. „Lkw-Verbot“, „Lkw-Verbot, Anlieger frei“, „Nur Anlieger“, „Privatweg“"),
+        Feld("laenge", "Länge des Abschnitts ab 200 m, z. B. „auf 1,4 km“, sonst leer"),
+        Feld("hinweis", "„Fahrzeuggewicht fehlt“, wenn ohne Gewicht nicht feststeht, ob das Lkw-Verbot gilt"),
     )),
 )
 
@@ -452,6 +460,17 @@ def kontext(
         }
         for e in gewicht_svc.hinweispflichtig(gewichtsgrenzen or [])
     ]
+    # Aus der Route gelesen wie im PDF (pdf._durchfahrtsverbote) — die Argumente
+    # bleiben die des PDF-Exports. Ein Lkw-Verbot, das nicht gilt, fehlt.
+    verbote = [
+        {
+            "km": _km(e.get("km")),
+            "beschraenkung": verbote_svc.text(e.get("art") or "", e.get("wert") or ""),
+            "laenge": route_steps_svc.abschnitt_text(e.get("laenge_m")),
+            "hinweis": "Fahrzeuggewicht fehlt" if e.get("stufe") == "unbekannt" else "",
+        }
+        for e in verbote_svc.hinweispflichtig(getattr(route, "durchfahrtsverbote", None) or [])
+    ]
 
     return {
         "konvoi": konvoi,
@@ -466,6 +485,7 @@ def kontext(
         "kanalwechsel": kanaele,
         "durchfahrtshoehen": hoehen,
         "gewichtsgrenzen": gewichte,
+        "durchfahrtsverbote": verbote,
     }
 
 
@@ -497,6 +517,9 @@ def beispiel_kontext() -> dict:
     )
     route = SimpleNamespace(
         distance_m=412_300, duration_s=25_600, routing_params={"max_height_m": 3.4, "max_weight_t": 18.0},
+        durchfahrtsverbote=[
+            {"km": 411.6, "laenge_m": 650, "art": "zufahrt", "wert": "destination", "stufe": "betroffen"},
+        ],
     )
     waypoints = [
         {"name": "Feuerwache Musterstadt", "type": "waypoint", "planned_arrival": "2026-11-07T06:45:00"},
@@ -828,6 +851,13 @@ def beispielvorlage() -> bytes:
     absatz("Schwerstes Fahrzeug: {{ konvoi.schwerstes_fahrzeug }}")
     tabelle([("km", "km"), ("Grenze", "grenze"), ("Reserve", "reserve"), ("Ausnahme", "ausnahme"),
              ("Hinweis", "hinweis")], "gewichtsgrenzen", "g")
+    steuer("{%p endif %}")
+
+    steuer("{%p if durchfahrtsverbote %}")
+    doc.add_heading("Lkw-Verbote und Zufahrtsbeschränkungen", level=2)
+    absatz("Die Route meidet sie, wo es einen anderen Weg gibt; diese ließen sich nicht umfahren.")
+    tabelle([("km", "km"), ("Beschränkung", "beschraenkung"), ("Länge", "laenge"), ("Hinweis", "hinweis")],
+            "durchfahrtsverbote", "v")
     steuer("{%p endif %}")
 
     doc.add_heading("4. Versorgung", level=1)

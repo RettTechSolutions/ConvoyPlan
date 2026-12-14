@@ -7,10 +7,11 @@
  * Gezählt wird, was Handlung oder Prüfung braucht: ein Tankstopp, der noch
  * nicht als Wegpunkt steht, jeder empfohlene Halt, der noch fehlt, übernommene
  * Halte, die nach einer neuen Route nicht mehr passen (einmal, nicht je Halt),
- * und jede Höhen- oder Gewichtsstelle, die nicht `frei` ist. `kritisch` färbt die
- * Marke rot: fehlender Tankstopp, enge Durchfahrt, überschrittene Grenze.
+ * und jede Höhen-, Gewichts- oder Verbotsstelle, die nicht `frei` ist. `kritisch`
+ * färbt die Marke rot: fehlender Tankstopp, enge Durchfahrt, überschrittene Grenze,
+ * ein Lkw-Verbot oder eine Zufahrtsbeschränkung, durch die die Route führt.
  */
-import type { DurchfahrtshoeheEntry, FuelAnalysis, GewichtsgrenzeEntry } from '$lib/api';
+import type { DurchfahrtshoeheEntry, DurchfahrtsverbotEntry, FuelAnalysis, GewichtsgrenzeEntry } from '$lib/api';
 
 export interface RouteHinweise {
 	anzahl: number;
@@ -22,6 +23,7 @@ export function routeHinweise(
 		fuel_analysis: FuelAnalysis | null;
 		durchfahrtshoehen: DurchfahrtshoeheEntry[] | null;
 		gewichtsgrenzen: GewichtsgrenzeEntry[] | null;
+		durchfahrtsverbote?: DurchfahrtsverbotEntry[] | null;
 	} | null,
 	/** Steht schon ein Tankhalt in der Liste? */
 	tankstoppGesetzt: boolean,
@@ -35,8 +37,13 @@ export function routeHinweise(
 	const neuVerteilen = fa?.neu_verteilen ? 1 : 0;
 	const hoehen = (route.durchfahrtshoehen ?? []).filter((e) => e.stufe !== 'frei');
 	const gewicht = (route.gewichtsgrenzen ?? []).filter((e) => e.stufe !== 'frei');
+	const verbote = (route.durchfahrtsverbote ?? []).filter((e) => e.stufe !== 'frei');
 	return {
-		anzahl: tankstopp + halte + neuVerteilen + hoehen.length + gewicht.length,
-		kritisch: tankstopp > 0 || hoehen.some((e) => e.stufe === 'eng') || gewicht.some((e) => e.stufe === 'ueberschritten'),
+		anzahl: tankstopp + halte + neuVerteilen + hoehen.length + gewicht.length + verbote.length,
+		kritisch:
+			tankstopp > 0 ||
+			hoehen.some((e) => e.stufe === 'eng') ||
+			gewicht.some((e) => e.stufe === 'ueberschritten') ||
+			verbote.some((e) => e.stufe === 'betroffen'),
 	};
 }

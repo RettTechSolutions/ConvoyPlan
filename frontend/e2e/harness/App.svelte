@@ -16,13 +16,14 @@
 	import TotpEinrichtung from '$lib/components/TotpEinrichtung.svelte';
 	import DurchfahrtsHoehen from '$lib/components/DurchfahrtsHoehen.svelte';
 	import GewichtsGrenzen from '$lib/components/GewichtsGrenzen.svelte';
+	import DurchfahrtsVerbote from '$lib/components/DurchfahrtsVerbote.svelte';
 	import RouteHinweisMarke from '$lib/components/RouteHinweisMarke.svelte';
 	import { routeHinweise } from '$lib/route/hinweise';
 	import HaltVermerk from '$lib/components/HaltVermerk.svelte';
 	import RegionCard from '$lib/components/RegionCard.svelte';
 	import InfoPill from '$lib/components/InfoPill.svelte';
 	import LocationSearch from '$lib/components/LocationSearch.svelte';
-	import type { BrueckenPruefung, DurchfahrtshoeheEntry, FuelAnalysis, GewichtsgrenzeEntry } from '$lib/api';
+	import type { BrueckenPruefung, DurchfahrtshoeheEntry, DurchfahrtsverbotEntry, FuelAnalysis, GewichtsgrenzeEntry } from '$lib/api';
 	import { feedbackStore } from '$lib/stores/feedback';
 	import { orgStore } from '$lib/stores/org';
 	import Kontextmenue from '$lib/kontextmenue/Kontextmenue.svelte';
@@ -126,6 +127,21 @@
 	};
 	const gewicht = GEWICHT[fall] ?? GEWICHT.gemischt;
 
+	/** Lkw-Verbote und Zufahrt: `?k=verbote&fall=…`, die Fälle stehen im Test. */
+	const verbot = (km: number, art: DurchfahrtsverbotEntry['art'], wert: string, stufe: DurchfahrtsverbotEntry['stufe'], laenge_m = 300) =>
+		({ km, m: km * 1000, lat: 47 + km / 100, lon: 11.2, laenge_m, art, wert, stufe });
+	const VERBOTE: Record<string, { eintraege: DurchfahrtsverbotEntry[] | null; gewicht: number | null }> = {
+		lkw: {
+			eintraege: [verbot(35.6, 'zufahrt', 'destination', 'betroffen', 120), verbot(112.3, 'lkw', 'no', 'betroffen', 1400)],
+			gewicht: 12,
+		},
+		mtw: { eintraege: [verbot(35.6, 'zufahrt', 'destination', 'betroffen', 120), verbot(112.3, 'lkw', 'no', 'frei')], gewicht: 3.5 },
+		ohne_gewicht: { eintraege: [verbot(112.3, 'lkw', 'no', 'unbekannt')], gewicht: null },
+		leer: { eintraege: [], gewicht: 12 },
+		alt: { eintraege: null, gewicht: 12 },
+	};
+	const verbote = VERBOTE[fall] ?? VERBOTE.lkw;
+
 	/** Marke am Reiter „Route": `?k=route&fall=…`, die Fälle stehen im Test. */
 	const halt = (stop_km: number) => ({ stop_km, stop_position: null, duration_min: 30, kind: 'tech' as const, is_rest: false, after_drive_s: 7200, covers_break: false });
 	const analyse = (tank: boolean, halte: number): FuelAnalysis => ({
@@ -143,6 +159,8 @@
 		knapp: [{ fuel_analysis: null, durchfahrtshoehen: [stelle(48.9, 3.9, 0.25, 'knapp')], gewichtsgrenzen: null }, false],
 		tankstopp: [{ fuel_analysis: analyse(true, 0), durchfahrtshoehen: null, gewichtsgrenzen: null }, false],
 		tankstopp_gesetzt: [{ fuel_analysis: analyse(true, 0), durchfahrtshoehen: null, gewichtsgrenzen: null }, true],
+		lkw_verbot: [{ fuel_analysis: null, durchfahrtshoehen: [], gewichtsgrenzen: [], durchfahrtsverbote: [verbot(112.3, 'lkw', 'no', 'betroffen')] }, false],
+		lkw_verbot_mtw: [{ fuel_analysis: null, durchfahrtshoehen: [], gewichtsgrenzen: [], durchfahrtsverbote: [verbot(112.3, 'lkw', 'no', 'frei')] }, false],
 		ohne_route: [null, false],
 	};
 	const routeFall = ROUTE[fall] ?? ROUTE.keine;
@@ -161,6 +179,14 @@
 		<div class="leiste-inhalt">
 			<p>Route berechnet.</p>
 			<GewichtsGrenzen eintraege={gewicht.eintraege} fahrzeuggewichtT={gewicht.gewicht} achslastT={gewicht.achse ?? null} ohneGewicht={gewicht.ohne} onZeigen={fall === 'ohne_karte' ? undefined : zeigen} />
+			<p class="geklickt">Gezeigt: {gezeigt}</p>
+		</div>
+	</div>
+{:else if welche === 'verbote'}
+	<div class="leiste" data-theme="dark">
+		<div class="leiste-inhalt">
+			<p>Route berechnet.</p>
+			<DurchfahrtsVerbote eintraege={verbote.eintraege} fahrzeuggewichtT={verbote.gewicht} onZeigen={zeigen} />
 			<p class="geklickt">Gezeigt: {gezeigt}</p>
 		</div>
 	</div>

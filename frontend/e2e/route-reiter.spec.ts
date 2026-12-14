@@ -52,3 +52,14 @@ test('eine enge Durchfahrt und ein fehlender Tankstopp färben die Marke rot', a
 	await expect(marke(page)).toHaveText('1');
 	expect(await farbe(page)).toBe(rot);
 });
+
+test('ein Lkw-Verbot auf der Route färbt die Marke rot, eins für den MTW zählt nicht', async ({ page }) => {
+	await oeffnen(page, 'eng');
+	const rot = await farbe(page);
+	await oeffnen(page, 'lkw_verbot');
+	await expect(marke(page)).toHaveText('1');
+	expect(await farbe(page)).toBe(rot);
+
+	await oeffnen(page, 'lkw_verbot_mtw');
+	await expect(marke(page)).toHaveCount(0);
+});

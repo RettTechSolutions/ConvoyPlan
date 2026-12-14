@@ -255,6 +255,26 @@ export interface GewichtsgrenzeEntry {
 	art?: 'gewicht' | 'achslast';
 }
 
+/**
+ * Lkw-Verbot oder Zufahrtsbeschränkung, durch die die Route trotzdem führt
+ * (Backend: services/durchfahrtsverbote.py).
+ */
+export interface DurchfahrtsverbotEntry {
+	km: number;
+	m: number;
+	lat: number;
+	lon: number;
+	laenge_m: number;
+	/** Die Teilstrecke `[[lon, lat], …]`, ausgedünnt. */
+	linie?: number[][] | null;
+	/** "lkw": OSM hgv (Zeichen 253, über 3,5 t); "zufahrt": motor_vehicle/access. */
+	art: 'lkw' | 'zufahrt';
+	/** GraphHoppers Wert: "no", "destination", "delivery", "private" … */
+	wert: string;
+	/** betroffen: gilt für den Verband; unbekannt: kein Fahrzeuggewicht; frei: Verband bis 3,5 t. */
+	stufe: 'betroffen' | 'unbekannt' | 'frei';
+}
+
 /** Brücke über der Route ohne Höhenangabe in OSM (Backend: services/bruecken.py). */
 export interface BrueckeEntry {
 	km: number;
@@ -285,6 +305,8 @@ export interface RouteResult {
 	bruecken?: BrueckenPruefung | null;
 	/** null: nicht ermittelt (alte Route, Import, Graph ohne max_weight); []: keine bekannte Grenze. */
 	gewichtsgrenzen?: GewichtsgrenzeEntry[] | null;
+	/** null: nicht ermittelt (alte Route, Import, Graph ohne hgv/road_access); []: nichts auf der Strecke. */
+	durchfahrtsverbote?: DurchfahrtsverbotEntry[] | null;
 	/** Fährüberfahrten (Backend: services/faehre.py); null: nicht ermittelt. duration_s enthält sie. */
 	faehren?: FaehreEntry[] | null;
 	/** Abmarschzeit (ISO), auf derselben Zeitbasis wie die Wegpunkt-Zeiten. */
