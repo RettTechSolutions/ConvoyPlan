@@ -1296,8 +1296,9 @@ Der **Positionsverlauf** (`vehicle_position_trail`) entsteht nur für Konvois
 an einer aktiven Seite (`services/positionsverlauf.py`). Ausgedünnt wird auf
 einen Punkt pro Minute, bei stehendem Fahrzeug auf einen alle fünf Minuten;
 die Retention löscht nach 45 Tagen. `aufzeichnen` steht an **jeder** Stelle,
-die `VehiclePosition` schreibt — heute drei. Wer eine vierte baut, zieht den
-Aufruf mit; `tests/test_positionsverlauf.py` prüft das am Quelltext und
+die `VehiclePosition` schreibt — heute vier, daneben ruft jede auch die
+Fahrtaufzeichnung (nächster Abschnitt). Wer eine fünfte baut, zieht beide Aufrufe
+mit; `tests/test_positionsverlauf.py` prüft das am Quelltext und
 schlägt sonst an.
 
 Die Positionen tragen die **Serverzeit**. Puffert ein Gerät im Funkloch und
@@ -1480,6 +1481,68 @@ neuer Weg, der `sender_name` setzt, geht über `_absender`. Tests: `tests/test_a
 **Export**: Beiträge und Bilder stehen in `org_export` (`beitraege`, `beitrag_bilder`, Dateien unter
 `beitraege/`); Absender und alle Telegram-Kennungen in `_GEHEIM`. Presse, Gruppen, Codes, Bot bleiben
 draußen (`NICHT_EXPORTIERT`).
+
+### Fahrtaufzeichnung: die gefahrene Strecke neben dem Plan zur Fahrt
+
+Pro Konvoi zuschaltbar (`convoys.fahrt_aufzeichnen`, Standard aus, Migration `0093`): die Strecke jedes
+Fahrzeugs, als Kartenebene, GPX und PDF-Fahrtbericht, zur Nachbereitung. Spec
+`docs/superpowers/specs/2026-12-14-fahrtaufzeichnung-design.md`. **Eigene Tabelle statt `vehicle_position_trail`**
+(Zweckbindung, andere Auflösung, eigene Frist): `fahrt_punkte` und `fahrt_plaene`, Regeln rein in
+`services/fahrtaufzeichnung.py` (`annehmen`, `noetig`), Auswertung rein in `services/fahrt_auswertung.py`,
+Bericht in `services/fahrtbericht.py`, Routen in `api/routes/fahrt.py`. Der Positionsverlauf der Aktionsseite
+bleibt unverändert.
+
+- **Vier Schreibstellen, zwei Aufzeichner.** Jede Stelle, die `VehiclePosition` schreibt (`track.py`,
+  `tracking.py` REST und WebSocket, `geraete.py`), ruft `positionsverlauf.aufzeichnen` **und**
+  `fahrtaufzeichnung.aufzeichnen`; der Quelltext-Test in `tests/test_positionsverlauf.py` prüft beide. Eine
+  fünfte Stelle zieht beide mit. Ohne Schalter oder außerhalb der Laufzeit schreibt `aufzeichnen` nichts.
+- **Wann angenommen wird** (`annehmen`): Schalter an und Status in `ortungsgeraet.LAUFEND`, oder Punktzeit vor
+  `abgeschlossen_at` und höchstens 24 h danach (`NACHLAUF`). Letzteres ist der Fall des Trackers, dessen Bündel
+  nach „abgeschlossen" ankommt, aber Fix-Zeiten davor trägt — `geraete._nachlauf_aufzeichnen` schreibt sie, das
+  Gerät bekommt trotzdem `schweigen`. Der Status zählt zur **Zeit des Punktes**, nicht zur Ankunft.
+- **Gerätezeit, Ausdünnung nur nach vorn.** `MIN_ABSTAND_M` 50, `KURS_GRAD` 25 ab `KURS_AB_M` 15, im Stand
+  alle `STAND_S` 300, nie unter `MIN_S` 5. Ein Punkt mit Zeit ≤ dem letzten gespeicherten (Tracker-Bündel aus dem
+  Funkloch, nachdem das Telefon mit Serverzeit schrieb) wird **nie** weggedünnt. Telefonpunkte tragen die
+  **Eingangszeit am Server** (`quelle` `NULL`), Tracker die GNSS-Zeit (`quelle` `tracker`).
+- **Der Plan zur Fahrt** (`fahrt_plaene`): beim ersten Punkt eines Konvois friert `plan_einfrieren` die geltende
+  Route samt Wegpunkten ein (Kopie); `routing.calculate_route` ruft `umgeplant` **in einem SAVEPOINT** — ein
+  Fehler dort darf die Routenberechnung nicht zurückrollen — und legt bei laufender Aufzeichnung eine weitere
+  Fassung an, nach `completed` keine mehr. Karte, Abweichungen, GPX und PDF vergleichen mit der Fassung, die zur
+  Zeit des Punktes galt. Ohne Route beim ersten Punkt: kein Plan, der Bericht sagt es.
+- **Fahrzeuge überleben den Pool.** `vehicle_id` ist `SET NULL`, Name und Farbe stehen in der Zeile; GET, GPX und
+  PDF liefern ein später gelöschtes Fahrzeug weiter.
+- **Rechte.** Lesen und Exportieren `admin`/`planer` (`get_convoy_access(…, require="write")`), Löschen
+  (`DELETE …/fahrt`) nur `admin`; Beobachter, Fahrer, Fahrer-, Lese- und Share-Links sehen keine Daten (403/404),
+  kein MCP-Werkzeug liest die Aufzeichnung. Den Schalter setzen `admin`/`planer` (auch `update_convoy` über
+  MCP); Audit `convoy.fahrt_aufzeichnen_an`/`_aus`/`convoy.fahrt_geloescht`. Ausschalten löscht nichts.
+- **Hinweis „Fahrt wird aufgezeichnet"** (`FahrtHinweis.svelte`, nicht wegklickbar) in Fahrer-Link und angemeldeter
+  Tracking-Ansicht; `TrackPublic` trägt `fahrt_aufzeichnen` für **alle** Link-Arten, also sieht ihn auch ein
+  Lese-Link. Beim Umschalten geht der Frame `fahrt_aufzeichnung` über `broadcast_neu` (nur Verbindungen mit
+  Gerätekennung, wie die Belegung). Die Begleit-App zeigt den Hinweis erst nach eigenem Update (Folge-PR im
+  Companion-Repo: `packages/track-api`, Feld `fahrt_aufzeichnen`, Frame `fahrt_aufzeichnung`).
+- **Zustand im Prozess.** `fahrtaufzeichnung._zustand` (Schalter, Status, Abschluss je Konvoi, 60 s) ist
+  prozesslokal und steht in Tabelle B des Skalierungsplans; `vergessen()` leert ihn beim Umschalten und bei
+  Statuswechseln — wer eine weitere Stelle baut, die Schalter oder Status ändert, ruft es mit.
+- **Löschfrist je Organisation** (`organizations.fahrt_aufbewahrung_tage`, 7–730, Vorgabe 90; `GET/PUT
+  /api/org/fahrtaufzeichnung`, nur Org-Admin, Reiter GPS-Freigaben), gezählt ab dem **letzten** Punkt des Konvois
+  (`retention.purge_fahrten`) — sonst fiele der Anfang einer langen Fahrt vor ihrem Ende. Pläne ohne einen Punkt
+  werden nicht gelöscht (sie hängen am Konvoi und gehen mit ihm). Im Organisations-Export (`fahrtaufzeichnung`,
+  `fahrt_plaene`).
+- **Auswertung** (`GET …/fahrt` rechnet beim Abruf, speichert nichts): Abweichung ab `ABWEICHUNG_M` 300 über
+  `ABWEICHUNG_MIN_M` 1000, Halt ab `HALT_S` 300 in `HALT_RADIUS_M` 150 (Wegpunkt ≤ `HALT_WEGPUNKT_M` 500), Lücke
+  über `LUECKE_S` 600 — Linie unterbrochen, nie überbrückt. Sie läuft per `asyncio.to_thread` (rund 4 s CPU bei 30
+  Fahrzeugen × 5 000 Punkten), nie in der Event-Loop; der Abstand zur Planlinie geht über einen STRtree.
+- **Sichtbarkeit der Knöpfe** (Planung): „Gefahrene Strecke" und die Exporte erscheinen, wenn aufgezeichnet wird,
+  der Status nicht `planning` ist oder die Ebene an ist. Ein auf `planning` zurückgesetzter Konvoi mit
+  ausgeschaltetem Schalter blendet sie aus, obwohl Punkte da sind (steht im Wiki).
+- **Der PDF-Bericht** trägt den Funkloch-Hinweis (wörtlich im Code) nur, wenn Telefonpunkte darin stehen; die
+  Karte entsteht über `static_map` auch ohne Kachelserver.
+
+Tests: `tests/test_fahrtaufzeichnung.py` (Regeln, dann durch die App an allen vier Schreibstellen),
+`tests/test_fahrt_auswertung.py`, `tests/test_fahrtaufzeichnung_api.py` (Rechte, Frist, Audit, gelöschtes
+Fahrzeug), `tests/test_fahrtaufzeichnung_export.py` (GPX, PDF), `tests/test_positionsverlauf.py` (Schreibstellen),
+`frontend/e2e/fahrtaufzeichnung.spec.ts`. Anwenderdoku: `wiki/Konvoi-Planung.md`, „Gefahrene Strecke aufzeichnen",
+`wiki/Live-Tracking.md`, `wiki/Sicherheit-und-Datenschutz.md`, „Fahrtaufzeichnung".
 
 ### Tracker: das Gerät hängt am Fahrzeug, die Position gehört dem Konvoi
 
