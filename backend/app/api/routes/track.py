@@ -169,6 +169,7 @@ async def _build_payload(convoy_id: uuid.UUID, db: AsyncSession, scope: str = "t
         route_steps=steps,
         vehicles=vehicles,
         positions=track_positions,
+        fahrt_aufzeichnen=bool(convoy.fahrt_aufzeichnen),
     )
 
 

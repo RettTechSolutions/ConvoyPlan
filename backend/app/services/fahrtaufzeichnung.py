@@ -24,6 +24,7 @@ später neu berechneten Route.
 import math
 import time
 import uuid
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import insert, select, text
@@ -289,3 +290,53 @@ async def aufzeichnen(
         )
     )
     return True
+
+
+@dataclass
+class FahrzeugSpur:
+    """Die Punkte eines Fahrzeugs, nach Zeit sortiert, mit Name und Farbe von der Zeile."""
+
+    vehicle_id: uuid.UUID | None
+    name: str
+    farbe: str | None
+    punkte: list[FahrtPunkt] = field(default_factory=list)
+
+
+@dataclass
+class FahrtDaten:
+    aufzeichnen: bool
+    plaene: list[FahrtPlan]
+    spuren: list[FahrzeugSpur]
+
+
+async def daten_laden(db: AsyncSession, convoy_id: uuid.UUID) -> FahrtDaten:
+    """Alle Punkte und Pläne eines Konvois, je Fahrzeug gruppiert.
+
+    Name und Farbe kommen aus der Punktzeile, nicht aus dem Fahrzeug: wurde es
+    nach dem Marsch aus dem Pool gelöscht (``vehicle_id`` NULL), bleibt die Fahrt
+    lesbar. Gelöschte Fahrzeuge ohne Kennung werden nach Namen zusammengefasst."""
+    schalter = (
+        await db.execute(select(Convoy.fahrt_aufzeichnen).where(Convoy.id == convoy_id))
+    ).scalar_one_or_none()
+    plaene = list(
+        (
+            await db.execute(
+                select(FahrtPlan).where(FahrtPlan.convoy_id == convoy_id).order_by(FahrtPlan.gueltig_ab)
+            )
+        ).scalars()
+    )
+    spuren: dict[object, FahrzeugSpur] = {}
+    zeilen = (
+        await db.execute(
+            select(FahrtPunkt).where(FahrtPunkt.convoy_id == convoy_id).order_by(FahrtPunkt.recorded_at)
+        )
+    ).scalars()
+    for z in zeilen:
+        schluessel = z.vehicle_id if z.vehicle_id is not None else ("name", z.fahrzeug_name)
+        spur = spuren.get(schluessel)
+        if spur is None:
+            spur = spuren[schluessel] = FahrzeugSpur(
+                z.vehicle_id, z.fahrzeug_name, z.fahrzeug_farbe
+            )
+        spur.punkte.append(z)
+    return FahrtDaten(bool(schalter), plaene, list(spuren.values()))

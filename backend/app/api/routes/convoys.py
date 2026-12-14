@@ -26,6 +26,7 @@ from app.schemas.convoy import (
 from app.schemas.waypoint import WaypointCreate, WaypointReorderItem, WaypointResponse, WaypointUpdate
 from app.services import audit, fahrtaufzeichnung, halte_vorschlag
 from app.services import geometry as geo_svc
+from app.services.tracking import tracking_manager
 
 router = APIRouter(prefix="/convoys", tags=["convoys"])
 
@@ -218,6 +219,11 @@ async def update_convoy(
     await db.commit()
     if convoy.fahrt_aufzeichnen != fahrt_vorher or convoy.status != status_vorher:
         fahrtaufzeichnung.vergessen()
+    if convoy.fahrt_aufzeichnen != fahrt_vorher:
+        # Nur an Verbindungen mit Gerätekennung (Belegung, Quittung: dasselbe Muster).
+        await tracking_manager.broadcast_neu(
+            str(convoy_id), {"type": "fahrt_aufzeichnung", "an": bool(convoy.fahrt_aufzeichnen)}
+        )
 
     changed = sorted(update_data.keys())
     if data.start_point:
