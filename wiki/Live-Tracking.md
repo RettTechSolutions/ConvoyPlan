@@ -396,8 +396,6 @@ verdient (Halt oder Ausfall, Abweichung vom Soll, knapper Betriebsstoff,
 schwacher Akku), steht hervorgehoben. Die Blase bleibt aktuell, solange sie
 offen ist.
 
----
-
 ### Die Karte in der Begleit-App
 
 Die Begleit-App hat einen Reiter **Karte**. Er zeigt dieselbe Karte wie dieser Link, aber nur die
@@ -408,6 +406,8 @@ die App selbst. Sie braucht eine Verbindung; ohne Netz sagt der Reiter das.
 
 Im Browser liegt sie unter `/track/<link>/karte`, für einen eigenen Fahrzeugknopf mit
 `?fahrzeug=<Fahrzeugkennung>`.
+
+---
 
 ## Verbindungsüberwachung
 
