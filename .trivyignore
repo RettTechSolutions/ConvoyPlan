@@ -350,3 +350,16 @@ CVE-2025-47273
 # the container scan of the updater image shows it (docker:cli is pulled fresh).
 # Review by: 2027-01-13.
 CVE-2026-78661
+
+# github.com/klauspost/compress/zstd: Denial of Service via crafted zstd input,
+# fixed in compress 1.20.2. Only /usr/local/bin/cosign in the updater image is
+# affected: cosign v3.1.6, the latest release as of 2026-12-14 (Go module
+# proxy), still pins compress v1.20.1. cosign only reads signature manifests
+# and layers of our own images from ghcr.io over TLS; a crafted zstd stream
+# would need a compromised registry or a broken TLS chain. Worst case is a
+# hung or failed update run (signature check fails closed), not code execution
+# (VEX: vulnerable_code_cannot_be_controlled_by_adversary).
+# Drop this entry once cosign ships compress >= 1.20.2 — bump COSIGN_VERSION
+# and both SHA256 values in docker/updater/Dockerfile.
+# Review by: 2027-01-13.
+CVE-2026-116591
