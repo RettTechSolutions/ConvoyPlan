@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from math import hypot
 
+from shapely import STRtree
 from shapely.geometry import LineString, Point
 
 from app.services import route_steps as route_steps_svc
@@ -87,11 +88,17 @@ class _Linie:
             for (x1, y1), (x2, y2) in zip(xy, xy[1:]):
                 self.grad.append(self.grad[-1] + hypot(x2 - x1, y2 - y1))
             self.meter = route_steps_svc.cumulative_m([list(c) for c in plan.coords])
+            # Ein Punkt kostet sonst eine Projektion auf die ganze Linie (O(Stützpunkte));
+            # der Baum findet das nächste Segment, projiziert wird nur darauf.
+            self.segmente = [LineString([a, b]) for a, b in zip(xy, xy[1:])]
+            self.baum = STRtree(self.segmente)
 
     def abstand_m(self, p: Punkt) -> float | None:
         if self.linie is None:
             return None
-        fuss = self.linie.interpolate(self.linie.project(Point(p.lon, p.lat)))
+        punkt = Point(p.lon, p.lat)
+        seg = self.segmente[int(self.baum.query_nearest(punkt)[0])]
+        fuss = seg.interpolate(seg.project(punkt))
         return haversine_m(p.lon, p.lat, fuss.x, fuss.y)
 
     def km(self, p: Punkt) -> float:

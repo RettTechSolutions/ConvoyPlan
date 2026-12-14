@@ -126,3 +126,27 @@ def test_luecke_und_strecke():
     assert l_[0].beginn == a[-1].t and l_[0].ende == b[0].t
     assert abs(strecke_m(pts) - (1000 + 800)) < 30
     assert luecken(a) == []
+
+
+def test_grosse_planlinie_bleibt_schnell_und_gleich():
+    import random
+    import time
+
+    from shapely.geometry import Point
+
+    from app.services.fahrt_auswertung import _Linie
+    from app.services.fuel import haversine_m
+
+    rnd = random.Random(1)
+    coords = [(8.0 + i * 0.0005, 48.0 + 0.05 * ((i // 50) % 2) + rnd.random() * 0.0004) for i in range(20_000)]
+    linie = _Linie(Plan(T0, coords))
+    punkte = [
+        Punkt(T0 + timedelta(seconds=i), 48.0 + rnd.random() * 0.06, 8.0 + rnd.random() * 10, None)
+        for i in range(3000)
+    ]
+    start = time.perf_counter()
+    abst = [linie.abstand_m(p) for p in punkte]
+    assert time.perf_counter() - start < 2.0
+    for p, a in list(zip(punkte, abst))[:50]:
+        fuss = linie.linie.interpolate(linie.linie.project(Point(p.lon, p.lat)))
+        assert abs(a - haversine_m(p.lon, p.lat, fuss.x, fuss.y)) < 0.01
