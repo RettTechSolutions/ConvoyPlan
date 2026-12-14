@@ -24,7 +24,7 @@ from app.schemas.convoy import (
     UpdateVehicleInConvoyRequest,
 )
 from app.schemas.waypoint import WaypointCreate, WaypointReorderItem, WaypointResponse, WaypointUpdate
-from app.services import audit, halte_vorschlag
+from app.services import audit, fahrtaufzeichnung, halte_vorschlag
 from app.services import geometry as geo_svc
 
 router = APIRouter(prefix="/convoys", tags=["convoys"])
@@ -216,6 +216,8 @@ async def update_convoy(
         elif status_vorher == "completed":
             convoy.abgeschlossen_at = None
     await db.commit()
+    if convoy.fahrt_aufzeichnen != fahrt_vorher or convoy.status != status_vorher:
+        fahrtaufzeichnung.vergessen()
 
     changed = sorted(update_data.keys())
     if data.start_point:

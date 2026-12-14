@@ -23,7 +23,7 @@ from app.services import org_module
 from app.services import ortungsgeraet
 from app.services import belegung
 from app.services import positionsquelle
-from app.services import positionsverlauf
+from app.services import fahrtaufzeichnung, positionsverlauf
 from app.services import staerke as staerke_svc
 from app.services import vehicle_status as vs
 from app.services.tracking import tracking_manager
@@ -241,6 +241,7 @@ async def update_position(
     )
     await db.execute(stmt)
     await positionsverlauf.aufzeichnen(db, convoy_id, data.vehicle_id, data.lat, data.lon)
+    await fahrtaufzeichnung.aufzeichnen(db, convoy_id, data.vehicle_id, data.lat, data.lon, quelle=None)
     await db.commit()
 
     payload = {
@@ -637,6 +638,9 @@ async def tracking_ws(
                 await db.execute(stmt)
                 await positionsverlauf.aufzeichnen(
                     db, uuid.UUID(convoy_id), pos.vehicle_id, pos.lat, pos.lon
+                )
+                await fahrtaufzeichnung.aufzeichnen(
+                    db, uuid.UUID(convoy_id), pos.vehicle_id, pos.lat, pos.lon, quelle=None
                 )
                 await db.commit()
 

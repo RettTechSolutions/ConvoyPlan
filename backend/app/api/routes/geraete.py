@@ -18,8 +18,8 @@ zählt über beide Wege nur einmal.
 
 Dies ist die **vierte** Stelle, die ``VehiclePosition`` schreibt — neben
 Fahrer-Link, REST und WebSocket der angemeldeten Ansicht. Deshalb ruft sie wie
-die drei anderen ``positionsverlauf.aufzeichnen`` auf, achtet auf
-``is_recently_cleared`` („GPS-Freigabe zurücksetzen" gilt auch für einen
+die drei anderen ``positionsverlauf.aufzeichnen`` und ``fahrtaufzeichnung.aufzeichnen``
+auf, achtet auf ``is_recently_cleared`` („GPS-Freigabe zurücksetzen" gilt auch für einen
 Tracker) und hebt ein geplantes Fahrzeug beim ersten Fix auf ``en_route``.
 
 Der dritte Router (``track_router``) nimmt Rahmen an, die die Begleit-App über BLE
@@ -54,7 +54,9 @@ from app.models.ortungsgeraet import Ortungsgeraet
 from app.models.share_link import ConvoyShareLink
 from app.models.vehicle import Vehicle
 from app.models.vehicle_position import VehiclePosition
-from app.services import alarm_quittung, audit, firmware_angebot, org_module, positionsquelle, positionsverlauf
+from app.services import (
+    alarm_quittung, audit, fahrtaufzeichnung, firmware_angebot, org_module, positionsquelle, positionsverlauf,
+)
 from app.services import belegung
 from app.services import nahfunk
 from app.services import share_links as share_links_svc
@@ -442,9 +444,13 @@ async def _eintragen(
         where=VehiclePosition.recorded_at < stmt.excluded.recorded_at,
     )
     await db.execute(stmt)
-    # Der Verlauf bekommt jeden Fix mit seiner GNSS-Zeit; ausgedünnt wird dort.
+    # Verlauf und Fahrtaufzeichnung bekommen jeden Fix mit seiner GNSS-Zeit;
+    # ausgedünnt wird dort.
     for fix in fixes:
         await positionsverlauf.aufzeichnen(db, convoy_id, vehicle_id, fix.lat, fix.lon, jetzt=fix.t)
+        await fahrtaufzeichnung.aufzeichnen(
+            db, convoy_id, vehicle_id, fix.lat, fix.lon, jetzt=fix.t, quelle="tracker"
+        )
     ereignisse: list[tuple[str, dict[str, Any]]] = [(
         str(convoy_id),
         {

@@ -11,9 +11,10 @@ und ein stehendes Fahrzeug nur alle fünf Minuten. Bei 30 Fahrzeugen über vier
 Tage sind das grob 100 000 Zeilen.
 
 ``aufzeichnen`` wird an **jeder** Stelle aufgerufen, die ``VehiclePosition``
-schreibt — heute drei: Fahrer-Link (``track.py``), REST und WebSocket der
-angemeldeten Ansicht (``tracking.py``). ``tests/test_positionsverlauf.py``
-prüft das am Quelltext; eine vierte Schreibstelle ohne Aufruf fällt dort auf.
+schreibt — heute vier: Fahrer-Link (``track.py``), REST und WebSocket der
+angemeldeten Ansicht (``tracking.py``) und das Ortungsgerät (``geraete.py``).
+``tests/test_positionsverlauf.py`` prüft das am Quelltext; eine fünfte
+Schreibstelle ohne Aufruf fällt dort auf.
 """
 import math
 import time
