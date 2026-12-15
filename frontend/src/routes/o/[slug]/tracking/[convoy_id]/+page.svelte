@@ -43,6 +43,7 @@
 	import { routeCoords, estimateDelay, haversine } from '$lib/tracking/eta';
 	import { prefetchRouteTiles } from '$lib/tracking/tileCache';
 	import { Fortschritt, restLinie } from '$lib/tracking/restroute';
+	import { vermerkeJeWegpunkt } from '$lib/route/halte';
 	import { buildRoutePoints, computeConvoyProgress, formatDistance, type RoutePoint } from '$lib/tracking/progress';
 	import { notifySignal, alarmSignal, alarmBenachrichtigen, alarmEinstellung } from '$lib/tracking/notify';
 	import { artText, signalFuer } from '$lib/tracking/alarme';
@@ -57,6 +58,8 @@
 	let convoy = $state<Convoy | null>(null);
 	let route = $state<RouteResult | null>(null);
 	let routeGeojson = $derived(route?.geojson ?? null);
+	// Halte der Empfehlung, die in einem Wegpunkt aufgehen — für die Blase auf der Karte.
+	const haltVermerke = $derived(vermerkeJeWegpunkt(route?.fuel_analysis));
 	// Nur der Rest der Route, ab dem Schluss des Verbands: Die Führung sieht die
 	// Strecke, auf der noch eigene Fahrzeuge unterwegs sind (`$lib/tracking/restroute`).
 	// Abschaltbar im Kontextmenü der Karte, gemerkt im Browser.
@@ -1569,6 +1572,7 @@
 			startPoint={convoy?.start_point}
 			endPoint={convoy?.end_point}
 			waypoints={convoy?.waypoints ?? []}
+			{haltVermerke}
 			routeGeojson={routeGeojson}
 			{routeAnzeige}
 			fahrtGeojson={fahrtGeojson}

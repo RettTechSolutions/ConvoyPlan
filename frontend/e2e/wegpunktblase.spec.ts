@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { wegpunktZeilen } from '../src/lib/route/wegpunktblase';
 import type { Waypoint } from '../src/lib/api';
 import { CONVOY, GRUNDLAGE, mockApi, planung } from './kontextmenue-attrappe';
+import { blockExternal, mockOrgPortal } from './fixtures';
 
 // Die Blase an einem Wegpunkt auf der Karte. Vorher stand dort nur der Name und
 // der rohe Typschlüssel („waypoint"). Zusagen:
@@ -10,7 +11,7 @@ import { CONVOY, GRUNDLAGE, mockApi, planung } from './kontextmenue-attrappe';
 // - Ankunft, Abfahrt, Haltedauer und Bemerkung stehen da, wenn es sie gibt —
 //   und fehlen ohne Lücke, wenn nicht.
 // - Geht ein empfohlener Halt in dem Wegpunkt auf, steht der Vermerk aus der
-//   Liste („zugleich Technischer Halt (WOLKE) …") auch in der Blase (nur Planung).
+//   Liste („zugleich Technischer Halt (WOLKE) …") auch in der Blase (Planung und Tracking-Ansicht, die beide die Route laden).
 // - Namen und Bemerkungen kommen als Text an, nie als Markup (Share-Link ist öffentlich).
 
 function wegpunkt(teil: Partial<Waypoint> = {}): Waypoint {
@@ -120,5 +121,42 @@ test('in der Planung trägt die Blase den Halte-Vermerk der Route', async ({ pag
 	await page.locator('.maplibregl-popup-close-button').click();
 	await page.locator('.maplibregl-marker').filter({ hasText: 'WP Fulda' }).click();
 	await expect(page.locator('.wp-blase strong')).toHaveText('WP Fulda');
+	await expect(page.locator('.wp-blase div.hinweis')).toHaveCount(0);
+});
+
+test('in der Tracking-Ansicht trägt die Blase den Halte-Vermerk ebenso', async ({ page }) => {
+	await blockExternal(page);
+	await page.routeWebSocket(/\/api\/ws\//, () => {});
+	await mockOrgPortal(page, {
+		slug: 'blase-wp', convoyId: 'c-wp', rolle: 'planer', fahrzeuge: [],
+		wegpunkte: [
+			{ id: 'w1', name: 'Rastplatz', type: 'stop', lat: 50.10, lon: 8.69, planned_arrival: null,
+			  planned_departure: null, hold_duration_min: 20, halt_purpose: null, notes: null, order_index: 0 },
+			{ id: 'w2', name: 'Kontrolle', type: 'checkpoint', lat: 50.15, lon: 8.69, planned_arrival: null,
+			  planned_departure: null, hold_duration_min: 0, halt_purpose: null, notes: null, order_index: 1 },
+		],
+		route: {
+			id: 'r1', convoy_id: 'c-wp', distance_m: 22_240, duration_s: 1800, routing_params: null,
+			geojson: { type: 'LineString', coordinates: [[8.69, 50.0], [8.69, 50.1], [8.69, 50.2]] },
+			fuel_analysis: {
+				vehicles_with_range: [], min_range_km: null, route_distance_km: 22, fuel_stop_needed: false,
+				fuel_stop_km: null, fuel_stop_position: null, limiting_vehicle: null, has_default_values: false,
+				vehicles_without_data: 0, recommended_stop_duration_min: null, duration_halt_needed: false,
+				duration_halts: [], neu_verteilen: null, rest_needed: false,
+				zusammengelegt: [{ waypoint_id: 'w1', kind: 'tech', duration_min: 30, faellig_km: 11 }],
+			},
+		},
+	});
+	await page.goto('/o/blase-wp/tracking/c-wp', { waitUntil: 'domcontentloaded' });
+
+	await page.locator('.maplibregl-marker').filter({ hasText: 'Rastplatz' }).click();
+	const blase = page.locator('.wp-blase');
+	await expect(blase.locator('strong')).toHaveText('Rastplatz');
+	await expect(blase.locator('div.hinweis')).toHaveText('zugleich Technischer Halt (WOLKE), empfohlen 30 min');
+
+	await page.locator('.maplibregl-popup-close-button').click();
+	await page.locator('.maplibregl-marker').filter({ hasText: 'Kontrolle' }).click();
+	await expect(page.locator('.wp-blase strong')).toHaveText('Kontrolle');
+	await expect(page.locator('.wp-blase')).toContainText('Kontrollpunkt · 2 von 2');
 	await expect(page.locator('.wp-blase div.hinweis')).toHaveCount(0);
 });
