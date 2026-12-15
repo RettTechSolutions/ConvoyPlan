@@ -473,6 +473,16 @@ die App selbst. Sie braucht eine Verbindung; ohne Netz sagt der Reiter das.
 Im Browser liegt sie unter `/track/<link>/karte`, für einen eigenen Fahrzeugknopf mit
 `?fahrzeug=<Fahrzeugkennung>`.
 
+**Als Bildschirm für Zuschauer** (Veranstaltung, Gerätehaus) kann die Karte ein Saison-Design
+tragen. Das muss in der Adresse stehen: `?saison=auto` nimmt das Design der laufenden Saison
+(außerhalb einer Saison bleibt die Karte neutral), `?saison=advent`, `halloween`, `winter`,
+`fasching`, `notruf`, `april`, `ostern` oder `wiesn` ein bestimmtes. Beispiel:
+`/track/<link>/karte?saison=auto`. Getönt werden nur die Flächen, dazu Band und, ohne
+„Bewegung reduzieren“, Schnee oder Konfetti; Karte, Route und Fahrzeuge bleiben unverändert, und
+es gibt nichts zu bedienen. Mit `?fahrzeug=` (so öffnet die Begleit-App die Karte im Fahrzeug)
+wirkt der Parameter nicht. Ein Lese-Link genügt dafür, ein Fahrer-Link gehört nicht auf einen
+öffentlichen Bildschirm.
+
 ---
 
 ## Verbindungsüberwachung

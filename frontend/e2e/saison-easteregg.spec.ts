@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { blockExternal, fahrzeug, mockTrack } from './fixtures';
+import { blockExternal, fahrzeug, mockTrack, position, trackPayload } from './fixtures';
 import { orgAdmin, planung } from './kontextmenue-attrappe';
 
 /**
@@ -11,7 +11,10 @@ import { orgAdmin, planung } from './kontextmenue-attrappe';
  * 2. **Gemerkt je Saison und Jahr.** Wer Halloween 2026 ausgeschaltet hat,
  *    hat es 2027 wieder an. „Nie automatisch" gilt dagegen für immer.
  * 3. **Nicht im Einsatz.** Fahrer-Link und Tracking bleiben neutral, auch
- *    wenn die Saison eingeschaltet ist.
+ *    wenn die Saison eingeschaltet ist. Einzige Ausnahme: die Kartenansicht
+ *    als Zuschauer-Bildschirm, und nur, wenn die Adresse selbst `?saison=`
+ *    trägt — nie von selbst, nie mit `?fahrzeug=` (Begleit-App im Fahrzeug).
+ *    Dort nur Farben, Band und Partikel, nichts zum Bedienen.
  * 4. **Das Branding bleibt.** Die Primärfarbe der Organisation ändert sich nicht.
  * 5. **Reduzierte Bewegung heißt keine Partikel.**
  */
@@ -163,4 +166,70 @@ test('?saison= zeigt ein Design außerhalb seines Fensters, zum Ansehen', async 
 	await expect.poll(() => saison(page)).toBe('ostern');
 	await knopf(page, 'Saison-Design Ostern ausschalten').click();
 	expect(await saison(page)).toBeNull();
+});
+
+const KARTE = '/track/Qat9zBYn/karte';
+
+async function karte(page: Page, adresse: string) {
+	await blockExternal(page);
+	await page.routeWebSocket('**/api/ws/track/**', () => {});
+	await page.route('**/api/track/*', (route) =>
+		route.fulfill({
+			json: {
+				...trackPayload('track', [fahrzeug({ id: 'v1' })], [position('v1')]),
+				geojson: { type: 'LineString', coordinates: [[13.4, 52.5], [13.5, 52.6]] },
+			},
+		}),
+	);
+	await page.goto(adresse, { waitUntil: 'domcontentloaded' });
+	await expect(page.getByRole('button', { name: 'Ganze Route' })).toBeVisible();
+}
+
+test('Kartenansicht als Zuschauer-Bildschirm: ?saison=<id> zeigt Farben, Band und Partikel, sonst nichts', async ({ page }) => {
+	await am(page, '2026-12-15T18:00:00+01:00');
+	await karte(page, `${KARTE}?saison=advent`);
+	await expect.poll(() => saison(page)).toBe('advent');
+	await expect(page.locator('.saison-band')).toBeVisible();
+	await expect(page.locator('canvas.saison-partikel[data-art="schnee"]')).toBeAttached();
+	// Nichts zum Bedienen: keine Blase, kein Knopf, kein Türchen.
+	await expect(blase(page)).toHaveCount(0);
+	await expect(knopf(page)).toHaveCount(0);
+	await expect(page.locator('[class^="advent-"]')).toHaveCount(0);
+});
+
+test('Kartenansicht: ?saison=auto nimmt die laufende Saison, außerhalb keine', async ({ page }) => {
+	await am(page, '2026-10-31T18:00:00+01:00');
+	await karte(page, `${KARTE}?saison=auto`);
+	await expect.poll(() => saison(page)).toBe('halloween');
+	// Keine Geisterjagd und keine Spinne am Bildschirm.
+	await expect(page.locator('.saison-spinne')).toHaveCount(0);
+
+	await am(page, '2026-10-29T12:00:00+01:00');
+	await page.reload({ waitUntil: 'domcontentloaded' });
+	await expect(page.getByRole('button', { name: 'Ganze Route' })).toBeVisible();
+	expect(await saison(page)).toBeNull();
+});
+
+test('Kartenansicht bleibt neutral ohne Parameter, und mit ?fahrzeug= (Begleit-App) auch mit', async ({ page }) => {
+	// Von selbst an und ausdrücklich eingeschaltet — zählt hier beides nicht.
+	await page.addInitScript(() => localStorage.setItem('convoyplan-saison:advent-2026', 'an'));
+	await am(page, '2026-12-15T18:00:00+01:00');
+	await karte(page, KARTE);
+	expect(await saison(page)).toBeNull();
+	await expect(page.locator('.saison-band')).toHaveCount(0);
+
+	await page.goto(`${KARTE}?fahrzeug=v1&saison=advent`, { waitUntil: 'domcontentloaded' });
+	await expect(page.getByRole('button', { name: 'Ganze Route' })).toBeVisible();
+	expect(await saison(page)).toBeNull();
+	await expect(page.locator('canvas.saison-partikel')).toHaveCount(0);
+});
+
+test('?saison= am Fahrer-Link bleibt wirkungslos', async ({ page }) => {
+	await am(page, '2026-12-15T18:00:00+01:00');
+	await blockExternal(page);
+	await mockTrack(page, { scope: 'driver', fahrzeuge: [fahrzeug()] });
+	await page.goto('/track/6dA4KrUG?saison=advent', { waitUntil: 'domcontentloaded' });
+	await expect(page.getByRole('combobox', { name: 'Fahrzeug' })).toBeVisible();
+	expect(await saison(page)).toBeNull();
+	await expect(page.locator('.saison-band')).toHaveCount(0);
 });
