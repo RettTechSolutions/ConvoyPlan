@@ -21,7 +21,7 @@
 #   5. Erst danach das reguläre Update (mit --update sofort, sonst im Portal).
 #
 # Aufruf (als root oder mit sudo):
-#   curl -fsSL https://raw.githubusercontent.com/RettTechSolutions/ConvoyPlan/main/scripts/updater-ersetzen.sh \
+#   curl -fsSL https://convoyplan.de/updater-ersetzen.sh \
 #     | sudo bash -s -- --dir /opt/convoyplan
 #   … | sudo bash -s -- --dir /opt/convoyplan --yes --update
 #
