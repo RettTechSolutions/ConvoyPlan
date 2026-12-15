@@ -1780,6 +1780,17 @@ Ein technischer Halt oder Ausfall löst `alert` aus; **quittiert** wird er seit
   `app/src/alerts/board.ts` im Repo Convoyplan-Companion; `hello` meldet die
   Fähigkeit als `alarm-quittung`.
 
+**Alarme im Browser** (Spec `docs/superpowers/specs/2026-12-15-alarme-im-einsatz-design.md`): Fahrer-Link und
+Tracking-Ansicht nutzen **eine** Regelstelle, `$lib/tracking/alarme.ts` (rein, `e2e/alarme-logik.spec.ts`):
+gleicher Alarm = Fahrzeug + Zeitpunkt per `Date.parse`, Protokoll höchstens 50, eigener Alarm schweigt,
+Signal je Gerät und Art (`ton`/`vibration`/`aus`, `localStorage` `convoyplan-alarmsignal`). Ton,
+„Alarme einschalten" und Systembenachrichtigung stehen in `notify.ts` (über den Service Worker, weil
+Android-Chrome `new Notification()` ablehnt; nur bei verdeckter Seite), die Bedienung in
+`AlarmEinstellungen.svelte`. Das Protokoll wird beim Laden **und nach jedem Neuverbinden** aus dem
+Fahrzeugzustand vorbelegt (`alarm_ts` bzw. `status_changed_at`) — **ohne** Signal, nur Frames aus dem Kanal
+tönen (im Store über `beiNeuemAlarm`). Kein Web-Push. Tests: `e2e/alarme-im-fahrer-link.spec.ts`,
+`e2e/alarme-in-der-tracking-ansicht.spec.ts`; Anwenderdoku `wiki/Live-Tracking.md`, „Alarme einschalten".
+
 ### Kontextmenü: eins für alle, und nur als Abkürzung
 
 Rechtsklick, Taste *Kontextmenü*/Umschalt+F10 und langes Drücken öffnen **ein**
