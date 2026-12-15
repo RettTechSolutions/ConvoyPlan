@@ -3,18 +3,22 @@
  *
  * Vorher stand dort nur der Name und der rohe Typschlüssel („waypoint"). Jetzt
  * die Angaben, die man beim Blick auf die Karte sucht: Art auf Deutsch, Platz in
- * der Reihenfolge, geplante Ankunft/Abfahrt, Haltedauer, Bemerkung, Koordinaten.
+ * der Reihenfolge, geplante Ankunft/Abfahrt, Haltedauer, Halte-Vermerk,
+ * Bemerkung, Koordinaten.
  *
  * Reine Funktion: `MapView` setzt die Zeilen per `textContent` — Namen und
  * Bemerkungen kommen vom Anwender, und Share- und Fahrer-Link sind öffentlich.
  */
-import type { Waypoint } from '$lib/api';
+import type { Waypoint, ZusammengelegterHalt } from '$lib/api';
 import { haltegrundText } from './haltegrund';
+import { vermerkText } from './halte';
 
 export interface WegpunktZeile {
 	text: string;
 	/** Gedämpft gesetzt (Koordinaten, Hinweise). */
 	leise?: boolean;
+	/** Hervorgehoben: ein Halt der Empfehlung geht hier auf („zugleich Technischer Halt"). */
+	hinweis?: boolean;
 }
 
 /** Dieselben Wörter wie die Auswahl im Wegpunkt-Formular der Planung. */
@@ -46,8 +50,11 @@ function dauer(min: number): string {
 /**
  * Zeilen der Blase, ohne den Namen (der steht als Überschrift).
  * `nr`/`von`: Platz in der Reihenfolge der Wegpunkte (1-basiert), ohne Angabe entfällt er.
+ * `vermerk`: Halte, die in diesem Wegpunkt aufgehen (`halte.ts`) — derselbe Text wie in der Liste.
  */
-export function wegpunktZeilen(w: Waypoint, nr?: number, von?: number): WegpunktZeile[] {
+export function wegpunktZeilen(
+	w: Waypoint, nr?: number, von?: number, vermerk?: ZusammengelegterHalt[],
+): WegpunktZeile[] {
 	const zeilen: WegpunktZeile[] = [];
 
 	let art = wegpunktArt(w.type);
@@ -62,6 +69,9 @@ export function wegpunktZeilen(w: Waypoint, nr?: number, von?: number): Wegpunkt
 	else if (ab) zeilen.push({ text: `Abfahrt ${ab}` });
 
 	if (w.hold_duration_min > 0) zeilen.push({ text: `Haltedauer ${dauer(w.hold_duration_min)}` });
+
+	const zugleich = vermerkText(vermerk ?? [], w.hold_duration_min ?? 0);
+	if (zugleich) zeilen.push({ text: zugleich, hinweis: true });
 
 	const notiz = w.notes?.trim();
 	if (notiz) zeilen.push({ text: notiz });

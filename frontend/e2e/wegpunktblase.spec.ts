@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { wegpunktZeilen } from '../src/lib/route/wegpunktblase';
 import type { Waypoint } from '../src/lib/api';
-import { GRUNDLAGE, mockApi } from './kontextmenue-attrappe';
+import { CONVOY, GRUNDLAGE, mockApi, planung } from './kontextmenue-attrappe';
 
 // Die Blase an einem Wegpunkt auf der Karte. Vorher stand dort nur der Name und
 // der rohe Typschlüssel („waypoint"). Zusagen:
@@ -9,6 +9,8 @@ import { GRUNDLAGE, mockApi } from './kontextmenue-attrappe';
 // - Die Art steht auf Deutsch, mit Haltegrund und Platz in der Reihenfolge.
 // - Ankunft, Abfahrt, Haltedauer und Bemerkung stehen da, wenn es sie gibt —
 //   und fehlen ohne Lücke, wenn nicht.
+// - Geht ein empfohlener Halt in dem Wegpunkt auf, steht der Vermerk aus der
+//   Liste („zugleich Technischer Halt (WOLKE) …") auch in der Blase (nur Planung).
 // - Namen und Bemerkungen kommen als Text an, nie als Markup (Share-Link ist öffentlich).
 
 function wegpunkt(teil: Partial<Waypoint> = {}): Waypoint {
@@ -42,6 +44,17 @@ test('Technischer Halt mit Zeiten, Dauer, Bemerkung und Hinweisen', () => {
 		'47.93712, 10.84123',
 	]);
 	expect(zeilen.filter((z) => z.leise).length).toBe(2);
+});
+
+test('Halte-Vermerk mit empfohlener Dauer nur, wenn der Halt kürzer ist', () => {
+	const th = { waypoint_id: 'w1', kind: 'tech' as const, duration_min: 30, faellig_km: 120 };
+	const lp = { waypoint_id: 'w1', kind: 'break' as const, duration_min: 45, faellig_km: 300 };
+	const zeilen = wegpunktZeilen(wegpunkt({ type: 'stop', hold_duration_min: 20 }), undefined, undefined, [th]);
+	expect(zeilen.find((z) => z.hinweis)?.text).toBe('zugleich Technischer Halt (WOLKE), empfohlen 30 min');
+	expect(wegpunktZeilen(wegpunkt({ hold_duration_min: 45 }), 1, 1, [th, lp]).find((z) => z.hinweis)?.text)
+		.toBe('zugleich Technischer Halt (WOLKE); Lenkpause');
+	expect(wegpunktZeilen(wegpunkt(), 1, 1, []).some((z) => z.hinweis)).toBe(false);
+	expect(wegpunktZeilen(wegpunkt(), 1, 1).some((z) => z.hinweis)).toBe(false);
 });
 
 test('gleiche Ankunft und Abfahrt stehen einmal da, unbekannte Art roh', () => {
@@ -82,4 +95,30 @@ test('auf der Karte des Share-Links: Klick zeigt die Angaben, Markup bleibt Text
 	await expect(blase).toContainText('<img src=x onerror=alert(1)>');
 	await expect(blase.locator('img, b')).toHaveCount(0);
 	await expect(blase).not.toContainText('waypoint');
+});
+
+test('in der Planung trägt die Blase den Halte-Vermerk der Route', async ({ page }) => {
+	await planung(page, {
+		[`GET /api/convoys/${CONVOY}/route`]: {
+			id: 'route-1', convoy_id: CONVOY, distance_m: 412_000, duration_s: 16_200, routing_params: null,
+			kanalwechsel: [], durchfahrtshoehen: [], gewichtsgrenzen: [], bruecken: null,
+			geojson: { type: 'LineString', coordinates: [[9.68, 50.55], [11.03, 50.98], [11.59, 50.93]] },
+			fuel_analysis: {
+				vehicles_with_range: [], min_range_km: null, route_distance_km: 412, fuel_stop_needed: false,
+				fuel_stop_km: null, fuel_stop_position: null, limiting_vehicle: null, has_default_values: false,
+				vehicles_without_data: 0, recommended_stop_duration_min: null, duration_halt_needed: false,
+				duration_halts: [], neu_verteilen: null, rest_needed: false,
+				zusammengelegt: [{ waypoint_id: 'wp-erfurt', kind: 'tech', duration_min: 30, faellig_km: 150 }],
+			},
+		},
+	});
+	await page.locator('.maplibregl-marker').filter({ hasText: 'WP Erfurt' }).click();
+	const blase = page.locator('.wp-blase');
+	await expect(blase.locator('strong')).toHaveText('WP Erfurt');
+	await expect(blase.locator('div.hinweis')).toHaveText(/^zugleich Technischer Halt \(WOLKE\)/);
+
+	await page.locator('.maplibregl-popup-close-button').click();
+	await page.locator('.maplibregl-marker').filter({ hasText: 'WP Fulda' }).click();
+	await expect(page.locator('.wp-blase strong')).toHaveText('WP Fulda');
+	await expect(page.locator('.wp-blase div.hinweis')).toHaveCount(0);
 });

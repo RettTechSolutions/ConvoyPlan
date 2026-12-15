@@ -22,7 +22,7 @@
 	import { wennStilBereit } from '$lib/map/stilBereit';
 	import { konvoiAusschnitt } from '$lib/map/konvoiAusschnitt';
 	import { wegpunktZeilen, type WegpunktZeile } from '$lib/route/wegpunktblase';
-	import type { Waypoint, VehiclePosition } from '$lib/api';
+	import type { Waypoint, VehiclePosition, ZusammengelegterHalt } from '$lib/api';
 	import type { Geometry, Feature, FeatureCollection, MultiPolygon } from 'geojson';
 	import { positionsZeile, type BlasenZeile } from '$lib/tracking/fahrzeugblase';
 
@@ -30,6 +30,8 @@
 		startPoint?: { lat: number; lon: number } | null;
 		endPoint?: { lat: number; lon: number } | null;
 		waypoints?: Waypoint[];
+		/** Je Wegpunkt-ID die Halte, die in ihm aufgehen (`vermerkeJeWegpunkt`) — nur die Planung kennt sie. */
+		haltVermerke?: Map<string, ZusammengelegterHalt[]>;
 		routeGeojson?: Geometry | null;
 		/**
 		 * Was von der Route gezeichnet wird, wenn es nicht die ganze ist (Live-Karten:
@@ -92,6 +94,7 @@
 		startPoint = null,
 		endPoint = null,
 		waypoints = [],
+		haltVermerke,
 		routeGeojson = null,
 		routeAnzeige = undefined,
 		livePositions = new Map(),
@@ -490,6 +493,7 @@
 			const div = document.createElement('div');
 			div.textContent = z.text;
 			if (z.leise) div.className = 'leise';
+			if (z.hinweis) div.className = 'hinweis';
 			node.appendChild(div);
 		}
 		return node;
@@ -723,7 +727,7 @@
 					.setLngLat([w.lon!, w.lat!])
 					.setPopup(
 						new maplibregl.Popup({ offset: 12, maxWidth: '280px' }).setDOMContent(
-							wegpunktBlase(w.name, wegpunktZeilen(w, nr, reihenfolge.length))
+							wegpunktBlase(w.name, wegpunktZeilen(w, nr, reihenfolge.length, haltVermerke?.get(w.id)))
 						)
 					)
 					.addTo(map);
@@ -923,4 +927,5 @@
 	.map :global(.wp-blase) { font: 13px/1.45 system-ui, sans-serif; color: #1f2d3a; }
 	.map :global(.wp-blase strong) { display: block; margin-bottom: .15rem; padding-right: 1rem; }
 	.map :global(.wp-blase .leise) { color: #6b7a89; font-size: 12px; }
+	.map :global(.wp-blase .hinweis) { color: #1f6fa8; font-weight: 600; }
 </style>
