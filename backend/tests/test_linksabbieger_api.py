@@ -14,7 +14,7 @@ from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString, Point
 from sqlalchemy import delete, select, update
 
-from app.database import AsyncSessionLocal
+from app.database import AsyncSessionLocal, engine
 from app.mcp import tools_read
 from app.models.convoy import Convoy
 from app.models.organization import UserOrganization
@@ -60,6 +60,14 @@ def _graphhopper(gesendet: list):
             return _Antwort(body)
 
     return SimpleNamespace(AsyncClient=_Client)
+
+
+@pytest.fixture(autouse=True)
+async def frische_engine():
+    """Verbindungen eines vorigen Moduls hängen an dessen Event-Loop; die Fixture
+    ``aktion`` bräuchte sie schon beim Aufbau (in der CI: „attached to a different loop“)."""
+    await engine.dispose()
+    yield
 
 
 @pytest.fixture
