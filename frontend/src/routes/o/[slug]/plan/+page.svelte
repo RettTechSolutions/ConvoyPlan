@@ -24,7 +24,7 @@
 		convoysApi, vehiclesApi, orgsApi, overpassApi, trafficApi, authApi, kartengebietApi, fahrtApi,
 		type Convoy, type Vehicle, type Organization, type FahrtAntwort,
 		type FuelAnalysis, type FuelStation, type Waypoint, type RoadPreference,
-		type KanalwechselEntry, type ConvoyVehicleItem, type DurchfahrtshoeheEntry, type RouteResult, type BrueckenPruefung, type GewichtsgrenzeEntry, type DurchfahrtsverbotEntry, type FaehreEntry,
+		type KanalwechselEntry, type ConvoyVehicleItem, type ZufahrtDiagnose, type ZufahrtPunkt, type DurchfahrtshoeheEntry, type RouteResult, type BrueckenPruefung, type GewichtsgrenzeEntry, type DurchfahrtsverbotEntry, type FaehreEntry,
 	} from '$lib/api';
 	import { MAX_JE_ROLLE, formatStaerke, gesamt, sollAus } from '$lib/tracking/staerke';
 	import { loadPlanungsUmriss } from '$lib/map/region';
@@ -33,7 +33,8 @@
 	// svelte-dnd-action keys items by a top-level `id`; ConvoyVehicleItem has none,
 	// so we attach the vehicle id for the march-order drag list.
 	type DndConvoyVehicle = ConvoyVehicleItem & { id: string };
-	import { authHeaders } from '$lib/api/client';
+	import { ApiError, authHeaders } from '$lib/api/client';
+	import KeineVerbindung from '$lib/components/KeineVerbindung.svelte';
 	import type { FeatureCollection, Geometry } from 'geojson';
 	import { dndzone } from 'svelte-dnd-action';
 	import { pwaStore } from '$lib/stores/pwa';
@@ -61,6 +62,9 @@
 	// changes on every recalculation (avoids issues with the `unknown` type not
 	// being deeply proxied, which prevented the map from updating on re-clicks).
 	let routeGeojson = $state<Geometry | null>(null);
+	// Route ohne Verbindung: welcher Punkt, welche Sperre (Backend `routing.diagnose`).
+	let routeDiagnose = $state<ZufahrtDiagnose | null>(null);
+	let diagnoseArbeitet = $state(false);
 	let route = $state<{ distance_m: number | null; duration_s: number | null; fuel_analysis: FuelAnalysis | null; kanalwechsel: KanalwechselEntry[]; durchfahrtshoehen: DurchfahrtshoeheEntry[] | null; bruecken: BrueckenPruefung | null; fahrzeughoehe_m: number | null; gewichtsgrenzen: GewichtsgrenzeEntry[] | null; durchfahrtsverbote: DurchfahrtsverbotEntry[] | null; faehren?: FaehreEntry[] | null; fahrzeuggewicht_t: number | null; achslast_t: number | null; planned_departure?: string | null; planned_arrival?: string | null } | null>(null);
 	let fuelStations = $state<FuelStation[]>([]);
 	let showFuelStations = $state(false);
@@ -693,19 +697,35 @@
 		];
 	}
 
+	/**
+	 * Knopf 🗺 am Wegpunkt: dieselben Kartenlinks wie im Kontextmenü, als
+	 * Auswahl unter dem Knopf — am Telefon findet niemand das lange Drücken.
+	 */
+	function kartenLinksOeffnen(e: MouseEvent, name: string, lat: number | null | undefined, lon: number | null | undefined) {
+		if (lat == null || lon == null) return;
+		const knopf = e.currentTarget as HTMLElement;
+		const r = knopf.getBoundingClientRect();
+		// detail 0: per Tastatur ausgelöst, dann steht der Fokus gleich im Menü.
+		menueOeffnen(r.left, r.bottom, [{ titel: name }, ...ortEintraege(lat, lon, name)], knopf, e.detail === 0);
+	}
+
+	/** Menü für Start und Ziel — am Marker und an ihrer Zeile im Reiter Wegpunkte. */
+	function endpunktEintraege(start: boolean, lat: number, lon: number): Eintraege {
+		return [
+			{ titel: start ? 'Startpunkt' : 'Zielpunkt' },
+			{ label: start ? 'Start neu setzen…' : 'Ziel neu setzen…', icon: start ? '📍' : '🏁', aktion: () => mapMode.set(start ? 'set-start' : 'set-end') },
+			TRENNER,
+			...ortEintraege(lat, lon, start ? 'Start' : 'Ziel'),
+		];
+	}
+
 	function kartenMenue(ort: KartenKontext) {
 		const { lat, lon, x, y, marker } = ort;
 		let eintraege: Eintraege;
 		if (marker?.art === 'wegpunkt') {
 			eintraege = wegpunktEintraege(marker.wegpunkt);
 		} else if (marker?.art === 'start' || marker?.art === 'ziel') {
-			const start = marker.art === 'start';
-			eintraege = [
-				{ titel: start ? 'Startpunkt' : 'Zielpunkt' },
-				{ label: start ? 'Start neu setzen…' : 'Ziel neu setzen…', icon: start ? '📍' : '🏁', aktion: () => mapMode.set(start ? 'set-start' : 'set-end') },
-				TRENNER,
-				...ortEintraege(lat, lon, start ? 'Start' : 'Ziel'),
-			];
+			eintraege = endpunktEintraege(marker.art === 'start', lat, lon);
 		} else {
 			const r = selected;
 			eintraege = [
@@ -983,7 +1003,7 @@
 	 */
 	async function calculateRoute({ reiterWechseln = true }: { reiterWechseln?: boolean } = {}) {
 		if (!selected) return;
-		loading = true; error = '';
+		loading = true; error = ''; routeDiagnose = null;
 		try {
 			const r = await convoysApi.calculateRoute(selected.id);
 			routeGeojson = r.geojson;
@@ -1006,8 +1026,54 @@
 			void loadFlowInBackground();
 			void sucheBruecken(selected.id);
 		} catch (e: unknown) {
-			error = e instanceof Error ? e.message : 'Routing fehlgeschlagen';
+			const diagnose = e instanceof ApiError ? (e.data?.diagnose as ZufahrtDiagnose | undefined) : undefined;
+			if (diagnose && (diagnose.punkte?.length || diagnose.abschnitte?.length)) {
+				routeDiagnose = diagnose;
+			} else {
+				error = e instanceof Error ? e.message : 'Routing fehlgeschlagen';
+			}
 		} finally { loading = false; }
+	}
+
+	// ── Unerreichbarer Punkt: verschieben oder Ausnahme, dann neu berechnen ──
+	async function punktAendern(punkt: ZufahrtPunkt, daten: Record<string, unknown>, ausnahme: boolean) {
+		if (!selected) return;
+		diagnoseArbeitet = true;
+		try {
+			if (punkt.art === 'wegpunkt' && punkt.waypoint_id) {
+				await convoysApi.updateWaypoint(selected.id, punkt.waypoint_id, ausnahme ? { zufahrt_ausnahme: true } : daten);
+			} else if (ausnahme) {
+				await convoysApi.update(selected.id, punkt.art === 'start' ? { start_zufahrt_ausnahme: true } : { ziel_zufahrt_ausnahme: true });
+			} else {
+				await convoysApi.update(selected.id, punkt.art === 'start' ? { start_point: daten } : { end_point: daten });
+			}
+			await refreshConvoy();
+			await calculateRoute({ reiterWechseln: false });
+		} catch (e: unknown) {
+			error = e instanceof Error ? e.message : 'Punkt konnte nicht geändert werden';
+		} finally {
+			diagnoseArbeitet = false;
+		}
+	}
+
+	function punktVerschieben(punkt: ZufahrtPunkt) {
+		if (punkt.vorschlag) void punktAendern(punkt, { lat: punkt.vorschlag.lat, lon: punkt.vorschlag.lon }, false);
+	}
+
+	function ausnahmeSetzen(punkt: ZufahrtPunkt) {
+		void punktAendern(punkt, {}, true);
+	}
+
+	// Ausnahme wieder entfernen (Liste der Wegpunkte, Start/Ziel im Plan).
+	async function ausnahmeEntfernen(art: 'start' | 'ziel' | 'wegpunkt', wpId?: string) {
+		if (!selected) return;
+		try {
+			if (art === 'wegpunkt' && wpId) await convoysApi.updateWaypoint(selected.id, wpId, { zufahrt_ausnahme: false });
+			else await convoysApi.update(selected.id, art === 'start' ? { start_zufahrt_ausnahme: false } : { ziel_zufahrt_ausnahme: false });
+			await refreshConvoy();
+		} catch {
+			error = 'Ausnahme konnte nicht entfernt werden';
+		}
 	}
 
 	// Brücken ohne Höhenangabe: Overpass, dauert — wie die Tankstellen im Hintergrund.
@@ -1548,6 +1614,17 @@
 				<button onclick={() => (error = '')}>✕</button>
 			</div>
 		{/if}
+		{#if routeDiagnose}
+			<KeineVerbindung
+				diagnose={routeDiagnose}
+				arbeitet={diagnoseArbeitet || loading}
+				darfAendern={darfRouteZiehen}
+				onZeigen={(lat, lon) => zeigeStelle(lat, lon)}
+				onVerschieben={punktVerschieben}
+				onAusnahme={ausnahmeSetzen}
+				onSchliessen={() => (routeDiagnose = null)}
+			/>
+		{/if}
 
 		{#if wizardStep === 0}
 			<!-- Primary planning tabs -->
@@ -1616,6 +1693,18 @@
 						<button class="btn-map" class:active={$mapMode === 'set-end'} onclick={() => mapMode.set($mapMode === 'set-end' ? 'idle' : 'set-end')}>🏁 Ziel</button>
 						<button class="btn-map" class:active={$mapMode === 'add-waypoint'} onclick={() => mapMode.set($mapMode === 'add-waypoint' ? 'idle' : 'add-waypoint')}>➕ Wegpunkt</button>
 					</div>
+					{#if selected?.start_zufahrt_ausnahme || selected?.ziel_zufahrt_ausnahme}
+						<p class="hint ausnahme-hinweis" data-testid="ausnahme-start-ziel">
+							{#each [['start', 'Start', selected?.start_zufahrt_ausnahme], ['ziel', 'Ziel', selected?.ziel_zufahrt_ausnahme]] as [art, label, an]}
+								{#if an}
+									<span class="tag ausnahme" title="Zufahrt mit Sondergenehmigung: kürzester Weg hinein und hinaus">
+										{label}: Ausnahme
+										{#if darfRouteZiehen}<button class="tag-x" aria-label="Ausnahme für {label} entfernen" onclick={() => ausnahmeEntfernen(art as 'start' | 'ziel')}>✕</button>{/if}
+									</span>
+								{/if}
+							{/each}
+						</p>
+					{/if}
 					<details class="address-entry">
 						<summary>⌨ Start/Ziel per Adresse eingeben</summary>
 						<div class="address-entry-body">
@@ -2125,6 +2214,7 @@
 								+ Karte
 							</button>
 						</div>
+						{@render endpunktZeile(true, selected.start_point)}
 						{#if !selected.waypoints.length}
 							<p class="hint">Noch keine Wegpunkte.</p>
 						{/if}
@@ -2143,9 +2233,18 @@
 										{#if wp.hold_duration_min > 0}<span class="tag">{wp.hold_duration_min} min</span>{/if}
 										<HaltVermerk eintraege={haltVermerke.get(wp.id)} haltMin={wp.hold_duration_min} />
 										{#if veralteteHalte.has(wp.id)}<span class="tag veraltet" title="Für die vorherige Route übernommen – im Reiter Route neu verteilen">veraltet</span>{/if}
+										{#if wp.zufahrt_ausnahme}
+											<span class="tag ausnahme" data-testid="ausnahme-wegpunkt" title="Zufahrt mit Sondergenehmigung: kürzester Weg hinein und hinaus">
+												Ausnahme
+												{#if darfRouteZiehen}<button class="tag-x" aria-label="Ausnahme für {wp.name} entfernen" onclick={() => ausnahmeEntfernen('wegpunkt', wp.id)}>✕</button>{/if}
+											</span>
+										{/if}
 									</div>
 									<div class="wp-actions">
 										<button class="btn-small" onclick={() => startEditWp(wp)} title="Bearbeiten">✎</button>
+										{#if wp.lat != null && wp.lon != null}
+											<button class="btn-small" onclick={(e) => kartenLinksOeffnen(e, wp.name, wp.lat, wp.lon)} title="In einer Karten-App öffnen" aria-label="In einer Karten-App öffnen" aria-haspopup="menu">🗺</button>
+										{/if}
 										<button class="btn-small danger" onclick={() => deleteWaypoint(wp.id)}>✕</button>
 									</div>
 									{#if editingWpId === wp.id}
@@ -2183,6 +2282,7 @@
 								</li>
 							{/each}
 						</ul>
+						{@render endpunktZeile(false, selected.end_point)}
 					</div>
 				{/if}
 
@@ -2463,6 +2563,25 @@
 		/>
 	</main>
 </div>
+
+<!--
+  Start und Ziel als Zeile im Reiter Wegpunkte: oben und unten, außerhalb der
+  Ziehliste (sie lassen sich nicht umsortieren), nur mit dem Knopf 🗺 — setzen
+  geht weiter über 📍/🏁 im Reiter Plan und über das Menü.
+-->
+{#snippet endpunktZeile(start: boolean, punkt: { lat: number; lon: number } | null | undefined)}
+	{#if punkt}
+		<div class="wp-endpunkt" use:kontextmenue={() => endpunktEintraege(start, punkt.lat, punkt.lon)}>
+			<div class="wp-main">
+				<strong>{start ? '📍 Start' : '🏁 Ziel'}</strong>
+				<span class="tag">{koordinatenText(punkt.lat, punkt.lon)}</span>
+			</div>
+			<div class="wp-actions">
+				<button class="btn-small" onclick={(e) => kartenLinksOeffnen(e, start ? 'Start' : 'Ziel', punkt.lat, punkt.lon)} title="In einer Karten-App öffnen" aria-label="{start ? 'Start' : 'Ziel'} in einer Karten-App öffnen" aria-haspopup="menu">🗺</button>
+			</div>
+		</div>
+	{/if}
+{/snippet}
 
 <!--
   Regelbesatzung im Fahrzeugformular — dieselben drei Felder beim Anlegen und
@@ -2879,6 +2998,8 @@
 	.wp-list { list-style: none; padding: 0; margin: 0; }
 	.wp-item { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; padding: .35rem 0; border-bottom: 1px solid var(--border); font-size: var(--text-sm); cursor: grab; }
 	.wp-main { flex: 1; }
+	/* Wie .wp-item, aber ohne Ziehgriff — und eine eigene Klasse, damit „die Wegpunkte“ weiter nur die Wegpunkte sind. */
+	.wp-endpunkt { display: flex; justify-content: space-between; align-items: center; padding: .35rem 0; border-bottom: 1px solid var(--border); font-size: var(--text-sm); }
 	.wp-actions { display: flex; gap: .25rem; }
 	.wp-edit-form {
   width: 100%;
@@ -2997,6 +3118,9 @@
 	.wizard-title { margin: 0 0 .5rem; font-size: .95rem; font-weight: 600; color: white; }
 	.btn-skip { background: none; border: none; color: var(--text-muted); font-size: .78rem; cursor: pointer; padding: .2rem 0; text-align: left; }
 	.btn-skip:hover { color: var(--text-2); }
+	.tag.ausnahme { background: #7a4d00; color: #ffe2a8; display: inline-flex; align-items: center; gap: .25rem; }
+	.tag-x { background: none; border: none; color: inherit; cursor: pointer; padding: 0; font-size: .75rem; line-height: 1; }
+	.ausnahme-hinweis { display: flex; gap: .35rem; flex-wrap: wrap; }
 	.wp-name-input { width: 100%; padding: .4rem .6rem; border-radius: 4px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1); font-size: .85rem; box-sizing: border-box; }
 	.wp-name-input::placeholder { color: var(--text-muted); }
 	.wizard-wp-list { list-style: none; padding: 0; margin: 0; max-height: 120px; overflow-y: auto; }

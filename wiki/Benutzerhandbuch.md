@@ -63,7 +63,7 @@ auch als Knopf.
 |---|---|
 | **Karte der Planung** | Start/Ziel hier setzen, Wegpunkt oder Halt hier anlegen, Route berechnen, ganze Route zeigen, Karte einnorden, Sperrungen/Verkehrslage ein- und ausblenden, Koordinaten kopieren, in OpenStreetMap, Google Maps oder Apple Maps öffnen |
 | **Marker auf der Karte** | Wegpunkt: bearbeiten, umsortieren, löschen · Start/Ziel: neu setzen · jeweils in OpenStreetMap, Google Maps oder Apple Maps öffnen |
-| **Wegpunktliste** | Bearbeiten, auf Karte zeigen, nach oben/unten, an den Anfang/ans Ende, Koordinaten kopieren, in OpenStreetMap, Google Maps oder Apple Maps öffnen, löschen |
+| **Wegpunktliste** | Bearbeiten, auf Karte zeigen, nach oben/unten, an den Anfang/ans Ende, Koordinaten kopieren, in OpenStreetMap, Google Maps oder Apple Maps öffnen, löschen · Start/Ziel-Zeile: neu setzen, Kartenlinks |
 | **Fahrzeuge** | Bearbeiten, zum Verband hinzufügen bzw. herausnehmen, Funkrufname/Kennzeichen kopieren, löschen |
 | **Marschfolge** | Eine Position vor/zurück, an die Spitze, ans Ende, aus dem Verband nehmen |
 | **Marschverband** (Kopf der Seitenleiste) | Bearbeiten, Route berechnen, Marschbefehl, Roadbook, GPX, Tracking-Ansicht, Link kopieren, öffentlich teilen |
@@ -446,9 +446,9 @@ Jede Demo-Nutzung läuft als eigene, befristete Organisation.
 
 ---
 
-## Saison-Designs (Easter Egg)
+## Saison-Designs
 
-Zu bestimmten Anlässen färbt die Oberfläche auf Wunsch ihre Flächen ein: Halloween (30.10.–1.11.), Advent (1.–26.12.), Winter (27.12.–6.1., zu Silvester mit Feuerwerk), Fasching, 112-Tag (11.2.), 1. April, Ostern und Wiesn. Im jeweiligen Zeitraum erscheint in der Fußzeile der Planung, des Org-Admins und des Admin-Bereichs ein Knopf; eingeschaltet wird das Design nur per Klick (oder Konami-Code). Die Wahl merkt sich der Browser je Saison und Jahr.
+Zu bestimmten Anlässen färbt die Oberfläche ihre Flächen ein: Halloween (30.10.–1.11.), Advent (1.–26.12.), Winter (27.12.–6.1., zu Silvester mit Feuerwerk), Fasching, 112-Tag (11.2.), 1. April, Ostern und Wiesn. Im jeweiligen Zeitraum ist das Design in Planung, Org-Admin und Admin-Bereich von selbst eingeschaltet; beim ersten Mal sagt eine Blase, wo es wieder ausgeht. Ausschalten (und wieder einschalten) geht über den Saison-Knopf — in der Planung unten in der Seitenleiste, in den Admin-Bereichen oben rechts — oder per Konami-Code. Die Wahl merkt sich der Browser je Saison und Jahr. Wer in der Blase **Nie automatisch** wählt, bekommt künftig nur noch den Knopf, wie früher. Fahrer-Link, Tracking-Ansicht, Share-Link und Statusseite bleiben immer neutral.
 
 - Nur Hintergrundflächen werden getönt. Branding, Status-, Alarm- und Routenfarben sowie die Karte bleiben unverändert.
 - Fahrer-Link, Tracking-Ansicht, Share-Link und Statusseite bleiben immer neutral — dort schaut jemand im Einsatz drauf.

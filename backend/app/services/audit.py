@@ -58,6 +58,8 @@ OFFSITE_ZIEL_GEAENDERT = "admin.offsite.ziel_geaendert"
 API_KEY_CREATED = "admin.api_key.created"
 API_KEY_REVOKED = "admin.api_key.revoked"
 LICENSE_ACTIVATED = "license.activated"
+# Instanzschlüssel bewusst ersetzt, weil der gespeicherte nicht lesbar war.
+INSTANZSCHLUESSEL_NEU = "license.instanzschluessel_neu"
 DATENBEZUG_GESPERRT = "admin.datenbezug.gesperrt"
 DATENBEZUG_ENTSPERRT = "admin.datenbezug.entsperrt"
 DATENSTAND_VEROEFFENTLICHT = "admin.datenstand.veroeffentlicht"
@@ -67,6 +69,9 @@ LICENSE_ACTIVATION_REQUESTED = "license.activation_requested"
 CONVOY_CREATED = "convoy.created"
 CONVOY_UPDATED = "convoy.updated"
 CONVOY_DELETED = "convoy.deleted"
+# Sondergenehmigung für die Zufahrt zu einem Wegpunkt gesetzt oder entfernt
+# (Start und Ziel stehen in ``convoy.updated`` unter ``changed``).
+WAYPOINT_ZUFAHRT_AUSNAHME = "waypoint.zufahrt_ausnahme"
 CONVOY_FAHRT_AN = "convoy.fahrt_aufzeichnen_an"
 CONVOY_FAHRT_AUS = "convoy.fahrt_aufzeichnen_aus"
 CONVOY_FAHRT_GELOESCHT = "convoy.fahrt_geloescht"

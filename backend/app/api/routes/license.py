@@ -94,15 +94,29 @@ async def _status_antwort(db: AsyncSession, info, instance_id: str, key_source: 
         # Instanzschlüssel neu erzeugt, weil der alte nicht mehr lesbar war
         # (instanz_identitaet.NEU_ERZEUGT). None = nichts offen.
         "instanzschluessel_neu": await _schluessel_hinweis(db, info),
+        # Gespeicherter Instanzschlüssel nicht entschlüsselbar (meist fehlt dem Backend
+        # die .env). Er bleibt unverändert; None = lesbar.
+        "instanzschluessel_nicht_lesbar": await _nicht_lesbar(db, info),
+    }
+
+
+async def _nicht_lesbar(db: AsyncSession, info) -> dict | None:
+    if await instanz_identitaet.lesbar(db):
+        return None
+    return {
+        "meldung": instanz_identitaet.MELDUNG,
+        "hinweis": instanz_identitaet.HINWEIS,
+        # Eine Lizenz v3 hängt am Schlüssel und gilt bis zur Abhilfe nicht.
+        "lizenz_betroffen": info.version == 3,
     }
 
 
 async def _schluessel_hinweis(db: AsyncSession, info) -> dict | None:
-    # Erst laden: Ist der Schlüssel gerade unlesbar geworden, entsteht der Hinweis hier.
-    pub = (await instanz_identitaet.laden(db)).pub
+    identitaet = await instanz_identitaet.versuchen(db)
     seit = await instanz_identitaet.neu_erzeugt_seit(db)
-    if not seit:
+    if not seit or identitaet is None:
         return None
+    pub = identitaet.pub
     return {
         "seit": seit,
         # Eine Lizenz v3, die an einen anderen Schlüssel gebunden ist: Sie gilt hier
@@ -120,6 +134,45 @@ async def instanzschluessel_hinweis_quittieren(
     await instanz_identitaet.hinweis_quittieren(db)
     await db.commit()
     return {"ok": True}
+
+
+class SchluesselNeuAnfrage(BaseModel):
+    # Ausdrücklich, damit kein versehentlicher Klick und kein Skript ohne Absicht
+    # den Schlüssel ersetzt: Eine gebundene Lizenz v3 gilt danach nicht mehr.
+    bestaetigung: str = Field(max_length=64)
+
+
+SCHLUESSEL_NEU_BESTAETIGUNG = "NEU ERZEUGEN"
+
+
+@router.post("/instanzschluessel/neu")
+async def instanzschluessel_neu_erzeugen(
+    data: SchluesselNeuAnfrage,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(require_superadmin),
+):
+    """Einen nicht lesbaren Instanzschlüssel bewusst ersetzen.
+
+    Nur, wenn der gespeicherte nicht lesbar ist (sonst 409). Der alte verschlüsselte
+    Wert bleibt in der Datenbank liegen. Eine an ihn gebundene Lizenz v3 gilt danach
+    nicht mehr und muss neu ausgestellt werden — vorher die .env prüfen.
+    """
+    if data.bestaetigung.strip() != SCHLUESSEL_NEU_BESTAETIGUNG:
+        raise HTTPException(status_code=422, detail=f'Zur Bestätigung „{SCHLUESSEL_NEU_BESTAETIGUNG}" eingeben.')
+    try:
+        identitaet = await instanz_identitaet.neu_erzeugen(db)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    await db.commit()
+    reset_license_cache()
+    await betriebsart.aktualisieren(db)
+    lizenz_meldung_lauf.bald_melden()
+    await audit.record(
+        db, audit.INSTANZSCHLUESSEL_NEU, request=request, actor_id=current.id,
+        actor_email=current.email, detail={"instance_pub": identitaet.pub},
+    )
+    return {"ok": True, "instance_pub": identitaet.pub}
 
 
 def _ablauf_warnen(info, heute) -> bool:

@@ -26,6 +26,7 @@
 	} from '$lib/tracking/status';
 	import { distanceAlongRoute, routeCoords } from '$lib/tracking/eta';
 	import { prefetchRouteTiles } from '$lib/tracking/tileCache';
+	import { Fortschritt, laenge, naechsterWegpunktM, restLinie, wegpunktStaende } from '$lib/tracking/restroute';
 	import { maneuverFrom, stepRows } from '$lib/tracking/maneuver';
 	import { buildRoutePoints, computeConvoyProgress, formatDistance, type RoutePoint } from '$lib/tracking/progress';
 	import { notifySignal } from '$lib/tracking/notify';
@@ -633,6 +634,35 @@
 	// Beobachter. Die Rechnung ist dieselbe wie in der Companion-App.
 	let routeLine = $derived(data?.geojson ? routeCoords(data.geojson) : []);
 
+	// ── Restroute: nur zeigen, was noch zu fahren ist ─────────────────────────
+	// Ab dem eigenen Fahrzeug, sonst ab dem Schluss des Verbands — nie ab der
+	// Spitze, sonst verlöre das Schlusslicht seine Linie. Mit „Nur bis nächsten
+	// Wegpunkt" endet sie am nächsten Wegpunkt, damit sich eine Route, die eine
+	// Straße doppelt fährt, nicht übereinander malt (`$lib/tracking/restroute`).
+	const NUR_NAECHSTER_KEY = 'convoyplan-route-nur-naechster';
+	let nurNaechster = $state(false);
+	try { nurNaechster = localStorage.getItem(NUR_NAECHSTER_KEY) === '1'; } catch { /* ignore */ }
+	function nurNaechsterUmschalten() {
+		nurNaechster = !nurNaechster;
+		try { localStorage.setItem(NUR_NAECHSTER_KEY, nurNaechster ? '1' : '0'); } catch { /* ignore */ }
+	}
+	const fortschritt = new Fortschritt();
+	let wegpunktMeter = $derived(wegpunktStaende(routeLine, data?.waypoints ?? []));
+	let routeEndeM = $derived(laenge(routeLine));
+	let eigenerStand = $derived.by(() => {
+		const staende = fortschritt.aktualisieren(routeLine, livePositions.values());
+		const eigen = isDriver && myVehicleId ? staende.get(myVehicleId) : undefined;
+		if (eigen != null) return { vonM: eigen, eigen: true };
+		return staende.size ? { vonM: Math.min(...staende.values()), eigen: false } : null;
+	});
+	let nurNaechsterMoeglich = $derived(!!eigenerStand?.eigen);
+	let routeAnzeige = $derived.by(() => {
+		const st = eigenerStand;
+		if (!st || routeLine.length < 2) return undefined;
+		const bis = nurNaechster && st.eigen ? naechsterWegpunktM(wegpunktMeter, st.vonM, routeEndeM) : Infinity;
+		return restLinie(routeLine, st.vonM, bis);
+	});
+
 	// Den Kachelkorridor der Route vorladen, solange Netz da ist: Im Funkloch liefert
 	// ihn der Service Worker aus `osm-tiles`. Ohne das hatte der Fahrer-Link offline nur
 	// die Übersicht, die er gerade angezeigt hatte, und beim Hineinzoomen nichts als
@@ -1003,6 +1033,11 @@
 						🗺️ Route
 					</button>
 				{/if}
+				{#if nurNaechsterMoeglich}
+					<button class="map-ctrl-btn" class:aus={!nurNaechster} aria-pressed={nurNaechster} onclick={nurNaechsterUmschalten} title="Route nur bis zum nächsten Wegpunkt zeigen" data-testid="nur-naechster">
+						📍 Nur bis nächsten Wegpunkt
+					</button>
+				{/if}
 				{#if livePositions.size > 0}
 					<button class="map-ctrl-btn" onclick={() => mapView?.showConvoy()} title="Auf alle Fahrzeuge des Konvois zoomen">
 						🚐 Konvoi
@@ -1064,6 +1099,7 @@
 				bind:this={mapView}
 				waypoints={data.waypoints as unknown as Waypoint[]}
 				routeGeojson={data.geojson}
+				{routeAnzeige}
 				livePositions={livePositions}
 				vehicleNames={vehicleNames}
 				vehicleColors={vehicleColors}
@@ -1226,6 +1262,7 @@
 	.map-controls { position: absolute; right: .75rem; bottom: calc(.75rem + env(safe-area-inset-bottom, 0px)); z-index: 10; display: flex; flex-direction: column; align-items: flex-end; gap: .5rem; max-width: calc(100% - 1.5rem); }
 	.map-ctrl-btn { display: flex; align-items: center; gap: .4rem; background: var(--color-primary); color: white; border: none; padding: .55rem .9rem; border-radius: 22px; font-size: var(--text-sm); font-weight: 600; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.35); white-space: nowrap; }
 	.map-ctrl-btn:hover { background: var(--color-primary-hover); }
+	.map-ctrl-btn.aus { background: rgba(15,27,36,.88); }
 
 	/* Mobile topbar */
 	.topbar { display: none; }

@@ -163,7 +163,11 @@ der fehlten über vierzig Variablen. Jedes Update startete das Backend deshalb m
 geht in Compose vor die Datei, deshalb gelten Kanal-Tags und Rollback weiter. Den Pfad bekommt
 der Restart-Helper nicht, weil es ihn dort nicht gibt. Deshalb startet er **nur** den Updater neu
 (`--no-deps`): ohne die Option erzeugte Compose auch das Backend neu, mit der Umgebung des Updaters statt der
-`.env` — ohne `MFA_ENCRYPTION_KEY`, und der Instanzschlüssel entstand neu (2026-12-10, `test_restart_helper.sh`). Eine neue Variable braucht keinen
+`.env` — ohne `MFA_ENCRYPTION_KEY`, und der Instanzschlüssel entstand neu (2026-12-10, `test_restart_helper.sh`). Weil das
+Update immer der **alte** Updater fährt, hilft das erst ab 2026.12.11; für den Sprung von 2026.12.10 oder älter
+ersetzt `scripts/updater-ersetzen.sh` vom Host aus vorher nur den Updater (Signatur per cosign im alten Updater am
+Digest, Pause durch Anhalten, `up -d --no-deps --force-recreate --pull never updater` mit `--env-file` und `env -i`,
+danach Vergleich der übrigen Container-IDs; Test `scripts/tests/test_updater_ersetzen.sh`, Wiki „Auto-Updater"). Eine neue Variable braucht keinen
 Eintrag beim Updater mehr.
 
 ### Automatische Updates warten auf leere Sitzungen
@@ -924,6 +928,26 @@ Das **Roadbook** setzt alle drei Listen als Zeilen ohne Nummer an ihren Kilomete
 (`roadbook.hinweis_rows`, `mit_hinweisen`) — auch die freien Stellen: „4,5 m, +85 cm"
 sagt der Besatzung, wo sie nicht bremsen muss. Die Symbole ↕ ⚖ ⚠ ⊘ stehen in DejaVu
 Sans; wer die Schrift tauscht, prüft sie (`test_das_symbol_steht_in_der_schrift`).
+
+**Unerreichbare Punkte: Diagnose und Ausnahme** (`services/zufahrt.py` rein, `routing.diagnose`/`ausnahme_korridor`,
+Migration `0094`, `KeineVerbindung.svelte`): Findet GraphHopper keine Verbindung, fragt `routing.diagnose` nach — jeder
+Abschnitt einzeln (zwei Punkte, dieselben Sperren), ein Punkt mit zwei gescheiterten Abschnitten ist **nicht erreichbar**,
+dann Sperrklasse für Sperrklasse weggelassen (`_payload(ohne=…)`, Klassen `zufahrt.HOEHE` … `GEBIET`). Die 422 trägt
+dann `detail = {message, diagnose: {punkte, abschnitte}}` (Punkt, Ursache, Stelle, `vorschlag`, `ausnahme_moeglich`);
+ohne Befund (oder nach `DIAGNOSE_FRIST_S`) bleibt es bei der alten Textmeldung. `mcp.context.translate` liest `message`.
+Der **Vorschlag** ist die Außenseite der dem Punkt nächsten gebrochenen Sperre auf dem *kürzesten* Weg ohne sie, die vom
+Nachbarn regulär erreichbar ist (`_zugang`, höchstens `_MAX_PRUEFUNGEN` Anfragen). Die **Ausnahme** (`waypoints.
+zufahrt_ausnahme`, `convoys.start_/ziel_zufahrt_ausnahme`, Audit `waypoint.zufahrt_ausnahme` bzw. `convoy.updated`) wirkt
+**nur, wenn die Route ohne sie scheitert** (`calculate_route(ausnahmen=…)`): dann gibt `ausnahme_korridor` die gebrochenen
+Abschnitte der kürzesten Zufahrt frei, hinein vom vorigen und hinaus zum nächsten Punkt, als kleine Kreise um die Mitte
+jedes Teilstücks (`zufahrt.korridor`, Areas `ausnahme_<i>`) — **kein Puffer um die Linie**: GraphHopper gibt eine Kante
+frei, sobald sie die Fläche schneidet, und ein Puffer träfe an jeder Kreuzung die Nachbarkanten. Darin werden die harten
+Regeln der **ausnahmefähigen** Klassen (`AUSNAHMEFAEHIG`: Gewicht, Achslast, Lkw, Zufahrt; nie Höhe, nie Kartengebiet)
+zu Meidung (`_ANLIEGER_FAKTOR`). Ohne Ausnahme bleibt die Anfrage bytegleich. Genutzte stehen als
+`routing_params.zufahrt_ausnahmen` (Namen) an der Route. Bekannte Grenze: eine Einbahnstraße als einzige gesperrte Zufahrt
+— der Rückweg wird getrennt gesucht und kann eine andere Sperre brechen. Tests: `tests/test_zufahrt_diagnose.py`
+(gestellter Graph mit Insel), `frontend/e2e/route-unerreichbar.spec.ts`. Anwenderdoku: `wiki/Konvoi-Planung.md`,
+„Keine Route gefunden: Punkt nicht erreichbar".
 
 **Lkw-Verbote und Zufahrtsbeschränkungen** (`services/durchfahrtsverbote.py`,
 `routes.durchfahrtsverbote`, Migration `0092`, `DurchfahrtsVerbote.svelte`): Bis 2026-12
@@ -1761,6 +1785,18 @@ der Begleit-App — wer an Ableitung, MAC-Text oder Antwortformat dreht, zieht a
 Tests: `tests/test_tracker_weiterleitung.py`, `tests/test_tracker_bake.py`,
 `frontend/e2e/tracker-zustand.spec.ts` (Symbol statt Balken).
 
+### Live-Karten zeigen nur die Restroute
+
+Tracking-Ansicht, Fahrer-/Lese-Link und die Karte der Begleit-App zeichnen nur den Rest der Route
+(`$lib/tracking/restroute.ts`, `MapView.routeAnzeige`; eingepasst wird weiter auf `routeGeojson`). Ab dem
+**eigenen** Fahrzeug (Fahrer-Link mit Fahrzeug, App-Karte mit `?fahrzeug=`), sonst ab dem **Schluss** des
+Verbands — nie ab der Spitze. `distanceAlongRoute` nimmt die nächste Stelle der ganzen Linie und trifft auf
+doppelt befahrenen Abschnitten die falsche Vorbeifahrt; `Fortschritt` merkt sich deshalb je Fahrzeug den Stand
+(fast gleich nahe Stellen: die erste ab Stand − 300 m, nur vorwärts, über 500 m neben der Route ändert
+nichts). Wegpunkte werden in Reihenfolge projiziert (`wegpunktStaende`). Fahrer-Link und App-Karte (nur mit eigenem Fahrzeug, die
+App-Karte sendet dafür nichts): „Nur bis nächsten Wegpunkt“ (`localStorage`), Tracking-Ansicht: Schalter im Kontextmenü. Die Planungskarte bleibt unberührt.
+Tests: `frontend/e2e/restroute.spec.ts` (Rechnung), `frontend/e2e/restroute-auf-der-karte.spec.ts`.
+
 ### Alarmquittung: die Führung quittiert am Server
 
 Ein technischer Halt oder Ausfall löst `alert` aus; **quittiert** wird er seit
@@ -1846,7 +1882,7 @@ ebenso; dort stehen die Kartenknöpfe hochkant hinter einem „⋯" über der
 OSM-Nennung (`kartenKnoepfeOffen`), klappen nach einer Wahl oder einem Tipp daneben
 wieder zu, und ein grüner Punkt sagt, dass die Karte gerade folgt. Ihr Name steht in
 `aria-label` ohne Emoji. Quer und am Schreibtisch sind sie immer zu sehen. Der
-Fahrer-Link hat nur zwei Kartenknöpfe; sie stehen ohne „⋯" über der Nennung, und
+Fahrer-Link hat nur bis zu drei Kartenknöpfe; sie stehen ohne „⋯" über der Nennung, und
 sein Schubladenkopf ist ebenso klein. Der Share-Link (`/share/<token>`) ist ein
 Raster aus Kopf, Zeitplan und Karte: am Schreibtisch Leiste links, am Telefon
 untereinander. Die Anmelde- und Demo-Karten halten mindestens `1rem` Rand
@@ -1857,16 +1893,21 @@ untereinander. Die Anmelde- und Demo-Karten halten mindestens `1rem` Rand
 `frontend/e2e/fahrer-link-am-telefon.spec.ts`, `frontend/e2e/share-link-am-telefon.spec.ts`,
 `frontend/e2e/seiten-am-telefon.spec.ts`.
 
-### Saison-Designs: ein Easter Egg, nur auf Klick
+### Saison-Designs: von selbst an, mit Blase zum Abschalten
 
 Halloween (30.10.–1.11.), Advent (1.–26.12., am 5.12. Gruß zum Tag des Ehrenamts),
 Winter (27.12.–6.1., Silvesternacht 23–1 Uhr Feuerwerk), Fasching (Weiberfastnacht bis
 Faschingsdienstag), 112 (11.2.), 1. April, Ostern (Gründonnerstag bis Ostermontag) und
 Wiesn. Wann was ist, rechnet `$lib/saison/kalender.ts` ohne DOM (Ortszeit des Browsers;
 eintägige Anlässe gehen den langen vor). Im Fenster erscheint in der Fußzeile der
-Planung, im Org-Admin und im Admin ein Knopf; eingeschaltet wird nur per Klick oder
-Konami-Code. Gemerkt je Saison **und Jahr** (`convoyplan-saison:<id>-<startjahr>`,
-`winter-2026` gilt bis 6.1.2027). `?saison=<id>` zeigt ein Design außerhalb seines
+Planung, im Org-Admin und im Admin ein Knopf, und das Design ist **von selbst an**; beim ersten
+Mal je Saison und Jahr sagt eine Blase (`SaisonRahmen.svelte`, `hinweisOffen`), wo es ausgeht.
+Gemerkt je Saison **und Jahr** (`convoyplan-saison:<id>-<startjahr>` = `an`/`aus`, nichts heißt
+automatisch; `winter-2026` gilt bis 6.1.2027; Blase unter `convoyplan-saison-hinweis:…`).
+„Nie automatisch" (`convoyplan-saison:automatisch` = `aus`) bringt das alte Verhalten zurück:
+an nur per Klick oder Konami-Code. **Die E2E-Suite setzt diesen Schalter global**
+(`storageState` in `playwright.config.ts`), weil sie mit echter Uhr läuft — sonst lägen im
+Advent Schnee und Blase über jedem Planungstest; die Saison-Specs heben ihn auf. `?saison=<id>` zeigt ein Design außerhalb seines
 Fensters (für den Tab, `sessionStorage`).
 
 Drei Regeln, die `frontend/e2e/saison-easteregg.spec.ts` festhält:
@@ -2441,15 +2482,21 @@ Plan `docs/PLAN.md`, Entscheidungen E1–E9). Wer an einem Format dreht, zieht b
   Aussteller, Widerruf). `aktuelle_lizenz`, der Lizenzwächter, das Aktivieren und
   `update_check.current_license` gehen alle darüber. Wer einen weiteren Leser baut, auch.
 - **Instanzschlüssel** (`services/instanz_identitaet.py`): Ed25519, privat verschlüsselt über
-  `crypto.py` in `system_settings` (`lizenz.instanz_schluessel`). `decrypt_secret` gibt einen
-  unlesbaren Wert unverändert zurück — hier heißt das „kein PEM", und es entsteht ein neuer
-  Schlüssel (geänderter `JWT_SECRET`/`MFA_ENCRYPTION_KEY`). Das ist gewollt — aber nicht
-  still: `laden` vermerkt es in `lizenz.instanz_schluessel_neu` (`NEU_ERZEUGT`), das Portal zeigt
-  es unter System → Lizenz (`instanzschluessel_neu` im Status, `lizenz_betroffen` bei einer v3
-  mit anderem `instance_pub`) bis „Verstanden" (`DELETE /api/license/instanzschluessel-hinweis`)
-  oder bis eine an den neuen Schlüssel gebundene Lizenz ankommt (`hinweis_erledigen_wenn_gebunden`,
-  beim Aktivieren, Abholen und aus `lizenz_neu`). Bis 2026.12.5 geschah das bei jedem Update.
-  Tests: `tests/test_instanzschluessel_neu.py`, `frontend/e2e/instanzschluessel-neu.spec.ts`.
+  `crypto.py` in `system_settings` (`lizenz.instanz_schluessel`). **Ein unlesbarer Wert wird nie
+  überschrieben**: `laden` wirft `NichtLesbar` (`decrypt_secret` gibt einen unlesbaren Wert unverändert
+  zurück, hier heißt das „kein PEM"). Bis 2026.12.11 entstand dann still ein neuer, und die gebundene
+  Lizenz v3 war verloren — dabei fehlte fast immer nur die `.env` (Restart-Helper ohne `--no-deps`,
+  2026-12-10). Wer `laden` aufruft, behandelt `NichtLesbar` oder nimmt `versuchen` (None): `lizenz_pruefen`
+  erklärt eine v3 dann für ungültig mit `MELDUNG` (**vor** `validate_license` — ein leerer `instance_pub`
+  hieße dort „Bindung überspringen"), `betriebsart` nimmt Hosting weg, `melden` scheitert ohne Nummer,
+  `vorschau` ist `None`, `abholen` lässt eine ausgestellte Lizenz liegen statt sie zu verwerfen, und
+  signierende Routen bekommen über den Handler in `main.py` 409 mit `HINWEIS`. Das Portal zeigt
+  `instanzschluessel_nicht_lesbar` im Lizenzstatus. Ersetzt wird nur bewusst: `neu_erzeugen`
+  (`POST /api/license/instanzschluessel/neu`, Bestätigung `NEU ERZEUGEN`, nur bei unlesbarem, Audit
+  `license.instanzschluessel_neu`), der alte Wert bleibt unter `lizenz.instanz_schluessel_alt`, vermerkt in
+  `lizenz.instanz_schluessel_neu` (`NEU_ERZEUGT`) bis „Verstanden" oder eine gebundene Lizenz
+  (`hinweis_erledigen_wenn_gebunden`). Tests: `tests/test_instanzschluessel_unlesbar.py` (Abnahme mit echter
+  Kette, falsche/richtige `.env`), `tests/test_instanzschluessel_neu.py`, `frontend/e2e/instanzschluessel-neu.spec.ts`.
 - **Meldung** (`lizenz_meldung.py` Regeln, `lizenz_meldung_lauf.py` Ausführung): `seq` wird
   **vor** dem Senden gespeichert (sonst Klon-Verdacht beim Server), jeder Versuch verbraucht
   eine Nummer, auch die Meldedatei. Nur ein Prozess im Cluster meldet

@@ -120,6 +120,8 @@ export interface Waypoint {
 	// `services/halte_vorschlag.py`). Nach einer neuen Route kann die Analyse
 	// ihn als veraltet melden (`FuelAnalysis.neu_verteilen`).
 	vorschlag_art?: HaltKind | null;
+	/** Sondergenehmigung: Zufahrt über Gewichts-, Lkw- und Zufahrtssperren (Migration 0094). */
+	zufahrt_ausnahme?: boolean;
 }
 
 export interface ConvoyVehicleItem {
@@ -186,6 +188,41 @@ export interface Convoy {
 	fahrt_aufzeichnen?: boolean;
 	/** Liegen aufgezeichnete Punkte vor? Steuert Kartenebene und Exporte. */
 	fahrt_vorhanden?: boolean;
+	/** Sondergenehmigung für die Zufahrt zu Start und Ziel (Migration 0094). */
+	start_zufahrt_ausnahme?: boolean;
+	ziel_zufahrt_ausnahme?: boolean;
+}
+
+/**
+ * Warum eine Route scheitert — `detail.diagnose` der 422 aus
+ * `POST …/calculate-route` (Backend: `routing.diagnose`, `services/zufahrt.py`).
+ */
+export type ZufahrtUrsache = 'hoehe' | 'gewicht' | 'achslast' | 'lkw' | 'zufahrt' | 'gebiet' | 'mehrere';
+export interface ZufahrtPunkt {
+	art: 'start' | 'wegpunkt' | 'ziel';
+	name: string;
+	waypoint_id: string | null;
+	text: string;
+	ursache: ZufahrtUrsache | null;
+	wert: number | string | null;
+	/** Die Sperre, vor der der Verband stehen bleibt. */
+	stelle: { lat: number; lon: number } | null;
+	/** Die nächste regulär erreichbare Stelle. */
+	vorschlag: { lat: number; lon: number } | null;
+	/** Hilft eine Sondergenehmigung? Nicht bei Höhe und Kartengebiet. */
+	ausnahme_moeglich: boolean;
+	/** Schon gesetzt — reicht aber nicht. */
+	ausnahme_gesetzt: boolean;
+}
+export interface ZufahrtAbschnitt {
+	von: string; nach: string; text: string;
+	ursache: ZufahrtUrsache | null;
+	wert: number | string | null;
+	stelle: { lat: number; lon: number } | null;
+}
+export interface ZufahrtDiagnose {
+	punkte: ZufahrtPunkt[];
+	abschnitte: ZufahrtAbschnitt[];
 }
 
 export interface KanalwechselEntry {
@@ -1985,6 +2022,12 @@ export interface LicenseStatus {
      * gespeicherte Lizenz v3 ist an den alten gebunden. null = nichts offen.
      */
     instanzschluessel_neu?: { seit: string; lizenz_betroffen: boolean } | null;
+    /**
+     * Der gespeicherte Instanzschlüssel lässt sich nicht entschlüsseln — meist fehlt
+     * dem Backend die .env. Er bleibt unverändert; eine Lizenz v3 gilt bis zur Abhilfe
+     * nicht (`lizenz_betroffen`). null = lesbar. Fehlt bei älteren Backends.
+     */
+    instanzschluessel_nicht_lesbar?: { meldung: string; hinweis: string; lizenz_betroffen: boolean } | null;
 }
 
 /** Ein Hinweis des Lizenzservers an die Superadmins dieser Instanz. */
@@ -2968,6 +3011,9 @@ export const licenseApi = {
     remove: () => api.delete<{ demo_mode: boolean }>('/api/license/'),
     instanzschluesselHinweisQuittieren: () =>
         api.delete<{ ok: boolean }>('/api/license/instanzschluessel-hinweis'),
+    /** Einen nicht lesbaren Instanzschlüssel bewusst ersetzen (Bestätigung „NEU ERZEUGEN"). */
+    instanzschluesselNeuErzeugen: (bestaetigung: string) =>
+        api.post<{ ok: boolean; instance_pub: string }>('/api/license/instanzschluessel/neu', { bestaetigung }),
     meldung: () => api.get<LizenzMeldung>('/api/license/meldung'),
     jetztMelden: () =>
         api.post<LizenzMeldung & { ok: boolean; fehler: string | null }>('/api/license/meldung/jetzt', {}),

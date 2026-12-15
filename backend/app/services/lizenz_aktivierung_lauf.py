@@ -273,6 +273,16 @@ async def abholen(db: AsyncSession, *, erzwingen: bool = False) -> dict:
     if daten["zustand"] == la.ZURUECKGEZOGEN:
         stand["zustand"] = la.ZURUECKGEZOGEN
         stand["letzter_fehler"] = "Der Hersteller hat den Code zurückgezogen."
+    elif (
+        daten["zustand"] == la.AUSGESTELLT
+        and isinstance(daten.get("lizenz"), str)
+        and daten["lizenz"].strip()
+        and not await instanz_identitaet.lesbar(db)
+    ):
+        # Die Lizenz ist an genau diesen Schlüssel gebunden und lässt sich gerade
+        # nicht prüfen. Nicht als „gilt hier nicht" verwerfen: Mit der richtigen .env
+        # holt der nächste Abruf sie ab.
+        stand["letzter_fehler"] = f"{instanz_identitaet.MELDUNG} — die Lizenz wird abgeholt, sobald er es wieder ist."
     elif daten["zustand"] == la.AUSGESTELLT and isinstance(daten.get("lizenz"), str) and daten["lizenz"].strip():
         zustand_neu, fehler = await _lizenz_uebernehmen(db, daten["lizenz"])
         stand.update(zustand=zustand_neu, letzter_fehler=fehler, ausgestellt=_zeit(_jetzt()))

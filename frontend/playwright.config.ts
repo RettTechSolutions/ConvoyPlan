@@ -27,6 +27,17 @@ export default defineConfig({
 		// sonst zwischen jedem Test und seinen abgefangenen Antworten.
 		// `e2e/service-worker.spec.ts` laesst ihn ausdruecklich zu.
 		serviceWorkers: 'block',
+		// Saison-Designs gehen im Fenster einer Saison von selbst an, und die Suite
+		// läuft mit echter Uhr: im Advent läge sonst Schnee samt Blase über jedem
+		// Planungstest. „Nie automatisch" stellt das alte Verhalten her; die
+		// Saison-Specs heben es mit einem leeren `storageState` auf.
+		storageState: {
+			cookies: [],
+			origins: ['http://localhost:4173', 'http://localhost:4174'].map((origin) => ({
+				origin,
+				localStorage: [{ name: 'convoyplan-saison:automatisch', value: 'aus' }],
+			})),
+		},
 	},
 	projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
 	webServer: [

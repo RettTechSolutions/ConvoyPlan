@@ -418,7 +418,8 @@ Jede Demo-Nutzung läuft als eigene, befristete Organisation (`is_demo=true`). D
 | Methode | Endpunkt | Beschreibung |
 |---|---|---|
 | `GET` | `/api/license/instance-id` | Instanz-UUID abfragen (für Lizenzbeantragung) |
-| `GET` | `/api/license/status` | Lizenzstatus, `demo_mode` und `key_source`; `instanzschluessel_neu` meldet einen neu erzeugten Instanzschlüssel (Zeitpunkt, Ursache, `lizenz_betroffen`) |
+| `GET` | `/api/license/status` | Lizenzstatus, `demo_mode` und `key_source`; `instanzschluessel_neu` meldet einen neu erzeugten Instanzschlüssel (Zeitpunkt, Ursache, `lizenz_betroffen`), `instanzschluessel_nicht_lesbar` einen nicht entschlüsselbaren (Meldung, Hinweis auf die `.env`, `lizenz_betroffen`) |
+| `POST` | `/api/license/instanzschluessel/neu` | Einen **nicht lesbaren** Instanzschlüssel bewusst ersetzen (Körper `{"bestaetigung": "NEU ERZEUGEN"}`, sonst 422; bei lesbarem 409). Der alte Wert bleibt gespeichert, im Audit-Log `license.instanzschluessel_neu` |
 | `DELETE` | `/api/license/instanzschluessel-hinweis` | Hinweis auf den neu erzeugten Instanzschlüssel quittieren („Verstanden“); verschwindet sonst von selbst, sobald eine an den neuen Schlüssel gebundene Lizenz ankommt |
 | `POST` | `/api/license/activate` | Lizenzschlüssel validieren, speichern und Cache zurücksetzen |
 | `DELETE` | `/api/license/` | Gespeicherten Lizenzschlüssel entfernen (zurück in den Demo-Modus) |
@@ -515,6 +516,8 @@ Alle Endpunkte außer `mode` erfordern die Superadmin-Rolle. Aktivieren, Abholen
 | `GET` | `/api/convoys/{convoy_id}/export/json` | Route als JSON exportieren |
 | `GET` | `/api/convoys/{convoy_id}/export/pdf` | Marschbefehl als PDF exportieren |
 | `GET` | `/api/convoys/{convoy_id}/export/roadbook` | Roadbook (Karte + Navigationsanweisungen) als PDF |
+| `GET` | `/api/convoys/{convoy_id}/export/fahrt.gpx` | Gefahrene Strecke je Fahrzeug samt geplanter Fassungen als GPX (Rolle `admin`/`planer`) |
+| `GET` | `/api/convoys/{convoy_id}/export/fahrtbericht.pdf` | Fahrtbericht als PDF: Karte, Fahrzeuge, Abweichungen, Halte, Lücken (Rolle `admin`/`planer`) |
 | `POST` | `/api/convoys/{convoy_id}/import/gpx` | GPX-Track importieren |
 | `POST` | `/api/convoys/{convoy_id}/import/geojson` | GeoJSON-Route importieren |
 
@@ -523,6 +526,10 @@ Alle Endpunkte außer `mode` erfordern die Superadmin-Rolle. Aktivieren, Abholen
 | Methode | Endpunkt | Beschreibung |
 |---|---|---|
 | `GET` | `/api/convoys/{convoy_id}/fuel-stations` | Tankstellen entlang der Route |
+| `GET` | `/api/convoys/{convoy_id}/fahrt` | Fahrtaufzeichnung: gefahrene Strecken, Planfassungen und Auswertung (Abweichungen, Halte, Lücken), beim Abruf berechnet (Rolle `admin`/`planer`) |
+| `DELETE` | `/api/convoys/{convoy_id}/fahrt` | Aufzeichnung des Konvois löschen (nur `admin`) |
+
+Eingeschaltet wird die Aufzeichnung über das Feld `fahrt_aufzeichnen` beim Aktualisieren des Konvois (`PUT /api/convoys/{convoy_id}`, auch per MCP `konvoi_aktualisieren`). Siehe [Konvoi-Planung](Konvoi-Planung#gefahrene-strecke-aufzeichnen).
 | `GET` | `/api/convoys/share/{token}` | Öffentliche Routenansicht (kein Login) |
 
 ---
@@ -604,6 +611,8 @@ Eingehende Updates vom Server:
 | `DELETE` | `/api/organizations/{org_id}` | Organisation löschen |
 | `GET` | `/api/organizations/{org_id}/export` | Alle Daten der Organisation als ZIP (Org-Admin, nur mit Anmeldung, nicht per API-Key) |
 | `POST` | `/api/organizations/{org_id}/members` | Bestehenden Benutzer per E-Mail zur Org hinzufügen (Org-Admin-Rolle erforderlich) — löst eine Benachrichtigungs-Mail mit Org-Login-Link an den neuen Mitglied aus |
+| `GET` | `/api/org/fahrtaufzeichnung` | Löschfrist der Fahrtaufzeichnung (`aufbewahrung_tage`, Org-Admin) |
+| `PUT` | `/api/org/fahrtaufzeichnung` | Löschfrist setzen, 7–730 Tage (Org-Admin) |
 | `GET` | `/api/org/funktionen` | Welche Betreiberfunktionen der Org-Admin sieht (`plaene`, `module`, `kartengebiet`; ohne Betriebsart) |
 
 > Siehe auch **[Multi-Tenancy](Multi-Tenancy)**.

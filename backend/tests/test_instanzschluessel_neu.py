@@ -1,20 +1,20 @@
-"""Ein neu erzeugter Instanzschlüssel wird gemeldet, und eine neue Lizenz geht gleich hinaus.
+"""Ein neuer Instanzschlüssel entsteht nur bewusst, und eine neue Lizenz geht gleich hinaus.
 
-Anlass (2026-12-04): Bis 2026.12.5 verlor jedes automatische Update
-``MFA_ENCRYPTION_KEY``. Das Backend konnte seinen Instanzschlüssel danach nicht
-mehr lesen, erzeugte still einen neuen (sechs an einem Tag), und die an den alten
-gebundene Hosting-Lizenz galt nicht mehr. Es stand nur im Log. Nach der neuen
-Aktivierung zeigte der Lizenzserver außerdem noch einen Tag lang „Demo" und
-„selfhost", weil erst die nächste planmäßige Meldung den neuen Stand trug.
+Anlass (2026-12-04, 2026-12-10): Fehlte dem Backend nach einem Update die ``.env``
+(``MFA_ENCRYPTION_KEY``), konnte es seinen Instanzschlüssel nicht lesen und erzeugte
+still einen neuen — die gebundene Hosting-Lizenz galt danach nicht mehr, auch nicht
+mit der richtigen ``.env``. Seit 2026.12.12 bleibt ein unlesbarer Schlüssel, wie er
+ist (``test_instanzschluessel_unlesbar.py``); ersetzt wird er nur auf ausdrücklichen
+Wunsch eines Superadmins.
 
 Geprüft wird:
-- ein unlesbarer Schlüssel hinterlässt einen Hinweis mit Zeitpunkt, ein lesbarer nicht;
-- der Lizenzstatus nennt ihn und sagt, ob die gespeicherte Lizenz an einen anderen
-  Schlüssel gebunden ist;
-- quittieren nimmt ihn weg, eine an den neuen Schlüssel gebundene Lizenz ebenso,
-  eine an einen fremden gebundene nicht;
-- ``bald_melden`` weckt die Meldeschleife vor ihrem Termin, ohne es wartet sie;
-- eine Aktivierung zieht die Meldung vor (durch die App, gestellter Lizenzserver).
+- ein unlesbarer Schlüssel hinterlässt keinen Hinweis und wird nicht ersetzt;
+- ``neu_erzeugen`` ersetzt nur einen unlesbaren, legt den alten Wert beiseite und
+  hinterlässt einen Hinweis mit Zeitpunkt;
+- quittieren nimmt den Hinweis weg, eine an den neuen Schlüssel gebundene Lizenz
+  ebenso, eine an einen fremden gebundene nicht;
+- durch die App: Bestätigung verlangt, nur bei unlesbarem Schlüssel, nur Superadmins;
+- ``bald_melden`` weckt die Meldeschleife vor ihrem Termin, ohne es wartet sie.
 """
 import asyncio
 import uuid
@@ -23,39 +23,69 @@ from datetime import datetime, timedelta, timezone
 import jwt as _jwt
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from app.config import settings
 from app.database import AsyncSessionLocal, engine
+from app.models.audit_log import AuditLog
 from app.models.settings import SystemSetting
 from app.models.user import User
-from app.services import instanz_identitaet
+from app.middleware import license_guard
+from app.services import betriebsart, instanz_identitaet
 from app.services import lizenz_meldung_lauf as lauf
 from app.services.license import LicenseInfo
 
 
 @pytest.fixture(autouse=True)
 async def aufraeumen():
+    """Hinweis weg; Schlüssel und beiseitegelegter Wert wie vorher — die übrigen
+    Tests brauchen einen lesbaren Schlüssel, und ein unlesbarer heilt nicht mehr."""
+    schluessel = (instanz_identitaet.SCHLUESSEL, instanz_identitaet.ALT)
+
+    async def _lesen() -> dict[str, str]:
+        async with AsyncSessionLocal() as db:
+            await instanz_identitaet.versuchen(db)  # legt beim allerersten Mal an
+            return {k: v for k in schluessel if (v := await _wert(db, k)) is not None}
+
     async def _weg():
         async with AsyncSessionLocal() as db:
             await db.execute(delete(SystemSetting).where(SystemSetting.key == instanz_identitaet.NEU_ERZEUGT))
             await db.commit()
 
+    vorher = await _lesen()
+    # Neu erzeugen leert den Cache des Lizenzwächters; die übrigen Tests leben vom
+    # vorbelegten (conftest.py).
+    cache = (license_guard._license_valid, license_guard._license_checked_at)
+    erlaubnis = betriebsart._erlaubnis
     await _weg()
     lauf._angestossen = False
     yield
+    license_guard._license_valid, license_guard._license_checked_at = cache
+    betriebsart.setzen(erlaubnis)
     await _weg()
+    async with AsyncSessionLocal() as db:
+        await db.execute(delete(SystemSetting).where(SystemSetting.key.in_(schluessel)))
+        for k, v in vorher.items():
+            db.add(SystemSetting(key=k, value=v))
+        await db.commit()
+    instanz_identitaet._gewarnt = False
     lauf._angestossen = False
     await engine.dispose()
 
 
-async def _schluessel_unlesbar_machen() -> str:
+async def _wert(db, key: str) -> str | None:
+    zeile = await db.get(SystemSetting, key)
+    return None if zeile is None else zeile.value
+
+
+async def _schluessel_unlesbar_machen() -> tuple[str, str]:
+    """Liefert den öffentlichen Teil vorher und den nun gespeicherten (unlesbaren) Wert."""
     async with AsyncSessionLocal() as db:
         alt = (await instanz_identitaet.laden(db)).pub
         zeile = await db.get(SystemSetting, instanz_identitaet.SCHLUESSEL)
         zeile.value = "mit-anderem-schluessel-verschluesselt"
         await db.commit()
-    return alt
+    return alt, "mit-anderem-schluessel-verschluesselt"
 
 
 async def _seit() -> str | None:
@@ -74,11 +104,36 @@ async def test_lesbarer_schluessel_hinterlaesst_keinen_hinweis():
     assert await _seit() is None
 
 
-async def test_unlesbarer_schluessel_hinterlaesst_hinweis_mit_zeitpunkt():
-    alt = await _schluessel_unlesbar_machen()
+async def test_unlesbarer_schluessel_wird_nicht_ersetzt():
+    _, kaputt = await _schluessel_unlesbar_machen()
+    async with AsyncSessionLocal() as db:
+        with pytest.raises(instanz_identitaet.NichtLesbar):
+            await instanz_identitaet.laden(db)
+        assert await instanz_identitaet.versuchen(db) is None
+        assert not await instanz_identitaet.lesbar(db)
+    async with AsyncSessionLocal() as db:
+        assert await _wert(db, instanz_identitaet.SCHLUESSEL) == kaputt
+    assert await _seit() is None
+
+
+async def test_neu_erzeugen_ersetzt_nur_einen_unlesbaren():
+    async with AsyncSessionLocal() as db:
+        await instanz_identitaet.laden(db)
+        with pytest.raises(ValueError):
+            await instanz_identitaet.neu_erzeugen(db)
+    assert await _seit() is None
+
+
+async def test_neu_erzeugen_legt_den_alten_beiseite_und_hinterlaesst_hinweis():
+    alt, kaputt = await _schluessel_unlesbar_machen()
     vorher = datetime.now(timezone.utc) - timedelta(seconds=2)
     async with AsyncSessionLocal() as db:
-        assert (await instanz_identitaet.laden(db)).pub != alt
+        neu = await instanz_identitaet.neu_erzeugen(db)
+        await db.commit()
+    assert neu.pub != alt
+    async with AsyncSessionLocal() as db:
+        assert (await instanz_identitaet.laden(db)).pub == neu.pub
+        assert await _wert(db, instanz_identitaet.ALT) == kaputt
     seit = await _seit()
     assert seit is not None
     assert datetime.fromisoformat(seit) >= vorher
@@ -87,7 +142,7 @@ async def test_unlesbarer_schluessel_hinterlaesst_hinweis_mit_zeitpunkt():
 async def test_quittieren_nimmt_den_hinweis_weg():
     await _schluessel_unlesbar_machen()
     async with AsyncSessionLocal() as db:
-        await instanz_identitaet.laden(db)
+        await instanz_identitaet.neu_erzeugen(db)
         await instanz_identitaet.hinweis_quittieren(db)
         await db.commit()
     assert await _seit() is None
@@ -96,7 +151,9 @@ async def test_quittieren_nimmt_den_hinweis_weg():
 async def test_lizenz_fuer_den_neuen_schluessel_erledigt_den_hinweis():
     await _schluessel_unlesbar_machen()
     async with AsyncSessionLocal() as db:
-        pub = (await instanz_identitaet.laden(db)).pub
+        pub = (await instanz_identitaet.neu_erzeugen(db)).pub
+        await db.commit()
+    async with AsyncSessionLocal() as db:
         # Gebunden an einen anderen Schlüssel, oder ungültig: bleibt.
         await instanz_identitaet.hinweis_erledigen_wenn_gebunden(db, _v3("fremd"))
         await instanz_identitaet.hinweis_erledigen_wenn_gebunden(db, _v3(pub, gueltig=False))
@@ -180,37 +237,66 @@ async def _client() -> AsyncClient:
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
 
 
-async def test_status_nennt_den_hinweis_und_quittieren_nimmt_ihn_weg(superadmin):
+NEU = "/api/license/instanzschluessel/neu"
+
+
+async def test_status_nennt_unlesbar_und_neu_erzeugen_braucht_bestaetigung(superadmin):
     async with await _client() as c:
         r = await c.get("/api/license/status", headers=_kopf(superadmin))
         assert r.status_code == 200, r.text
         assert r.json()["instanzschluessel_neu"] is None
+        assert r.json()["instanzschluessel_nicht_lesbar"] is None
+
+        # Lesbar: nichts zu ersetzen.
+        r = await c.post(NEU, json={"bestaetigung": "NEU ERZEUGEN"}, headers=_kopf(superadmin))
+        assert r.status_code == 409
 
         await _schluessel_unlesbar_machen()
         r = await c.get("/api/license/status", headers=_kopf(superadmin))
-        hinweis = r.json()["instanzschluessel_neu"]
-        assert hinweis["seit"]
-        assert hinweis["lizenz_betroffen"] in (True, False)
+        body = r.json()
+        assert body["instanzschluessel_nicht_lesbar"]["meldung"] == "Instanzschlüssel nicht lesbar"
+        assert ".env" in body["instanzschluessel_nicht_lesbar"]["hinweis"]
+        assert body["instanzschluessel_neu"] is None
+
+        r = await c.post(NEU, json={"bestaetigung": "ja"}, headers=_kopf(superadmin))
+        assert r.status_code == 422
+        r = await c.post(NEU, json={"bestaetigung": "NEU ERZEUGEN"}, headers=_kopf(superadmin))
+        assert r.status_code == 200, r.text
+        pub = r.json()["instance_pub"]
+
+        r = await c.get("/api/license/status", headers=_kopf(superadmin))
+        body = r.json()
+        assert body["instanzschluessel_nicht_lesbar"] is None
+        assert body["instanzschluessel_neu"]["seit"]
 
         r = await c.delete("/api/license/instanzschluessel-hinweis", headers=_kopf(superadmin))
         assert r.status_code == 200
         r = await c.get("/api/license/status", headers=_kopf(superadmin))
         assert r.json()["instanzschluessel_neu"] is None
+    async with AsyncSessionLocal() as db:
+        assert (await instanz_identitaet.laden(db)).pub == pub
+        aktionen = (
+            await db.execute(select(AuditLog.action).where(AuditLog.actor_id == superadmin.id))
+        ).scalars().all()
+    assert "license.instanzschluessel_neu" in aktionen
 
 
-async def test_lizenz_an_den_alten_schluessel_gilt_als_betroffen(superadmin, monkeypatch):
+async def test_lizenz_an_den_alten_schluessel_gilt_als_betroffen():
     from app.api.routes import license as route
 
-    alt = await _schluessel_unlesbar_machen()
+    alt, _ = await _schluessel_unlesbar_machen()
     async with AsyncSessionLocal() as db:
-        await instanz_identitaet.laden(db)
+        neu = (await instanz_identitaet.neu_erzeugen(db)).pub
+        await db.commit()
+    async with AsyncSessionLocal() as db:
         assert (await route._schluessel_hinweis(db, _v3(alt)))["lizenz_betroffen"] is True
-        neu = (await instanz_identitaet.laden(db)).pub
         assert (await route._schluessel_hinweis(db, _v3(neu)))["lizenz_betroffen"] is False
         assert (await route._schluessel_hinweis(db, LicenseInfo(valid=True, version=2)))["lizenz_betroffen"] is False
 
 
-async def test_nur_superadmins_quittieren(superadmin):
+async def test_nur_superadmins(superadmin):
     async with await _client() as c:
         r = await c.delete("/api/license/instanzschluessel-hinweis")
+        assert r.status_code in (401, 403)
+        r = await c.post(NEU, json={"bestaetigung": "NEU ERZEUGEN"})
         assert r.status_code in (401, 403)

@@ -97,6 +97,77 @@ test('Planung · Wegpunkte: Kartenlinks auch in der Liste', async ({ page }) => 
 	await expect(eintrag(page, 'In Apple Maps öffnen')).toBeVisible();
 });
 
+test('Planung · Wegpunkte: der Knopf 🗺 bietet dieselben Kartenlinks wie das Kontextmenü', async ({ page }) => {
+	await page.addInitScript(() => {
+		(window as unknown as { geoeffnet: string[] }).geoeffnet = [];
+		window.open = (url?: string | URL) => {
+			(window as unknown as { geoeffnet: string[] }).geoeffnet.push(String(url));
+			return null;
+		};
+	});
+	await planung(page);
+	await tab(page, 'Wegpunkte').click();
+	const zeile = page.locator('.wp-item', { hasText: 'WP Erfurt' });
+	await zeile.getByRole('button', { name: 'In einer Karten-App öffnen' }).click();
+
+	await expect(menue(page).locator('.titel').first()).toHaveText('WP Erfurt');
+	await expect(eintrag(page, 'In OpenStreetMap öffnen')).toBeVisible();
+	await expect(eintrag(page, 'In Google Maps öffnen')).toBeVisible();
+	await eintrag(page, 'In Apple Maps öffnen').click();
+	await expect(menue(page)).toHaveCount(0);
+	await expect.poll(() => page.evaluate(() => (window as unknown as { geoeffnet: string[] }).geoeffnet)).toHaveLength(1);
+	const apple = new URL((await page.evaluate(() => (window as unknown as { geoeffnet: string[] }).geoeffnet))[0]);
+	expect(apple.searchParams.get('ll')).toBe('50.98,11.03');
+	expect(apple.searchParams.get('q')).toBe('WP Erfurt');
+
+	// Per Tastatur: der Fokus steht gleich im Menü, Esc gibt ihn dem Knopf zurück.
+	const knopf = zeile.getByRole('button', { name: 'In einer Karten-App öffnen' });
+	await knopf.focus();
+	await page.keyboard.press('Enter');
+	await expect(menue(page)).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(knopf).toBeFocused();
+});
+
+test('Planung · Wegpunkte: Start und Ziel stehen oben und unten, mit Knopf 🗺 und Menü', async ({ page }) => {
+	await page.addInitScript(() => {
+		(window as unknown as { geoeffnet: string[] }).geoeffnet = [];
+		window.open = (url?: string | URL) => {
+			(window as unknown as { geoeffnet: string[] }).geoeffnet.push(String(url));
+			return null;
+		};
+	});
+	await planung(page);
+	await tab(page, 'Wegpunkte').click();
+	const geoeffnet = () => page.evaluate(() => (window as unknown as { geoeffnet: string[] }).geoeffnet);
+
+	const start = page.locator('.wp-endpunkt', { hasText: 'Start' });
+	const ziel = page.locator('.wp-endpunkt', { hasText: 'Ziel' });
+	await expect(start).toContainText('49.79000, 9.93000');
+	await expect(ziel).toContainText('51.34000, 12.37000');
+	// Start vor dem ersten, Ziel nach dem letzten Wegpunkt — und nicht in der Ziehliste.
+	const oben = (l: typeof start) => l.evaluate((el) => el.getBoundingClientRect().top);
+	expect(await oben(start)).toBeLessThan(await oben(page.locator('.wp-item').first()));
+	expect(await oben(ziel)).toBeGreaterThan(await oben(page.locator('.wp-item').last()));
+	await expect(page.locator('.wp-list .wp-endpunkt')).toHaveCount(0);
+
+	await ziel.getByRole('button', { name: 'Ziel in einer Karten-App öffnen' }).click();
+	await expect(menue(page).locator('.titel').first()).toHaveText('Ziel');
+	await eintrag(page, 'In Google Maps öffnen').click();
+	await expect.poll(geoeffnet).toHaveLength(1);
+	expect(new URL((await geoeffnet())[0]).searchParams.get('query')).toBe('51.34,12.37');
+
+	// Rechtsklick auf die Zeile: dasselbe Menü wie am Marker.
+	await start.click({ button: 'right', position: { x: 8, y: 8 } });
+	await expect(menue(page).locator('.titel').first()).toHaveText('Startpunkt');
+	await expect(eintrag(page, 'Start neu setzen…')).toBeVisible();
+	await eintrag(page, 'In Apple Maps öffnen').click();
+	await expect.poll(geoeffnet).toHaveLength(2);
+	const apple = new URL((await geoeffnet())[1]);
+	expect(apple.searchParams.get('ll')).toBe('49.79,9.93');
+	expect(apple.searchParams.get('q')).toBe('Start');
+});
+
 test('Planung · Wegpunkte: Umsortieren und Löschen gehen denselben Weg wie Ziehen und ✕', async ({ page }) => {
 	const aufrufe = await planung(page);
 	await tab(page, 'Wegpunkte').click();

@@ -59,6 +59,7 @@ test('liest nur: keine Gerätekennung am Kanal, kein gesendeter Frame', async ({
 	k().senden({ type: 'status_update', vehicle_id: 'v1', vehicle_status: 'technical_halt' });
 	await page.getByRole('button', { name: 'Mein Fahrzeug' }).click();
 	await page.getByRole('button', { name: 'Ganzer Konvoi' }).click();
+	await page.getByRole('button', { name: 'Nur bis nächsten Wegpunkt' }).click();
 	await page.waitForTimeout(500);
 	expect(k().gesendet).toEqual([]);
 });
