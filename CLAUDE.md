@@ -819,8 +819,13 @@ Zusammenlegen nicht verloren gehen. Abgeleitet, nicht gespeichert, damit der Ver
 mit dem Halt mitwandert. `routing._halteanalyse` ist die eine Stelle für Ansicht und
 Ausdruck und filtert übernommene Vorschläge heraus (kein „TH, zugleich TH"). Der Text
 steht zweimal: `pdf.halt_vermerk` (Roadbook, Marschbefehl) und `$lib/route/halte.ts`
-(`HaltVermerk.svelte`); wer einen ändert, zieht den anderen mit. Tests:
-`tests/test_halte_mit_geplanten_halten.py`, `frontend/e2e/halt-vermerk.spec.ts`.
+(`HaltVermerk.svelte`), dazu im Zeitplan der Begleit-App (`HALT_VERMERK_LABELS` in `packages/track-api`); wer einen ändert, zieht die anderen mit. Auf der Karte steht der Vermerk in der
+Wegpunkt-Blase (`$lib/route/wegpunktblase.ts`): Planung und Tracking-Ansicht reichen ihn aus `fuel_analysis` als
+`haltVermerke` an `MapView`, Fahrer-, Lese-Link, App-Karte und Share-Link bekommen ihn am Wegpunkt
+(`TrackWaypoint.zusammengelegt`, ebenso in `GET /api/convoys/share/{token}`; gerechnet von `_zusammengelegte_halte`
+wie für den Ausdruck) — nur Art und Dauer, keine Wegpunkt-ID, kein km. Tests:
+`tests/test_halte_mit_geplanten_halten.py`, `tests/test_halt_vermerk_oeffentliche_links.py`, `frontend/e2e/halt-vermerk.spec.ts`,
+`frontend/e2e/wegpunktblase.spec.ts`.
 
 **Übernommene Vorschläge veralten mit der Route.** Gemeldet: nach einer Umplanung (Höhe und
 Gewicht sperrten den Brenner-Weg) lagen alle übernommenen Halte zu weit hinten, die Empfehlung

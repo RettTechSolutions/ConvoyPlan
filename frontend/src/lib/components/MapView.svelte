@@ -21,8 +21,8 @@
 	import { addRegionMask, applyMapTheme } from '$lib/map/region';
 	import { wennStilBereit } from '$lib/map/stilBereit';
 	import { konvoiAusschnitt } from '$lib/map/konvoiAusschnitt';
-	import { haltegrundText } from '$lib/route/haltegrund';
-	import type { Waypoint, VehiclePosition } from '$lib/api';
+	import { wegpunktZeilen, type WegpunktZeile } from '$lib/route/wegpunktblase';
+	import type { Waypoint, VehiclePosition, ZusammengelegterHalt } from '$lib/api';
 	import type { Geometry, Feature, FeatureCollection, MultiPolygon } from 'geojson';
 	import { positionsZeile, type BlasenZeile } from '$lib/tracking/fahrzeugblase';
 
@@ -30,6 +30,8 @@
 		startPoint?: { lat: number; lon: number } | null;
 		endPoint?: { lat: number; lon: number } | null;
 		waypoints?: Waypoint[];
+		/** Je Wegpunkt-ID die Halte, die in ihm aufgehen (`vermerkeJeWegpunkt`) — nur die Planung kennt sie. */
+		haltVermerke?: Map<string, ZusammengelegterHalt[]>;
 		routeGeojson?: Geometry | null;
 		/**
 		 * Was von der Route gezeichnet wird, wenn es nicht die ganze ist (Live-Karten:
@@ -98,6 +100,7 @@
 		startPoint = null,
 		endPoint = null,
 		waypoints = [],
+		haltVermerke,
 		routeGeojson = null,
 		routeAnzeige = undefined,
 		livePositions = new Map(),
@@ -494,18 +497,24 @@
 	}
 
 	/**
-	 * Build popup content via the DOM (textContent) instead of setHTML so that
-	 * user-controlled values (waypoint names, halt purpose, …) can never inject
-	 * markup. Used on public share/track pages → must stay XSS-safe.
+	 * Blase eines Wegpunkts, Zeilen aus `$lib/route/wegpunktblase.ts`. Gebaut per
+	 * DOM (textContent) statt setHTML, damit Namen und Bemerkungen nie Markup
+	 * einschleusen — Share- und Fahrer-Link sind öffentlich.
 	 */
-	function popupNode(title: string, subtitle: string): HTMLDivElement {
-		const div = document.createElement('div');
+	function wegpunktBlase(title: string, zeilen: WegpunktZeile[]): HTMLDivElement {
+		const node = document.createElement('div');
+		node.className = 'wp-blase';
 		const strong = document.createElement('strong');
 		strong.textContent = title;
-		div.appendChild(strong);
-		div.appendChild(document.createElement('br'));
-		div.appendChild(document.createTextNode(subtitle));
-		return div;
+		node.appendChild(strong);
+		for (const z of zeilen) {
+			const div = document.createElement('div');
+			div.textContent = z.text;
+			if (z.leise) div.className = 'leise';
+			if (z.hinweis) div.className = 'hinweis';
+			node.appendChild(div);
+		}
+		return node;
 	}
 
 	/**
@@ -758,17 +767,19 @@
 			waypoint: '#3498db', stop: '#9b59b6',
 			checkpoint: '#1abc9c', technical_stop: '#e67e22',
 		};
+		const reihenfolge = [...waypoints].sort((a, b) => a.order_index - b.order_index);
 		const ziehbar = !!onPunktZiehen;
 		waypointMarkers = waypoints
 			.filter((w) => w.lat && w.lon)
 			.map((w) => {
 				const color = typeColors[w.type] ?? '#3498db';
+				const nr = reihenfolge.indexOf(w) + 1;
 				const ziel = () => ({ art: 'wegpunkt' as const, wegpunkt: w });
 				return markerZiehen(markerKontext(makeMarker(color, 16, w.name), ziel), ziel, ziehbar)
 					.setLngLat([w.lon!, w.lat!])
 					.setPopup(
-						new maplibregl.Popup({ offset: 12 }).setDOMContent(
-							popupNode(w.name, `${w.type}${w.halt_purpose ? ` – ${haltegrundText(w.halt_purpose)}` : ''}`)
+						new maplibregl.Popup({ offset: 12, maxWidth: '280px' }).setDOMContent(
+							wegpunktBlase(w.name, wegpunktZeilen(w, nr, reihenfolge.length, haltVermerke?.get(w.id)))
 						)
 					)
 					.addTo(map);
@@ -965,4 +976,8 @@
 	.map :global(.fz-blase) { font: 13px/1.45 system-ui, sans-serif; color: #1f2d3a; }
 	.map :global(.fz-blase strong) { display: block; margin-bottom: .15rem; padding-right: 1rem; }
 	.map :global(.fz-blase .warnung) { color: #b9770e; font-weight: 600; }
+	.map :global(.wp-blase) { font: 13px/1.45 system-ui, sans-serif; color: #1f2d3a; }
+	.map :global(.wp-blase strong) { display: block; margin-bottom: .15rem; padding-right: 1rem; }
+	.map :global(.wp-blase .leise) { color: #6b7a89; font-size: 12px; }
+	.map :global(.wp-blase .hinweis) { color: #1f6fa8; font-weight: 600; }
 </style>

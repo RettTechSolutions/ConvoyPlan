@@ -27,11 +27,13 @@ from app.schemas.share_link import (
     TrackAuthRequest,
     TrackAuthResponse,
     TrackGate,
+    TrackHaltVermerk,
     TrackPosition,
     TrackPublic,
     TrackVehicle,
     TrackWaypoint,
 )
+from app.api.routes.routing import _zusammengelegte_halte
 from app.services import alarm_quittung
 from app.services import anwesenheit
 from app.services import betriebsstoff as betriebsstoff_svc
@@ -94,6 +96,11 @@ async def _build_payload(convoy_id: uuid.UUID, db: AsyncSession, scope: str = "t
     )
     positions = pos_result.scalars().all()
 
+    geojson = geo_svc.linestring_to_geojson(route.geometry) if route else None
+    # Vermerk „zugleich Technischer Halt" wie in Planung und Marschbefehl — Beiwerk,
+    # scheitert die Rechnung, kommen die Wegpunkte ohne (`_zusammengelegte_halte`).
+    zusammengelegt = _zusammengelegte_halte(convoy, route, (geojson or {}).get("coordinates", []))
+
     waypoints_sorted = sorted(convoy.waypoints, key=lambda w: w.order_index)
     waypoints = [
         TrackWaypoint(
@@ -103,6 +110,11 @@ async def _build_payload(convoy_id: uuid.UUID, db: AsyncSession, scope: str = "t
             planned_arrival=w.planned_arrival,
             planned_departure=w.planned_departure,
             halt_purpose=getattr(w, "halt_purpose", None),
+            hold_duration_min=w.hold_duration_min or 0,
+            zusammengelegt=[
+                TrackHaltVermerk(kind=z["kind"], duration_min=z["duration_min"])
+                for z in zusammengelegt.get(str(w.id), [])
+            ],
         )
         for w in waypoints_sorted
     ]
@@ -149,7 +161,6 @@ async def _build_payload(convoy_id: uuid.UUID, db: AsyncSession, scope: str = "t
         for p in positions
     ]
 
-    geojson = geo_svc.linestring_to_geojson(route.geometry) if route else None
     # Aus derselben Linie, die ausgeliefert wird — nur dann passen die Meter
     # zu dem, was der Empfänger daraus misst.
     steps = (

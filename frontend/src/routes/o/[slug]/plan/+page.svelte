@@ -2628,6 +2628,7 @@
 			startPoint={selected?.start_point}
 			endPoint={selected?.end_point}
 			waypoints={selected?.waypoints ?? []}
+			{haltVermerke}
 			routeGeojson={routeGeojson}
 			closuresGeojson={showClosures ? closures : null}
 			flowGeojson={showFlow ? flow : null}

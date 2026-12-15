@@ -5,9 +5,11 @@
  * einem geplanten Halt fällig wäre, mit diesem zusammen (Backend:
  * `fuel.halteplan`). Die WOLKE-Prüfung entfällt damit nicht, sie findet dort
  * statt — und das muss am Wegpunkt stehen. Derselbe Text steht auf dem
- * Ausdruck (`pdf.halt_vermerk`); wer ihn hier ändert, ändert ihn dort mit.
+ * Ausdruck (`pdf.halt_vermerk`) und im Zeitplan der Begleit-App
+ * (`packages/track-api/src/waypoints.ts`, `HALT_VERMERK_LABELS`); wer ihn hier
+ * ändert, ändert ihn dort mit.
  */
-import type { FuelAnalysis, HaltKind, ZusammengelegterHalt } from '$lib/api';
+import type { FuelAnalysis, HaltKind, HaltVermerk, ZusammengelegterHalt } from '$lib/api';
 
 const LANG: Record<HaltKind, string> = {
 	tech: 'Technischer Halt (WOLKE)',
@@ -27,12 +29,12 @@ export function vermerkeJeWegpunkt(fa: FuelAnalysis | null | undefined): Map<str
 }
 
 /** „zugleich Technischer Halt (WOLKE), empfohlen 30 min" — die Dauer nur, wenn der Halt kürzer geplant ist. */
-export function vermerkText(eintraege: ZusammengelegterHalt[], haltMin: number): string {
+export function vermerkText(eintraege: HaltVermerk[], haltMin: number): string {
 	if (eintraege.length === 0) return '';
 	const teile = eintraege.map((z) => LANG[z.kind] + (z.duration_min > haltMin ? `, empfohlen ${z.duration_min} min` : ''));
 	return `zugleich ${teile.join('; ')}`;
 }
 
-export function vermerkKurz(z: ZusammengelegterHalt): string {
+export function vermerkKurz(z: HaltVermerk): string {
 	return KURZ[z.kind];
 }
