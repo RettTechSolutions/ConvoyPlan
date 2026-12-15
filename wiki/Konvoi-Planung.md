@@ -210,6 +210,20 @@ Gemieden heißt: Gibt es einen anderen Weg, nimmt die Route ihn — auch wenn er
 
 Nach dem Update auf diese Version baut jede Installation ihren Routing-Graphen einmal neu (die Lkw-Verbote müssen hinein); bis dahin wird ohne sie geroutet, und der Block erscheint erst mit dem neuen Graphen. Bestehende Routen behalten ihren Stand — **neu berechnen**, damit sie die Verbote meiden.
 
+## Keine Route gefunden: Punkt nicht erreichbar
+
+Gesperrte Straßen umfährt die Routenberechnung von selbst. „Keine Route gefunden" heißt deshalb: zu mindestens einem Punkt gibt es **überhaupt keinen** erlaubten Weg — typisch ist ein Wegpunkt auf einem Schulgelände oder in einer Altstadt, deren Zufahrten alle eine Gewichtsgrenze ohne „Anlieger frei", ein Lkw-Verbot oder eine zu niedrige Brücke haben.
+
+ConvoyPlan sucht dann selbst nach dem Grund und nennt ihn: welcher Punkt (Start, Ziel oder Wegpunkt), welche Sperre (Höhe, Gewicht, Achslast, Lkw-Verbot, Zufahrtsverbot, Kartengebiet) und wie hoch die Grenze ist. Zu jedem Punkt gibt es drei Knöpfe:
+
+- **Sperre zeigen** — die Stelle auf der Karte, vor der der Verband stehen bleiben müsste.
+- **An erreichbare Stelle verschieben** — der Punkt rückt an die nächste Stelle, die der Verband regulär erreicht (meist die Einmündung vor der Sperre, also die Straße vor der Schule), und die Route wird neu berechnet.
+- **Ausnahme (Sondergenehmigung)** — für Fälle, in denen der Verband trotzdem hinein darf: eine Ausnahmegenehmigung, „Lieferverkehr frei" auf dem Schild, das in OpenStreetMap fehlt, oder eine Absprache vor Ort. Nach einer Rückfrage gibt ConvoyPlan **nur den kürzesten Weg** zum Punkt frei; hinaus geht es **auf demselben Weg**. Alle anderen Sperren gelten weiter — die Route nutzt die Ausnahme nicht als Abkürzung. Die Ausnahme wirkt nur, wenn es ohne sie nicht geht, und steht im Protokoll der Organisation.
+
+Gegen eine **zu niedrige Brücke** und das **Kartengebiet** gibt es keine Ausnahme — dort bleibt nur das Verschieben. Eine gesetzte Ausnahme steht als Marke **Ausnahme** am Wegpunkt (bei Start und Ziel im Reiter **Plan**) und lässt sich dort mit ✕ wieder entfernen. Die Stelle selbst erscheint nach der Berechnung wie gewohnt bei den [Gewichtsgrenzen](#gewichtsgrenzen) bzw. bei den Lkw-Verboten, als überschritten.
+
+**Wichtig:** Die Ausnahme in ConvoyPlan ersetzt keine Genehmigung. Wer sie setzt, bestätigt, dass die Zufahrt erlaubt ist; maßgeblich bleiben Genehmigung und Beschilderung vor Ort.
+
 ---
 
 ## Leitstellen & Kanalwechsel

@@ -21,6 +21,15 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Neu
+
+- **„Keine Route gefunden" nennt den Grund — und bietet einen Ausweg.** Bisher zählte die Meldung alle Sperren auf,
+  die es *sein könnten*; gemeldet war ein 12-Tonner, dessen Wegpunkt an einer Schule hinter einer 3,5-t-Grenze lag.
+  Jetzt prüft ConvoyPlan Abschnitt für Abschnitt und Sperre für Sperre und nennt den unerreichbaren Punkt, die Sperre
+  und ihre Stelle. Dazu drei Knöpfe: Sperre auf der Karte zeigen, Punkt an die nächste erreichbare Stelle verschieben,
+  oder — mit Sondergenehmigung — eine **Ausnahme** setzen: dann wird der Punkt auf dem kürzesten Weg angefahren und auf
+  demselben Weg verlassen, alle anderen Sperren gelten weiter. Nicht bei Höhe und Kartengebiet. Migration `0094`.
+
 ## [2026.12.11] – 2026-12-14
 
 ### Neu

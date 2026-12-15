@@ -118,6 +118,9 @@ class ConvoyUpdate(BaseModel):
     unterschrift_name: str | None = None
     unterschrift_dienststellung: str | None = None
     fahrt_aufzeichnen: bool | None = None
+    # Sondergenehmigung für die Zufahrt zu Start/Ziel (services/zufahrt.py).
+    start_zufahrt_ausnahme: bool | None = None
+    ziel_zufahrt_ausnahme: bool | None = None
 
 
 class ConvoyVehicleItem(BaseModel):
@@ -200,6 +203,8 @@ class ConvoyResponse(BaseModel):
     unterschrift_name: str | None = None
     unterschrift_dienststellung: str | None = None
     fahrt_aufzeichnen: bool = False
+    start_zufahrt_ausnahme: bool = False
+    ziel_zufahrt_ausnahme: bool = False
     # Liegen Punkte der Fahrtaufzeichnung vor? Steuert Kartenebene und Exporte.
     fahrt_vorhanden: bool = False
 
