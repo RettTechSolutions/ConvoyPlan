@@ -122,8 +122,8 @@ async def telefon_erlaubt(
 
     Mit ``kennung`` entscheidet danach die Belegung, welches der (bis zu) zwei Geräte die
     Position schreibt: die Reserve wird verworfen (``position_abgelehnt``, Grund
-    ``zweitgeraet`` — nur, wenn sie selbst mit Kennzeichen belegt hat, eine ältere App bleibt
-    stumm), und übernimmt die Reserve, erfährt sie es (``positionshalter eigen: true``).
+    ``zweitgeraet`` — nur, wenn sie ``teilt`` oder ``kann_reserve`` gemeldet hat, eine ältere App
+    bleibt stumm), und wechselt der Halter, erfährt es das neue (``positionshalter eigen: true``).
     """
     ergebnis = entscheiden(
         "telefon", positionsquellen.tracker_sendet(convoy_id, vehicle_id), uebersteuert_at is not None

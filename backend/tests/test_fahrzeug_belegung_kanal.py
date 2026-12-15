@@ -373,3 +373,16 @@ async def test_client_ohne_kennung_aendert_den_positionshalter_nicht(verband):
     assert not any(m.get("type") == "position_abgelehnt" for m in alt.empfangen)
     assert belegung_modul.belegungen.positionshalter(str(verband.convoy_id), verband.kdow) == APP
     await _alle_trennen((a, a_task), (b, b_task), (alt, alt_task))
+
+
+async def test_client_ohne_kennung_nimmt_nie_den_zweiten_platz(verband):
+    a, a_task = await _verbinden(
+        verband.slug, [_belegen_geteilt(verband.kdow), _pos(verband.kdow, 48.1)], APP
+    )
+    alt, alt_task = await _verbinden(verband.slug, [_pos(verband.kdow, 47.0)], None)
+    konvoi = str(verband.convoy_id)
+    assert belegung_modul.belegungen.geraete(konvoi, verband.kdow) == 1
+    assert belegung_modul.belegungen.positionshalter(konvoi, verband.kdow) == APP
+    assert not any(m.get("type") in ("belegung", "position_abgelehnt") for m in alt.empfangen)
+    assert any(m.get("type") == "position" and m.get("lat") == 47.0 for m in a.empfangen)
+    await _alle_trennen((a, a_task), (alt, alt_task))

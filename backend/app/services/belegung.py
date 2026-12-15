@@ -357,6 +357,14 @@ async def pruefen(
     zweiten Platz erhält, ``positionshalter eigen: false`` — es ist Reserve.
     """
     await _abgelaufene_melden(convoy_id)
+    if (
+        not durchsetzen
+        and belegungen.geraete(convoy_id, vehicle_id) > 0
+        and vehicle_id not in belegungen.gehalten(convoy_id, kennung)
+    ):
+        # Ein Client ohne Kennung nimmt ein freies Fahrzeug, aber nie einen zweiten Platz:
+        # Sein Frame geht durch wie bisher, ohne Platz und ohne Meldung.
+        return True
     ergebnis = belegungen.beanspruchen(convoy_id, vehicle_id, kennung, teilen, kann_reserve)
     if ergebnis == "neu":
         await _melden(convoy_id, vehicle_id, 1)
