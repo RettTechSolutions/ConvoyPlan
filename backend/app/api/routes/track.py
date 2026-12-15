@@ -221,7 +221,11 @@ async def auth_track(
 
 
 async def _ingest_driver_position(
-    convoy_uuid: uuid.UUID, msg: dict, ws: WebSocket | None = None, mit_kennung: bool = False
+    convoy_uuid: uuid.UUID,
+    msg: dict,
+    ws: WebSocket | None = None,
+    mit_kennung: bool = False,
+    kennung: str | None = None,
 ) -> None:
     """Persist + broadcast a position sent by a "driver" share-link holder.
 
@@ -251,7 +255,7 @@ async def _ingest_driver_position(
         if cv is None:
             return  # vehicle is not part of this convoy → ignore
         if not await positionsquelle.telefon_erlaubt(
-            str(convoy_uuid), str(vehicle_id), cv.tracker_uebersteuert_at, ws, mit_kennung
+            str(convoy_uuid), str(vehicle_id), cv.tracker_uebersteuert_at, ws, mit_kennung, kennung
         ):
             return
         stmt = (
@@ -419,7 +423,7 @@ async def _ingest_driver_staerke(convoy_uuid: uuid.UUID, msg: dict) -> dict:
 HELLO = {
     "type": "hello",
     "protocol": 2,
-    "features": ["ack", "ack-betriebsstoff", "alarm-quittung", "nahfunk"],
+    "features": ["ack", "ack-betriebsstoff", "alarm-quittung", "nahfunk", "zweitgeraet"],
 }
 
 # Welche Frames eine Quittung bekommen, und wer sie verarbeitet.
@@ -686,7 +690,8 @@ async def track_ws(
                         )
                     continue
                 bekannt.add(vehicle_id)
-            if not await belegung.pruefen(convoy_id, vehicle_id, kennung, ws, durchsetzen):
+            teilen = kind == "belegen" and raw.get("zweitgeraet") is True and durchsetzen
+            if not await belegung.pruefen(convoy_id, vehicle_id, kennung, ws, durchsetzen, teilen):
                 # `belegung_abgelehnt` ist schon beim Absender. Die Quittung sagt
                 # dasselbe noch einmal für die Meldung, die er gerade abgab.
                 if client_id is not None:
@@ -705,7 +710,7 @@ async def track_ws(
             elif kind == "betriebsstoff":
                 await _ingest_driver_betriebsstoff(convoy_uuid, raw)
             else:
-                await _ingest_driver_position(convoy_uuid, raw, ws, durchsetzen)
+                await _ingest_driver_position(convoy_uuid, raw, ws, durchsetzen, kennung)
     except WebSocketDisconnect:
         pass
     except Exception as exc:

@@ -240,6 +240,14 @@ class Belegungen:
             return recht[0]
         return None
 
+    def teilt(self, convoy_id: str, vehicle_id: str, kennung: str) -> bool:
+        """Hat dieses Gerät sein Fahrzeug mit Kennzeichen belegt (und hält es noch)?"""
+        grenze = self._uhr() - self._ablauf_s
+        return any(
+            p[0] == kennung and p[1] >= grenze and p[2]
+            for p in self._halter.get((convoy_id, vehicle_id), [])
+        )
+
     def geraete(self, convoy_id: str, vehicle_id: str) -> int:
         """Wie viele Geräte das Fahrzeug gerade halten (0–2)."""
         grenze = self._uhr() - self._ablauf_s
@@ -291,16 +299,17 @@ class Belegungen:
 belegungen = Belegungen()
 
 
-async def _melden(convoy_id: str, vehicle_id: str, belegt: bool) -> None:
+async def _melden(convoy_id: str, vehicle_id: str, geraete: int) -> None:
+    """Meldet die Platzzahl eines Fahrzeugs (0 = frei) an alle Verbindungen mit Kennung."""
     await tracking_manager.broadcast_belegung(
-        convoy_id, {"type": "belegung", "vehicle_id": vehicle_id, "belegt": belegt}
+        convoy_id,
+        {"type": "belegung", "vehicle_id": vehicle_id, "belegt": geraete > 0, "geraete": geraete},
     )
 
 
 async def _abgelaufene_melden(convoy_id: str) -> None:
     for vehicle_id, verbleibend in belegungen.ablaufen(convoy_id):
-        if verbleibend == 0:
-            await _melden(convoy_id, vehicle_id, False)
+        await _melden(convoy_id, vehicle_id, verbleibend)
 
 
 async def pruefen(
@@ -309,19 +318,30 @@ async def pruefen(
     kennung: str,
     ws: WebSocket | None,
     durchsetzen: bool,
+    teilen: bool = False,
 ) -> bool:
     """Darf dieses Gerät für dieses Fahrzeug senden? Beansprucht dabei.
 
     ``durchsetzen=False`` für Clients ohne Kennung: ihr Frame geht immer durch,
     belegt aber ein freies Fahrzeug. Wird ein Frame abgewiesen, erfährt es nur
     der Absender (``belegung_abgelehnt``) — alle anderen haben nichts verpasst.
+    ``teilen``: das Gerät belegt mit Kennzeichen (Zweitgerät) und bekommt, wenn es den
+    zweiten Platz erhält, ``positionshalter eigen: false`` — es ist Reserve.
     """
     await _abgelaufene_melden(convoy_id)
-    ergebnis = belegungen.beanspruchen(convoy_id, vehicle_id, kennung)
+    ergebnis = belegungen.beanspruchen(convoy_id, vehicle_id, kennung, teilen)
     if ergebnis == "neu":
-        await _melden(convoy_id, vehicle_id, True)
+        await _melden(convoy_id, vehicle_id, 1)
         return True
-    if ergebnis in ("erneuert", "geteilt"):
+    if ergebnis == "geteilt":
+        await _melden(convoy_id, vehicle_id, 2)
+        if teilen and durchsetzen and ws is not None:
+            try:
+                await ws.send_json({"type": "positionshalter", "vehicle_id": vehicle_id, "eigen": False})
+            except Exception:
+                logger.debug("positionshalter nicht zustellbar (convoy_id=%s)", convoy_id, exc_info=True)
+        return True
+    if ergebnis == "erneuert":
         return True
     if not durchsetzen:
         return True
@@ -338,7 +358,7 @@ async def pruefen(
 async def freigeben(convoy_id: str, vehicle_id: str, kennung: str | None) -> None:
     """Gibt frei und meldet es — nur, wenn wirklich etwas frei wurde."""
     if belegungen.freigeben(convoy_id, vehicle_id, kennung):
-        await _melden(convoy_id, vehicle_id, False)
+        await _melden(convoy_id, vehicle_id, belegungen.geraete(convoy_id, vehicle_id))
 
 
 async def stand_senden(convoy_id: str, kennung: str, ws: WebSocket) -> None:
@@ -348,6 +368,7 @@ async def stand_senden(convoy_id: str, kennung: str, ws: WebSocket) -> None:
         await ws.send_json({
             "type": "belegungen",
             "vehicle_ids": belegungen.belegte(convoy_id, ausser=kennung),
+            "voll": belegungen.voll(convoy_id, ausser=kennung),
         })
     except Exception:
         # Gleich nach dem Aufbau wieder getrennt — der nächste Aufbau schickt ihn neu.

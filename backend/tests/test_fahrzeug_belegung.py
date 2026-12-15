@@ -165,11 +165,11 @@ async def test_eine_neue_belegung_erfahren_alle_mit_kennung(verbunden):
     await verbunden.connect(KONVOI, web, mit_kennung=True)
 
     await belegung_modul.pruefen(KONVOI, KDOW, APP, app, durchsetzen=True)
-    meldung = {"type": "belegung", "vehicle_id": KDOW, "belegt": True}
+    meldung = {"type": "belegung", "vehicle_id": KDOW, "belegt": True, "geraete": 1}
     assert meldung in web.gesendet
 
     await belegung_modul.freigeben(KONVOI, KDOW, APP)
-    assert web.gesendet[-1] == {"type": "belegung", "vehicle_id": KDOW, "belegt": False}
+    assert web.gesendet[-1] == {"type": "belegung", "vehicle_id": KDOW, "belegt": False, "geraete": 0}
 
 
 async def test_ein_aelterer_client_wird_nie_abgewiesen(verbunden):
@@ -210,7 +210,7 @@ async def test_eine_neue_verbindung_bekommt_den_stand_ohne_die_eigenen(verbunden
     await belegung_modul.pruefen(KONVOI, ELW, WEB, None, durchsetzen=True)
 
     await belegung_modul.stand_senden(KONVOI, WEB, web)
-    assert web.gesendet == [{"type": "belegungen", "vehicle_ids": [KDOW]}]
+    assert web.gesendet == [{"type": "belegungen", "vehicle_ids": [KDOW], "voll": []}]
 
 
 async def test_abgelaufene_belegung_wird_als_frei_gemeldet(verbunden, uhr):
@@ -221,7 +221,7 @@ async def test_abgelaufene_belegung_wird_als_frei_gemeldet(verbunden, uhr):
 
     uhr.t += ABLAUF_S + 1
     assert await belegung_modul.pruefen(KONVOI, ELW, WEB, web, durchsetzen=True) is True
-    assert {"type": "belegung", "vehicle_id": KDOW, "belegt": False} in app.gesendet
+    assert {"type": "belegung", "vehicle_id": KDOW, "belegt": False, "geraete": 0} in app.gesendet
 
 
 def test_zweites_geraet_mit_kennzeichen_bekommt_platz_zwei(b):
