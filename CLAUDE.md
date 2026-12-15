@@ -788,6 +788,15 @@ eins weiter. Nicht über den Reorder-Weg — der platzierte jeden wartenden Vors
 mit. Ohne `order_index` im Körper verschiebt das Anlegen nichts. Tests:
 `tests/test_wegpunkt_reihenfolge.py` (Einfügen), `frontend/e2e/route-ziehen.spec.ts`.
 
+**Punkte auf der Karte ziehen**: Wegpunkt-, Start- und Zielmarker sind in der Planung ziehbar
+(`MapView.onPunktZiehen`, ohne Angabe fest — Tracking, Fahrer- und Share-Link geben keine). Gespeichert wird
+über dieselben Aufrufe wie die Adresssuche (`updateWaypoint` mit `lat`/`lon`, `update` mit
+`start_point`/`end_point`), danach bei vorhandener Route `calculateRoute`; `order_index` bleibt. Gibt der
+Callback `false`, springt der Marker auf die Lage beim **Drücken** zurück (`pointerdown` — `dragstart` kommt
+erst nach der ersten Bewegung). Marker-Ereignisse laufen bis zur Karte durch: `aufMarker` hält das Routenziehen
+davon fern, sonst legte ein Wegpunkt auf der Linie beim Verschieben einen zweiten an. Während `loading` gibt die
+Planung keinen Callback, also startet keine zweite Berechnung. Test: `frontend/e2e/punkte-ziehen.spec.ts`.
+
 Die Kilometrierung für den Zeitplan kommt weiter aus der Projektion, sortiert aber
 nichts mehr um. Sie wird monoton gehalten (`cumulative_along_route`): wo die Route
 ein Stück doppelt befährt, trifft die Suche nach dem nächsten Streckenpunkt sonst
@@ -1957,7 +1966,11 @@ Drei Regeln, die `frontend/e2e/saison-easteregg.spec.ts` festhält:
 
 - **Nur auf erlaubten Seiten** (`erlaubt()` in `store.ts`: Planung, Org-Admin, Admin).
   Fahrer-Link, Tracking-Ansicht, Share-Link und Statusseite bleiben neutral, auch wenn
-  die Saison eingeschaltet ist — dort schaut jemand im Einsatz drauf.
+  die Saison eingeschaltet ist — dort schaut jemand im Einsatz drauf. Einzige Ausnahme:
+  die Kartenansicht als Zuschauer-Bildschirm (`zuschauerSaison`), nur mit `?saison=<id>`
+  oder `?saison=auto` **in der Adresse selbst** (nie aus Speicher, nie von selbst), nie mit
+  `?fahrzeug=` (Begleit-App im Fahrzeug), und dort nur Tönung, Band und Partikel — keine
+  Blase, kein Gruß, keine Suchspiele, kein Konami.
 - **Nur Flächen werden getönt** (`--bg`, `--sidebar-bg` in `saisons.css`). Branding
   (`--color-*`), Status-, Alarm- und Routenfarben und die Karte bleiben, wie sie sind.
 - **Reduzierte Bewegung heißt keine Partikel.** Die Leinwand (`Partikel.svelte`) wird

@@ -39,6 +39,23 @@ export function erlaubt(pfad: string): boolean {
 	return /^\/o\/[^/]+\/(plan|admin)(\/|$)/.test(pfad) || /^\/admin(\/|$)/.test(pfad);
 }
 
+/**
+ * Die eine Ausnahme von `erlaubt()`: die Kartenansicht (`/track/<slug>/karte`)
+ * als Bildschirm für Zuschauer. Nur, wenn **die Adresse selbst** es verlangt —
+ * `?saison=<id>` für ein bestimmtes Design, `?saison=auto` für das der
+ * laufenden Saison —, nie von selbst, nie aus `localStorage` oder
+ * `sessionStorage`. Und nie mit `?fahrzeug=`: so öffnet die Begleit-App die
+ * Karte im Fahrzeug.
+ */
+export function zuschauerSaison(url: { pathname: string; searchParams: { get(n: string): string | null; has(n: string): boolean } }, jetzt: Date): Saison | null {
+	if (!/^\/track\/[^/]+\/karte\/?$/.test(url.pathname)) return null;
+	if (url.searchParams.has('fahrzeug')) return null;
+	const angefragt = url.searchParams.get('saison');
+	if (!angefragt) return null;
+	if (angefragt === 'auto') return aktuelleSaison(jetzt);
+	return vorschauSaison(angefragt, jetzt);
+}
+
 type Wahl = 'an' | 'aus' | null;
 
 function wahl(schluessel: string): Wahl {

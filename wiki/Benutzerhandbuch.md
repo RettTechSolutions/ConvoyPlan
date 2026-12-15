@@ -452,6 +452,7 @@ Zu bestimmten Anlässen färbt die Oberfläche ihre Flächen ein: Halloween (30.
 
 - Nur Hintergrundflächen werden getönt. Branding, Status-, Alarm- und Routenfarben sowie die Karte bleiben unverändert.
 - Fahrer-Link, Tracking-Ansicht, Share-Link und Statusseite bleiben immer neutral — dort schaut jemand im Einsatz drauf.
+- Ausnahme: die Kartenansicht eines Links als Zuschauer-Bildschirm, aber nur mit `?saison=` in der Adresse (siehe Live-Tracking, „Die Karte in der Begleit-App“).
 - Bei aktivierter Einstellung „Bewegung reduzieren“ im Betriebssystem gibt es keine Animationen.
 - **Ostereiersuche:** Zu Ostern sind in der Planung zehn Eier versteckt, dazu ein goldenes im Org-Admin. Der Fortschritt steht am Saison-Knopf.
 - **Geisterjagd:** Zu Halloween lugt in der Planung ab und zu ein Geist 👻 hinter einem Bedienelement hervor. Wer ihn antippt, fängt ihn – und bekommt Süßes oder Saures. Ab 13 Geistern ist man Geisterjäger.

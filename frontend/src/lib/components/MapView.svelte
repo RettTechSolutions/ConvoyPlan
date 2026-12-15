@@ -86,6 +86,12 @@
 		 * erfüllt ist. Ohne Angabe ist die Linie nicht greifbar.
 		 */
 		onRouteZiehen?: (griff: { lat: number; lon: number }, ziel: { lat: number; lon: number }) => Promise<void> | void;
+		/**
+		 * Start, Ziel und Wegpunkte mit Maus oder Finger verschieben. Nur mit
+		 * Angabe sind die Marker greifbar. Gibt das Versprechen `false`, springt
+		 * der Marker an seine alte Stelle zurück (Server lehnte ab).
+		 */
+		onPunktZiehen?: (marker: Exclude<KartenMarker, { art: 'fahrzeug' }>, lat: number, lon: number) => Promise<boolean>;
 		/** Die Nachbarn des Griffs auf der Strecke — die Enden des Gummibands in der Vorschau. */
 		routeZiehenNachbarn?: (griff: { lat: number; lon: number }) => { vor: { lat: number; lon: number } | null; nach: { lat: number; lon: number } | null };
 	}
@@ -115,6 +121,7 @@
 		onKontextmenue,
 		onRouteZiehen,
 		routeZiehenNachbarn,
+		onPunktZiehen,
 		umrissLaden,
 	}: Props = $props();
 
@@ -362,6 +369,16 @@
 	/** Zwischen Loslassen und erfülltem `onRouteZiehen` — kein zweiter Griff. */
 	let ziehenLaeuft = false;
 
+	/**
+	 * Ereignisse von Markern laufen bis zur Karte durch; liegt ein Wegpunkt auf
+	 * der Linie, griffe man sonst mit dem Marker zugleich die Route und legte
+	 * beim Verschieben einen zweiten Punkt an.
+	 */
+	function aufMarker(e: { originalEvent: Event }): boolean {
+		const t = e.originalEvent.target;
+		return t instanceof Element && !!t.closest('.maplibregl-marker');
+	}
+
 	function routeGreifbar(): boolean {
 		return !!onRouteZiehen && !ziehenLaeuft && get(mapMode) === 'idle';
 	}
@@ -430,6 +447,7 @@
 		// Über der Linie: Hand und ein Punkt, an dem man anfasst.
 		map.on('mousemove', 'route-griff', (e) => {
 			if (ziehen || !routeGreifbar()) return;
+			if (aufMarker(e)) { zeigeZiehen(null); return; }
 			map.getCanvas().style.cursor = 'grab';
 			zeigeZiehen({ lat: e.lngLat.lat, lon: e.lngLat.lng });
 		});
@@ -439,7 +457,7 @@
 			zeigeZiehen(null);
 		});
 		map.on('mousedown', 'route-griff', (e) => {
-			if (!routeGreifbar() || e.originalEvent.button !== 0) return;
+			if (!routeGreifbar() || e.originalEvent.button !== 0 || aufMarker(e)) return;
 			// Hält MapLibre davon ab, mit derselben Bewegung die Karte zu verschieben.
 			e.preventDefault();
 			const griff = { lat: e.lngLat.lat, lon: e.lngLat.lng };
@@ -529,6 +547,34 @@
 			e.stopPropagation();
 			const p = m.getLngLat();
 			onKontextmenue({ lat: p.lat, lon: p.lng, x: e.clientX, y: e.clientY, marker: ziel() });
+		});
+		return m;
+	}
+
+	/**
+	 * Marker greifbar machen (`onPunktZiehen`). Gelesen wird der Callback beim
+	 * Loslassen, nicht beim Anlegen; ob gezogen werden darf, steht in `ziehbar`.
+	 */
+	function markerZiehen(
+		m: maplibregl.Marker,
+		ziel: () => Exclude<KartenMarker, { art: 'fahrzeug' }>,
+		ziehbar: boolean,
+	): maplibregl.Marker {
+		if (!ziehbar) return m;
+		m.setDraggable(true);
+		m.getElement().style.cursor = 'grab';
+		// Die Lage vor dem Griff, beim Drücken gemerkt. Nicht aus `dragstart`:
+		// das kommt erst nach der ersten Bewegung, der Marker stünde beim
+		// Zurückspringen schon daneben.
+		let vorher = m.getLngLat();
+		m.getElement().addEventListener('pointerdown', () => { vorher = m.getLngLat(); });
+		m.on('dragend', async () => {
+			const p = m.getLngLat();
+			const alt = vorher;
+			try {
+				if (onPunktZiehen && (await onPunktZiehen(ziel(), p.lat, p.lng))) return;
+			} catch { /* wie abgelehnt */ }
+			m.setLngLat(alt);
 		});
 		return m;
 	}
@@ -694,8 +740,10 @@
 		if (!map) return;
 		startMarker?.remove();
 		startMarker = null;
+		const ziehbar = !!onPunktZiehen;
 		if (startPoint) {
-			startMarker = markerKontext(makeMarker('#27ae60', 20, 'Start'), () => ({ art: 'start' })).setLngLat([startPoint.lon, startPoint.lat]).addTo(map);
+			startMarker = markerZiehen(markerKontext(makeMarker('#27ae60', 20, 'Start'), () => ({ art: 'start' })), () => ({ art: 'start' }), ziehbar)
+				.setLngLat([startPoint.lon, startPoint.lat]).addTo(map);
 		}
 	});
 
@@ -704,8 +752,10 @@
 		if (!map) return;
 		endMarker?.remove();
 		endMarker = null;
+		const ziehbar = !!onPunktZiehen;
 		if (endPoint) {
-			endMarker = markerKontext(makeMarker('#e74c3c', 20, 'Ziel'), () => ({ art: 'ziel' })).setLngLat([endPoint.lon, endPoint.lat]).addTo(map);
+			endMarker = markerZiehen(markerKontext(makeMarker('#e74c3c', 20, 'Ziel'), () => ({ art: 'ziel' })), () => ({ art: 'ziel' }), ziehbar)
+				.setLngLat([endPoint.lon, endPoint.lat]).addTo(map);
 		}
 	});
 
@@ -718,12 +768,15 @@
 			checkpoint: '#1abc9c', technical_stop: '#e67e22',
 		};
 		const reihenfolge = [...waypoints].sort((a, b) => a.order_index - b.order_index);
+		const ziehbar = !!onPunktZiehen;
 		waypointMarkers = waypoints
 			.filter((w) => w.lat && w.lon)
 			.map((w) => {
 				const color = typeColors[w.type] ?? '#3498db';
 				const nr = reihenfolge.indexOf(w) + 1;
 				return markerKontext(makeMarker(color, 16, w.name), () => ({ art: 'wegpunkt', wegpunkt: w }))
+				const ziel = () => ({ art: 'wegpunkt' as const, wegpunkt: w });
+				return markerZiehen(markerKontext(makeMarker(color, 16, w.name), ziel), ziel, ziehbar)
 					.setLngLat([w.lon!, w.lat!])
 					.setPopup(
 						new maplibregl.Popup({ offset: 12, maxWidth: '280px' }).setDOMContent(
