@@ -105,8 +105,9 @@
 					}
 					return;
 				}
+				// Positionen kommen als `type: 'position'` (Fahrer-Link, Tracker, Leitstelle).
 				// Alles andere mit `type` (Belegung, Quittung, Stärke …) geht die Karte nichts an.
-				if (msg.type !== undefined) return;
+				if (msg.type !== undefined && msg.type !== 'position') return;
 				if (typeof msg.vehicle_id !== 'string' || typeof msg.lat !== 'number' || typeof msg.lon !== 'number') return;
 				livePositions = new Map(livePositions).set(msg.vehicle_id, {
 					vehicle_id: msg.vehicle_id, lat: msg.lat, lon: msg.lon,
