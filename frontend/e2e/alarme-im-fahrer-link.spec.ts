@@ -172,5 +172,89 @@ test('ein Alarm aus dem Funkloch steht nach dem Neuverbinden im Protokoll, ohne 
 	await expect.poll(() => verbindungen.length, { timeout: 15_000 }).toBeGreaterThan(1);
 	await expect(protokoll(page)).toHaveCount(1);
 	await expect(protokoll(page)).toContainText('Florian 1/11');
+	// Der Alarm läuft: das Banner gehört dazu, nicht nur der Eintrag.
+	await expect(page.getByTestId('alarm-banner')).toContainText('Florian 1/11');
 	expect(await toene(page)).toBe(0);
+});
+
+test('endet oder wird der Alarm im Funkloch quittiert, stimmt es nach dem Neuverbinden', async ({ page }) => {
+	const verbindungen: WebSocketRoute[] = [];
+	await tonZaehler(page);
+	await page.routeWebSocket(/\/api\/ws\/track\//, (ws) => {
+		verbindungen.push(ws);
+		ws.send(JSON.stringify({ type: 'belegungen', vehicle_ids: [] }));
+	});
+	await blockExternal(page);
+	await mockTrack(page, { scope: 'driver', fahrzeuge: [LF, ELW] });
+	await page.goto('/track/aLaRmE', { waitUntil: 'domcontentloaded' });
+	await expect.poll(() => verbindungen.length).toBe(1);
+	verbindungen[0].send(JSON.stringify({ type: 'status_update', vehicle_id: 'v2', vehicle_status: 'breakdown' }));
+	verbindungen[0].send(JSON.stringify(ausfallVon('v2', 'Florian 1/11')));
+	verbindungen[0].send(JSON.stringify({ type: 'status_update', vehicle_id: 'v1', vehicle_status: 'technical_halt' }));
+	verbindungen[0].send(JSON.stringify({
+		type: 'alert', alert_type: 'technical_halt', vehicle_id: 'v1', vehicle_label: 'Florian 1/44',
+		level: null, note: null, ts: '2026-09-23T09:20:00Z',
+	}));
+	await expect(protokoll(page)).toHaveCount(2);
+	await expect(page.getByTestId('alarm-banner')).toBeVisible();
+
+	// Im Funkloch: ELW fährt wieder, der Halt von LF wird quittiert.
+	await mockTrack(page, {
+		scope: 'driver',
+		fahrzeuge: [
+			{ ...LF, vehicle_status: 'technical_halt', alarm_ts: '2026-09-23T09:20:00Z',
+				alarm_quittiert_at: '2026-09-23T09:21:00Z', alarm_quittiert_von: 'Florian 1/11' },
+			{ ...ELW, vehicle_status: 'en_route' },
+		],
+	});
+	await verbindungen[0].close();
+
+	await expect.poll(() => verbindungen.length, { timeout: 15_000 }).toBeGreaterThan(1);
+	await expect(protokoll(page).filter({ hasText: 'Florian 1/44' })).toContainText('Quittiert von Florian 1/11');
+	await expect(page.getByTestId('alarm-banner')).toHaveCount(0);
+	await expect(protokoll(page)).toHaveCount(2);
+});
+
+test('ohne Verbindung quittiert der Fahrer-Link nicht zum Schein', async ({ page }) => {
+	const verbindungen: WebSocketRoute[] = [];
+	await tonZaehler(page);
+	await page.routeWebSocket(/\/api\/ws\/track\//, (ws) => {
+		verbindungen.push(ws);
+		// Nur die erste Verbindung hält; jeder neue Versuch scheitert sofort.
+		if (verbindungen.length > 1) { void ws.close(); return; }
+		ws.send(JSON.stringify({ type: 'belegungen', vehicle_ids: [] }));
+	});
+	await blockExternal(page);
+	await mockTrack(page, { scope: 'driver', fahrzeuge: [LF, ELW] });
+	await page.goto('/track/aLaRmE', { waitUntil: 'domcontentloaded' });
+	await expect.poll(() => verbindungen.length).toBe(1);
+	verbindungen[0].send(JSON.stringify(ausfallVon('v2', 'Florian 1/11')));
+	await expect(protokoll(page)).toHaveCount(1);
+	await verbindungen[0].close();
+	await expect.poll(() => verbindungen.length, { timeout: 15_000 }).toBeGreaterThan(1);
+
+	await protokoll(page).getByRole('button', { name: 'Quittieren', exact: true }).click();
+	await expect(page.getByText('Keine Verbindung – Alarm nicht quittiert')).toBeVisible();
+	await expect(protokoll(page).getByRole('button', { name: 'Quittieren', exact: true })).toBeVisible();
+});
+
+test('nach dem Neuladen wird „Alarme einschalten“ wieder angeboten', async ({ page }) => {
+	await oeffnen(page);
+	await page.getByTestId('alarme-einschalten').click();
+	await expect(page.getByTestId('alarme-an')).toBeVisible();
+	await page.reload({ waitUntil: 'domcontentloaded' });
+	await expect(page.getByTestId('alarme-einschalten')).toBeVisible();
+});
+
+test('ein angehaltener Tonkontext wird beim Alarm wieder aufgenommen', async ({ page }) => {
+	await tonZaehler(page, false, true);
+	const gegen = await kanal(page);
+	await blockExternal(page);
+	await mockTrack(page, { scope: 'driver', fahrzeuge: [LF, ELW] });
+	await page.goto('/track/aLaRmE', { waitUntil: 'domcontentloaded' });
+	await expect.poll(() => { try { gegen(); return true; } catch { return false; } }).toBe(true);
+	// Kein Klick auf „Alarme einschalten" — der Kontext entsteht beim Alarm, angehalten.
+	gegen().senden(ausfallVon('v2', 'Florian 1/11'));
+	await expect(protokoll(page)).toHaveCount(1);
+	await expect.poll(() => page.evaluate(() => (window as unknown as { __resumes: number }).__resumes)).toBeGreaterThan(0);
 });

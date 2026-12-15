@@ -942,7 +942,13 @@
 		untrack(() => {
 			if (st === 'open' || st === 'stale') {
 				if (warVerbunden && warWeg) {
-					convoysApi.get(convoyId).then(alarmeAusKonvoi, () => { /* beim nächsten Mal */ });
+					convoysApi.get(convoyId).then((c) => {
+						// Status aus dem Funkloch übernehmen, dann die Alarme samt Quittung.
+						vehicleStatuses.set(new Map((c?.convoy_vehicles ?? []).map((cv): [string, VehicleStatusInfo] => [
+							cv.vehicle.id, { status: cv.vehicle_status, level: cv.status_level, note: cv.status_note },
+						])));
+						alarmeAusKonvoi(c);
+					}, () => { /* beim nächsten Mal */ });
 				}
 				warVerbunden = true;
 				warWeg = false;

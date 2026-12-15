@@ -238,7 +238,8 @@ steht über der Liste der Knopf **🔔 Alarme einschalten**: einmal tippen, dann
 der Ton frei, und der Browser fragt, ob er **Systembenachrichtigungen** zeigen
 darf. Die erscheinen, solange die Seite offen ist, aber gerade nicht zu sehen ist
 (anderer Tab, andere App); bei sichtbarer Seite reicht das Banner. Nach einem
-Neuladen genügt ein beliebiger Tipp auf die Seite.
+Neuladen steht der Knopf wieder da – der Browser hat die Freigabe vergessen, und
+besonders auf dem iPhone bliebe ein Alarm sonst stumm.
 
 Darunter lässt sich **je Gerät** einstellen, wie laut ein Alarm ist, getrennt für
 Ausfall und Technischen Halt: **Ton** (Ton, Vibration, Benachrichtigung), **Nur
@@ -261,7 +262,10 @@ Die Liste übersteht ein Neuladen: Ein Alarm, der beim Öffnen noch läuft, steh
 gleich drin – samt Quittung, falls schon jemand quittiert hat –, aber **ohne
 Ton**; er ist keine Neuigkeit. Dasselbe nach einem Funkloch: Sobald die
 Verbindung zurück ist, holt die Ansicht den Stand neu, und ein Alarm, der in der
-Zwischenzeit kam, erscheint in der Liste.
+Zwischenzeit kam, erscheint in der Liste – mit Banner, falls er noch läuft. Ist
+er inzwischen beendet oder quittiert, zeigt die Ansicht auch das. Im Fahrer-Link
+fehlen bei einem so nachgeholten Alarm Stufe und Bemerkung; die liefert erst der
+nächste Alarm über die Verbindung.
 
 ### Die Quittung erreicht die Besatzung
 

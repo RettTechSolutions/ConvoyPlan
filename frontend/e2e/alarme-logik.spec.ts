@@ -95,3 +95,26 @@ test('einstellungLesen: Unsinn ergibt die Vorgabe, Gültiges bleibt', () => {
 	const e = { breakdown: 'vibration', technical_halt: 'aus' } as const;
 	expect(einstellungLesen(einstellungSchreiben(e))).toEqual(e);
 });
+
+test('zusammenfuehren übernimmt eine Quittung, die inzwischen am Server steht', () => {
+	const vorhanden = [alarm({ vehicle_id: 'v1' })];
+	const { liste, hinzu } = zusammenfuehren(vorhanden, [alarm({ vehicle_id: 'v1', acknowledged: true, quittiert_von: 'ELW 1' })]);
+	expect(hinzu).toEqual([]);
+	expect(liste[0]).toMatchObject({ id: vorhanden[0].id, acknowledged: true, quittiert_von: 'ELW 1' });
+});
+
+test('notify.ts lässt sich importieren, wenn der Storage wirft (Server-Render)', async () => {
+	const g = globalThis as Record<string, unknown>;
+	const kaputt = { getItem() { throw new Error('kein Storage'); }, setItem() { throw new Error('kein Storage'); } };
+	g.localStorage = kaputt;
+	g.sessionStorage = kaputt;
+	try {
+		const m = await import('../src/lib/tracking/notify');
+		let wert: unknown;
+		m.alarmEinstellung.subscribe((e) => { wert = e; })();
+		expect(wert).toEqual(EINSTELLUNG_VORGABE);
+	} finally {
+		delete g.localStorage;
+		delete g.sessionStorage;
+	}
+});

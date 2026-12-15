@@ -99,7 +99,15 @@ export function offeneAlarme(quellen: AlarmQuelle[], neueId: () => string): Alar
 export function zusammenfuehren(liste: Alarm[], neu: Alarm[]): { liste: Alarm[]; hinzu: Alarm[] } {
 	const hinzu: Alarm[] = [];
 	for (const a of neu) {
-		if (liste.some((b) => derselbe(a, b)) || hinzu.some((b) => derselbe(a, b))) continue;
+		const bekannt = liste.find((b) => derselbe(a, b));
+		if (bekannt) {
+			// Eine Quittung, die inzwischen am Server steht (Funkloch), gilt auch hier.
+			if (a.quittiert_von && !bekannt.quittiert_von) {
+				liste = liste.map((b) => (b === bekannt ? { ...b, acknowledged: true, quittiert_von: a.quittiert_von } : b));
+			}
+			continue;
+		}
+		if (hinzu.some((b) => derselbe(a, b))) continue;
 		hinzu.push(a);
 	}
 	if (!hinzu.length) return { liste, hinzu };

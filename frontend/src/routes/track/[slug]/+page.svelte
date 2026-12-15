@@ -174,7 +174,12 @@
 	/** Quittieren am Server — nur Fahrer-Links; Lese-Links lehnt der Server ab. */
 	function alarmQuittieren(a: Alarm) {
 		if (!isDriver || a.acknowledged) return;
-		live?.send({ type: 'alarm_quittieren', vehicle_id: a.vehicle_id, alarm_ts: a.ts });
+		// Nur, was hinausging, gilt hier als quittiert — sonst glaubte der
+		// Fahrer-Link es, und am Server und bei der Besatzung käme nichts an.
+		if (!live?.send({ type: 'alarm_quittieren', vehicle_id: a.vehicle_id, alarm_ts: a.ts })) {
+			driverError = 'Keine Verbindung – Alarm nicht quittiert';
+			return;
+		}
 		alarme = alarme.map((x) => (x.id === a.id ? { ...x, acknowledged: true } : x));
 	}
 
@@ -211,7 +216,22 @@
 	async function alarmeNachladen() {
 		try {
 			const result = await trackApi.get(slug, loadStoredToken());
-			if (!isTrackGate(result)) alarmeVorbelegen(result);
+			if (isTrackGate(result)) return;
+			// Was im Funkloch geschah, steht nur im Stand des Servers: Status und
+			// Quittung je Fahrzeug übernehmen, sonst hinge das Banner am alten Stand.
+			const statuses = new Map(liveStatuses);
+			const quittungen = new Map(liveQuittungen);
+			for (const v of result.vehicles) {
+				statuses.set(v.id, v.vehicle_status ?? 'planned');
+				if (v.alarm_quittiert_von && v.alarm_quittiert_at) {
+					quittungen.set(v.id, { von: v.alarm_quittiert_von, at: v.alarm_quittiert_at });
+				} else {
+					quittungen.delete(v.id);
+				}
+			}
+			liveStatuses = statuses;
+			liveQuittungen = quittungen;
+			alarmeVorbelegen(result);
 		} catch { /* beim nächsten Mal */ }
 	}
 

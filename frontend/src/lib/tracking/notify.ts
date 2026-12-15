@@ -13,6 +13,9 @@ function beep(urgent: boolean) {
 	if (!Ctx) return;
 	audioCtx ??= new Ctx();
 	const ctx = audioCtx;
+	// iOS hält einen Kontext an, der außerhalb einer Geste entstand oder im
+	// Hintergrund war — ohne `resume()` bliebe jeder weitere Alarm stumm.
+	if (ctx.state !== 'running') void ctx.resume().catch(() => { /* braucht eine Geste */ });
 	const tones = urgent ? [880, 660, 880] : [660, 880];
 	tones.forEach((freq, i) => {
 		const osc = ctx.createOscillator();
@@ -40,29 +43,31 @@ export function notifySignal(urgent = false) {
 // Browser spielen Ton erst nach einer Nutzergeste ab. „Alarme einschalten"
 // (`AlarmEinstellungen.svelte`) ist diese Geste: der AudioContext entsteht
 // dabei, und die Erlaubnis für Systembenachrichtigungen wird erfragt. Ein
-// Neuladen hebt die Entsperrung des Browsers auf — deshalb `sessionStorage`
-// nur als Gedächtnis, dass der Knopf schon gedrückt war; der Ton gilt erst
-// wieder nach der nächsten Geste (jeder Klick auf die Seite reicht).
+// Neuladen hebt die Entsperrung auf — `alarmeAn` lebt deshalb nur im Speicher,
+// und nach dem Neuladen steht der Knopf wieder da. Behauptete „Alarme an",
+// wäre iOS stumm.
 
 
 const EINSTELLUNG_KEY = 'convoyplan-alarmsignal';
-const AN_KEY = 'convoyplan-alarme-an';
 
-function lokal(): Storage | null {
-	try { return typeof localStorage === 'undefined' ? null : localStorage; } catch { return null; }
-}
-function sitzung(): Storage | null {
-	try { return typeof sessionStorage === 'undefined' ? null : sessionStorage; } catch { return null; }
+/**
+ * Gemerkte Einstellung — nie beim Server-Render (`/track/<slug>` rendert dort,
+ * und Node kennt je nach Fassung ein `localStorage`, das wirft).
+ */
+function einstellungLaden(): string | null {
+	if (typeof window === 'undefined') return null;
+	try { return localStorage.getItem(EINSTELLUNG_KEY); } catch { return null; }
 }
 
 /** Wie laut ein Alarm auf diesem Gerät ist, je Art. Gemerkt im Browser. */
-export const alarmEinstellung = writable<AlarmEinstellung>(einstellungLesen(lokal()?.getItem(EINSTELLUNG_KEY) ?? null));
+export const alarmEinstellung = writable<AlarmEinstellung>(einstellungLesen(einstellungLaden()));
 alarmEinstellung.subscribe((e) => {
-	try { lokal()?.setItem(EINSTELLUNG_KEY, einstellungSchreiben(e)); } catch { /* voll oder gesperrt */ }
+	if (typeof window === 'undefined') return;
+	try { localStorage.setItem(EINSTELLUNG_KEY, einstellungSchreiben(e)); } catch { /* voll oder gesperrt */ }
 });
 
-/** Ob „Alarme einschalten" in diesem Tab schon gedrückt wurde. */
-export const alarmeAn = writable<boolean>(sitzung()?.getItem(AN_KEY) === '1');
+/** Ob „Alarme einschalten" seit dem Laden der Seite gedrückt wurde. */
+export const alarmeAn = writable<boolean>(false);
 
 /** Ob dieser Browser Systembenachrichtigungen kann und darf. */
 export function benachrichtigungZustand(): NotificationPermission | 'nicht_verfuegbar' {
@@ -80,7 +85,6 @@ export async function alarmeEntsperren(): Promise<void> {
 		}
 	} catch { /* kein Ton möglich */ }
 	alarmeAn.set(true);
-	try { sitzung()?.setItem(AN_KEY, '1'); } catch { /* egal */ }
 	try {
 		if (benachrichtigungZustand() === 'default') await Notification.requestPermission();
 	} catch { /* ältere Browser ohne Promise-Form, oder verboten */ }

@@ -99,3 +99,34 @@ test('ein Alarm aus dem Funkloch steht nach dem Neuverbinden in der Liste, ohne 
 	await expect(zeilen(page)).toContainText('Kupplung');
 	expect(await toene(page)).toBe(0);
 });
+
+test('im Funkloch quittiert: nach dem Neuverbinden steht die Quittung da, das Banner ist weg', async ({ page }) => {
+	await tonZaehler(page);
+	const verbindungen: WebSocketRoute[] = [];
+	await page.routeWebSocket(/\/api\/ws\/tracking\//, (ws) => {
+		verbindungen.push(ws);
+		ws.send(JSON.stringify({ type: 'belegungen', vehicle_ids: [] }));
+	});
+	await blockExternal(page);
+	const fahrzeuge = (lf: Record<string, unknown>) => [
+		konvoiFahrzeug({ position: 1, vehicle: { id: 'v1', name: 'LF 10', callsign: 'Florian 1/44' }, ...lf }),
+		konvoiFahrzeug({ position: 2, vehicle: { id: 'v2', name: 'ELW 1', callsign: 'Florian 1/11' } }),
+	];
+	const laufend = { vehicle_status: 'breakdown', status_note: 'Kupplung', status_changed_at: ALARM_TS };
+	await mockOrgPortal(page, { slug: SLUG_ORG, convoyId: CONVOY, fahrzeuge: fahrzeuge(laufend) });
+	await page.goto(`/o/${SLUG_ORG}/tracking/${CONVOY}`, { waitUntil: 'domcontentloaded' });
+	await expect.poll(() => verbindungen.length).toBe(1);
+	await page.getByRole('button', { name: /^Status/ }).click();
+	await expect(zeilen(page)).toHaveCount(1);
+	await expect(page.locator('.alert-banner')).toBeVisible();
+
+	await mockOrgPortal(page, {
+		slug: SLUG_ORG, convoyId: CONVOY,
+		fahrzeuge: fahrzeuge({ ...laufend, alarm_quittiert_at: '2026-09-23T09:13:10Z', alarm_quittiert_von: 'Anna Zugführer' }),
+	});
+	await verbindungen[0].close();
+
+	await expect.poll(() => verbindungen.length, { timeout: 15_000 }).toBeGreaterThan(1);
+	await expect(zeilen(page)).toContainText('Quittiert von Anna Zugführer');
+	await expect(page.locator('.alert-banner')).toHaveCount(0);
+});
