@@ -2022,6 +2022,12 @@ export interface LicenseStatus {
      * gespeicherte Lizenz v3 ist an den alten gebunden. null = nichts offen.
      */
     instanzschluessel_neu?: { seit: string; lizenz_betroffen: boolean } | null;
+    /**
+     * Der gespeicherte Instanzschlüssel lässt sich nicht entschlüsseln — meist fehlt
+     * dem Backend die .env. Er bleibt unverändert; eine Lizenz v3 gilt bis zur Abhilfe
+     * nicht (`lizenz_betroffen`). null = lesbar. Fehlt bei älteren Backends.
+     */
+    instanzschluessel_nicht_lesbar?: { meldung: string; hinweis: string; lizenz_betroffen: boolean } | null;
 }
 
 /** Ein Hinweis des Lizenzservers an die Superadmins dieser Instanz. */
@@ -3005,6 +3011,9 @@ export const licenseApi = {
     remove: () => api.delete<{ demo_mode: boolean }>('/api/license/'),
     instanzschluesselHinweisQuittieren: () =>
         api.delete<{ ok: boolean }>('/api/license/instanzschluessel-hinweis'),
+    /** Einen nicht lesbaren Instanzschlüssel bewusst ersetzen (Bestätigung „NEU ERZEUGEN"). */
+    instanzschluesselNeuErzeugen: (bestaetigung: string) =>
+        api.post<{ ok: boolean; instance_pub: string }>('/api/license/instanzschluessel/neu', { bestaetigung }),
     meldung: () => api.get<LizenzMeldung>('/api/license/meldung'),
     jetztMelden: () =>
         api.post<LizenzMeldung & { ok: boolean; fehler: string | null }>('/api/license/meldung/jetzt', {}),

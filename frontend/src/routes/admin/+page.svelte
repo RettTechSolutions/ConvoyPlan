@@ -941,6 +941,26 @@
         }
     }
 
+    // Nicht lesbaren Instanzschlüssel bewusst ersetzen — nur nach Eingabe des Worts.
+    const SCHLUESSEL_NEU_WORT = 'NEU ERZEUGEN';
+    let schluesselNeuEingabe = $state('');
+    let schluesselNeuLaeuft = $state(false);
+
+    async function schluesselNeuErzeugen() {
+        if (schluesselNeuEingabe.trim() !== SCHLUESSEL_NEU_WORT) return;
+        schluesselNeuLaeuft = true;
+        try {
+            await licenseApi.instanzschluesselNeuErzeugen(schluesselNeuEingabe.trim());
+            schluesselNeuEingabe = '';
+            await loadLicenseStatus();
+            window.dispatchEvent(new Event(LIZENZ_GEAENDERT));
+        } catch (e: unknown) {
+            licenseError = e instanceof Error ? e.message : 'Instanzschlüssel konnte nicht ersetzt werden';
+        } finally {
+            schluesselNeuLaeuft = false;
+        }
+    }
+
     async function loadLicenseStatus() {
         licenseLoading = true;
         licenseError = '';
@@ -4423,6 +4443,45 @@
             {#if licenseLoading}
                 <p class="hint">Lade…</p>
             {:else if licenseStatus}
+                <!-- Instanzschlüssel nicht lesbar: Er bleibt unverändert (instanz_identitaet.NichtLesbar).
+                     Fast immer fehlt dem Backend die .env — mit ihr gilt dieselbe Lizenz wieder.
+                     Ersetzen ist der letzte Ausweg und kostet eine gebundene Lizenz v3. -->
+                {#if licenseStatus.instanzschluessel_nicht_lesbar}
+                    {@const nl = licenseStatus.instanzschluessel_nicht_lesbar}
+                    <div class="error-bar" role="alert" data-testid="instanzschluessel-nicht-lesbar" style="display:block;margin-bottom:.75rem">
+                        <strong>{nl.meldung}.</strong>
+                        Der gespeicherte Schlüssel lässt sich mit <code>MFA_ENCRYPTION_KEY</code>/<code>JWT_SECRET</code>
+                        dieses Backends nicht entschlüsseln. Meist fehlt dem Backend die <code>.env</code> der
+                        Installation, etwa nach einem Update. Der Schlüssel bleibt unverändert: Mit der richtigen
+                        <code>.env</code> neu starten, dann gilt alles wieder wie vorher:
+                        <pre style="margin:.4rem 0">docker compose --env-file .env up -d backend</pre>
+                        {#if nl.lizenz_betroffen}
+                            <span data-testid="instanzschluessel-nicht-lesbar-lizenz">
+                                Bis dahin gilt die gespeicherte Lizenz nicht (sie ist an diesen Schlüssel gebunden),
+                                und die Instanz meldet sich nicht beim Lizenzserver. Nicht neu aktivieren, die
+                                Lizenz bleibt gültig.
+                            </span>
+                        {/if}
+                        <details style="margin-top:.5rem">
+                            <summary>Die richtige .env ist verloren?</summary>
+                            <p style="margin:.4rem 0">
+                                Erst eine Sicherung von vor dem Vorfall samt der dazu passenden <code>.env</code>
+                                prüfen. Nur wenn es keine gibt: Schlüssel ersetzen. Der alte Wert bleibt in der
+                                Datenbank liegen; eine gebundene Lizenz muss neu ausgestellt werden.
+                            </p>
+                            <label>
+                                Zur Bestätigung <code>{SCHLUESSEL_NEU_WORT}</code> eingeben:
+                                <input type="text" bind:value={schluesselNeuEingabe} data-testid="instanzschluessel-neu-bestaetigung" autocomplete="off" />
+                            </label>
+                            <button
+                                class="btn-small"
+                                style="margin-left:.5rem"
+                                disabled={schluesselNeuLaeuft || schluesselNeuEingabe.trim() !== SCHLUESSEL_NEU_WORT}
+                                onclick={schluesselNeuErzeugen}
+                            >Schlüssel ersetzen</button>
+                        </details>
+                    </div>
+                {/if}
                 <!-- Instanzschlüssel neu erzeugt: Bis 2026.12.5 geschah das bei jedem
                      automatischen Update still, und die gebundene Lizenz galt nicht
                      mehr. Stand nur im Log (instanz_identitaet.NEU_ERZEUGT). -->
@@ -4430,8 +4489,8 @@
                     <div class="warn-bar" data-testid="instanzschluessel-neu" style="margin-bottom:.75rem">
                         <strong>Instanzschlüssel neu erzeugt</strong>
                         (am {new Date(licenseStatus.instanzschluessel_neu.seit).toLocaleString('de-DE')}).
-                        Der alte war nicht mehr lesbar — meist, weil <code>MFA_ENCRYPTION_KEY</code>
-                        oder <code>JWT_SECRET</code> sich geändert haben.
+                        Der alte war nicht mehr lesbar (anderes <code>MFA_ENCRYPTION_KEY</code>
+                        oder <code>JWT_SECRET</code>) und wurde ersetzt.
                         {#if licenseStatus.instanzschluessel_neu.lizenz_betroffen}
                             <span data-testid="instanzschluessel-lizenz-betroffen">
                                 Die gespeicherte Lizenz ist an den alten Schlüssel gebunden und gilt hier nicht mehr —

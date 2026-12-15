@@ -217,7 +217,8 @@ GET /api/license/aktivierung      # Stand; fragt nach, solange die Anfrage offen
 |---|---|
 | „kennt diesen Code nicht, oder er ist abgelaufen oder zurückgezogen“ | Der Server unterscheidet das absichtlich nicht. Code prüfen, sonst beim Hersteller nachfragen. |
 | „schon von einer anderen Instanz eingelöst“ | Codes gelten für genau eine Instanz. |
-| „Die ausgestellte Lizenz gilt hier nicht“ | Die Lizenz kam an, passt aber nicht zu dieser Instanz (z. B. Instanzschlüssel neu erzeugt, weil `JWT_SECRET`/`MFA_ENCRYPTION_KEY` gewechselt wurde). Sie wird nicht gespeichert. |
+| „Die ausgestellte Lizenz gilt hier nicht“ | Die Lizenz kam an, passt aber nicht zu dieser Instanz (z. B. für einen anderen Instanzschlüssel ausgestellt). Sie wird nicht gespeichert. |
+| „Instanzschlüssel nicht lesbar“ | Dem Backend fehlt die passende `.env` ([siehe oben](#instanzschlüssel-nicht-lesbar)). Aktivieren geht erst danach; eine schon ausgestellte Lizenz wird dann abgeholt. |
 
 ### Ohne Internet (Aktivierungsdatei)
 
@@ -428,13 +429,34 @@ Widerruf durch den Hersteller schon. Geprüft wird beim Start, nach jeder Änder
 der Lizenz und alle fünf Minuten.
 
 Achtung beim Instanzschlüssel: Er liegt verschlüsselt in der Datenbank, mit
-`MFA_ENCRYPTION_KEY` bzw. `JWT_SECRET`. Ändert sich eines davon, erzeugt die Instanz
-einen neuen Schlüssel, und die Lizenz gilt dort nicht mehr. Auf dem Hosting-Server
-heißt das: zurück zu selbst gehostet, bis eine neu gebundene Lizenz eingespielt ist.
-Das Admin-Portal sagt es unter **System → Lizenz** mit einem Hinweis (Zeitpunkt, Ursache,
-ob die Lizenz betroffen ist); er verschwindet mit „Verstanden" oder sobald eine an den
-neuen Schlüssel gebundene Lizenz da ist. Nach dem Aktivieren meldet sich die Instanz
+`MFA_ENCRYPTION_KEY` bzw. `JWT_SECRET`. Nach dem Aktivieren meldet sich die Instanz
 gleich beim Lizenzserver, nicht erst am nächsten Tag.
+
+### Instanzschlüssel nicht lesbar
+
+Passt die `.env` des Backends nicht zum gespeicherten Schlüssel, steht unter
+**System → Lizenz** „Instanzschlüssel nicht lesbar“. Fast immer fehlt dem Backend die
+`.env` der Installation, etwa nach einem Update, das es ohne sie neu erzeugt hat. Der
+Schlüssel bleibt dann **unverändert** in der Datenbank (bis 2026.12.11 entstand stattdessen
+ein neuer). Bis zur Abhilfe gilt eine Lizenz v3 nicht, weil sie sich ohne den Schlüssel nicht
+prüfen lässt. Hosting fällt auf selbst gehostet zurück, die Instanz meldet sich nicht beim
+Lizenzserver, und Aktivieren geht nicht. Abhilfe: das Backend mit der richtigen `.env`
+neu starten:
+
+```bash
+cd /opt/convoyplan && docker compose --env-file .env up -d backend
+```
+
+Danach gilt **dieselbe** Lizenz wieder, ohne Neuausstellung. Nicht neu aktivieren.
+
+Ist die passende `.env` wirklich verloren, zuerst eine Sicherung von vor dem Vorfall samt
+der dazu passenden `.env` prüfen, getrennt von der laufenden Instanz und ohne die Datenbank
+zurückzuspielen. Nur wenn das nicht hilft: Unter dem Hinweis **Die richtige .env ist
+verloren?** lässt sich der Schlüssel bewusst ersetzen (Bestätigung `NEU ERZEUGEN`, im
+Audit-Log). Der alte Wert bleibt in der Datenbank liegen. Eine gebundene Lizenz muss der
+Hersteller dann neu ausstellen. Das Portal zeigt danach den Hinweis „Instanzschlüssel neu
+erzeugt“; er verschwindet mit „Verstanden“ oder sobald eine an den neuen Schlüssel gebundene
+Lizenz da ist.
 
 ## Pläne je Organisation (Hosting)
 

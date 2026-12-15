@@ -163,7 +163,11 @@ der fehlten über vierzig Variablen. Jedes Update startete das Backend deshalb m
 geht in Compose vor die Datei, deshalb gelten Kanal-Tags und Rollback weiter. Den Pfad bekommt
 der Restart-Helper nicht, weil es ihn dort nicht gibt. Deshalb startet er **nur** den Updater neu
 (`--no-deps`): ohne die Option erzeugte Compose auch das Backend neu, mit der Umgebung des Updaters statt der
-`.env` — ohne `MFA_ENCRYPTION_KEY`, und der Instanzschlüssel entstand neu (2026-12-10, `test_restart_helper.sh`). Eine neue Variable braucht keinen
+`.env` — ohne `MFA_ENCRYPTION_KEY`, und der Instanzschlüssel entstand neu (2026-12-10, `test_restart_helper.sh`). Weil das
+Update immer der **alte** Updater fährt, hilft das erst ab 2026.12.11; für den Sprung von 2026.12.10 oder älter
+ersetzt `scripts/updater-ersetzen.sh` vom Host aus vorher nur den Updater (Signatur per cosign im alten Updater am
+Digest, Pause durch Anhalten, `up -d --no-deps --force-recreate --pull never updater` mit `--env-file` und `env -i`,
+danach Vergleich der übrigen Container-IDs; Test `scripts/tests/test_updater_ersetzen.sh`, Wiki „Auto-Updater"). Eine neue Variable braucht keinen
 Eintrag beim Updater mehr.
 
 ### Automatische Updates warten auf leere Sitzungen
@@ -2473,15 +2477,21 @@ Plan `docs/PLAN.md`, Entscheidungen E1–E9). Wer an einem Format dreht, zieht b
   Aussteller, Widerruf). `aktuelle_lizenz`, der Lizenzwächter, das Aktivieren und
   `update_check.current_license` gehen alle darüber. Wer einen weiteren Leser baut, auch.
 - **Instanzschlüssel** (`services/instanz_identitaet.py`): Ed25519, privat verschlüsselt über
-  `crypto.py` in `system_settings` (`lizenz.instanz_schluessel`). `decrypt_secret` gibt einen
-  unlesbaren Wert unverändert zurück — hier heißt das „kein PEM", und es entsteht ein neuer
-  Schlüssel (geänderter `JWT_SECRET`/`MFA_ENCRYPTION_KEY`). Das ist gewollt — aber nicht
-  still: `laden` vermerkt es in `lizenz.instanz_schluessel_neu` (`NEU_ERZEUGT`), das Portal zeigt
-  es unter System → Lizenz (`instanzschluessel_neu` im Status, `lizenz_betroffen` bei einer v3
-  mit anderem `instance_pub`) bis „Verstanden" (`DELETE /api/license/instanzschluessel-hinweis`)
-  oder bis eine an den neuen Schlüssel gebundene Lizenz ankommt (`hinweis_erledigen_wenn_gebunden`,
-  beim Aktivieren, Abholen und aus `lizenz_neu`). Bis 2026.12.5 geschah das bei jedem Update.
-  Tests: `tests/test_instanzschluessel_neu.py`, `frontend/e2e/instanzschluessel-neu.spec.ts`.
+  `crypto.py` in `system_settings` (`lizenz.instanz_schluessel`). **Ein unlesbarer Wert wird nie
+  überschrieben**: `laden` wirft `NichtLesbar` (`decrypt_secret` gibt einen unlesbaren Wert unverändert
+  zurück, hier heißt das „kein PEM"). Bis 2026.12.11 entstand dann still ein neuer, und die gebundene
+  Lizenz v3 war verloren — dabei fehlte fast immer nur die `.env` (Restart-Helper ohne `--no-deps`,
+  2026-12-10). Wer `laden` aufruft, behandelt `NichtLesbar` oder nimmt `versuchen` (None): `lizenz_pruefen`
+  erklärt eine v3 dann für ungültig mit `MELDUNG` (**vor** `validate_license` — ein leerer `instance_pub`
+  hieße dort „Bindung überspringen"), `betriebsart` nimmt Hosting weg, `melden` scheitert ohne Nummer,
+  `vorschau` ist `None`, `abholen` lässt eine ausgestellte Lizenz liegen statt sie zu verwerfen, und
+  signierende Routen bekommen über den Handler in `main.py` 409 mit `HINWEIS`. Das Portal zeigt
+  `instanzschluessel_nicht_lesbar` im Lizenzstatus. Ersetzt wird nur bewusst: `neu_erzeugen`
+  (`POST /api/license/instanzschluessel/neu`, Bestätigung `NEU ERZEUGEN`, nur bei unlesbarem, Audit
+  `license.instanzschluessel_neu`), der alte Wert bleibt unter `lizenz.instanz_schluessel_alt`, vermerkt in
+  `lizenz.instanz_schluessel_neu` (`NEU_ERZEUGT`) bis „Verstanden" oder eine gebundene Lizenz
+  (`hinweis_erledigen_wenn_gebunden`). Tests: `tests/test_instanzschluessel_unlesbar.py` (Abnahme mit echter
+  Kette, falsche/richtige `.env`), `tests/test_instanzschluessel_neu.py`, `frontend/e2e/instanzschluessel-neu.spec.ts`.
 - **Meldung** (`lizenz_meldung.py` Regeln, `lizenz_meldung_lauf.py` Ausführung): `seq` wird
   **vor** dem Senden gespeichert (sonst Klon-Verdacht beim Server), jeder Versuch verbraucht
   eine Nummer, auch die Meldedatei. Nur ein Prozess im Cluster meldet

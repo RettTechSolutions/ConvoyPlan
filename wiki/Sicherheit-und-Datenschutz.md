@@ -383,9 +383,10 @@ Abschalten und Einzelheiten: [Lizenz und Demo-Modus](Lizenz-und-Demo-Modus#meldu
 
 Die Meldung ist mit einem Schlüsselpaar der Instanz signiert. Der private Teil
 liegt verschlüsselt in `system_settings` (wie die MFA-Geheimnisse, also mit
-`MFA_ENCRYPTION_KEY` bzw. `JWT_SECRET`). Ein Restore ohne die passende `.env`
-erzeugt deshalb einen neuen Instanzschlüssel; eine an den alten gebundene Lizenz
-muss dann neu ausgestellt werden. Sichern Sie die `.env` mit dem Backup.
+`MFA_ENCRYPTION_KEY` bzw. `JWT_SECRET`). Nach einem Restore ohne die passende `.env`
+ist er nicht lesbar. Er bleibt dann unverändert liegen, aber bis die richtige `.env`
+da ist, gilt keine an ihn gebundene Lizenz, und die Instanz meldet sich nicht.
+Sichern Sie die `.env` mit dem Backup.
 
 ---
 

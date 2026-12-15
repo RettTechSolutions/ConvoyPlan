@@ -418,7 +418,8 @@ Jede Demo-Nutzung läuft als eigene, befristete Organisation (`is_demo=true`). D
 | Methode | Endpunkt | Beschreibung |
 |---|---|---|
 | `GET` | `/api/license/instance-id` | Instanz-UUID abfragen (für Lizenzbeantragung) |
-| `GET` | `/api/license/status` | Lizenzstatus, `demo_mode` und `key_source`; `instanzschluessel_neu` meldet einen neu erzeugten Instanzschlüssel (Zeitpunkt, Ursache, `lizenz_betroffen`) |
+| `GET` | `/api/license/status` | Lizenzstatus, `demo_mode` und `key_source`; `instanzschluessel_neu` meldet einen neu erzeugten Instanzschlüssel (Zeitpunkt, Ursache, `lizenz_betroffen`), `instanzschluessel_nicht_lesbar` einen nicht entschlüsselbaren (Meldung, Hinweis auf die `.env`, `lizenz_betroffen`) |
+| `POST` | `/api/license/instanzschluessel/neu` | Einen **nicht lesbaren** Instanzschlüssel bewusst ersetzen (Körper `{"bestaetigung": "NEU ERZEUGEN"}`, sonst 422; bei lesbarem 409). Der alte Wert bleibt gespeichert, im Audit-Log `license.instanzschluessel_neu` |
 | `DELETE` | `/api/license/instanzschluessel-hinweis` | Hinweis auf den neu erzeugten Instanzschlüssel quittieren („Verstanden“); verschwindet sonst von selbst, sobald eine an den neuen Schlüssel gebundene Lizenz ankommt |
 | `POST` | `/api/license/activate` | Lizenzschlüssel validieren, speichern und Cache zurücksetzen |
 | `DELETE` | `/api/license/` | Gespeicherten Lizenzschlüssel entfernen (zurück in den Demo-Modus) |

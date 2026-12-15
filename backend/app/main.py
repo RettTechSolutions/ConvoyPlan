@@ -2,10 +2,12 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import docs_ui
+from app.services import instanz_identitaet
 from app.api.routes import (
     auth, convoys, vehicles, routing, organizations,
     tracking, weather, overpass, status, users, leitstellen, traffic, geocoding,
@@ -309,6 +311,16 @@ app = FastAPI(
 
 if _docs_enabled:
     docs_ui.register(app)
+
+
+@app.exception_handler(instanz_identitaet.NichtLesbar)
+async def _instanzschluessel_nicht_lesbar(request: Request, exc: instanz_identitaet.NichtLesbar):
+    # Signieren (Aktivieren, Meldedatei) geht nicht ohne Schlüssel. Ein klarer 409
+    # statt eines 500 — und nie ein neuer Schlüssel (instanz_identitaet.py).
+    return JSONResponse(
+        status_code=409,
+        content={"detail": f"{instanz_identitaet.MELDUNG}. {instanz_identitaet.HINWEIS}"},
+    )
 
 
 def _resolve_cors_origins() -> list[str]:
