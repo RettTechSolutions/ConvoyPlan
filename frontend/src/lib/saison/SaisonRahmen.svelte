@@ -2,7 +2,8 @@
 	/**
 	 * Hängt die eingeschaltete Saison an die Seite: `data-saison` auf `<html>`
 	 * (Farben und Deko in `saisons.css`), ein Band am oberen Rand, die
-	 * Partikel und den Gruß beim Einschalten. Eingehängt einmal im
+	 * Partikel, den Gruß beim Einschalten und — ging sie von selbst an — einmal
+	 * die Blase, die sagt, wo sie wieder ausgeht. Eingehängt einmal im
 	 * Wurzel-Layout; wo die Saison sich zeigen darf, sagt `erlaubt()`.
 	 *
 	 * Zweiter Auslöser neben dem Knopf: der Konami-Code.
@@ -16,6 +17,9 @@
 		$saisonStore.aktiv && $saisonStore.saison !== null && erlaubt(page.url.pathname),
 	);
 	const saison = $derived(sichtbar ? $saisonStore.saison : null);
+	const hinweis = $derived(saison !== null && $saisonStore.hinweisOffen);
+	// Der Knopf steht in der Planung in der Seitenleiste, in beiden Admin-Bereichen oben.
+	const wo = $derived(/\/plan(\/|$)/.test(page.url.pathname) ? 'unten in der Seitenleiste' : 'oben rechts in der Kopfzeile');
 
 	let ruhig = $state(false);
 	onMount(() => {
@@ -97,11 +101,73 @@
 	{/if}
 {/if}
 
+{#if hinweis && saison}
+	<div class="saison-hinweis" role="dialog" aria-label="Saison-Design {saison.name}">
+		<p>
+			<span aria-hidden="true">{saison.symbol}</span>
+			Zur Saison ist das Design <strong>{saison.name}</strong> eingeschaltet. Abschalten geht jederzeit
+			über den Knopf {saison.symbol} {wo}.
+		</p>
+		<div class="saison-hinweis-knoepfe">
+			<button type="button" class="nebensache" onclick={() => saisonStore.nieAutomatisch()}>Nie automatisch</button>
+			<button type="button" onclick={() => saisonStore.umschalten()}>Ausschalten</button>
+			<button type="button" class="haupt" onclick={() => saisonStore.hinweisSchliessen()}>Passt so</button>
+		</div>
+	</div>
+{/if}
+
 {#if gruss}
 	<div class="saison-gruss" role="status">{gruss}</div>
 {/if}
 
 <style>
+	.saison-hinweis {
+		position: fixed;
+		left: 50%;
+		bottom: calc(2.75rem + env(safe-area-inset-bottom, 0px));
+		transform: translateX(-50%);
+		width: min(28rem, calc(100vw - 2rem));
+		padding: .75rem 1rem;
+		border-radius: 12px;
+		background: var(--surface-2);
+		color: var(--text-1);
+		border: 1px solid var(--border);
+		box-shadow: 0 6px 24px rgba(0, 0, 0, .25);
+		font-size: var(--text-sm);
+		z-index: 2002;
+	}
+	.saison-hinweis p {
+		margin: 0 0 .6rem;
+		line-height: 1.4;
+	}
+	.saison-hinweis-knoepfe {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: .5rem;
+	}
+	.saison-hinweis-knoepfe button {
+		padding: .35rem .8rem;
+		border-radius: 8px;
+		border: 1px solid var(--border);
+		background: transparent;
+		color: var(--text-1);
+		font: inherit;
+		cursor: pointer;
+	}
+	.saison-hinweis-knoepfe .nebensache {
+		margin-right: auto;
+		border-color: transparent;
+		color: var(--text-2);
+		text-decoration: underline;
+		padding-inline: 0;
+	}
+	.saison-hinweis-knoepfe .haupt {
+		background: var(--color-primary);
+		border-color: var(--color-primary);
+		color: #fff;
+	}
+
 	.saison-gruss {
 		position: fixed;
 		left: 50%;
