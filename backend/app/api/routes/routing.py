@@ -40,6 +40,7 @@ from app.services import rastplatz_sid_lauf as sid_lauf
 from app.services import durchfahrtsverbote as verbote_svc
 from app.services import gewichtsgrenzen as gewicht_svc
 from app.services import routing as routing_svc
+from app.services import zufahrt as zufahrt_svc
 from app.services import schedule as schedule_svc
 from app.services import export as export_svc
 from app.services import marschbefehl_vorlage as vorlage_svc
@@ -285,6 +286,85 @@ def _keine_verbindung_message(vehicle_params: dict[str, Any]) -> str:
         + (" oder durch ein Lkw-Verbot" if lkw else "")
         + ". Fahrzeugdaten, Start, Ziel und Wegpunkte prüfen."
     )
+
+
+# Die Diagnose fragt GraphHopper je Abschnitt und je Sperre — bei einer langen
+# Route viele kurze Anfragen. Dauert es länger, bleibt es bei der allgemeinen
+# Meldung.
+DIAGNOSE_FRIST_S = 90.0
+
+
+async def _diagnose(kontext: Any, convoy_id: uuid.UUID) -> dict[str, Any] | None:
+    if kontext is None:
+        return None
+    try:
+        return await asyncio.wait_for(routing_svc.diagnose(kontext), DIAGNOSE_FRIST_S)
+    except Exception:
+        # Die Diagnose ist Beiwerk: scheitert sie, gilt die allgemeine Meldung.
+        logger.warning("Route diagnosis failed for convoy %s", convoy_id, exc_info=True)
+        return None
+
+
+def _punkt_label(info: dict[str, Any]) -> str:
+    if info["art"] == "start":
+        return "Der Startpunkt"
+    if info["art"] == "ziel":
+        return "Das Ziel"
+    return f"Wegpunkt „{info['name']}“"
+
+
+def _keine_verbindung_detail(
+    befund: dict[str, Any],
+    punkt_info: list[dict[str, Any]],
+    vehicle_params: dict[str, Any],
+    gebiet: Any,
+) -> dict[str, Any]:
+    """Die 422 mit Diagnose: ``message`` für jeden Client, ``diagnose`` für die Knöpfe.
+
+    Je Punkt: wer (``art``, ``waypoint_id``, ``name``), woran (``ursache``,
+    ``wert``, ``stelle``), wohin ausweichen (``vorschlag``) und ob eine
+    Sondergenehmigung hilft (``ausnahme_moeglich``) — und ob schon eine gesetzt
+    ist (``ausnahme_gesetzt``: dann reicht sie nicht, etwa weil zusätzlich die
+    Höhe sperrt)."""
+    saetze: list[str] = []
+    punkte: list[dict[str, Any]] = []
+    for p in befund.get("punkte", []):
+        info = punkt_info[p["index"]]
+        ursache = p.get("ursache")
+        if ursache is None:
+            text = f"{_punkt_label(info)} ist mit dem Verband nicht erreichbar."
+        else:
+            text = (
+                f"{_punkt_label(info)} ist mit dem Verband nicht erreichbar: jede Zufahrt führt "
+                f"{zufahrt_svc.ursache_text(ursache, p.get('wert'), vehicle_params)}."
+            )
+        if ursache == zufahrt_svc.GEBIET and gebiet is not None:
+            text += f" Kartengebiet: {gebiet.namen_text()}."
+        saetze.append(text)
+        punkte.append({
+            **{k: info[k] for k in ("art", "name", "waypoint_id")},
+            "ausnahme_gesetzt": info["ausnahme"],
+            "text": text,
+            **{k: p.get(k) for k in ("ursache", "wert", "stelle", "vorschlag", "ausnahme_moeglich")},
+        })
+    abschnitte: list[dict[str, Any]] = []
+    for a in befund.get("abschnitte", []):
+        von, nach = punkt_info[a["von"]], punkt_info[a["nach"]]
+        text = f"Zwischen {von['name']} und {nach['name']} gibt es keine befahrbare Verbindung"
+        if a.get("ursache"):
+            text += f": jeder Weg führt {zufahrt_svc.ursache_text(a['ursache'], a.get('wert'), vehicle_params)}"
+        text += "."
+        saetze.append(text)
+        abschnitte.append({
+            "von": von["name"], "nach": nach["name"], "text": text,
+            **{k: a.get(k) for k in ("ursache", "wert", "stelle")},
+        })
+    if punkte:
+        saetze.append(
+            "Den Punkt an eine erreichbare Stelle verschieben oder, mit Sondergenehmigung, "
+            "eine Ausnahme für die Zufahrt setzen."
+        )
+    return {"message": " ".join(saetze), "diagnose": {"punkte": punkte, "abschnitte": abschnitte}}
 
 
 def _out_of_bounds_message(point_index: int | None, total_points: int) -> str:
@@ -669,6 +749,20 @@ async def calculate_route(
     points = [start]
     points.extend({"lat": lat, "lon": lon} for _, (lat, lon) in positioned)
     points.append(end)
+    # Wer an welcher Stelle der Punktliste steht — für die Diagnose und die
+    # Ausnahmen (Sondergenehmigung, services/zufahrt.py).
+    punkt_info: list[dict[str, Any]] = [
+        {"art": "start", "name": "Start", "waypoint_id": None,
+         "ausnahme": bool(convoy.start_zufahrt_ausnahme)},
+        *(
+            {"art": "wegpunkt", "name": wp.name, "waypoint_id": str(wp.id),
+             "ausnahme": bool(wp.zufahrt_ausnahme)}
+            for wp, _ in positioned
+        ),
+        {"art": "ziel", "name": "Ziel", "waypoint_id": None,
+         "ausnahme": bool(convoy.ziel_zufahrt_ausnahme)},
+    ]
+    ausnahmen = [i for i, info in enumerate(punkt_info) if info["ausnahme"]]
 
     # Der ungünstigste Fall im Verband: das höchste und das schwerste Fahrzeug.
     # Bis 2026-10 stand hier min() — gesperrt wurde mit dem *niedrigsten*
@@ -695,14 +789,21 @@ async def calculate_route(
             vehicle_params or None,
             road_preference=convoy.road_preference,
             gebiet=gebiet.routing if gebiet is not None else None,
+            ausnahmen=ausnahmen,
             meiden=convoy.gemiedene_kreuzungen or None,
         )
     except routing_svc.RoutingOutOfBoundsError as exc:
         # Punkt außerhalb der geladenen Kartendaten (Standard: DACH).
         logger.warning("Routing point out of bounds for convoy %s: %s", convoy_id, exc)
         raise HTTPException(status_code=422, detail=_out_of_bounds_message(exc.point_index, len(points)))
-    except routing_svc.RoutingNoConnectionError:
+    except routing_svc.RoutingNoConnectionError as exc:
         logger.warning("No connection for convoy %s with %s", convoy_id, vehicle_params)
+        befund = await _diagnose(getattr(exc, "kontext", None), convoy_id)
+        if befund is not None:
+            raise HTTPException(
+                status_code=422,
+                detail=_keine_verbindung_detail(befund, punkt_info, vehicle_params, gebiet),
+            )
         detail = _keine_verbindung_message(vehicle_params)
         if gebiet is not None:
             detail += (
@@ -819,11 +920,18 @@ async def calculate_route(
     # Persist route
     line = LineString(coords)
     route = existing_route
+    # Welche Punkte nur mit Sondergenehmigung erreicht werden — die Listen der
+    # Gewichtsgrenzen und Verbote zeigen die Stelle, hier steht der Grund.
+    gespeicherte_params: dict[str, Any] = dict(vehicle_params)
+    if route_data.get("ausnahmen_genutzt"):
+        gespeicherte_params["zufahrt_ausnahmen"] = [
+            punkt_info[i]["name"] for i in route_data["ausnahmen_genutzt"] if i < len(punkt_info)
+        ]
     if route:
         route.geometry = from_shape(line, srid=4326)
         route.distance_m = route_data["distance_m"]
         route.duration_s = convoy_duration_s
-        route.routing_params = vehicle_params
+        route.routing_params = gespeicherte_params
         route.instructions = instructions
         route.durchfahrtshoehen = durchfahrtshoehen
         route.schnellstrassen = schnellstrassen
@@ -839,7 +947,7 @@ async def calculate_route(
             geometry=from_shape(line, srid=4326),
             distance_m=route_data["distance_m"],
             duration_s=convoy_duration_s,
-            routing_params=vehicle_params,
+            routing_params=gespeicherte_params,
             instructions=instructions,
             durchfahrtshoehen=durchfahrtshoehen,
             schnellstrassen=schnellstrassen,

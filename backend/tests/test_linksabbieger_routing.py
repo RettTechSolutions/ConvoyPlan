@@ -77,6 +77,20 @@ def test_kartengebiet_und_kreuzungen_zugleich():
     assert kreuzung < standard
 
 
+
+def test_ausnahme_und_kreuzungen_zugleich():
+    """Die Zufahrt-Ausnahme (services/zufahrt.py) schreibt ebenfalls Flächen; keine
+    überschreibt die andere, und die Ausnahmeregeln nennen die Kreuzung nicht."""
+    p = routing_svc._payload(
+        PUNKTE, {"max_weight_t": 12.0}, "standard", True, meiden=[ROEMERKESSEL], ausnahmen=[_quadrat()]
+    )
+    ids = [x["id"] for x in p["custom_model"]["areas"]["features"]]
+    assert ids == ["ausnahme_0", "kreuzung_0"]
+    regeln = p["custom_model"]["priority"]
+    assert any("!in_ausnahme_0" in r["if"] for r in regeln)
+    assert not any("ausnahme" in r["if"] and "kreuzung" in r["if"] for r in regeln)
+    assert sum("in_kreuzung_0" in r["if"] for r in regeln) == 1
+
 # ── calculate_route mit gestelltem GraphHopper ───────────────────────────────
 
 

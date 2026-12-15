@@ -126,6 +126,8 @@ def _serialize_convoy(convoy: Convoy, *, fahrt_vorhanden: bool = False) -> dict:
         "unterschrift_name": convoy.unterschrift_name,
         "unterschrift_dienststellung": convoy.unterschrift_dienststellung,
         "fahrt_aufzeichnen": convoy.fahrt_aufzeichnen,
+        "start_zufahrt_ausnahme": convoy.start_zufahrt_ausnahme,
+        "ziel_zufahrt_ausnahme": convoy.ziel_zufahrt_ausnahme,
         "gemiedene_kreuzungen": convoy.gemiedene_kreuzungen or [],
         "fahrt_vorhanden": fahrt_vorhanden,
         # Ganze Zeile statt Feldauswahl: `ConvoyVehicleItem` hat für jedes Feld
@@ -548,6 +550,8 @@ async def update_waypoint(
     convoy_id: uuid.UUID,
     waypoint_id: uuid.UUID,
     data: WaypointUpdate,
+    # Fehlt beim Aufruf aus MCP und aus Tests; FastAPI setzt sie trotzdem.
+    request: Request = None,
     ctx: OrgCtx = Depends(get_org_context),
     db: AsyncSession = Depends(get_db),
 ):
@@ -573,6 +577,7 @@ async def update_waypoint(
         # Angefasst: ab jetzt sein Halt, kein Vorschlag mehr, den eine neue
         # Route ersetzen dürfte.
         wp.vorschlag_art = None
+    ausnahme_vorher = getattr(wp, "zufahrt_ausnahme", False)
     for key, value in update_data.items():
         setattr(wp, key, value)
     if "order_index" in update_data:
@@ -581,6 +586,13 @@ async def update_waypoint(
     if data.lat is not None and data.lon is not None:
         wp.location = geo_svc.point_to_wkt(data.lat, data.lon)
     await db.commit()
+    if getattr(wp, "zufahrt_ausnahme", False) != ausnahme_vorher:
+        # Eine Sondergenehmigung hebt Sperren auf — wer sie setzt, steht im Protokoll.
+        await audit.record(
+            db, audit.WAYPOINT_ZUFAHRT_AUSNAHME, request=request, actor_id=user.id,
+            actor_email=user.email, org_id=org.id, target_type="convoy", target_id=convoy_id,
+            detail={"waypoint_id": str(wp.id), "name": wp.name, "an": bool(wp.zufahrt_ausnahme)},
+        )
     await db.refresh(wp)
     return {**wp.__dict__, **geo_svc.waypoint_coords(wp)}
 

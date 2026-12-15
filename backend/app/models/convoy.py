@@ -71,8 +71,12 @@ class Convoy(Base):
     # nach ``completed`` (NULL, solange nicht abgeschlossen).
     fahrt_aufzeichnen: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     abgeschlossen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Sondergenehmigung für die Zufahrt zu Start und Ziel (Migration 0094),
+    # wie ``waypoints.zufahrt_ausnahme``.
+    start_zufahrt_ausnahme: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    ziel_zufahrt_ausnahme: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # Kreuzungen, an denen der Konvoi nicht von der Nebenstraße auf die
-    # Hauptstraße einbiegen soll (Migration 0094, services/linksabbieger.py):
+    # Hauptstraße einbiegen soll (Migration 0095, services/linksabbieger.py):
     # ``[{lat, lon, name}]``, jede Berechnung meidet sie.
     gemiedene_kreuzungen: Mapped[list] = mapped_column(
         JSON, default=list, server_default=text("'[]'"), nullable=False

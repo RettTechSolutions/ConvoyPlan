@@ -24,7 +24,7 @@ die Liste der Route (`routes.linksabbieger`) wie bei den Lkw-Verboten.
 - `MAX_PUNKTE = 50`, Zusammenlegen ab ≤ `ZUSAMMEN_M = 30`.
 - `None` = nicht ermittelt (alte Route), `[]` = keine Stelle. Nie zusammenlegen.
 - Texte zweimal: `linksabbieger.text()` und `$lib/route/linksabbieger.ts`, wörtlich gleich.
-- Migration `0094`, Spalten nur hinzufügen (Wiederherstellungspunkte und Export lesen alle Spalten über `org_export.zeile`; `zeile_zurueck` verträgt alte Punkte ohne sie).
+- Migration `0095` (0094 ging an die Zufahrt-Ausnahme), Spalten nur hinzufügen (Wiederherstellungspunkte und Export lesen alle Spalten über `org_export.zeile`; `zeile_zurueck` verträgt alte Punkte ohne sie).
 - Kommentare, Texte, Testnamen deutsch, wie im Repo.
 
 ## Review Focus
@@ -177,7 +177,7 @@ git commit -am "Routing: Linksabbieger melden, gemiedene Kreuzungen verteuern"
 ### Task 3: Datenmodell, API, MCP
 
 **Files:**
-- Create: `backend/alembic/versions/0094_linksabbieger.py` (`convoys.gemiedene_kreuzungen` JSON NOT NULL, `server_default '[]'`; `routes.linksabbieger` JSON NULL)
+- Create: `backend/alembic/versions/0095_linksabbieger.py` (`convoys.gemiedene_kreuzungen` JSON NOT NULL, `server_default '[]'`; `routes.linksabbieger` JSON NULL)
 - Modify: `backend/app/models/convoy.py`, `backend/app/models/route.py`
 - Modify: `backend/app/schemas/convoy.py` (`KreuzungPunkt`, Feld in `ConvoyUpdate` und `ConvoyResponse`), `backend/app/schemas/route.py` (`LinksabbiegerEntry`, Feld in der Route-Antwort neben `durchfahrtsverbote`)
 - Modify: `backend/app/api/routes/convoys.py` (Antwort, `zusammenlegen` beim Speichern)
@@ -222,12 +222,12 @@ Beim PUT schreibt `update_convoy` die Liste als `[p.model_dump() for p in …]` 
 - [ ] **Step 4: Tests grün, dazu die Nachbarn**
 
 Run: `cd backend && alembic upgrade head && pytest tests/test_linksabbieger_api.py tests/test_wiederherstellung.py tests/test_marschbefehl_fwdv.py -v && ruff check app/`
-Expected: PASS. Ein Wiederherstellungspunkt von vor 0094 kommt mit `gemiedene_kreuzungen == []` zurück (`zeile_zurueck` setzt den Standardwert).
+Expected: PASS. Ein Wiederherstellungspunkt von vor 0095 kommt mit `gemiedene_kreuzungen == []` zurück (`zeile_zurueck` setzt den Standardwert).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add backend/alembic/versions/0094_linksabbieger.py backend/app backend/tests/test_linksabbieger_api.py
+git add backend/alembic/versions/0095_linksabbieger.py backend/app backend/tests/test_linksabbieger_api.py
 git commit -m "Gemiedene Kreuzungen am Konvoi, Linksabbieger an der Route"
 ```
 

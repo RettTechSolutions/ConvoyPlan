@@ -925,6 +925,26 @@ Das **Roadbook** setzt alle drei Listen als Zeilen ohne Nummer an ihren Kilomete
 sagt der Besatzung, wo sie nicht bremsen muss. Die Symbole ↕ ⚖ ⚠ ⊘ stehen in DejaVu
 Sans; wer die Schrift tauscht, prüft sie (`test_das_symbol_steht_in_der_schrift`).
 
+**Unerreichbare Punkte: Diagnose und Ausnahme** (`services/zufahrt.py` rein, `routing.diagnose`/`ausnahme_korridor`,
+Migration `0094`, `KeineVerbindung.svelte`): Findet GraphHopper keine Verbindung, fragt `routing.diagnose` nach — jeder
+Abschnitt einzeln (zwei Punkte, dieselben Sperren), ein Punkt mit zwei gescheiterten Abschnitten ist **nicht erreichbar**,
+dann Sperrklasse für Sperrklasse weggelassen (`_payload(ohne=…)`, Klassen `zufahrt.HOEHE` … `GEBIET`). Die 422 trägt
+dann `detail = {message, diagnose: {punkte, abschnitte}}` (Punkt, Ursache, Stelle, `vorschlag`, `ausnahme_moeglich`);
+ohne Befund (oder nach `DIAGNOSE_FRIST_S`) bleibt es bei der alten Textmeldung. `mcp.context.translate` liest `message`.
+Der **Vorschlag** ist die Außenseite der dem Punkt nächsten gebrochenen Sperre auf dem *kürzesten* Weg ohne sie, die vom
+Nachbarn regulär erreichbar ist (`_zugang`, höchstens `_MAX_PRUEFUNGEN` Anfragen). Die **Ausnahme** (`waypoints.
+zufahrt_ausnahme`, `convoys.start_/ziel_zufahrt_ausnahme`, Audit `waypoint.zufahrt_ausnahme` bzw. `convoy.updated`) wirkt
+**nur, wenn die Route ohne sie scheitert** (`calculate_route(ausnahmen=…)`): dann gibt `ausnahme_korridor` die gebrochenen
+Abschnitte der kürzesten Zufahrt frei, hinein vom vorigen und hinaus zum nächsten Punkt, als kleine Kreise um die Mitte
+jedes Teilstücks (`zufahrt.korridor`, Areas `ausnahme_<i>`) — **kein Puffer um die Linie**: GraphHopper gibt eine Kante
+frei, sobald sie die Fläche schneidet, und ein Puffer träfe an jeder Kreuzung die Nachbarkanten. Darin werden die harten
+Regeln der **ausnahmefähigen** Klassen (`AUSNAHMEFAEHIG`: Gewicht, Achslast, Lkw, Zufahrt; nie Höhe, nie Kartengebiet)
+zu Meidung (`_ANLIEGER_FAKTOR`). Ohne Ausnahme bleibt die Anfrage bytegleich. Genutzte stehen als
+`routing_params.zufahrt_ausnahmen` (Namen) an der Route. Bekannte Grenze: eine Einbahnstraße als einzige gesperrte Zufahrt
+— der Rückweg wird getrennt gesucht und kann eine andere Sperre brechen. Tests: `tests/test_zufahrt_diagnose.py`
+(gestellter Graph mit Insel), `frontend/e2e/route-unerreichbar.spec.ts`. Anwenderdoku: `wiki/Konvoi-Planung.md`,
+„Keine Route gefunden: Punkt nicht erreichbar".
+
 **Lkw-Verbote und Zufahrtsbeschränkungen** (`services/durchfahrtsverbote.py`,
 `routes.durchfahrtsverbote`, Migration `0092`, `DurchfahrtsVerbote.svelte`): Bis 2026-12
 kannte der Graph weder `hgv` noch `road_access`, ein 12-Tonner fuhr wie ein Pkw (gemeldet:
@@ -944,7 +964,7 @@ stehen zweimal: `durchfahrtsverbote.TEXTE` und `$lib/route/verbote.ts`. In der W
 (`hinweispflichtig`).
 
 **Linksabbiegen über Gegenverkehr** (`services/linksabbieger.py`, `routes.linksabbieger` und
-`convoys.gemiedene_kreuzungen`, Migration `0094`, `Linksabbieger.svelte`; Spec
+`convoys.gemiedene_kreuzungen`, Migration `0095`, `Linksabbieger.svelte`; Spec
 `docs/superpowers/specs/2026-12-15-linksabbieger-design.md`): Gemeldet an der Römerkesselstraße → B 17, die Route
 war kürzer, aber ohne Abbiegespur. Kein Fehler, deshalb ein **Hinweis**, kein Meiden von Amts wegen. Vier Dinge:
 

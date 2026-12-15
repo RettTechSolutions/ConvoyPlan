@@ -36,6 +36,8 @@ class WaypointUpdate(BaseModel):
     halt_purpose: str | None = None
     notes: str | None = None
     order_index: int | None = None
+    # Sondergenehmigung für die Zufahrt (services/zufahrt.py).
+    zufahrt_ausnahme: bool | None = None
 
 
 class WaypointResponse(BaseModel):
@@ -52,6 +54,7 @@ class WaypointResponse(BaseModel):
     order_index: int
     pending_placement: bool = False
     vorschlag_art: str | None = None
+    zufahrt_ausnahme: bool = False
 
     model_config = {"from_attributes": True}
 

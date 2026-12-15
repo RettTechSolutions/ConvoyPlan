@@ -199,6 +199,8 @@ npx cap open android
 
 CI-Checks (Backend-Tests, Frontend-Typecheck, E2E-Tests, Docker-Build, Container-Scan, Dependency-Audit) laufen auf Pull Requests gegen `main` und in der Merge Queue — **nicht** mehr beim Push auf `main`, denn die Queue hat genau diesen Stand schon geprüft. Dazu kommen ein täglicher Lauf, der die Caches auf `main` füllt, ein wöchentlicher Sicherheitslauf (alle Images ohne Cache gescannt) und der Start von Hand.
 
+**Pull Requests aus einem Fork** dürfen keine Abhängigkeiten, Lockfiles, Dockerfiles, Compose-Dateien, `.trivyignore`, Workflows unter `.github/` oder die Installer ändern — der Pflicht-Check *Security – Dependency Audit* lässt sie scheitern. Solche Änderungen kommen aus dem Projekt selbst; Details in [`CONTRIBUTING.md`](https://github.com/RettTechSolutions/ConvoyPlan/blob/main/CONTRIBUTING.md#was-ein-pr-aus-einem-fork-nicht-ändern-kann).
+
 - **Container-Scan nur für geänderte Images:** Auf PR und Queue scannt Trivy nur die Images, deren Build-Kontext sich geändert hat; bei Änderungen an `ci.yml`, `.trivyignore` oder der Spiegel-Action alle.
 - **E2E in zwei Teilen:** Die Playwright-Suite läuft in zwei Shards. Pflicht-Check ist der Sammeljob `Frontend – E2E (Playwright)`.
 - **Grenzrouting nur bei Bedarf:** Der Test `region-merge` läuft nur bei Änderungen an `graphhopper/`, `docker/osmium/` oder `docker/updater/`.

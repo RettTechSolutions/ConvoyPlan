@@ -23,12 +23,26 @@ ursprünglichen SemVer-Nummern.
 
 ### Neu
 
+- **„Keine Route gefunden" nennt den Grund — und bietet einen Ausweg.** Bisher zählte die Meldung alle Sperren auf,
+  die es *sein könnten*; gemeldet war ein 12-Tonner, dessen Wegpunkt an einer Schule hinter einer 3,5-t-Grenze lag.
+  Jetzt prüft ConvoyPlan Abschnitt für Abschnitt und Sperre für Sperre und nennt den unerreichbaren Punkt, die Sperre
+  und ihre Stelle. Dazu drei Knöpfe: Sperre auf der Karte zeigen, Punkt an die nächste erreichbare Stelle verschieben,
+  oder — mit Sondergenehmigung — eine **Ausnahme** setzen: dann wird der Punkt auf dem kürzesten Weg angefahren und auf
+  demselben Weg verlassen, alle anderen Sperren gelten weiter. Nicht bei Höhe und Kartengebiet. Migration `0094`.
+
 - **Linksabbiegen über Gegenverkehr wird angezeigt und lässt sich meiden.** Biegt die Route von einer Nebenstraße
   links über den Gegenverkehr auf eine Bundes- oder Kraftfahrstraße ab, steht die Stelle im neuen Block
   „↰ Linksabbiegen" im Reiter Route, im Marschbefehl (Word-Vorlage: Liste `linksabbieger`) und im Roadbook.
   „Meiden" speichert die Kreuzung beim Konvoi und rechnet neu — die Route nimmt dann z. B. den Anschluss mit
   Abbiegespur ein Stück weiter; danach steht einmal, was die neue Route länger dauert. Gemeldet an der Einmündung
   der Römerkesselstraße auf die B 17. Kein Neuaufbau des Routing-Graphen; bestehende Routen neu berechnen.
+
+### Behoben
+
+- **Die Karte in der Begleit-App bewegte sich nicht.** Die Kartenansicht `/track/<slug>/karte` zeigte die
+  Fahrzeuge nur an der Stelle, an der sie beim Öffnen standen: Sie verwarf jede Nachricht des Live-Kanals mit
+  `type`, und der Server schickt Positionen als `type: "position"`. Jetzt kommen sie an. Der Test schickte die
+  Position ohne `type` und lief deshalb grün.
 
 ## [2026.12.11] – 2026-12-14
 
