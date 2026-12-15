@@ -47,6 +47,7 @@ from jinja2.sandbox import ImmutableSandboxedEnvironment, SecurityError
 
 from app.services import durchfahrtshoehe as hoehe_svc
 from app.services import durchfahrtsverbote as verbote_svc
+from app.services import linksabbieger as linksabbieger_svc
 from app.services import gewichtsgrenzen as gewicht_svc
 from app.services import pdf as pdf_svc
 from app.services import route_steps as route_steps_svc
@@ -230,6 +231,11 @@ LISTEN: tuple[Liste, ...] = (
         Feld("laenge", "Länge des Abschnitts ab 200 m, z. B. „auf 1,4 km“, sonst leer"),
         Feld("hinweis", "„Fahrzeuggewicht fehlt“, wenn ohne Gewicht nicht feststeht, ob das Lkw-Verbot gilt"),
     )),
+    Liste("linksabbieger", "Linksabbiegen über Gegenverkehr auf eine Bundes- oder Kraftfahrstraße", (
+        Feld("km", "Kilometer"),
+        Feld("text", "z. B. „Linksabbiegen über Gegenverkehr auf B 17“"),
+        Feld("hinweis", "„ließ sich nicht umfahren“, wenn die Stelle gemieden werden sollte, sonst leer"),
+    )),
 )
 
 GRUPPEN: tuple[tuple[str, str, tuple[Feld, ...]], ...] = (
@@ -286,6 +292,18 @@ def _iso(iso: str | None) -> datetime | None:
 
 def _km(wert: Any) -> str:
     return f"{_komma(float(wert or 0), 1)} km"
+
+
+def _linksabbieger(route: Any) -> list[dict]:
+    """Aus der Route gelesen wie im PDF (pdf._linksabbieger)."""
+    return [
+        {
+            "km": _km(e.get("km")),
+            "text": linksabbieger_svc.text(e),
+            "hinweis": "ließ sich nicht umfahren" if e.get("stufe") == "nicht_umfahrbar" else "",
+        }
+        for e in getattr(route, "linksabbieger", None) or []
+    ]
 
 
 def kontext(
@@ -486,6 +504,7 @@ def kontext(
         "durchfahrtshoehen": hoehen,
         "gewichtsgrenzen": gewichte,
         "durchfahrtsverbote": verbote,
+        "linksabbieger": _linksabbieger(route),
     }
 
 
@@ -519,6 +538,10 @@ def beispiel_kontext() -> dict:
         distance_m=412_300, duration_s=25_600, routing_params={"max_height_m": 3.4, "max_weight_t": 18.0},
         durchfahrtsverbote=[
             {"km": 411.6, "laenge_m": 650, "art": "zufahrt", "wert": "destination", "stufe": "betroffen"},
+        ],
+        linksabbieger=[
+            {"km": 409.8, "m": 409_800, "lat": 50.55, "lon": 7.06, "strasse": "B 266",
+             "von_strasse": "L 83", "stufe": "offen"},
         ],
     )
     waypoints = [
@@ -858,6 +881,12 @@ def beispielvorlage() -> bytes:
     absatz("Die Route meidet sie, wo es einen anderen Weg gibt; diese ließen sich nicht umfahren.")
     tabelle([("km", "km"), ("Beschränkung", "beschraenkung"), ("Länge", "laenge"), ("Hinweis", "hinweis")],
             "durchfahrtsverbote", "v")
+    steuer("{%p endif %}")
+
+    steuer("{%p if linksabbieger %}")
+    doc.add_heading("Linksabbiegen über Gegenverkehr", level=2)
+    absatz("Hier biegt der Verband von einer Nebenstraße links auf eine Bundes- oder Kraftfahrstraße ein.")
+    tabelle([("km", "km"), ("Stelle", "text"), ("Hinweis", "hinweis")], "linksabbieger", "la")
     steuer("{%p endif %}")
 
     doc.add_heading("4. Versorgung", level=1)

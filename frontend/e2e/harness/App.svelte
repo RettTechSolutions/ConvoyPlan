@@ -161,6 +161,10 @@
 		tankstopp_gesetzt: [{ fuel_analysis: analyse(true, 0), durchfahrtshoehen: null, gewichtsgrenzen: null }, true],
 		lkw_verbot: [{ fuel_analysis: null, durchfahrtshoehen: [], gewichtsgrenzen: [], durchfahrtsverbote: [verbot(112.3, 'lkw', 'no', 'betroffen')] }, false],
 		lkw_verbot_mtw: [{ fuel_analysis: null, durchfahrtshoehen: [], gewichtsgrenzen: [], durchfahrtsverbote: [verbot(112.3, 'lkw', 'no', 'frei')] }, false],
+		// Ein Linksabbieger ist ein Hinweis, keine Sperre — auch wenn er sich nicht umfahren ließ.
+		linksabbieger: [{ fuel_analysis: null, durchfahrtshoehen: [], gewichtsgrenzen: [], linksabbieger: [
+			{ km: 4.1, m: 4100, lat: 47.95, lon: 10.86, strasse: 'B 17', von_strasse: 'St 2055', stufe: 'nicht_umfahrbar' },
+		] }, false],
 		ohne_route: [null, false],
 	};
 	const routeFall = ROUTE[fall] ?? ROUTE.keine;

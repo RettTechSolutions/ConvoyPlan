@@ -967,6 +967,33 @@ stehen zweimal: `durchfahrtsverbote.TEXTE` und `$lib/route/verbote.ts`. In der W
 `durchfahrtsverbote` (`marschbefehl_vorlage.kontext`, `LISTEN`, Beispiel), mit denselben Einträgen wie im PDF
 (`hinweispflichtig`).
 
+**Linksabbiegen über Gegenverkehr** (`services/linksabbieger.py`, `routes.linksabbieger` und
+`convoys.gemiedene_kreuzungen`, Migration `0095`, `Linksabbieger.svelte`; Spec
+`docs/superpowers/specs/2026-12-15-linksabbieger-design.md`): Gemeldet an der Römerkesselstraße → B 17, die Route
+war kürzer, aber ohne Abbiegespur. Kein Fehler, deshalb ein **Hinweis**, kein Meiden von Amts wegen. Vier Dinge:
+
+- **Erkannt aus Anweisungen und Path-Details**, nicht aus dem Graphen: `sign` −2/−3, Kante ab dem Index `primary`/`trunk`
+  und keine Rampe (`road_class_link`), Kante davor weder `primary`/`trunk`/`motorway` noch Rampe. Beides steht in jedem
+  10.2-Graphen — **kein Fingerprint, kein Neuaufbau**. Eine Rampe ist nie ein Treffer (`kreuz_ll6_rampe` in
+  `tests/proben/graphhopper_linksabbieger.json`, echte Antwort).
+- **Nicht `turn_penalty`.** GraphHopper 11 kennt es, aber nur über Enum-EVs: eine Rampe von einer Einmündung
+  unterscheidet es nicht. Geprüft und verworfen; wer GraphHopper hebt, liest erst die Spec.
+- **Gemieden wird per Fläche im Custom Model**, wie das Kartengebiet: je Punkt ein Kreis (`RADIUS_M` 60), Regel
+  `in_kreuzung_n && road_class` nicht PRIMARY/TRUNK/MOTORWAY → `FAKTOR` 0.01 (nie 0, sonst kein Weg zu einem Wegpunkt
+  dahinter; ≤ 1 wegen LM). Beide schreiben `custom_model["areas"]`; `_payload` hängt an, überschreibt nicht, und die
+  Gebietsregel (`!in_kartengebiet`) greift nicht auf die Kreise. Priorität gilt je Kante in beide Richtungen: gemieden
+  werden die Nebenstraßen im Kreis ganz, auch geradeaus und das Abbiegen von der Hauptstraße hinein — das sagen
+  Oberfläche und Wiki. Ein gemiedener Punkt, durch den die Route trotzdem führt,
+  heißt `nicht_umfahrbar`.
+- **`None` ist nicht `[]`**, wie bei den Lkw-Verboten. Der Text steht zweimal: `linksabbieger.text()` und
+  `$lib/route/linksabbieger.ts`; `e2e/linksabbieger.spec.ts` vergleicht. `PUT` nimmt höchstens `MAX_PUNKTE` (50),
+  legt Punkte ≤ 30 m zusammen, `[]` leert. Die Marke am Reiter zählt die Stellen, färbt aber nie rot.
+
+Tests: `tests/test_linksabbieger.py` (Regel), `test_linksabbieger_routing.py` (Payload, Kartengebiet),
+`test_linksabbieger_api.py` (durch die App), `test_linksabbieger_ausdruck.py` (PDF, Vorlage, Roadbook),
+`frontend/e2e/linksabbieger.spec.ts`, `route-reiter.spec.ts`. Anwenderdoku: `wiki/Konvoi-Planung.md`,
+„Linksabbiegen über Gegenverkehr".
+
 Tests: `tests/test_durchfahrtshoehen.py`, `tests/test_bruecken_ohne_hoehe.py`,
 `tests/test_gewichtsgrenzen.py`, `tests/test_lkw_verbote.py`, `tests/test_roadbook.py` (Hinweise),
 `frontend/e2e/durchfahrtshoehen.spec.ts`, `frontend/e2e/gewichtsgrenzen.spec.ts`,

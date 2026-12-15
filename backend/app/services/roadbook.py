@@ -21,6 +21,7 @@ from typing import Any, Iterable
 from fpdf.fonts import FontFace
 
 from app.services import durchfahrtsverbote as verbote_svc
+from app.services import linksabbieger as linksabbieger_svc
 from app.services import route_steps as route_steps_svc
 from app.services.pdf import PURPOSE_LABELS, TYPE_LABELS, _PDF, halt_vermerk
 from app.services.static_map import END_COLOR, START_COLOR, STOP_COLOR, WAYPOINT_COLOR, Marker
@@ -248,6 +249,13 @@ def hinweis_rows(route: Any) -> list[Row]:
         out.append((_m_von(e), Row(
             0, "⊘", verbote_svc.text(e.get("art", ""), e.get("wert", "")), _m_von(e) / 1000, 0.0, "hinweis",
             " · ".join(teile), "warnung" if e.get("stufe") == "betroffen" else "",
+        )))
+    for e in getattr(route, "linksabbieger", None) or []:
+        teile = [f"von {e['von_strasse']}"] if e.get("von_strasse") else []
+        if e.get("stufe") == "nicht_umfahrbar":
+            teile.append("ließ sich nicht umfahren")
+        out.append((_m_von(e), Row(
+            0, "↰", linksabbieger_svc.text(e), _m_von(e) / 1000, 0.0, "hinweis", " · ".join(teile), "warnung",
         )))
     for b in ((getattr(route, "bruecken", None) or {}).get("eintraege") or []):
         if b.get("schnellstrasse"):

@@ -191,6 +191,28 @@ export interface Convoy {
 	/** Sondergenehmigung für die Zufahrt zu Start und Ziel (Migration 0094). */
 	start_zufahrt_ausnahme?: boolean;
 	ziel_zufahrt_ausnahme?: boolean;
+	/** Kreuzungen, die jede Berechnung meidet (Migration 0095); fehlt bei älteren Servern. */
+	gemiedene_kreuzungen?: KreuzungPunkt[];
+}
+
+/** Eine gemiedene Kreuzung (Backend: services/linksabbieger.py). */
+export interface KreuzungPunkt {
+	lat: number;
+	lon: number;
+	name: string;
+}
+
+/** Linksabbiegen über Gegenverkehr auf eine Hauptstraße (Backend: services/linksabbieger.py). */
+export interface LinksabbiegerEntry {
+	km: number;
+	m: number;
+	lat: number;
+	lon: number;
+	/** Straße, auf die abgebogen wird (Ref vor Name), sonst "". */
+	strasse: string;
+	von_strasse: string;
+	/** offen: lässt sich meiden; nicht_umfahrbar: gemieden, aber ohne anderen Weg. */
+	stufe: 'offen' | 'nicht_umfahrbar';
 }
 
 /**
@@ -346,6 +368,8 @@ export interface RouteResult {
 	gewichtsgrenzen?: GewichtsgrenzeEntry[] | null;
 	/** null: nicht ermittelt (alte Route, Import, Graph ohne hgv/road_access); []: nichts auf der Strecke. */
 	durchfahrtsverbote?: DurchfahrtsverbotEntry[] | null;
+	/** null: nicht ermittelt (alte Route, Import); []: keine Stelle. */
+	linksabbieger?: LinksabbiegerEntry[] | null;
 	/** Fährüberfahrten (Backend: services/faehre.py); null: nicht ermittelt. duration_s enthält sie. */
 	faehren?: FaehreEntry[] | null;
 	/** Abmarschzeit (ISO), auf derselben Zeitbasis wie die Wegpunkt-Zeiten. */

@@ -25,7 +25,7 @@ from app.schemas.convoy import (
     UpdateVehicleInConvoyRequest,
 )
 from app.schemas.waypoint import WaypointCreate, WaypointReorderItem, WaypointResponse, WaypointUpdate
-from app.services import audit, fahrtaufzeichnung, halte_vorschlag
+from app.services import audit, fahrtaufzeichnung, halte_vorschlag, linksabbieger
 from app.services import geometry as geo_svc
 from app.services.tracking import tracking_manager
 
@@ -128,6 +128,7 @@ def _serialize_convoy(convoy: Convoy, *, fahrt_vorhanden: bool = False) -> dict:
         "fahrt_aufzeichnen": convoy.fahrt_aufzeichnen,
         "start_zufahrt_ausnahme": convoy.start_zufahrt_ausnahme,
         "ziel_zufahrt_ausnahme": convoy.ziel_zufahrt_ausnahme,
+        "gemiedene_kreuzungen": convoy.gemiedene_kreuzungen or [],
         "fahrt_vorhanden": fahrt_vorhanden,
         # Ganze Zeile statt Feldauswahl: `ConvoyVehicleItem` hat für jedes Feld
         # einen Vorgabewert, also fällt ein hier vergessenes nicht auf — die
@@ -229,6 +230,9 @@ async def update_convoy(
         for k, v in data.model_dump(exclude_unset=True, exclude={"start_point", "end_point"}).items()
         if v is not None or k in MARSCHBEFEHL_FELDER
     }
+    if "gemiedene_kreuzungen" in update_data:
+        # Zweimal derselbe Klick auf der Karte ist ein Punkt, nicht zwei Kreise.
+        update_data["gemiedene_kreuzungen"] = linksabbieger.zusammenlegen(update_data["gemiedene_kreuzungen"])
     await _gebiet_pruefen(db, org.id, [("Der Startpunkt", data.start_point), ("Das Ziel", data.end_point)])
     fahrt_vorher = convoy.fahrt_aufzeichnen
     status_vorher = convoy.status

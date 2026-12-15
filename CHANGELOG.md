@@ -30,6 +30,13 @@ ursprünglichen SemVer-Nummern.
   oder — mit Sondergenehmigung — eine **Ausnahme** setzen: dann wird der Punkt auf dem kürzesten Weg angefahren und auf
   demselben Weg verlassen, alle anderen Sperren gelten weiter. Nicht bei Höhe und Kartengebiet. Migration `0094`.
 
+- **Linksabbiegen über Gegenverkehr wird angezeigt und lässt sich meiden.** Biegt die Route von einer Nebenstraße
+  links über den Gegenverkehr auf eine Bundes- oder Kraftfahrstraße ab, steht die Stelle im neuen Block
+  „↰ Linksabbiegen" im Reiter Route, im Marschbefehl (Word-Vorlage: Liste `linksabbieger`) und im Roadbook.
+  „Meiden" speichert die Kreuzung beim Konvoi und rechnet neu — die Route nimmt dann z. B. den Anschluss mit
+  Abbiegespur ein Stück weiter; danach steht einmal, was die neue Route länger dauert. Gemeldet an der Einmündung
+  der Römerkesselstraße auf die B 17. Kein Neuaufbau des Routing-Graphen; bestehende Routen neu berechnen. Migration `0095`.
+
 ### Behoben
 
 - **Ein nicht lesbarer Instanzschlüssel wird nicht mehr überschrieben.** Fehlte dem Backend die `.env` (etwa nach

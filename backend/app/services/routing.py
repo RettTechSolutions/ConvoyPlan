@@ -2,7 +2,7 @@ import asyncio
 import logging
 import re
 from dataclasses import dataclass, field
-from math import asin, cos, radians, sin, sqrt
+from math import asin, cos, pi, radians, sin, sqrt
 from typing import Any, Iterable
 
 import httpx
@@ -10,6 +10,7 @@ from httpx import ReadTimeout, Timeout
 
 from app.config import settings
 from app.services import durchfahrtsverbote as durchfahrtsverbote_svc
+from app.services import linksabbieger as linksabbieger_svc
 from app.services import route_steps as route_steps_svc
 from app.services import zufahrt as zufahrt_svc
 from app.services.kartengebiet import AREA_ID
@@ -251,6 +252,19 @@ def _zufahrtsregeln_je_klasse(vehicle_params: dict[str, Any] | None) -> list[tup
 
 
 AUSNAHME_ID = "ausnahme"
+MEIDEN_ID = "kreuzung"
+
+
+def _kreis(lat: float, lon: float, ecken: int = 16) -> dict:
+    """Kreis von ``linksabbieger.RADIUS_M`` um den Punkt, als GeoJSON-Polygon."""
+    r = linksabbieger_svc.RADIUS_M
+    dlat = r / 110_540
+    dlon = r / (111_320 * cos(radians(lat)))
+    ring = [
+        [lon + dlon * cos(2 * pi * i / ecken), lat + dlat * sin(2 * pi * i / ecken)]
+        for i in range(ecken)
+    ]
+    return {"type": "Polygon", "coordinates": [[*ring, ring[0]]]}
 
 
 def _payload(
@@ -263,12 +277,16 @@ def _payload(
     mit_zufahrt: bool = True,
     ohne: frozenset[str] = frozenset(),
     ausnahmen: list[dict] | None = None,
+    meiden: list[dict] | None = None,
 ) -> dict[str, Any]:
     """``ohne``: Sperrklassen (``zufahrt.HOEHE`` …), die weggelassen werden —
     nur für die Diagnose (``diagnose``). ``ausnahmen``: Flächen (GeoJSON), in
     denen die ausnahmefähigen Sperren nur gemieden werden — die Zufahrt zu einem
-    Punkt mit Sondergenehmigung (``zufahrt.korridor``)."""
-    details = ["road_class", "max_speed", "max_height"]
+    Punkt mit Sondergenehmigung (``zufahrt.korridor``). ``meiden``: gemiedene
+    Kreuzungen (``lat``, ``lon``, services/linksabbieger.py)."""
+    # road_class_link: Linksabbieger auf Hauptstraßen erkennen, Rampen
+    # ausnehmen (services/linksabbieger.py). In jedem 10.2-Graphen vorhanden.
+    details = ["road_class", "road_class_link", "max_speed", "max_height"]
     if mit_zufahrt:
         # Lkw-Verbote und Zufahrtsbeschränkungen als Hinweis
         # (services/durchfahrtsverbote.py), gemieden unten im Custom Model.
@@ -343,6 +361,17 @@ def _payload(
         {"type": "Feature", "id": i, "properties": {}, "geometry": g}
         for i, g in zip(ausnahme_ids, ausnahmen or [])
     ]
+    for n, punkt in enumerate(meiden or []):
+        # Gemiedene Kreuzungen (services/linksabbieger.py): die Zufahrt aus der
+        # Nebenstraße wird verteuert, nie gesperrt, und nur angehoben (Landmarks).
+        fid = f"{MEIDEN_ID}_{n}"
+        area_features.append(
+            {"type": "Feature", "id": fid, "properties": {}, "geometry": _kreis(punkt["lat"], punkt["lon"])}
+        )
+        sperren.append({
+            "if": f"in_{fid} && road_class != PRIMARY && road_class != TRUNK && road_class != MOTORWAY",
+            "multiply_by": linksabbieger_svc.FAKTOR,
+        })
     if area_features:
         custom_model["areas"] = {"type": "FeatureCollection", "features": area_features}
     if sperren or priority_rules:
@@ -409,6 +438,7 @@ async def calculate_route(
     road_preference: str = "schnell",
     gebiet: list[dict] | None = None,
     ausnahmen: list[int] | None = None,
+    meiden: list[dict] | None = None,
 ) -> dict:
     """Call GraphHopper routing API and return route data with road_class details.
 
@@ -419,7 +449,11 @@ async def calculate_route(
     Route ohne sie scheitert, wird für jeden die kürzeste Zufahrt freigegeben
     (``ausnahme_korridor``) — wer den Punkt regulär erreicht, braucht keine
     Ausnahme. ``ausnahmen_genutzt`` im Ergebnis nennt die, deren Freigabe
-    nötig war."""
+    nötig war.
+
+    ``meiden``: am Konvoi gespeicherte Kreuzungen (``lat``, ``lon``), deren
+    Zufahrt verteuert wird (services/linksabbieger.py). Nie gesperrt — die
+    Diagnose einer fehlenden Verbindung braucht sie deshalb nicht."""
     road_preference = _LEGACY_PREFERENCES.get(road_preference, road_preference)
     if road_preference not in _PRIORITY_RULES:
         logger.warning("Unknown road_preference %r, falling back to 'schnell'", road_preference)
@@ -439,7 +473,7 @@ async def calculate_route(
             data = await _anfrage(
                 _payload(
                     points, vehicle_params, road_preference, gewicht, faehre, gebiet, zufahrt,
-                    ausnahmen=korridore or None,
+                    ausnahmen=korridore or None, meiden=meiden,
                 )
             )
             break
@@ -495,6 +529,14 @@ async def calculate_route(
         # None: nicht ermittelt (Graph ohne road_environment) — nicht dasselbe wie [].
         "road_environment_details": details.get("road_environment", []) if faehre else None,
         "time_details": details.get("time", []) if faehre else None,
+        # Aus den rohen Anweisungen (mit interval), vor compact_instructions.
+        "linksabbieger": linksabbieger_svc.finden(
+            path.get("instructions", []),
+            details.get("road_class", []),
+            details.get("road_class_link", []),
+            path["points"].get("coordinates", []),
+            meiden or [],
+        ),
         "instructions": compact_instructions(
             path.get("instructions", []), path["points"].get("coordinates", [])
         ),

@@ -10,8 +10,10 @@
  * und jede Höhen-, Gewichts- oder Verbotsstelle, die nicht `frei` ist. `kritisch`
  * färbt die Marke rot: fehlender Tankstopp, enge Durchfahrt, überschrittene Grenze,
  * ein Lkw-Verbot oder eine Zufahrtsbeschränkung, durch die die Route führt.
+ * Ein Linksabbieger über Gegenverkehr zählt mit, färbt aber nie rot — er ist
+ * ein Hinweis, keine Sperre, auch wenn er sich nicht umfahren ließ.
  */
-import type { DurchfahrtshoeheEntry, DurchfahrtsverbotEntry, FuelAnalysis, GewichtsgrenzeEntry } from '$lib/api';
+import type { DurchfahrtshoeheEntry, DurchfahrtsverbotEntry, FuelAnalysis, GewichtsgrenzeEntry, LinksabbiegerEntry } from '$lib/api';
 
 export interface RouteHinweise {
 	anzahl: number;
@@ -24,6 +26,7 @@ export function routeHinweise(
 		durchfahrtshoehen: DurchfahrtshoeheEntry[] | null;
 		gewichtsgrenzen: GewichtsgrenzeEntry[] | null;
 		durchfahrtsverbote?: DurchfahrtsverbotEntry[] | null;
+		linksabbieger?: LinksabbiegerEntry[] | null;
 	} | null,
 	/** Steht schon ein Tankhalt in der Liste? */
 	tankstoppGesetzt: boolean,
@@ -39,7 +42,9 @@ export function routeHinweise(
 	const gewicht = (route.gewichtsgrenzen ?? []).filter((e) => e.stufe !== 'frei');
 	const verbote = (route.durchfahrtsverbote ?? []).filter((e) => e.stufe !== 'frei');
 	return {
-		anzahl: tankstopp + halte + neuVerteilen + hoehen.length + gewicht.length + verbote.length,
+		anzahl:
+			tankstopp + halte + neuVerteilen + hoehen.length + gewicht.length + verbote.length +
+			(route.linksabbieger ?? []).length,
 		kritisch:
 			tankstopp > 0 ||
 			hoehen.some((e) => e.stufe === 'eng') ||
