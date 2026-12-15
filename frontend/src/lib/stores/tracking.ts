@@ -6,6 +6,10 @@ import type { Betriebsstoff } from '$lib/tracking/betriebsstoff';
 import type { Staerke } from '$lib/tracking/staerke';
 import { createBelegung, geraeteKennung } from '$lib/tracking/belegung';
 import { istPositionAbgelehnt, istPositionsquelle } from '$lib/tracking/positionsquelle';
+import {
+	alarmAusFrame, offeneAlarme, quittiertAnwenden, zusammenfuehren,
+	type Alarm, type AlarmQuelle,
+} from '$lib/tracking/alarme';
 
 /** Live status (incl. sub-level and note) received over the WebSocket. */
 export interface VehicleStatusInfo {
@@ -14,19 +18,8 @@ export interface VehicleStatusInfo {
 	note: string | null;
 }
 
-/** An incoming technical-halt / breakdown alert from another vehicle. */
-export interface TrackingAlert {
-	id: string;
-	alert_type: 'technical_halt' | 'breakdown';
-	vehicle_id: string;
-	vehicle_label: string | null;
-	level: string | null;
-	note: string | null;
-	ts: string;
-	acknowledged: boolean;
-	/** Wer den Alarm am Server quittiert hat — `null`, solange es niemand tat. */
-	quittiert_von: string | null;
-}
+/** An incoming technical-halt / breakdown alert — Regeln in `$lib/tracking/alarme`. */
+export type TrackingAlert = Alarm;
 
 /** Eine Quittung der Führung für den laufenden Alarm eines Fahrzeugs. */
 export interface AlarmQuittung {
@@ -35,10 +28,6 @@ export interface AlarmQuittung {
 	at: string;
 }
 
-/** Derselbe Zeitpunkt, gleich wie geschrieben — der Server vergleicht ebenso. */
-function gleicherZeitpunkt(a: string, b: string): boolean {
-	return Date.parse(a) === Date.parse(b);
-}
 
 export const livePositions = writable<Map<string, VehiclePosition>>(new Map());
 export const vehicleStatuses = writable<Map<string, VehicleStatusInfo>>(new Map());
@@ -109,6 +98,34 @@ export function fahrzeugWaehlen(vehicleId: string) {
 const connection = createConnectionTracker((state) => trackingConnection.set(state));
 
 let alertSeq = 0;
+
+type AlarmHoerer = (neu: Alarm[]) => void;
+const alarmHoerer = new Set<AlarmHoerer>();
+
+/**
+ * Wer bei einem neuen Alarm aus dem Kanal Ton und Benachrichtigung auslöst
+ * (die Seite — sie kennt Einstellung und eigenes Fahrzeug). Vorbelegte Alarme
+ * melden nichts. Gibt die Abmeldung zurück.
+ */
+export function beiNeuemAlarm(fn: AlarmHoerer): () => void {
+	alarmHoerer.add(fn);
+	return () => alarmHoerer.delete(fn);
+}
+
+function alarmeAufnehmen(neu: Alarm[], melden: boolean) {
+	let hinzu: Alarm[] = [];
+	trackingAlerts.update((list) => {
+		const r = zusammenfuehren(list, neu);
+		hinzu = r.hinzu;
+		return r.liste;
+	});
+	if (melden && hinzu.length) for (const fn of alarmHoerer) fn(hinzu);
+}
+
+/** Laufende Alarme aus dem geladenen Stand ins Protokoll — ohne Signal. */
+export function alarmeVorbelegen(quellen: AlarmQuelle[]) {
+	alarmeAufnehmen(offeneAlarme(quellen, () => `a${++alertSeq}`), false);
+}
 
 let ws: WebSocket | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -255,11 +272,7 @@ async function openSocket(convoyId: string) {
 				const vehicleId = q.vehicle_id;
 				const quittung: AlarmQuittung = { alarm_ts: q.alarm_ts, von: q.quittiert_von, at: q.quittiert_at };
 				alarmQuittungen.update((m) => new Map(m).set(vehicleId, quittung));
-				trackingAlerts.update((list) => list.map((a) =>
-					a.vehicle_id === vehicleId && gleicherZeitpunkt(a.ts, quittung.alarm_ts)
-						? { ...a, acknowledged: true, quittiert_von: quittung.von }
-						: a
-				));
+				trackingAlerts.update((list) => quittiertAnwenden(list, vehicleId, quittung.alarm_ts, quittung.von));
 			}
 			return;
 		} else if (data.type === 'status_update') {
@@ -301,20 +314,8 @@ async function openSocket(convoyId: string) {
 				return new Map(m);
 			});
 		} else if (data.type === 'alert') {
-			trackingAlerts.update((list) => [
-				{
-					id: `a${++alertSeq}`,
-					alert_type: data.alert_type!,
-					vehicle_id: data.vehicle_id,
-					vehicle_label: data.vehicle_label ?? null,
-					level: data.level ?? null,
-					note: data.note ?? null,
-					ts: data.ts ?? new Date().toISOString(),
-					acknowledged: false,
-					quittiert_von: null,
-				},
-				...list,
-			].slice(0, 50));
+			const alarm = alarmAusFrame(parsed, `a${++alertSeq}`);
+			if (alarm) alarmeAufnehmen([alarm], true);
 		} else if (data.type === 'position_cleared') {
 			livePositions.update((m) => {
 				m.delete(data.vehicle_id);

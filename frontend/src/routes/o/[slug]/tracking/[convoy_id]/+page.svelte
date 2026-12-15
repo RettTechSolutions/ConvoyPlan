@@ -11,7 +11,7 @@
 		livePositions, vehicleStatuses, trackingAlerts, connectTracking, disconnectTracking,
 		sendPosition, trackingActive, trackingConnection, gpsRevoked, acknowledgeAlert, dismissAlert,
 		alarmQuittungen,
-		acknowledgeAllAlerts, vehicleStaerken, vehicleBetriebsstoff, fremdBelegt, belegungAbgelehnt,
+		acknowledgeAllAlerts, beiNeuemAlarm, alarmeVorbelegen, vehicleStaerken, vehicleBetriebsstoff, fremdBelegt, belegungAbgelehnt,
 		positionAbgelehnt, trackerUebersteuert, fahrtAufzeichnung,
 		fahrzeugWaehlen, type VehicleStatusInfo,
 	} from '$lib/stores/tracking';
@@ -43,7 +43,9 @@
 	import { routeCoords, estimateDelay, haversine } from '$lib/tracking/eta';
 	import { prefetchRouteTiles } from '$lib/tracking/tileCache';
 	import { buildRoutePoints, computeConvoyProgress, formatDistance, type RoutePoint } from '$lib/tracking/progress';
-	import { notifySignal } from '$lib/tracking/notify';
+	import { notifySignal, alarmSignal, alarmBenachrichtigen, alarmEinstellung } from '$lib/tracking/notify';
+	import { artText, signalFuer } from '$lib/tracking/alarme';
+	import AlarmEinstellungen from '$lib/components/AlarmEinstellungen.svelte';
 	import { reiterMerken } from '$lib/reiter-merken.svelte';
 
 	const convoyId = page.params.convoy_id!;
@@ -485,6 +487,7 @@
 		vehicleStatuses.set(new Map((convoy?.convoy_vehicles ?? []).map((cv): [string, VehicleStatusInfo] => [
 			cv.vehicle.id, { status: cv.vehicle_status, level: cv.status_level, note: cv.status_note },
 		])));
+		alarmeAusKonvoi(convoy);
 		restoreSession();
 
 		// Route und Positionen sind Beiwerk: ohne sie fehlt die Linie bzw. der
@@ -910,12 +913,43 @@
 		if (coords.length) prefetchRouteTiles(coords, convoyId);
 	});
 
-	// --- In-app alert notification (sound + vibration) --------------------
-	let lastAlertCount = 0;
+	// --- Alarme: Ton, Vibration, Benachrichtigung (`$lib/tracking/alarme`) ---
+	// Nur für Alarme, die über den Kanal neu ankommen; vorbelegte schweigen.
+	onMount(() => beiNeuemAlarm((neu) => {
+		for (const a of neu) {
+			const modus = signalFuer(a, $alarmEinstellung, myVehicleId || null);
+			alarmSignal(modus, a.alert_type === 'breakdown');
+			if (modus !== 'aus') {
+				void alarmBenachrichtigen(`${artText(a.alert_type)} · ${a.vehicle_label ?? 'Fahrzeug'}`, a.note ?? '', `alarm-${a.vehicle_id}`);
+			}
+		}
+	}));
+
+	/** Laufende Alarme aus dem geladenen Konvoi ins Protokoll — ohne Signal. */
+	function alarmeAusKonvoi(c: Convoy | null) {
+		alarmeVorbelegen((c?.convoy_vehicles ?? []).map((cv) => ({
+			vehicle_id: cv.vehicle.id, label: cv.vehicle.callsign || cv.vehicle.name,
+			status: cv.vehicle_status, ts: cv.status_changed_at,
+			level: cv.status_level, note: cv.status_note, quittiert_von: cv.alarm_quittiert_von,
+		})));
+	}
+
+	// Nach einem Neuverbinden (Funkloch) den Konvoi neu holen — nur die Alarme.
+	let warVerbunden = false;
+	let warWeg = false;
 	$effect(() => {
-		const n = $trackingAlerts.length;
-		if (n > lastAlertCount) notifySignal($trackingAlerts[0]?.alert_type === 'breakdown');
-		lastAlertCount = n;
+		const st = $trackingConnection;
+		untrack(() => {
+			if (st === 'open' || st === 'stale') {
+				if (warVerbunden && warWeg) {
+					convoysApi.get(convoyId).then(alarmeAusKonvoi, () => { /* beim nächsten Mal */ });
+				}
+				warVerbunden = true;
+				warWeg = false;
+			} else if (st === 'reconnecting' || st === 'offline') {
+				warWeg = true;
+			}
+		});
 	});
 
 	// --- Route-point announcements (Wegpunkte / Leitstellenwechsel) --------
@@ -1282,6 +1316,7 @@
 							<button class="link-btn" onclick={acknowledgeAllAlerts}>Alle quittieren</button>
 						{/if}
 					</div>
+					<AlarmEinstellungen />
 					{#if $trackingAlerts.length === 0}
 						<p class="hint">Keine aktiven Meldungen.</p>
 					{:else}

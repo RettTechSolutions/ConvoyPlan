@@ -314,3 +314,28 @@ export async function mockOrgPortal(
 
 	return staerkeMeldungen;
 }
+
+/** Zählt Töne in `window.__toene`; optional ohne Notification-API. */
+export async function tonZaehler(page: Page, ohneNotification = false) {
+	await page.addInitScript((ohne) => {
+		const w = window as unknown as Record<string, unknown>;
+		w.__toene = 0;
+		class StummerKontext {
+			state = 'running';
+			currentTime = 0;
+			destination = {};
+			resume() { return Promise.resolve(); }
+			createGain() { return { gain: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: (x: unknown) => x }; }
+			createOscillator() {
+				return {
+					type: '', frequency: { value: 0 }, connect: (x: unknown) => x, stop() {},
+					start() { (w.__toene as number)++; },
+				};
+			}
+		}
+		w.AudioContext = StummerKontext;
+		if (ohne) delete w.Notification;
+	}, ohneNotification);
+}
+
+export const toene = (page: Page) => page.evaluate(() => (window as unknown as { __toene: number }).__toene);

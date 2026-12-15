@@ -1,5 +1,5 @@
 import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
-import { blockExternal, fahrzeug, mockTrack, type TrackFahrzeug } from './fixtures';
+import { blockExternal, fahrzeug, mockTrack, toene, tonZaehler, type TrackFahrzeug } from './fixtures';
 
 // Alarme (Technischer Halt, Ausfall) im Fahrer-Link: Banner, Ton, Protokoll,
 // Quittieren. Bis 2026-12 wertete die Seite `alert` gar nicht aus — der Server
@@ -30,31 +30,6 @@ async function kanal(page: Page): Promise<() => Gegenstelle> {
 		return { gesendet: () => gesendet, senden: (n) => verbindung!.send(JSON.stringify(n)) };
 	};
 }
-
-/** Zählt Töne in `window.__toene`; optional ohne Notification-API. */
-async function tonZaehler(page: Page, ohneNotification = false) {
-	await page.addInitScript((ohne) => {
-		const w = window as unknown as Record<string, unknown>;
-		w.__toene = 0;
-		class StummerKontext {
-			state = 'running';
-			currentTime = 0;
-			destination = {};
-			resume() { return Promise.resolve(); }
-			createGain() { return { gain: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: (x: unknown) => x }; }
-			createOscillator() {
-				return {
-					type: '', frequency: { value: 0 }, connect: (x: unknown) => x, stop() {},
-					start() { (w.__toene as number)++; },
-				};
-			}
-		}
-		w.AudioContext = StummerKontext;
-		if (ohne) delete w.Notification;
-	}, ohneNotification);
-}
-
-const toene = (page: Page) => page.evaluate(() => (window as unknown as { __toene: number }).__toene);
 
 async function oeffnen(
 	page: Page,
