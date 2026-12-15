@@ -40,4 +40,9 @@ class Waypoint(Base):
     # frische Empfehlung — app/services/halte_vorschlag.py, Migration 0074.
     vorschlag_art: Mapped[str | None] = mapped_column(String(20))
 
+    # Sondergenehmigung: erreichbar über Gewichts-, Achslast-, Lkw- und
+    # Zufahrtssperren, nur auf dem kürzesten Weg hinein und hinaus
+    # (services/zufahrt.py, Migration 0094).
+    zufahrt_ausnahme: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
     convoy: Mapped["Convoy"] = relationship(back_populates="waypoints")

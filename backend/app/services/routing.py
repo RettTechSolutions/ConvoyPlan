@@ -1,5 +1,7 @@
+import asyncio
 import logging
 import re
+from dataclasses import dataclass, field
 from math import asin, cos, radians, sin, sqrt
 from typing import Any, Iterable
 
@@ -9,6 +11,7 @@ from httpx import ReadTimeout, Timeout
 from app.config import settings
 from app.services import durchfahrtsverbote as durchfahrtsverbote_svc
 from app.services import route_steps as route_steps_svc
+from app.services import zufahrt as zufahrt_svc
 from app.services.kartengebiet import AREA_ID
 
 logger = logging.getLogger(__name__)
@@ -230,17 +233,24 @@ _LKW_NICHT_EMPFOHLEN_FAKTOR = "0.3"
 
 def _zufahrtsregeln(vehicle_params: dict[str, Any] | None) -> list[dict[str, str]]:
     """Zufahrt für jeden Verband, Lkw-Verbote nur über 3,5 t (``durchfahrtsverbote.ist_lkw``)."""
+    return [r for _, r in _zufahrtsregeln_je_klasse(vehicle_params)]
+
+
+def _zufahrtsregeln_je_klasse(vehicle_params: dict[str, Any] | None) -> list[tuple[str, dict[str, str]]]:
     regeln = [
-        {"if": "road_access == NO", "multiply_by": "0"},
-        {"if": _ZUFAHRT_MEIDEN, "multiply_by": _ANLIEGER_FAKTOR},
+        (zufahrt_svc.ZUFAHRT, {"if": "road_access == NO", "multiply_by": "0"}),
+        (zufahrt_svc.ZUFAHRT, {"if": _ZUFAHRT_MEIDEN, "multiply_by": _ANLIEGER_FAKTOR}),
     ]
     if durchfahrtsverbote_svc.ist_lkw((vehicle_params or {}).get("max_weight_t")):
         regeln += [
-            {"if": "hgv == NO", "multiply_by": "0"},
-            {"if": _LKW_MEIDEN, "multiply_by": _ANLIEGER_FAKTOR},
-            {"if": "hgv == DISCOURAGED", "multiply_by": _LKW_NICHT_EMPFOHLEN_FAKTOR},
+            (zufahrt_svc.LKW, {"if": "hgv == NO", "multiply_by": "0"}),
+            (zufahrt_svc.LKW, {"if": _LKW_MEIDEN, "multiply_by": _ANLIEGER_FAKTOR}),
+            (zufahrt_svc.LKW, {"if": "hgv == DISCOURAGED", "multiply_by": _LKW_NICHT_EMPFOHLEN_FAKTOR}),
         ]
     return regeln
+
+
+AUSNAHME_ID = "ausnahme"
 
 
 def _payload(
@@ -251,7 +261,13 @@ def _payload(
     mit_faehre: bool = True,
     gebiet: list[dict] | None = None,
     mit_zufahrt: bool = True,
+    ohne: frozenset[str] = frozenset(),
+    ausnahmen: list[dict] | None = None,
 ) -> dict[str, Any]:
+    """``ohne``: Sperrklassen (``zufahrt.HOEHE`` …), die weggelassen werden —
+    nur für die Diagnose (``diagnose``). ``ausnahmen``: Flächen (GeoJSON), in
+    denen die ausnahmefähigen Sperren nur gemieden werden — die Zufahrt zu einem
+    Punkt mit Sondergenehmigung (``zufahrt.korridor``)."""
     details = ["road_class", "max_speed", "max_height"]
     if mit_zufahrt:
         # Lkw-Verbote und Zufahrtsbeschränkungen als Hinweis
@@ -280,32 +296,55 @@ def _payload(
     }
 
     priority_rules = list(_PRIORITY_RULES[road_preference])
-    sperren: list[dict[str, str]] = []
-    if vehicle_params and "max_height_m" in vehicle_params:
-        sperren.append({"if": f"max_height < {vehicle_params['max_height_m']}", "multiply_by": "0"})
-    if mit_gewicht and vehicle_params and "max_weight_t" in vehicle_params:
-        sperren += _gewichtsregeln(vehicle_params["max_weight_t"])
-    if mit_gewicht and vehicle_params and "max_axle_load_t" in vehicle_params:
+    # Jede Regel mit ihrer Sperrklasse: die Diagnose lässt einzelne weg, die
+    # Ausnahme hebt die harten der ausnahmefähigen in ihren Flächen auf.
+    regeln: list[tuple[str, dict[str, str]]] = []
+    vp = vehicle_params or {}
+    if "max_height_m" in vp:
+        regeln.append((zufahrt_svc.HOEHE, {"if": f"max_height < {vp['max_height_m']}", "multiply_by": "0"}))
+    if mit_gewicht and "max_weight_t" in vp:
+        regeln += [(zufahrt_svc.GEWICHT, r) for r in _gewichtsregeln(vp["max_weight_t"])]
+    if mit_gewicht and "max_axle_load_t" in vp:
         # Achslast kennt keine Ausnahme im Graphen — gesperrt wird immer.
-        sperren.append({"if": f"max_axle_load < {vehicle_params['max_axle_load_t']}", "multiply_by": "0"})
+        regeln.append((zufahrt_svc.ACHSLAST, {"if": f"max_axle_load < {vp['max_axle_load_t']}", "multiply_by": "0"}))
     if mit_zufahrt:
-        sperren += _zufahrtsregeln(vehicle_params)
+        regeln += _zufahrtsregeln_je_klasse(vehicle_params)
+
+    area_features: list[dict[str, Any]] = []
+    ausnahme_ids = [f"{AUSNAHME_ID}_{i}" for i in range(len(ausnahmen or []))]
+    ausserhalb = " && ".join(f"!in_{i}" for i in ausnahme_ids)
+    sperren: list[dict[str, str]] = []
+    for klasse, regel in regeln:
+        if klasse in ohne:
+            continue
+        if ausserhalb and klasse in zufahrt_svc.AUSNAHMEFAEHIG and regel["multiply_by"] == "0":
+            # In der Fläche der Ausnahme: gemieden statt gesperrt, damit der
+            # Weg hinein und hinaus der kürzeste bleibt und nichts anderes
+            # die Freigabe nutzt. Beim Gewicht steht die Meidung schon da.
+            sperren.append({"if": f"({regel['if']}) && {ausserhalb}", "multiply_by": "0"})
+            if klasse != zufahrt_svc.GEWICHT:
+                sperren.append({"if": regel["if"], "multiply_by": _ANLIEGER_FAKTOR})
+        else:
+            sperren.append(regel)
 
     custom_model: dict[str, Any] = {}
-    if gebiet:
+    if gebiet and zufahrt_svc.GEBIET not in ohne:
         # Kartengebiet der Organisation (services/kartengebiet.py): außerhalb
         # Priorität 0, die Route verlässt das Gebiet nicht. Hebt Gewichte nur
         # an und verträgt sich deshalb mit den Landmarks. Ein Feature je
         # Polygon (Festland, Inseln), außerhalb heißt: in keinem davon.
         ids = [AREA_ID if len(gebiet) == 1 else f"{AREA_ID}_{i}" for i in range(len(gebiet))]
-        custom_model["areas"] = {
-            "type": "FeatureCollection",
-            "features": [
-                {"type": "Feature", "id": i, "properties": {}, "geometry": g}
-                for i, g in zip(ids, gebiet)
-            ],
-        }
+        area_features += [
+            {"type": "Feature", "id": i, "properties": {}, "geometry": g}
+            for i, g in zip(ids, gebiet)
+        ]
         sperren.insert(0, {"if": " && ".join(f"!in_{i}" for i in ids), "multiply_by": "0"})
+    area_features += [
+        {"type": "Feature", "id": i, "properties": {}, "geometry": g}
+        for i, g in zip(ausnahme_ids, ausnahmen or [])
+    ]
+    if area_features:
+        custom_model["areas"] = {"type": "FeatureCollection", "features": area_features}
     if sperren or priority_rules:
         custom_model["priority"] = [*sperren, *priority_rules]
 
@@ -369,11 +408,18 @@ async def calculate_route(
     vehicle_params: dict[str, Any] | None = None,
     road_preference: str = "schnell",
     gebiet: list[dict] | None = None,
+    ausnahmen: list[int] | None = None,
 ) -> dict:
     """Call GraphHopper routing API and return route data with road_class details.
 
     ``gebiet``: Polygone (GeoJSON), die die Route nicht verlassen darf
-    (``kartengebiet.Gebiet.routing``), None = uneingeschränkt."""
+    (``kartengebiet.Gebiet.routing``), None = uneingeschränkt.
+
+    ``ausnahmen``: Indizes in ``points`` mit Sondergenehmigung. Erst wenn die
+    Route ohne sie scheitert, wird für jeden die kürzeste Zufahrt freigegeben
+    (``ausnahme_korridor``) — wer den Punkt regulär erreicht, braucht keine
+    Ausnahme. ``ausnahmen_genutzt`` im Ergebnis nennt die, deren Freigabe
+    nötig war."""
     road_preference = _LEGACY_PREFERENCES.get(road_preference, road_preference)
     if road_preference not in _PRIORITY_RULES:
         logger.warning("Unknown road_preference %r, falling back to 'schnell'", road_preference)
@@ -386,13 +432,33 @@ async def calculate_route(
     gewicht = True
     faehre = True
     zufahrt = True
+    korridore: list[dict] = []
+    genutzt: list[int] = []
     while True:
         try:
             data = await _anfrage(
-                _payload(points, vehicle_params, road_preference, gewicht, faehre, gebiet, zufahrt)
+                _payload(
+                    points, vehicle_params, road_preference, gewicht, faehre, gebiet, zufahrt,
+                    ausnahmen=korridore or None,
+                )
             )
             break
-        except (RoutingOutOfBoundsError, RoutingNoConnectionError):
+        except RoutingOutOfBoundsError:
+            raise
+        except RoutingNoConnectionError as exc:
+            if ausnahmen and not genutzt:
+                ctx = _Kontext(points, vehicle_params, road_preference, gebiet, gewicht, zufahrt)
+                for index in ausnahmen:
+                    try:
+                        frei = await ausnahme_korridor(ctx, index)
+                    except RoutingNoConnectionError:
+                        frei = None
+                    if frei:
+                        korridore += frei
+                        genutzt.append(index)
+                if genutzt:
+                    continue
+            exc.kontext = _Kontext(points, vehicle_params, road_preference, gebiet, gewicht, zufahrt, korridore)
             raise
         except ValueError as exc:
             if gewicht and ("max_weight" in str(exc) or "max_axle_load" in str(exc)):
@@ -432,7 +498,235 @@ async def calculate_route(
         "instructions": compact_instructions(
             path.get("instructions", []), path["points"].get("coordinates", [])
         ),
+        "ausnahmen_genutzt": genutzt,
     }
+
+
+@dataclass
+class _Kontext:
+    """Was eine Anfrage ausmacht — für Ausnahme und Diagnose, die mit denselben
+    Sperren (und denselben Rückfällen eines älteren Graphen) nachfragen."""
+
+    points: list[dict[str, float]]
+    vehicle_params: dict[str, Any] | None
+    road_preference: str
+    gebiet: list[dict] | None
+    gewicht: bool
+    zufahrt: bool
+    korridore: list[dict] = field(default_factory=list)
+
+    async def weg(
+        self,
+        punkte: list[dict[str, float]],
+        ohne: frozenset[str] = frozenset(),
+        kuerzeste: bool = False,
+        mit_korridoren: bool = True,
+    ) -> dict | None:
+        """Der Pfad von GraphHopper oder None, wenn es keine Verbindung gibt."""
+        try:
+            data = await _anfrage(
+                _payload(
+                    punkte, self.vehicle_params,
+                    "kuerzeste" if kuerzeste else self.road_preference,
+                    self.gewicht, False, self.gebiet, self.zufahrt,
+                    ohne=ohne,
+                    ausnahmen=(self.korridore or None) if mit_korridoren else None,
+                )
+            )
+        except RoutingNoConnectionError:
+            return None
+        return data["paths"][0]
+
+    def klassen(self) -> list[str]:
+        out = zufahrt_svc.aktive_klassen(self.vehicle_params, bool(self.gebiet))
+        if not self.gewicht:
+            out = [k for k in out if k not in (zufahrt_svc.GEWICHT, zufahrt_svc.ACHSLAST)]
+        if not self.zufahrt:
+            out = [k for k in out if k not in (zufahrt_svc.LKW, zufahrt_svc.ZUFAHRT)]
+        return out
+
+
+# Wie viele Stellen geprüft werden, bevor die erste Sperre vom Nachbarn aus
+# als Grenze gilt — jede Prüfung ist eine Anfrage an GraphHopper.
+_MAX_PRUEFUNGEN = 4
+
+
+async def _zugang(
+    ctx: _Kontext, index: int, nachbar: int, hin: bool, klassen: frozenset[str]
+) -> dict[str, Any] | None:
+    """Kürzester Weg zwischen Punkt und Nachbar ohne die Sperren ``klassen``.
+
+    ``hin``: vom Nachbarn zum Punkt (sonst vom Punkt zum Nachbarn). Gesucht ist
+    die gebrochene Sperre, hinter der der Punkt liegt — die dem Punkt nächste,
+    deren Außenseite regulär erreichbar ist. Liegt eine Sperre hinter der
+    anderen (Insel in der Insel), werden alle bis zum Punkt freigegeben.
+
+    Ergebnis: ``coords``, ``frei`` (die Abschnitte, die eine Ausnahme braucht,
+    der dem Punkt nächste zuletzt), ``vorschlag`` (die nächste regulär
+    erreichbare Stelle), ``alle`` (jede gebrochene Sperre auf dem Weg).
+    """
+    punkte = (
+        [ctx.points[nachbar], ctx.points[index]] if hin else [ctx.points[index], ctx.points[nachbar]]
+    )
+    weg = await ctx.weg(punkte, ohne=klassen, kuerzeste=True, mit_korridoren=False)
+    if weg is None:
+        return None
+    coords = weg.get("points", {}).get("coordinates", [])
+    alle = zufahrt_svc.gesperrte_abschnitte(weg.get("details", {}), ctx.vehicle_params, klassen)
+    if not alle:
+        return {"coords": coords, "frei": [], "vorschlag": None, "alle": []}
+    # Vom Nachbarn aus gesehen: die erste Sperre zuerst.
+    reihe = alle if hin else list(reversed(alle))
+
+    def aussen(ab: dict[str, Any]) -> dict[str, float] | None:
+        return zufahrt_svc.punkt(coords, ab["von"] if hin else ab["bis"])
+
+    gewaehlt = 0
+    for k in list(range(len(reihe)))[::-1][:_MAX_PRUEFUNGEN]:
+        if k == 0:
+            break
+        stelle = aussen(reihe[k])
+        if stelle is None:
+            continue
+        pruef = [ctx.points[nachbar], stelle] if hin else [stelle, ctx.points[nachbar]]
+        if await ctx.weg(pruef, mit_korridoren=False) is not None:
+            gewaehlt = k
+            break
+    frei = reihe[gewaehlt:]
+    if not hin:
+        frei = list(reversed(frei))
+    return {"coords": coords, "frei": frei, "vorschlag": aussen(reihe[gewaehlt]), "alle": alle}
+
+
+async def ausnahme_korridor(ctx: _Kontext, index: int) -> list[dict] | None:
+    """Freigabeflächen für den Punkt ``index`` mit Sondergenehmigung.
+
+    Hinein vom vorigen Punkt, hinaus zum nächsten — je der kürzeste Weg ohne
+    die ausnahmefähigen Sperren, freigegeben nur auf den Abschnitten, die er
+    bricht. Die Route kommt damit an den Punkt heran und verlässt ihn auf
+    demselben kurzen Weg, nicht über die nächste gesperrte Straße. Ist der
+    Punkt auch so nicht erreichbar (Höhe, Kartengebiet): None.
+    """
+    n = len(ctx.points)
+    flaechen: list[dict] = []
+    richtungen = []
+    if index > 0:
+        richtungen.append((index - 1, True))
+    if index < n - 1:
+        richtungen.append((index + 1, False))
+    for nachbar, hin in richtungen:
+        zugang = await _zugang(ctx, index, nachbar, hin, zufahrt_svc.AUSNAHMEFAEHIG)
+        if zugang is not None:
+            flaechen += zufahrt_svc.korridor(zugang["coords"], zugang["frei"])
+    return flaechen or None
+
+
+async def _ursache(ctx: _Kontext, index: int, nachbar: int, hin: bool) -> dict[str, Any]:
+    """Welche Sperre trennt den Punkt vom Nachbarn, wo, und wohin ausweichen?"""
+    punkte = (
+        [ctx.points[nachbar], ctx.points[index]] if hin else [ctx.points[index], ctx.points[nachbar]]
+    )
+    klassen = ctx.klassen()
+    gefunden: frozenset[str] | None = None
+    for klasse in klassen:
+        if await ctx.weg(punkte, ohne=frozenset({klasse})) is not None:
+            gefunden = frozenset({klasse})
+            break
+    if (
+        gefunden is None
+        and len(klassen) > 1
+        and await ctx.weg(punkte, ohne=frozenset(klassen)) is not None
+    ):
+        gefunden = frozenset(klassen)
+    if gefunden is None:
+        return {"index": index, "ursache": None, "wert": None, "stelle": None,
+                "vorschlag": None, "ausnahme_moeglich": False}
+
+    zugang = await _zugang(ctx, index, nachbar, hin, gefunden)
+    frei = (zugang or {}).get("frei") or []
+    # Die dem Punkt nächste Sperre ist die, vor der der Verband stehen bleibt.
+    naechste = frei[-1] if hin and frei else (frei[0] if frei else None)
+    gebrochen = {ab["klasse"] for ab in frei}
+    if len(gefunden) == 1:
+        ursache = next(iter(gefunden))
+    elif len(gebrochen) == 1:
+        ursache = next(iter(gebrochen))
+    else:
+        ursache = "mehrere"
+    coords = (zugang or {}).get("coords") or []
+    stelle = None
+    if naechste is not None:
+        stelle = zufahrt_svc.punkt(coords, (naechste["von"] + naechste["bis"]) // 2)
+    return {
+        "index": index,
+        "ursache": ursache,
+        "wert": naechste["wert"] if naechste is not None and naechste["klasse"] == ursache else None,
+        "stelle": stelle,
+        "vorschlag": (zugang or {}).get("vorschlag"),
+        "ausnahme_moeglich": bool(frei) and (gebrochen or gefunden) <= zufahrt_svc.AUSNAHMEFAEHIG,
+    }
+
+
+async def diagnose(ctx: _Kontext) -> dict[str, Any] | None:
+    """Woran scheitert die Route? None, wenn es sich nicht eingrenzen lässt.
+
+    Erst jeder Abschnitt einzeln (zwei Punkte, dieselben Sperren). Ein Punkt,
+    dessen beide Abschnitte scheitern, ist **nicht erreichbar** (`punkte`); ein
+    Abschnitt, den das nicht erklärt, trennt zwei Teile der Route
+    (`abschnitte`, etwa ein Fluss, dessen Brücken alle zu schwach sind). Für
+    beide wird dann Sperre für Sperre weggelassen, bis es geht.
+
+    Scheitert kein Abschnitt einzeln, liegt es an der Verknüpfung (Wenden an
+    einem Wegpunkt, Abbiegeverbote) — dafür gibt es keine Diagnose.
+    """
+    pts = ctx.points
+    n = len(pts)
+    if n < 2:
+        return None
+    grenze = asyncio.Semaphore(4)
+
+    async def abschnitt(i: int) -> bool:
+        async with grenze:
+            return await ctx.weg([pts[i], pts[i + 1]]) is not None
+
+    ok = list(await asyncio.gather(*(abschnitt(i) for i in range(n - 1))))
+    if all(ok):
+        return None
+
+    inseln: list[int] = []
+    for k in range(n):
+        if k == 0:
+            insel = n > 2 and not ok[0] and ok[1]
+        elif k == n - 1:
+            insel = n > 2 and not ok[n - 2] and ok[n - 3]
+        else:
+            insel = not ok[k - 1] and not ok[k]
+        if insel:
+            inseln.append(k)
+    erklaert = {i for k in inseln for i in (k - 1, k)}
+
+    punkte: list[dict[str, Any]] = []
+    for k in inseln[:3]:
+        if k > 0 and (k - 1) not in inseln:
+            nachbar, hin = k - 1, True
+        elif k < n - 1 and (k + 1) not in inseln:
+            nachbar, hin = k + 1, False
+        else:
+            continue
+        punkte.append(await _ursache(ctx, k, nachbar, hin))
+
+    getrennt: list[dict[str, Any]] = []
+    for i in [i for i in range(n - 1) if not ok[i] and i not in erklaert][:2]:
+        befund = await _ursache(ctx, i + 1, i, True)
+        befund.update({"von": i, "nach": i + 1, "vorschlag": None, "ausnahme_moeglich": False})
+        befund.pop("index", None)
+        getrennt.append(befund)
+
+    # Ein Abschnitt ohne Ursache sagt nicht mehr als die allgemeine Meldung.
+    getrennt = [g for g in getrennt if g.get("ursache")]
+    if not punkte and not getrennt:
+        return None
+    return {"punkte": punkte, "abschnitte": getrennt}
 
 
 def compact_instructions(

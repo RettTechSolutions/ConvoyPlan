@@ -120,6 +120,8 @@ export interface Waypoint {
 	// `services/halte_vorschlag.py`). Nach einer neuen Route kann die Analyse
 	// ihn als veraltet melden (`FuelAnalysis.neu_verteilen`).
 	vorschlag_art?: HaltKind | null;
+	/** Sondergenehmigung: Zufahrt über Gewichts-, Lkw- und Zufahrtssperren (Migration 0094). */
+	zufahrt_ausnahme?: boolean;
 }
 
 export interface ConvoyVehicleItem {
@@ -186,6 +188,41 @@ export interface Convoy {
 	fahrt_aufzeichnen?: boolean;
 	/** Liegen aufgezeichnete Punkte vor? Steuert Kartenebene und Exporte. */
 	fahrt_vorhanden?: boolean;
+	/** Sondergenehmigung für die Zufahrt zu Start und Ziel (Migration 0094). */
+	start_zufahrt_ausnahme?: boolean;
+	ziel_zufahrt_ausnahme?: boolean;
+}
+
+/**
+ * Warum eine Route scheitert — `detail.diagnose` der 422 aus
+ * `POST …/calculate-route` (Backend: `routing.diagnose`, `services/zufahrt.py`).
+ */
+export type ZufahrtUrsache = 'hoehe' | 'gewicht' | 'achslast' | 'lkw' | 'zufahrt' | 'gebiet' | 'mehrere';
+export interface ZufahrtPunkt {
+	art: 'start' | 'wegpunkt' | 'ziel';
+	name: string;
+	waypoint_id: string | null;
+	text: string;
+	ursache: ZufahrtUrsache | null;
+	wert: number | string | null;
+	/** Die Sperre, vor der der Verband stehen bleibt. */
+	stelle: { lat: number; lon: number } | null;
+	/** Die nächste regulär erreichbare Stelle. */
+	vorschlag: { lat: number; lon: number } | null;
+	/** Hilft eine Sondergenehmigung? Nicht bei Höhe und Kartengebiet. */
+	ausnahme_moeglich: boolean;
+	/** Schon gesetzt — reicht aber nicht. */
+	ausnahme_gesetzt: boolean;
+}
+export interface ZufahrtAbschnitt {
+	von: string; nach: string; text: string;
+	ursache: ZufahrtUrsache | null;
+	wert: number | string | null;
+	stelle: { lat: number; lon: number } | null;
+}
+export interface ZufahrtDiagnose {
+	punkte: ZufahrtPunkt[];
+	abschnitte: ZufahrtAbschnitt[];
 }
 
 export interface KanalwechselEntry {

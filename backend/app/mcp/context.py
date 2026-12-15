@@ -206,7 +206,12 @@ def translate(exc: HTTPException) -> McpError:
     künftige Korrektur dort nicht am MCP-Pfad vorbeigeht. Diese Funktionen
     melden Fehler als ``HTTPException``; das Modell sieht davon nur den Text,
     also wird er hier mit dem übernommen, was er bedeutet."""
-    detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+    # Ein Objekt als ``detail`` (etwa die Diagnose einer Route ohne Verbindung,
+    # ``routing.diagnose``) trägt seinen Text in ``message``.
+    if isinstance(exc.detail, dict) and isinstance(exc.detail.get("message"), str):
+        detail = exc.detail["message"]
+    else:
+        detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
     if exc.status_code == 403:
         return McpError(f"Nicht erlaubt: {detail}")
     if exc.status_code == 404:
