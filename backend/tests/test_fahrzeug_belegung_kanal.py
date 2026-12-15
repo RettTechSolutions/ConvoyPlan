@@ -228,7 +228,6 @@ async def test_ein_fahrzeug_ausserhalb_des_verbands_wird_nicht_belegt(verband):
 # --- Zweitgerät -----------------------------------------------------------------------------
 
 DRITTE = "dritte-geraet-01"
-REST_GERAET = "reserve-geraet-1"
 
 
 def _belegen_geteilt(vehicle_id: str) -> dict:
@@ -280,8 +279,8 @@ async def test_reserve_status_geht_durch(verband):
     await _alle_trennen((a, a_task), (b, b_task))
 
 
-async def test_aeltere_app_als_ueberholter_halter_bekommt_keinen_neuen_grund(verband, monkeypatch):
-    """A ohne Kennzeichen ist Erstgerät, B teilt. Nach 60 s Reserve-Positionen übernimmt B;
+async def test_ueberholtes_geraet_ohne_kann_reserve_bleibt_stumm(verband, monkeypatch):
+    """A (mit Kennung, ohne kann_reserve) ist Erstgerät, B teilt. Nach 60 s Reserve-Positionen übernimmt B;
     A sendet danach weiter und bleibt stumm verworfen."""
     jetzt = [1000.0]
     monkeypatch.setattr(belegung_modul, "belegungen", Belegungen(uhr=lambda: jetzt[0]))
@@ -333,3 +332,44 @@ async def test_ein_drittes_geraet_wird_abgewiesen_und_freigabe_meldet_geraete_1(
     assert {"type": "belegung", "vehicle_id": verband.kdow, "belegt": True, "geraete": 1} in c.empfangen
 
     await _alle_trennen((b, b_task), (c, c_task), (a2, a2_task))
+
+
+async def test_ueberholtes_erstgeraet_mit_kann_reserve_bekommt_zweitgeraet(verband, monkeypatch):
+    jetzt = [1000.0]
+    monkeypatch.setattr(belegung_modul, "belegungen", Belegungen(uhr=lambda: jetzt[0]))
+    a, a_task = await _verbinden(
+        verband.slug,
+        [{"type": "belegen", "vehicle_id": verband.kdow, "kann_reserve": True}, _pos(verband.kdow, 48.1)],
+        APP,
+    )
+    b, b_task = await _verbinden(verband.slug, [_belegen_geteilt(verband.kdow), _pos(verband.kdow, 50.0)], WEB)
+    jetzt[0] += 61
+    b2, b2_task = await _verbinden(verband.slug, [_pos(verband.kdow, 50.1)], WEB)
+    a2, a2_task = await _verbinden(verband.slug, [_pos(verband.kdow, 48.2)], APP)
+    assert {"type": "position_abgelehnt", "vehicle_id": verband.kdow, "grund": "zweitgeraet"} in a2.empfangen
+    assert (await _position(verband, verband.kdow)).lat == pytest.approx(50.1)
+    await _alle_trennen((a, a_task), (b, b_task), (b2, b2_task), (a2, a2_task))
+
+
+async def test_aufgerueckte_reserve_erfaehrt_es_nach_freigabe_des_halters(verband):
+    a, a_task = await _verbinden(
+        verband.slug, [{"type": "belegen", "vehicle_id": verband.kdow}, _pos(verband.kdow, 48.1)], APP
+    )
+    b, b_task = await _verbinden(verband.slug, [_belegen_geteilt(verband.kdow), _pos(verband.kdow, 50.0)], WEB)
+    a2, a2_task = await _verbinden(verband.slug, [{"type": "freigeben", "vehicle_id": verband.kdow}], APP)
+    b.empfangen.clear()
+    b2, b2_task = await _verbinden(verband.slug, [_pos(verband.kdow, 50.2)], WEB)
+    assert {"type": "positionshalter", "vehicle_id": verband.kdow, "eigen": True} in b2.empfangen
+    assert (await _position(verband, verband.kdow)).lat == pytest.approx(50.2)
+    await _alle_trennen((a, a_task), (b, b_task), (b2, b2_task), (a2, a2_task))
+
+
+async def test_client_ohne_kennung_aendert_den_positionshalter_nicht(verband):
+    a, a_task = await _verbinden(
+        verband.slug, [{"type": "belegen", "vehicle_id": verband.kdow}, _pos(verband.kdow, 48.1)], APP
+    )
+    b, b_task = await _verbinden(verband.slug, [_belegen_geteilt(verband.kdow), _pos(verband.kdow, 50.0)], WEB)
+    alt, alt_task = await _verbinden(verband.slug, [_pos(verband.kdow, 47.0)], None)
+    assert not any(m.get("type") == "position_abgelehnt" for m in alt.empfangen)
+    assert belegung_modul.belegungen.positionshalter(str(verband.convoy_id), verband.kdow) == APP
+    await _alle_trennen((a, a_task), (b, b_task), (alt, alt_task))

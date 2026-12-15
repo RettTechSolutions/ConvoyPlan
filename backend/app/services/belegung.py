@@ -95,7 +95,7 @@ class Belegungen:
     def __init__(self, uhr: Callable[[], float] = time.monotonic, ablauf_s: float = ABLAUF_S):
         self._uhr = uhr
         self._ablauf_s = ablauf_s
-        # (convoy_id, vehicle_id) → geordnete Plätze [Kennung, zuletzt gesehen, teilt]; wer
+        # (convoy_id, vehicle_id) → geordnete Plätze [Kennung, zuletzt gesehen, teilt, kann_reserve]; wer
         # zuerst kam, steht vorn. Rückt Platz 1 weg, rückt Platz 2 auf.
         self._halter: dict[tuple[str, str], list[list]] = {}
         # (convoy_id, vehicle_id) → das Gerät, das das Fahrzeug zuletzt hielt (vorderer Platz) —
@@ -110,16 +110,27 @@ class Belegungen:
         self._recht: dict[tuple[str, str], list] = {}
 
     def _recht_pruefen(self, schluessel: tuple[str, str]) -> None:
-        """Räumt den Halter ab, dessen Platz verschwunden ist."""
+        """Räumt den Halter ab, dessen Platz verschwunden ist.
+
+        Bleibt ein anderes Gerät übrig, merkt sich der Eintrag den abgetretenen Halter weiter:
+        Das übrige Gerät wird mit seiner nächsten Position Halter und erfährt es (``uebernommen``).
+        """
         recht = self._recht.get(schluessel)
         if recht and recht[0] not in [p[0] for p in self._halter.get(schluessel, [])]:
+            if self._halter.get(schluessel):
+                return
             del self._recht[schluessel]
 
     def _aktiv(self, platz: list, jetzt: float) -> bool:
         return jetzt - platz[1] <= self._ablauf_s
 
     def beanspruchen(
-        self, convoy_id: str, vehicle_id: str, kennung: str, teilen: bool = False
+        self,
+        convoy_id: str,
+        vehicle_id: str,
+        kennung: str,
+        teilen: bool = False,
+        kann_reserve: bool = False,
     ) -> Ergebnis:
         """Beansprucht oder erneuert.
 
@@ -136,13 +147,14 @@ class Belegungen:
             eigener[1] = jetzt
             # Das Einverständnis wird nur gesetzt, nie von einem Frame ohne Kennzeichen gesenkt.
             eigener[2] = eigener[2] or teilen
+            eigener[3] = eigener[3] or kann_reserve
             ergebnis: Ergebnis = "erneuert"
             plaetze = [p for p in plaetze if p is eigener or p in andere]
         elif not andere:
-            plaetze = [[kennung, jetzt, teilen]]
+            plaetze = [[kennung, jetzt, teilen, kann_reserve]]
             ergebnis = "neu"
         elif len(andere) == 1 and (teilen or andere[0][2]):
-            plaetze = [andere[0], [kennung, jetzt, teilen]]
+            plaetze = [andere[0], [kennung, jetzt, teilen, kann_reserve]]
             ergebnis = "geteilt"
         else:
             # Abgelaufenes wegräumen, ohne dass das fremde Gerät etwas bekommt.
@@ -210,16 +222,23 @@ class Belegungen:
         """Darf die Position dieses Geräts geschrieben werden?
 
         ``annehmen``: Halter (oder einziges Gerät), ``uebernommen``: die Reserve hat den
-        Halter nach :data:`UEBERNAHME_S` eigener Positionen abgelöst, ``reserve``: verwerfen.
+        Halter nach :data:`UEBERNAHME_S` eigener Positionen abgelöst — oder sein Platz ist
+        verschwunden (Freigabe, Ablauf) —, ``reserve``: verwerfen. Wer keinen aktiven Platz hält,
+        wird angenommen und ändert nichts.
         Frischt den Platz nicht auf; das tut vorher ``beanspruchen``.
         """
         jetzt = self._uhr()
         schluessel = (convoy_id, vehicle_id)
         aktive = [p[0] for p in self._halter.get(schluessel, []) if self._aktiv(p, jetzt)]
+        if kennung not in aktive:
+            # Ein Gerät ohne Platz (älterer Client, den die Belegung nie abweist) ändert nichts.
+            return "annehmen"
         recht = self._recht.get(schluessel)
         if len(aktive) < 2 or recht is None or recht[0] not in aktive:
+            # Wechselt der Halter von einem anderen Gerät, erfährt es das neue (``uebernommen``).
+            wechsel = recht is not None and recht[0] != kennung
             self._recht[schluessel] = [kennung, jetzt, None]
-            return "annehmen"
+            return "uebernommen" if wechsel else "annehmen"
         if recht[0] == kennung:
             recht[1] = jetzt
             recht[2] = None
@@ -245,6 +264,14 @@ class Belegungen:
         grenze = self._uhr() - self._ablauf_s
         return any(
             p[0] == kennung and p[1] >= grenze and p[2]
+            for p in self._halter.get((convoy_id, vehicle_id), [])
+        )
+
+    def kann_reserve(self, convoy_id: str, vehicle_id: str, kennung: str) -> bool:
+        """Hat dieses Gerät gemeldet, dass es Reserve-Hinweise versteht (und hält es noch)?"""
+        grenze = self._uhr() - self._ablauf_s
+        return any(
+            p[0] == kennung and p[1] >= grenze and p[3]
             for p in self._halter.get((convoy_id, vehicle_id), [])
         )
 
@@ -319,6 +346,7 @@ async def pruefen(
     ws: WebSocket | None,
     durchsetzen: bool,
     teilen: bool = False,
+    kann_reserve: bool = False,
 ) -> bool:
     """Darf dieses Gerät für dieses Fahrzeug senden? Beansprucht dabei.
 
@@ -329,7 +357,7 @@ async def pruefen(
     zweiten Platz erhält, ``positionshalter eigen: false`` — es ist Reserve.
     """
     await _abgelaufene_melden(convoy_id)
-    ergebnis = belegungen.beanspruchen(convoy_id, vehicle_id, kennung, teilen)
+    ergebnis = belegungen.beanspruchen(convoy_id, vehicle_id, kennung, teilen, kann_reserve)
     if ergebnis == "neu":
         await _melden(convoy_id, vehicle_id, 1)
         return True

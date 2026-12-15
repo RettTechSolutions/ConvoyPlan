@@ -334,6 +334,7 @@ def test_freigabe_des_halters_macht_die_reserve_sofort_zum_halter(b):
     _zwei(b)
     b.position(KONVOI, KDOW, APP)
     b.freigeben(KONVOI, KDOW, APP)
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "uebernommen"
     assert b.position(KONVOI, KDOW, "app-geraet-2") == "annehmen"
 
 
@@ -345,7 +346,7 @@ def test_ablauf_des_halters_macht_die_reserve_zum_halter(b, uhr):
     uhr.t += 2
     b.ablaufen(KONVOI)
     assert b.positionshalter(KONVOI, KDOW) is None
-    assert b.position(KONVOI, KDOW, "app-geraet-2") == "annehmen"
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "uebernommen"
 
 
 def test_halter_ohne_aktiven_platz_gilt_als_abwesend(b, uhr):
@@ -353,7 +354,7 @@ def test_halter_ohne_aktiven_platz_gilt_als_abwesend(b, uhr):
     b.position(KONVOI, KDOW, APP)
     uhr.t += ABLAUF_S + 1
     b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
-    assert b.position(KONVOI, KDOW, "app-geraet-2") == "annehmen"
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "uebernommen"
 
 
 def test_die_fuehrung_raeumt_den_halter_mit_ab(b):
@@ -361,3 +362,34 @@ def test_die_fuehrung_raeumt_den_halter_mit_ab(b):
     b.position(KONVOI, KDOW, APP)
     b.freigeben(KONVOI, KDOW, None)
     assert b.positionshalter(KONVOI, KDOW) is None
+
+
+def test_wer_keinen_platz_haelt_aendert_den_halter_nicht(b):
+    _zwei(b)
+    b.position(KONVOI, KDOW, APP)
+    assert b.position(KONVOI, KDOW, "alt-fremd") == "annehmen"
+    assert b.positionshalter(KONVOI, KDOW) == APP
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"
+
+
+def test_ein_gerat_ohne_platz_neben_einem_einzelnen_halter_aendert_nichts(b):
+    b.beanspruchen(KONVOI, KDOW, APP)
+    b.position(KONVOI, KDOW, APP)
+    b.beanspruchen(KONVOI, KDOW, "alt-fremd")  # fremd
+    assert b.position(KONVOI, KDOW, "alt-fremd") == "annehmen"
+    assert b.positionshalter(KONVOI, KDOW) == APP
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"
+
+
+def test_erster_halter_ist_keine_uebernahme(b):
+    b.beanspruchen(KONVOI, KDOW, APP)
+    assert b.position(KONVOI, KDOW, APP) == "annehmen"
+
+
+def test_kann_reserve_ist_klebrig(b):
+    b.beanspruchen(KONVOI, KDOW, APP, kann_reserve=True)
+    assert b.kann_reserve(KONVOI, KDOW, APP)
+    b.beanspruchen(KONVOI, KDOW, APP)
+    assert b.kann_reserve(KONVOI, KDOW, APP)
+    assert not b.kann_reserve(KONVOI, KDOW, "app-geraet-2")

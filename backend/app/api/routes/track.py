@@ -691,7 +691,10 @@ async def track_ws(
                     continue
                 bekannt.add(vehicle_id)
             teilen = kind == "belegen" and raw.get("zweitgeraet") is True and durchsetzen
-            if not await belegung.pruefen(convoy_id, vehicle_id, kennung, ws, durchsetzen, teilen):
+            kann_reserve = kind == "belegen" and raw.get("kann_reserve") is True and durchsetzen
+            if not await belegung.pruefen(
+                convoy_id, vehicle_id, kennung, ws, durchsetzen, teilen, kann_reserve
+            ):
                 # `belegung_abgelehnt` ist schon beim Absender. Die Quittung sagt
                 # dasselbe noch einmal für die Meldung, die er gerade abgab.
                 if client_id is not None:

@@ -146,16 +146,21 @@ async def _halter_pruefen(
     recht = belegung.belegungen.position(convoy_id, vehicle_id, kennung)
     if recht == "annehmen":
         return True
-    if ws is not None and mit_kennung:
+    # Nur Geräte, die Reserve-Hinweise verstehen (Kennzeichen oder ``kann_reserve``), hören davon.
+    if (
+        ws is not None
+        and mit_kennung
+        and (
+            belegung.belegungen.teilt(convoy_id, vehicle_id, kennung)
+            or belegung.belegungen.kann_reserve(convoy_id, vehicle_id, kennung)
+        )
+    ):
         if recht == "uebernommen":
             nachricht = {"type": "positionshalter", "vehicle_id": vehicle_id, "eigen": True}
-        elif belegung.belegungen.teilt(convoy_id, vehicle_id, kennung):
-            nachricht = {"type": "position_abgelehnt", "vehicle_id": vehicle_id, "grund": "zweitgeraet"}
         else:
-            nachricht = None
-        if nachricht is not None:
-            try:
-                await ws.send_json(nachricht)
-            except Exception:
-                logger.debug("%s nicht zustellbar (convoy_id=%s)", nachricht["type"], convoy_id, exc_info=True)
+            nachricht = {"type": "position_abgelehnt", "vehicle_id": vehicle_id, "grund": "zweitgeraet"}
+        try:
+            await ws.send_json(nachricht)
+        except Exception:
+            logger.debug("%s nicht zustellbar (convoy_id=%s)", nachricht["type"], convoy_id, exc_info=True)
     return recht == "uebernommen"
