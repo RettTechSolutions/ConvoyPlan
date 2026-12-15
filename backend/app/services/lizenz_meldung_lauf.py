@@ -219,9 +219,14 @@ def _zeit(t: datetime) -> str:
     return t.replace(microsecond=0).isoformat()
 
 
-async def vorschau(db: AsyncSession) -> dict:
-    """Was die nächste Meldung enthielte, ohne Nummer zu verbrauchen."""
-    return lm.nutzlast(await stand(db), seq=0, zeit=_zeit(_jetzt()))
+async def vorschau(db: AsyncSession) -> dict | None:
+    """Was die nächste Meldung enthielte, ohne Nummer zu verbrauchen.
+
+    ``None``, solange der Instanzschlüssel nicht lesbar ist — dann geht nichts hinaus."""
+    try:
+        return lm.nutzlast(await stand(db), seq=0, zeit=_zeit(_jetzt()))
+    except instanz_identitaet.NichtLesbar:
+        return None
 
 
 # ── Senden ───────────────────────────────────────────────────────────────
@@ -286,8 +291,19 @@ async def melden(db: AsyncSession) -> Ergebnis:
     if url is None:
         return Ergebnis(ok=False, abstand_s=NACHSEHEN_S, fehler="Kein Lizenzserver eingestellt")
 
-    s = await stand(db)
-    identitaet = await instanz_identitaet.laden(db)
+    # Ohne lesbaren Schlüssel keine Signatur — und keine Nummer verbraucht, kein
+    # neuer Schlüssel. Ein Fehlversuch wie jeder andere, mit eigenem Text.
+    try:
+        s = await stand(db)
+        identitaet = await instanz_identitaet.laden(db)
+    except instanz_identitaet.NichtLesbar:
+        await db.rollback()
+        fehler = instanz_identitaet.MELDUNG
+        await _zustand_schreiben(
+            db, letzter_fehler=fehler, naechste=_zeit(_jetzt() + timedelta(seconds=NACHSEHEN_S))
+        )
+        await db.commit()
+        return Ergebnis(ok=False, abstand_s=NACHSEHEN_S, fehler=fehler)
     seq = await naechste_seq(db)
     zeit = _zeit(_jetzt())
     koerper = lm.nutzlast(s, seq, zeit)

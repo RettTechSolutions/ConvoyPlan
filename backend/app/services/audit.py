@@ -58,6 +58,8 @@ OFFSITE_ZIEL_GEAENDERT = "admin.offsite.ziel_geaendert"
 API_KEY_CREATED = "admin.api_key.created"
 API_KEY_REVOKED = "admin.api_key.revoked"
 LICENSE_ACTIVATED = "license.activated"
+# Instanzschlüssel bewusst ersetzt, weil der gespeicherte nicht lesbar war.
+INSTANZSCHLUESSEL_NEU = "license.instanzschluessel_neu"
 DATENBEZUG_GESPERRT = "admin.datenbezug.gesperrt"
 DATENBEZUG_ENTSPERRT = "admin.datenbezug.entsperrt"
 DATENSTAND_VEROEFFENTLICHT = "admin.datenstand.veroeffentlicht"

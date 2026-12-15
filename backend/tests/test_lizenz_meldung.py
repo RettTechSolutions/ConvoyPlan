@@ -21,6 +21,7 @@ from datetime import date, datetime, timedelta, timezone
 import httpx
 import jwt as _jwt
 import pytest
+from cryptography.fernet import Fernet
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, select
 
@@ -382,14 +383,20 @@ async def test_instanzschluessel_bleibt_und_ist_verschluesselt():
     assert "PRIVATE KEY" not in gespeichert
 
 
-async def test_unlesbarer_instanzschluessel_wird_ersetzt():
+async def test_unlesbarer_instanzschluessel_bleibt_wie_er_ist(monkeypatch):
+    # Bis 2026.12.11 entstand hier still ein neuer, und die gebundene Lizenz war weg.
     async with AsyncSessionLocal() as db:
         erst = (await instanz_identitaet.laden(db)).pub
-        zeile = await db.get(SystemSetting, instanz_identitaet.SCHLUESSEL)
-        zeile.value = "kaputt"
-        await db.commit()
+    gespeichert = await _wert(instanz_identitaet.SCHLUESSEL)
+    richtig = settings.mfa_encryption_key
+    monkeypatch.setattr(settings, "mfa_encryption_key", Fernet.generate_key().decode())
     async with AsyncSessionLocal() as db:
-        assert (await instanz_identitaet.laden(db)).pub != erst
+        with pytest.raises(instanz_identitaet.NichtLesbar):
+            await instanz_identitaet.laden(db)
+    assert await _wert(instanz_identitaet.SCHLUESSEL) == gespeichert
+    monkeypatch.setattr(settings, "mfa_encryption_key", richtig)
+    async with AsyncSessionLocal() as db:
+        assert (await instanz_identitaet.laden(db)).pub == erst
 
 
 # ── Durch die App ────────────────────────────────────────────────────────

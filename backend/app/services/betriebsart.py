@@ -135,8 +135,11 @@ async def aktualisieren(db) -> Erlaubnis:
     else:
         info = await instance.lizenz_pruefen(db, key)
         instance_id = await instance.get_or_create_instance_id(db)
-        identitaet = await instanz_identitaet.laden(db)
-        e = erlaubnis_aus_lizenz(info, instance_id, identitaet.pub, await instance.ist_widerrufen(db, key))
+        identitaet = await instanz_identitaet.versuchen(db)
+        if identitaet is None:
+            e = Erlaubnis(False, instanz_identitaet.MELDUNG)
+        else:
+            e = erlaubnis_aus_lizenz(info, instance_id, identitaet.pub, await instance.ist_widerrufen(db, key))
     setzen(e)
     return e
 

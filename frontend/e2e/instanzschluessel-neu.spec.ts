@@ -65,3 +65,55 @@ test('ohne Meldung kein Hinweis', async ({ page }) => {
 	await expect(page.locator('.license-status-row')).toBeVisible();
 	await expect(page.getByTestId('instanzschluessel-neu')).toHaveCount(0);
 });
+
+/*
+ * Instanzschlüssel nicht lesbar (seit 2026.12.12): Das Backend überschreibt ihn nicht mehr,
+ * sondern meldet es. Zusagen:
+ * - der Hinweis nennt die .env als Abhilfe und sagt, dass die Lizenz bis dahin nicht gilt,
+ *   aber nicht neu aktiviert werden muss;
+ * - ersetzen geht nur nach Eingabe von „NEU ERZEUGEN" und schickt genau dieses Wort;
+ * - ein älteres Backend ohne das Feld zeigt nichts.
+ */
+const NICHT_LESBAR = {
+	meldung: 'Instanzschlüssel nicht lesbar',
+	hinweis: 'Meist fehlt dem Backend die .env der Installation.',
+	lizenz_betroffen: true,
+};
+
+test('nicht lesbar: Hinweis auf die .env, ersetzen erst nach Bestätigung', async ({ page }) => {
+	const aufrufe = await mockApi(page, {
+		...GRUNDLAGE,
+		'GET /api/admin/users': BENUTZER,
+		'GET /api/admin/organizations': ORGS,
+		'GET /api/license/status': {
+			...LIZENZ, valid: false, demo_mode: true, error: 'Instanzschlüssel nicht lesbar',
+			instanzschluessel_nicht_lesbar: NICHT_LESBAR,
+		},
+		'POST /api/license/instanzschluessel/neu': { ok: true, instance_pub: 'neu' },
+	});
+	await page.goto('/admin', { waitUntil: 'domcontentloaded' });
+	await page.locator('.tab', { hasText: /^System(?!übersicht)/ }).click();
+
+	const hinweis = page.getByTestId('instanzschluessel-nicht-lesbar');
+	await expect(hinweis).toBeVisible();
+	await expect(hinweis).toContainText('.env');
+	await expect(hinweis).toContainText('docker compose --env-file .env up -d backend');
+	await expect(page.getByTestId('instanzschluessel-nicht-lesbar-lizenz')).toContainText('Nicht neu aktivieren');
+
+	await hinweis.locator('summary').click();
+	const knopf = hinweis.getByRole('button', { name: 'Schlüssel ersetzen' });
+	await expect(knopf).toBeDisabled();
+	await page.getByTestId('instanzschluessel-neu-bestaetigung').fill('ja');
+	await expect(knopf).toBeDisabled();
+	await page.getByTestId('instanzschluessel-neu-bestaetigung').fill('NEU ERZEUGEN');
+	await knopf.click();
+	await expect.poll(() => aufrufe.filter((a) => a.pfad === '/api/license/instanzschluessel/neu')).toEqual([
+		{ methode: 'POST', pfad: '/api/license/instanzschluessel/neu', koerper: { bestaetigung: 'NEU ERZEUGEN' } },
+	]);
+});
+
+test('ohne das Feld (älteres Backend) kein Hinweis auf einen unlesbaren Schlüssel', async ({ page }) => {
+	await systemReiter(page, LIZENZ);
+	await expect(page.locator('.license-status-row')).toBeVisible();
+	await expect(page.getByTestId('instanzschluessel-nicht-lesbar')).toHaveCount(0);
+});

@@ -23,10 +23,27 @@ ursprünglichen SemVer-Nummern.
 
 ### Behoben
 
+- **Ein nicht lesbarer Instanzschlüssel wird nicht mehr überschrieben.** Fehlte dem Backend die `.env` (etwa nach
+  einem Update mit dem Restart-Helper bis 2026.12.10), erzeugte es bisher still einen neuen Instanzschlüssel, und
+  die an den alten gebundene Lizenz v3 war verloren, auch nachdem die `.env` wieder passte. Jetzt bleibt der
+  gespeicherte Wert unverändert. Bis zur Abhilfe gilt die Lizenz v3 nicht (sie lässt sich nicht prüfen), Hosting
+  fällt zurück, die Instanz meldet sich nicht und aktiviert nicht. Das Portal sagt unter System → Lizenz
+  „Instanzschlüssel nicht lesbar“ und nennt die `.env` als Abhilfe. Mit ihr gilt dieselbe Lizenz wieder, ohne
+  Neuausstellung. Einen neuen Schlüssel gibt es nur noch als bewussten Schritt eines Superadmins (Bestätigung
+  `NEU ERZEUGEN`, Audit `license.instanzschluessel_neu`). Der alte Wert bleibt dabei in der Datenbank.
+
 - **Die Karte in der Begleit-App bewegte sich nicht.** Die Kartenansicht `/track/<slug>/karte` zeigte die
   Fahrzeuge nur an der Stelle, an der sie beim Öffnen standen: Sie verwarf jede Nachricht des Live-Kanals mit
   `type`, und der Server schickt Positionen als `type: "position"`. Jetzt kommen sie an. Der Test schickte die
   Position ohne `type` und lief deshalb grün.
+
+### Hinweis
+
+- **Vor dem Update von 2026.12.10 oder älter: erst den Updater tauschen.** Das Update fährt der alte Updater, und
+  dessen Restart-Helper (ohne `--no-deps`, ohne `.env`) erzeugt am Ende das Backend ohne `MFA_ENCRYPTION_KEY` neu.
+  Neu: `scripts/updater-ersetzen.sh` ersetzt vom Host aus nur den Updater (Signatur geprüft vom alten Updater,
+  danach geprüft, dass Backend und Datenbank unverändert sind), danach läuft das reguläre Update. Anleitung: Wiki,
+  „Auto-Updater“, „Update von 2026.12.10 oder älter“.
 
 ## [2026.12.11] – 2026-12-14
 

@@ -112,6 +112,35 @@ Im Modus **Automatisch** wartet der Updater, solange **Nutzer oder Demo-Nutzer**
 
 ---
 
+## Update von 2026.12.10 oder älter: erst den Updater tauschen
+
+Das Update fährt immer der **alte** Updater. Bis 2026.12.10 startete er sich am Ende eines
+Updates mit `docker compose up -d --force-recreate updater` neu, ohne `--no-deps` und ohne die
+`.env` des Hosts. Compose erzeugte dabei auch das Backend neu, und zwar ohne
+`MFA_ENCRYPTION_KEY` und `INSTANCE_MODE`. Der Instanzschlüssel war danach nicht lesbar, und bis
+2026.12.11 entstand an seiner Stelle ein neuer. Eine an den alten gebundene Lizenz v3 (etwa
+Hosting) galt dann nicht mehr. Behoben ist das ab 2026.12.11, das erste Update dorthin läuft
+aber noch mit dem alten Updater.
+
+Deshalb einmalig, **vor** dem Update und auf dem Host:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/RettTechSolutions/ConvoyPlan/main/scripts/updater-ersetzen.sh | sudo bash -s -- --dir /opt/convoyplan
+```
+
+Das Skript zieht das Updater-Image des Kanals und prüft dessen Signatur mit `cosign` im noch
+laufenden alten Updater, gegen den Digest. Dann wartet es, bis der alte Updater nichts tut,
+hält ihn an und erzeugt **nur** den Updater neu: mit Projektname, Stack-Datei und `.env` der
+Installation (`up -d --no-deps --force-recreate updater`). Danach prüft es, dass kein anderer
+Container neu erstellt wurde und der neue Updater mit dem geprüften Image läuft. Erst dann folgt
+das reguläre Update, mit `--update` sofort, sonst über „Jetzt updaten“ im Portal (im Modus
+„automatisch“ beginnt es der neue Updater von selbst). Läuft schon der neue Updater, tut das
+Skript nichts. Optionen: `--yes` (ohne Rückfrage), `--wait SEK` (Vorgabe 900).
+
+Seit 2026.12.12 überschreibt das Backend einen unlesbaren Instanzschlüssel nicht mehr. Fehlte
+ihm die `.env`, reicht ein Neustart mit ihr, dann gilt dieselbe Lizenz wieder. Siehe
+[Lizenz und Demo-Modus](Lizenz-und-Demo-Modus#instanzschlüssel-nicht-lesbar).
+
 ## Update-Status und manueller Trigger
 
 Der Admin-Bereich zeigt den aktuellen Deploy-SHA und den GitHub-Stand. Ein Update lässt sich per Button manuell anstoßen; der Updater-Prozess wird als Live-Log (SSE) im Browser mitgeschrieben.

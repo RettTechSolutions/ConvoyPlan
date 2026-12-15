@@ -106,8 +106,26 @@ async def lizenz_pruefen(db: AsyncSession, key: str) -> "LicenseInfo":
     if not key or not key.strip():
         return validate_license(key)
     instance_id = await get_or_create_instance_id(db)
-    identitaet = await instanz_identitaet.laden(db)
-    info = validate_license(key, instance_id, identitaet.pub, await gesperrte_aussteller(db))
+    identitaet = await instanz_identitaet.versuchen(db)
+    if identitaet is None:
+        # Eine Lizenz v3 ist an den Instanzschlüssel gebunden; ohne ihn lässt sie sich
+        # nicht prüfen und gilt nicht. Ein leerer Schlüssel hieße für _validate_v3
+        # „Bindung überspringen" — deshalb hier, vor der Prüfung.
+        info = validate_license(key, instance_id, "", await gesperrte_aussteller(db))
+        if info.version == 3:
+            return LicenseInfo(
+                valid=False,
+                license_id=info.license_id,
+                customer=info.customer,
+                expires=info.expires,
+                version=3,
+                kunde=info.kunde,
+                instance_pub=info.instance_pub,
+                module=info.module,
+                error=instanz_identitaet.MELDUNG,
+            )
+    else:
+        info = validate_license(key, instance_id, identitaet.pub, await gesperrte_aussteller(db))
     if info.valid and await _wert(db, WIDERRUFEN_SCHLUESSEL) == lizenz_kette.lizenz_sha256(key):
         return LicenseInfo(
             valid=False,
