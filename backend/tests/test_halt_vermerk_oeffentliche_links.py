@@ -1,4 +1,4 @@
-"""Fahrer- und Lese-Link nennen am Wegpunkt den Halte-Vermerk („zugleich
+"""Fahrer-, Lese- und Share-Link nennen am Wegpunkt den Halte-Vermerk („zugleich
 Technischer Halt (WOLKE)"), wie Planung, Tracking-Ansicht und Marschbefehl.
 
 Zusagen:
@@ -9,10 +9,12 @@ Zusagen:
 """
 import uuid
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
+from app.api.routes import routing as routing_module
 from app.api.routes import track as track_module
 from app.database import AsyncSessionLocal
+from app.models.convoy import Convoy
 from app.models.route import Route
 from app.models.share_link import ConvoyShareLink
 from app.models.waypoint import Waypoint
@@ -99,5 +101,48 @@ async def test_echte_rechnung_laeuft_durch(aktion, client):
         assert r.status_code == 200, r.text
         for w in r.json()["waypoints"]:
             assert isinstance(w["zusammengelegt"], list)
+    finally:
+        await _aufraeumen(aktion)
+
+
+async def _share_token(aktion) -> str:
+    async with AsyncSessionLocal() as db:
+        return str((await db.execute(select(Convoy.share_token).where(Convoy.id == aktion.convoy_id))).scalar_one())
+
+
+async def test_share_link_traegt_den_vermerk_am_wegpunkt(aktion, client, monkeypatch):
+    tank_id, _ = await _wegpunkte(aktion, mit_route=True)
+
+    def _zusammengelegt(convoy, route, coords):
+        assert route is not None and len(coords) == 3
+        return {str(tank_id): [{"waypoint_id": str(tank_id), "kind": "break", "duration_min": 45, "faellig_km": 260.0}]}
+
+    monkeypatch.setattr(routing_module, "_zusammengelegte_halte", _zusammengelegt)
+    try:
+        r = await client.get(f"/api/convoys/share/{await _share_token(aktion)}")
+        assert r.status_code == 200, r.text
+        tank, kontrolle = r.json()["waypoints"]
+        assert (tank["name"], tank["halt_purpose"], tank["hold_duration_min"]) == ("Tankhalt", "fuel", 20)
+        assert tank["zusammengelegt"] == [{"kind": "break", "duration_min": 45}]
+        assert kontrolle["zusammengelegt"] == []
+        assert str(tank_id) not in r.text and "faellig_km" not in r.text
+    finally:
+        await _aufraeumen(aktion)
+
+
+async def test_share_link_echte_rechnung_und_ohne_route(aktion, client):
+    await _wegpunkte(aktion, mit_route=True)
+    try:
+        r = await client.get(f"/api/convoys/share/{await _share_token(aktion)}")
+        assert r.status_code == 200, r.text
+        assert all(isinstance(w["zusammengelegt"], list) for w in r.json()["waypoints"])
+    finally:
+        await _aufraeumen(aktion)
+    await _wegpunkte(aktion, mit_route=False)
+    try:
+        r = await client.get(f"/api/convoys/share/{await _share_token(aktion)}")
+        assert r.status_code == 200, r.text
+        assert [w["zusammengelegt"] for w in r.json()["waypoints"]] == [[], []]
+        assert r.json()["geojson"] is None
     finally:
         await _aufraeumen(aktion)

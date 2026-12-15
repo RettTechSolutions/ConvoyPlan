@@ -1447,6 +1447,10 @@ async def get_shared_convoy(token: uuid.UUID, db: AsyncSession = Depends(get_db)
 
     route_result = await db.execute(select(Route).where(Route.convoy_id == convoy.id))
     route = route_result.scalar_one_or_none()
+    geojson = geo_svc.linestring_to_geojson(route.geometry) if route else None
+    # Vermerk „zugleich Technischer Halt“ wie am Fahrer-Link (`TrackWaypoint`): nur Art
+    # und empfohlene Dauer, keine Wegpunkt-ID, kein km — der Link ist öffentlich.
+    zusammengelegt = _zusammengelegte_halte(convoy, route, (geojson or {}).get("coordinates", []))
 
     return {
         "name": convoy.name,
@@ -1454,8 +1458,14 @@ async def get_shared_convoy(token: uuid.UUID, db: AsyncSession = Depends(get_db)
         "start_time": convoy.start_time,
         "waypoints": [
             {**geo_svc.waypoint_coords(w), "name": w.name, "type": w.type,
-             "planned_arrival": w.planned_arrival, "planned_departure": w.planned_departure}
+             "planned_arrival": w.planned_arrival, "planned_departure": w.planned_departure,
+             "halt_purpose": getattr(w, "halt_purpose", None),
+             "hold_duration_min": w.hold_duration_min or 0,
+             "zusammengelegt": [
+                 {"kind": z["kind"], "duration_min": z["duration_min"]}
+                 for z in zusammengelegt.get(str(w.id), [])
+             ]}
             for w in convoy.waypoints
         ],
-        "geojson": geo_svc.linestring_to_geojson(route.geometry) if route else None,
+        "geojson": geojson,
     }

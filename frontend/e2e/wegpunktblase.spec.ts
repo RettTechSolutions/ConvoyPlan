@@ -11,8 +11,8 @@ import { blockExternal, mockOrgPortal, trackPayload } from './fixtures';
 // - Ankunft, Abfahrt, Haltedauer und Bemerkung stehen da, wenn es sie gibt —
 //   und fehlen ohne Lücke, wenn nicht.
 // - Geht ein empfohlener Halt in dem Wegpunkt auf, steht der Vermerk aus der
-//   Liste („zugleich Technischer Halt (WOLKE) …") auch in der Blase — Planung und Tracking-Ansicht aus der Route, Fahrer- und Lese-Link
-//   vom Wegpunkt selbst (`TrackWaypoint.zusammengelegt`).
+//   Liste („zugleich Technischer Halt (WOLKE) …") auch in der Blase — Planung und Tracking-Ansicht aus der Route, Fahrer-, Lese- und
+//   Share-Link vom Wegpunkt selbst (`zusammengelegt` in der Antwort des Links).
 // - Namen und Bemerkungen kommen als Text an, nie als Markup (Share-Link ist öffentlich).
 
 function wegpunkt(teil: Partial<Waypoint> = {}): Waypoint {
@@ -80,7 +80,8 @@ test('auf der Karte des Share-Links: Klick zeigt die Angaben, Markup bleibt Text
 				  planned_arrival: null, planned_departure: null, hold_duration_min: 0, notes: null },
 				{ id: 'b', name: '<b>Erfurt</b>', lat: 50.98, lon: 11.03, type: 'stop', order_index: 1,
 				  planned_arrival: null, planned_departure: null, hold_duration_min: 30,
-				  notes: '<img src=x onerror=alert(1)>' },
+				  notes: '<img src=x onerror=alert(1)>',
+				  zusammengelegt: [{ kind: 'tech', duration_min: 30 }] },
 			],
 			geojson: { type: 'LineString', coordinates: [[9.68, 50.55], [11.03, 50.98]] },
 		},
@@ -97,6 +98,14 @@ test('auf der Karte des Share-Links: Klick zeigt die Angaben, Markup bleibt Text
 	await expect(blase).toContainText('<img src=x onerror=alert(1)>');
 	await expect(blase.locator('img, b')).toHaveCount(0);
 	await expect(blase).not.toContainText('waypoint');
+	// Halte-Vermerk vom Wegpunkt; 30 min geplant, also ohne „empfohlen".
+	await expect(blase.locator('div.hinweis')).toHaveText('zugleich Technischer Halt (WOLKE)');
+
+	// Ohne Vermerk (älterer Server) keine Zeile.
+	await page.locator('.maplibregl-popup-close-button').click();
+	await page.locator('.maplibregl-marker').filter({ hasText: 'Fulda' }).click();
+	await expect(page.locator('.wp-blase strong')).toHaveText('Fulda');
+	await expect(page.locator('.wp-blase div.hinweis')).toHaveCount(0);
 });
 
 test('in der Planung trägt die Blase den Halte-Vermerk der Route', async ({ page }) => {
