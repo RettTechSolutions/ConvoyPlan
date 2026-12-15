@@ -29,7 +29,12 @@
 	import { Fortschritt, laenge, naechsterWegpunktM, restLinie, wegpunktStaende } from '$lib/tracking/restroute';
 	import { maneuverFrom, stepRows } from '$lib/tracking/maneuver';
 	import { buildRoutePoints, computeConvoyProgress, formatDistance, type RoutePoint } from '$lib/tracking/progress';
-	import { notifySignal } from '$lib/tracking/notify';
+	import { notifySignal, alarmSignal, alarmBenachrichtigen, alarmEinstellung } from '$lib/tracking/notify';
+	import {
+		alarmAusFrame, artText, offeneAlarme, quittiertAnwenden, signalFuer, zusammenfuehren,
+		ALARM_ARTEN, type Alarm, type AlarmArt,
+	} from '$lib/tracking/alarme';
+	import AlarmEinstellungen from '$lib/components/AlarmEinstellungen.svelte';
 	import type { ConnectionState } from '$lib/tracking/connection';
 	import { createLiveSocket, CLOSE_UNAUTHORIZED, type LiveSocket } from '$lib/tracking/socket';
 	import { createBelegung, geraeteKennung, BELEGT_HINWEIS } from '$lib/tracking/belegung';
@@ -129,6 +134,111 @@
 			? { von: v.alarm_quittiert_von, at: v.alarm_quittiert_at }
 			: null;
 	});
+
+	// ── Alarme anderer Fahrzeuge (Technischer Halt, Ausfall) ──
+	// Regeln in `$lib/tracking/alarme.ts`. Das Protokoll wird aus dem geladenen
+	// Stand vorbelegt (ohne Signal — das ist keine Neuigkeit) und nach jedem
+	// Neuverbinden noch einmal, damit ein Alarm aus dem Funkloch nicht fehlt.
+	let alarme = $state<Alarm[]>([]);
+	let alarmSeq = 0;
+	let alarmAusgeblendet = $state<ReadonlySet<string>>(new Set());
+	const neueAlarmId = () => `a${++alarmSeq}`;
+
+	function alarmeAus(p: TrackPayload): Alarm[] {
+		return offeneAlarme(p.vehicles.map((v) => ({
+			vehicle_id: v.id, label: v.callsign || v.name, status: v.vehicle_status,
+			ts: v.alarm_ts, quittiert_von: v.alarm_quittiert_von,
+		})), neueAlarmId);
+	}
+
+	function alarmeVorbelegen(p: TrackPayload) {
+		alarme = zusammenfuehren(alarme, alarmeAus(p)).liste;
+	}
+
+	/** Ein Alarm aus dem Kanal: ins Protokoll, und nur ein neuer tönt. */
+	function alarmEingang(a: Alarm) {
+		// Der Alarm ist zugleich der Status — der Server schickt `status_update`
+		// davor, aber auf die Reihenfolge verlässt sich die Ansicht nicht.
+		liveStatuses = new Map(liveStatuses).set(a.vehicle_id, a.alert_type);
+		const r = zusammenfuehren(alarme, [a]);
+		alarme = r.liste;
+		for (const neu of r.hinzu) {
+			const modus = signalFuer(neu, $alarmEinstellung, myVehicleId || null);
+			alarmSignal(modus, neu.alert_type === 'breakdown');
+			if (modus !== 'aus') {
+				const label = neu.vehicle_label ?? vehicleNames.get(neu.vehicle_id) ?? 'Fahrzeug';
+				void alarmBenachrichtigen(`${artText(neu.alert_type)} · ${label}`, neu.note ?? '', `alarm-${neu.vehicle_id}`);
+			}
+		}
+	}
+
+	/** Quittieren am Server — nur Fahrer-Links; Lese-Links lehnt der Server ab. */
+	function alarmQuittieren(a: Alarm) {
+		if (!isDriver || a.acknowledged) return;
+		// Nur, was hinausging, gilt hier als quittiert — sonst glaubte der
+		// Fahrer-Link es, und am Server und bei der Besatzung käme nichts an.
+		if (!live?.send({ type: 'alarm_quittieren', vehicle_id: a.vehicle_id, alarm_ts: a.ts })) {
+			driverError = 'Keine Verbindung – Alarm nicht quittiert';
+			return;
+		}
+		alarme = alarme.map((x) => (x.id === a.id ? { ...x, acknowledged: true } : x));
+	}
+
+	/** Läuft der Alarm noch? Der aktuelle Status des Fahrzeugs entscheidet. */
+	function alarmLaeuft(a: Alarm): boolean {
+		const v = (data?.vehicles ?? []).find((x) => x.id === a.vehicle_id);
+		const status = v ? statusOf(v) : a.alert_type;
+		if (!ALARM_ARTEN.includes(status as AlarmArt)) return false;
+		// Nur der jüngste Alarm eines Fahrzeugs kann noch laufen.
+		const juengster = alarme.find((x) => x.vehicle_id === a.vehicle_id);
+		return juengster?.id === a.id;
+	}
+
+	let bannerAlarm = $derived(
+		alarme.find((a) => !a.acknowledged && !alarmAusgeblendet.has(a.id) && a.vehicle_id !== myVehicleId && alarmLaeuft(a)) ?? null
+	);
+
+	// Nach einem Neuverbinden (Funkloch) den Stand neu holen — nur die Alarme.
+	let warVerbunden = false;
+	let warWeg = false;
+	$effect(() => {
+		const st = wsState;
+		untrack(() => {
+			if (st === 'open' || st === 'stale') {
+				if (warVerbunden && warWeg) void alarmeNachladen();
+				warVerbunden = true;
+				warWeg = false;
+			} else if (st === 'reconnecting' || st === 'offline') {
+				warWeg = true;
+			}
+		});
+	});
+
+	async function alarmeNachladen() {
+		try {
+			const result = await trackApi.get(slug, loadStoredToken());
+			if (isTrackGate(result)) return;
+			// Was im Funkloch geschah, steht nur im Stand des Servers: Status und
+			// Quittung je Fahrzeug übernehmen, sonst hinge das Banner am alten Stand.
+			const statuses = new Map(liveStatuses);
+			const quittungen = new Map(liveQuittungen);
+			for (const v of result.vehicles) {
+				statuses.set(v.id, v.vehicle_status ?? 'planned');
+				if (v.alarm_quittiert_von && v.alarm_quittiert_at) {
+					quittungen.set(v.id, { von: v.alarm_quittiert_von, at: v.alarm_quittiert_at });
+				} else {
+					quittungen.delete(v.id);
+				}
+			}
+			liveStatuses = statuses;
+			liveQuittungen = quittungen;
+			alarmeVorbelegen(result);
+		} catch { /* beim nächsten Mal */ }
+	}
+
+	function alarmZeit(iso: string): string {
+		return new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+	}
 
 	// vehicle id → label for live markers on the map
 	let vehicleNames = $derived(
@@ -288,6 +398,7 @@
 				liveQuittungen = new Map();
 				liveStaerken = new Map();
 				liveBetriebsstoff = new Map();
+				alarmeVorbelegen(result);
 				connectWs(token);
 				restoreDriverSession();
 			}
@@ -365,6 +476,11 @@
 					if (typeof msg.an === 'boolean') fahrtLive = msg.an;
 					return;
 				}
+				const alarm = alarmAusFrame(raw, neueAlarmId());
+				if (alarm) {
+					alarmEingang(alarm);
+					return;
+				}
 				if (msg.type === 'status_update') {
 					if (typeof msg.vehicle_id === 'string' && typeof msg.vehicle_status === 'string') {
 						const next = new Map(liveStatuses);
@@ -386,6 +502,9 @@
 						liveQuittungen = new Map(liveQuittungen).set(msg.vehicle_id, {
 							von: msg.quittiert_von, at: msg.quittiert_at,
 						});
+						if (typeof msg.alarm_ts === 'string') {
+							alarme = quittiertAnwenden(alarme, msg.vehicle_id, msg.alarm_ts, msg.quittiert_von);
+						}
 					}
 					return;
 				}
@@ -947,6 +1066,29 @@
 
 			<div class="tab-content">
 				{#if activeTab === 'fahrzeuge'}
+					<div class="section" data-testid="alarm-protokoll">
+						<h3 class="alarm-titel">Alarme</h3>
+						<AlarmEinstellungen />
+						{#if alarme.length === 0}
+							<p class="alarm-leer">Keine Alarme.</p>
+						{/if}
+						{#each alarme as a (a.id)}
+							<div class="alert-row" class:ack={a.acknowledged} class:breakdown={a.alert_type === 'breakdown'}>
+								<div class="alert-main">
+									<span class="alert-icon">{STATUS_ICONS[a.alert_type]}</span>
+									<div class="alert-text">
+										<strong>{a.vehicle_label ?? vehicleNames.get(a.vehicle_id) ?? 'Fahrzeug'}</strong>
+										<span class="alert-kind">{artText(a.alert_type)}</span>
+										{#if a.note}<span class="alert-note">„{a.note}“</span>{/if}
+										<span class="alert-time">{alarmZeit(a.ts)}{#if a.quittiert_von} · Quittiert von {a.quittiert_von}{:else if a.acknowledged} · Quittiert{/if}</span>
+									</div>
+								</div>
+								{#if isDriver && !a.acknowledged}
+									<button class="link-btn" onclick={() => alarmQuittieren(a)}>Quittieren</button>
+								{/if}
+							</div>
+						{/each}
+					</div>
 					<div class="section">
 						{#each data.vehicles as v}
 							<div class="vehicle-row">
@@ -1059,6 +1201,19 @@
 						<strong class="mv-distance">{maneuver.distance}{maneuver.direct ? ' Luftlinie' : ''}</strong>
 						<span class="mv-text">{maneuver.text}</span>
 					</div>
+				</div>
+			{/if}
+			{#if bannerAlarm}
+				{@const a = bannerAlarm}
+				<div class="alarm-banner" class:breakdown={a.alert_type === 'breakdown'} data-testid="alarm-banner" role="alert">
+					<span class="pb-icon">{STATUS_ICONS[a.alert_type]}</span>
+					<div class="pb-text">
+						<strong>{a.vehicle_label ?? vehicleNames.get(a.vehicle_id) ?? 'Fahrzeug'}</strong>
+						· {artText(a.alert_type)}
+						{#if a.note}<div class="pb-note">„{a.note}“</div>{/if}
+					</div>
+					{#if isDriver}<button class="pb-btn" onclick={() => alarmQuittieren(a)}>Quittieren</button>{/if}
+					<button class="pb-btn dim" onclick={() => (alarmAusgeblendet = new Set([...alarmAusgeblendet, a.id]))} aria-label="Ausblenden">✕</button>
 				</div>
 			{/if}
 			{#if sichtbareStillen.length > 0}
@@ -1246,6 +1401,24 @@
 	/* Funkstille: dieselbe Farbe wie in der Konvoi-Ansicht */
 	.stille-banner { display: flex; align-items: center; gap: .6rem; max-width: min(640px, calc(100% - 1.5rem)); padding: .6rem .8rem; border-radius: 12px; background: #8e44ad; color: #fff; box-shadow: 0 4px 16px rgba(0,0,0,.4); animation: banner-in .25s ease; }
 	.stille-banner .pb-btn { background: rgba(255,255,255,.25); }
+	/* Alarm: dieselben Farben wie in der Tracking-Ansicht */
+	.alarm-banner { display: flex; align-items: center; gap: .6rem; max-width: min(640px, calc(100% - 1.5rem)); padding: .6rem .8rem; border-radius: 12px; background: #f1c40f; color: #1a1a1a; box-shadow: 0 4px 16px rgba(0,0,0,.4); animation: banner-in .25s ease; }
+	.alarm-banner.breakdown { background: #E23D28; color: #fff; }
+	.alarm-banner .pb-btn { background: rgba(0,0,0,.15); color: inherit; }
+	.alarm-banner.breakdown .pb-btn { background: rgba(255,255,255,.25); }
+	.alarm-banner .pb-btn.dim { background: transparent; }
+	.alarm-titel { margin: 0 0 .4rem; font-size: var(--text-sm); color: var(--text-2); }
+	.alarm-leer { margin: .2rem 0; color: var(--text-muted); font-size: var(--text-xs); }
+	.alert-row { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; padding: .5rem; border-radius: 8px; border-left: 4px solid #f1c40f; background: var(--surface-2); margin-bottom: .4rem; }
+	.alert-row.breakdown { border-left-color: #E23D28; }
+	.alert-row.ack { opacity: .55; }
+	.alert-main { display: flex; gap: .5rem; min-width: 0; }
+	.alert-icon { font-size: 1.1rem; }
+	.alert-text { display: flex; flex-direction: column; gap: .1rem; min-width: 0; font-size: var(--text-sm); }
+	.alert-kind { color: var(--text-2); font-size: var(--text-xs); }
+	.alert-note { font-style: italic; color: var(--text-2); font-size: var(--text-xs); }
+	.alert-time { color: var(--text-muted); font-size: var(--text-xs); }
+	.alert-row .link-btn { flex-shrink: 0; background: none; border: none; color: var(--color-primary); cursor: pointer; font-size: var(--text-xs); padding: .2rem; }
 	.stille-banner .pb-btn.dim { background: transparent; }
 	.pb-icon { font-size: 1.3rem; flex-shrink: 0; }
 	.pb-text { font-size: var(--text-sm); min-width: 0; line-height: 1.3; }

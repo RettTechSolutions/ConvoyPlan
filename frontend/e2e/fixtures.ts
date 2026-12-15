@@ -314,3 +314,30 @@ export async function mockOrgPortal(
 
 	return staerkeMeldungen;
 }
+
+/** Zählt Töne in `window.__toene`; optional ohne Notification-API. */
+export async function tonZaehler(page: Page, ohneNotification = false, suspendiert = false) {
+	await page.addInitScript(([ohne, susp]) => {
+		const w = window as unknown as Record<string, unknown>;
+		w.__toene = 0;
+		w.__resumes = 0;
+		// Wie iOS: ein Kontext außerhalb einer Geste startet angehalten.
+		class StummerKontext {
+			state = susp ? 'suspended' : 'running';
+			currentTime = 0;
+			destination = {};
+			resume() { (w.__resumes as number)++; this.state = 'running'; return Promise.resolve(); }
+			createGain() { return { gain: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: (x: unknown) => x }; }
+			createOscillator() {
+				return {
+					type: '', frequency: { value: 0 }, connect: (x: unknown) => x, stop() {},
+					start() { (w.__toene as number)++; },
+				};
+			}
+		}
+		w.AudioContext = StummerKontext;
+		if (ohne) delete w.Notification;
+	}, [ohneNotification, suspendiert] as const);
+}
+
+export const toene = (page: Page) => page.evaluate(() => (window as unknown as { __toene: number }).__toene);

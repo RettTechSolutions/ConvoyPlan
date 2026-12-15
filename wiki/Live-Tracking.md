@@ -220,12 +220,52 @@ erhalten **alle verbundenen Tracking-Clients** sofort einen Alarm:
 - Ein Banner über der Karte mit Fahrzeug, Art, Stufe und Bemerkung
 - Ein akustisches Signal und – auf Mobilgeräten – Vibration; bei einem Ausfall
   dringlicher als bei einem Halt
-- **Anzeigen** springt in den Reiter **Status**, **Quittieren** (✕) blendet den
-  Alarm aus
+- In der Tracking-Ansicht springt **Anzeigen** in den Reiter **Status**,
+  **Quittieren** (✕) quittiert; im Fahrer-Link quittiert **Quittieren**, und ✕
+  blendet das Banner nur aus
 
-Im Reiter **Status** listet der Abschnitt **Meldungen** alle aktiven
-Anforderungen; **Alle quittieren** räumt sie gesammelt ab. Quittierte Meldungen
-bleiben bis zur Erledigung sichtbar.
+Das gilt für die angemeldete Tracking-Ansicht **und für den Fahrer-Link** im
+Browser. Im Fahrer-Link stehen die Alarme im Reiter **Fahrzeuge** ganz oben unter
+**Alarme**, in der Tracking-Ansicht im Reiter **Status** unter **Meldungen**;
+**Alle quittieren** räumt dort alles gesammelt ab. Quittierte Meldungen
+bleiben bis zur Erledigung sichtbar. Der Alarm des eigenen Fahrzeugs steht im
+Protokoll, tönt aber nicht und hat kein Banner – die Besatzung weiß es ja.
+
+### Alarme einschalten
+
+Browser spielen einen Ton erst ab, nachdem man auf die Seite getippt hat. Deshalb
+steht über der Liste der Knopf **🔔 Alarme einschalten**: einmal tippen, dann ist
+der Ton frei, und der Browser fragt, ob er **Systembenachrichtigungen** zeigen
+darf. Die erscheinen, solange die Seite offen ist, aber gerade nicht zu sehen ist
+(anderer Tab, andere App); bei sichtbarer Seite reicht das Banner. Nach einem
+Neuladen steht der Knopf wieder da – der Browser hat die Freigabe vergessen, und
+besonders auf dem iPhone bliebe ein Alarm sonst stumm.
+
+Darunter lässt sich **je Gerät** einstellen, wie laut ein Alarm ist, getrennt für
+Ausfall und Technischen Halt: **Ton** (Ton, Vibration, Benachrichtigung), **Nur
+Vibration** oder **Aus** (nur Banner und Liste). Der Browser merkt sich die Wahl.
+
+Grenzen, die man kennen sollte:
+
+- **Ohne offene Seite kein Alarm.** Es gibt keinen Push über einen Server – der
+  bräuchte Zustelldienste von Google und Apple, und die erreicht nicht jede
+  selbst betriebene Instanz. Wer verlässlich auch mit gesperrtem Telefon
+  alarmiert werden will, nimmt die Begleit-App.
+- **iPhone:** Systembenachrichtigungen gibt es im Browser nur, wenn die Seite
+  als Web-App auf dem Home-Bildschirm liegt. Ton, Vibration (wo vorhanden) und
+  Banner gehen trotzdem; „Alarme einschalten" sagt dann, dass
+  Benachrichtigungen nicht möglich sind.
+
+### Neu geladen oder im Funkloch
+
+Die Liste übersteht ein Neuladen: Ein Alarm, der beim Öffnen noch läuft, steht
+gleich drin – samt Quittung, falls schon jemand quittiert hat –, aber **ohne
+Ton**; er ist keine Neuigkeit. Dasselbe nach einem Funkloch: Sobald die
+Verbindung zurück ist, holt die Ansicht den Stand neu, und ein Alarm, der in der
+Zwischenzeit kam, erscheint in der Liste – mit Banner, falls er noch läuft. Ist
+er inzwischen beendet oder quittiert, zeigt die Ansicht auch das. Im Fahrer-Link
+fehlen bei einem so nachgeholten Alarm Stufe und Bemerkung; die liefert erst der
+nächste Alarm über die Verbindung.
 
 ### Die Quittung erreicht die Besatzung
 
