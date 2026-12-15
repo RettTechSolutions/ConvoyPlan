@@ -642,6 +642,7 @@ def register(mcp) -> None:
                     convoy_id=_uuid(konvoi_id, "Konvoi-ID"),
                     waypoint_id=_uuid(wegpunkt_id, "Wegpunkt-ID"),
                     data=WaypointUpdate(**payload),
+                    request=None,
                     ctx=ctx.org_ctx,
                     db=ctx.db,
                 )

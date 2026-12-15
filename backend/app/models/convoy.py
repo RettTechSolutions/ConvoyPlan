@@ -71,6 +71,10 @@ class Convoy(Base):
     # nach ``completed`` (NULL, solange nicht abgeschlossen).
     fahrt_aufzeichnen: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     abgeschlossen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Sondergenehmigung für die Zufahrt zu Start und Ziel (Migration 0094),
+    # wie ``waypoints.zufahrt_ausnahme``.
+    start_zufahrt_ausnahme: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    ziel_zufahrt_ausnahme: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     owner: Mapped["User"] = relationship(back_populates="convoys")
     org: Mapped["Organization | None"] = relationship(back_populates="convoys", foreign_keys=[organization_id])

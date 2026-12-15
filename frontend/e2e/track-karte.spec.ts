@@ -36,10 +36,10 @@ const FAHRZEUGE = [
 	fahrzeug({ id: 'v2', name: 'MTW', callsign: 'Florian 1/19', position: 2 }),
 ];
 
-async function oeffnen(page: Page, adresse = `/track/${SLUG}/karte`) {
+async function oeffnen(page: Page, adresse = `/track/${SLUG}/karte`, positionen = [position('v1')]) {
 	await blockExternal(page);
 	await page.route('**/api/track/*', (route) =>
-		route.fulfill({ json: { ...trackPayload('driver', FAHRZEUGE, [position('v1')]), geojson: LINIE } }),
+		route.fulfill({ json: { ...trackPayload('driver', FAHRZEUGE, positionen), geojson: LINIE } }),
 	);
 	const k = await kanal(page);
 	await page.goto(adresse, { waitUntil: 'domcontentloaded' });
@@ -55,12 +55,22 @@ test('liest nur: keine Gerätekennung am Kanal, kein gesendeter Frame', async ({
 	// Was die Track-Seite auf eine Belegungsliste hin tut, ist ein `belegen` —
 	// hier darf es keines geben, auch nicht nach Positionen und Status.
 	k().senden({ type: 'belegungen', vehicle_ids: ['v1'] });
-	k().senden({ vehicle_id: 'v2', lat: 52.55, lon: 13.45, speed_kmh: 40, heading: 90 });
+	k().senden({ type: 'position', vehicle_id: 'v2', lat: 52.55, lon: 13.45, speed_kmh: 40, heading: 90 });
 	k().senden({ type: 'status_update', vehicle_id: 'v1', vehicle_status: 'technical_halt' });
 	await page.getByRole('button', { name: 'Mein Fahrzeug' }).click();
 	await page.getByRole('button', { name: 'Ganzer Konvoi' }).click();
 	await page.waitForTimeout(500);
 	expect(k().gesendet).toEqual([]);
+});
+
+test('zeigt Positionen live, so wie der Server sie sendet (`type: \'position\'`)', async ({ page }) => {
+	// Ohne Position beim Laden gibt es keinen Konvoi-Knopf. Erst die Position
+	// aus dem Kanal bringt ihn — in der Form, die `track.py`, `geraete.py` und
+	// `tracking.py` senden. Ein Frame ohne `type` gibt es vom Server nicht.
+	const k = await oeffnen(page, `/track/${SLUG}/karte`, []);
+	await expect(page.getByRole('button', { name: 'Ganzer Konvoi' })).toHaveCount(0);
+	k().senden({ type: 'position', vehicle_id: 'v2', lat: 52.55, lon: 13.45, speed_kmh: 40, heading: 90 });
+	await expect(page.getByRole('button', { name: 'Ganzer Konvoi' })).toBeVisible();
 });
 
 test('zeigt „Mein Fahrzeug" nur für ein Fahrzeug des Konvois', async ({ page }) => {
