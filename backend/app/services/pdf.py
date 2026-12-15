@@ -6,6 +6,7 @@ from fpdf import FPDF
 
 from app.services import durchfahrtshoehe as hoehe_svc
 from app.services import durchfahrtsverbote as verbote_svc
+from app.services import linksabbieger as linksabbieger_svc
 from app.services import gewichtsgrenzen as gewicht_svc
 from app.services import route_steps as route_steps_svc
 
@@ -397,6 +398,40 @@ def _durchfahrtsverbote(
     pdf.ln(2)
 
 
+def _linksabbieger(pdf: _PDF, eintraege: list[dict] | None, total_w: float) -> None:
+    """Linksabbiegen über Gegenverkehr auf eine Hauptstraße (services/linksabbieger.py).
+
+    Keine Stelle oder nicht ermittelt: nichts, auch keine Überschrift — anders als bei
+    den Verboten ist „keine Stelle“ kein Befund, den die Besatzung braucht.
+    """
+    if not eintraege:
+        return
+    _subsection(pdf, "Linksabbiegen über Gegenverkehr")
+    cols = [(25, "km"), (95, "Stelle"), (0, "Hinweis")]
+    cols[-1] = (total_w - sum(c[0] for c in cols[:-1]), "Hinweis")
+    _table_header(pdf, cols)
+    pdf.set_font("DV", "", 8)
+    fill = False
+    for e in eintraege:
+        pdf.set_fill_color(245, 246, 250) if fill else pdf.set_fill_color(255, 255, 255)
+        pdf.cell(cols[0][0], 6, f"{e.get('km', 0):.1f} km".replace(".", ","), border=1, fill=fill)
+        pdf.cell(cols[1][0], 6, linksabbieger_svc.text(e), border=1, fill=fill)
+        hinweis = "ließ sich nicht umfahren" if e.get("stufe") == "nicht_umfahrbar" else ""
+        pdf.cell(cols[2][0], 6, hinweis, border=1, fill=fill, new_x="LMARGIN", new_y="NEXT")
+        fill = not fill
+    pdf.set_font("DV", "", 7.5)
+    pdf.set_text_color(80, 80, 80)
+    pdf.multi_cell(
+        0, 4,
+        "Hier biegt der Verband von einer Nebenstraße links über den Gegenverkehr auf eine "
+        "Bundesstraße oder Kraftfahrstraße ein. Wo ein Anschluss mit Abbiegespur in der Nähe "
+        "liegt, lässt sich die Stelle in der Planung meiden.",
+        new_x="LMARGIN", new_y="NEXT",
+    )
+    pdf.set_text_color(0, 0, 0)
+    pdf.ln(2)
+
+
 def _build_marschweg(waypoints: list[dict]) -> str:
     """Build 'von X über Y, Z nach W' route description from waypoints."""
     names = [w["name"] for w in waypoints if w.get("name")]
@@ -773,6 +808,7 @@ def generate_marschbefehl(
     verbote = getattr(route, "durchfahrtsverbote", None)
     if verbote is not None:
         _durchfahrtsverbote(pdf, verbote, params.get("max_weight_t"), total_w)
+    _linksabbieger(pdf, getattr(route, "linksabbieger", None), total_w)
 
     # ── 4. Versorgung ─────────────────────────────────────────────────────────
     _section(pdf, "4", "Versorgung")
