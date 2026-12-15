@@ -111,3 +111,38 @@ test('der Text steht wörtlich wie im Backend', () => {
 		expect(frontend).toContain(satz.replaceAll('"', "'"));
 	}
 });
+
+test('scheitert die Neuberechnung, steht kein Unterschied da', async ({ page }) => {
+	await oeffnen(page, {
+		[`GET /api/convoys/${CONVOY}/route`]: route([STELLE]),
+		[`PUT /api/convoys/${CONVOY}`]: { ...KONVOI, gemiedene_kreuzungen: [UMGANGEN] },
+	});
+	await page.route(`**/api/convoys/${CONVOY}/calculate-route`, (r) =>
+		r.fulfill({ status: 504, json: { detail: 'Routing hat zu lange gedauert' } }),
+	);
+	await eintraege(page).first().getByRole('button', { name: 'Meiden' }).click();
+	await expect(page.getByText('Routing hat zu lange gedauert')).toBeVisible();
+	await expect(block(page)).not.toContainText('Neue Route');
+});
+
+test('wer während des Speicherns den Konvoi wechselt, rechnet den anderen nicht neu', async ({ page }) => {
+	const ZWEITER = { ...KONVOI, id: 'c2', name: 'Verlegung Süd' };
+	const aufrufe = await oeffnen(page, {
+		'GET /api/convoys/': [KONVOI, ZWEITER],
+		'GET /api/convoys/c2': ZWEITER,
+		[`GET /api/convoys/${CONVOY}/route`]: route([STELLE]),
+		'GET /api/convoys/c2/route': null,
+	});
+	let freigeben = () => {};
+	const gehalten = new Promise<void>((r) => (freigeben = r));
+	await page.route(`**/api/convoys/${CONVOY}`, async (r) => {
+		if (r.request().method() !== 'PUT') return r.fallback();
+		await gehalten;
+		await r.fulfill({ json: { ...KONVOI, gemiedene_kreuzungen: [UMGANGEN] } });
+	});
+	await eintraege(page).first().getByRole('button', { name: 'Meiden' }).click();
+	await page.locator('.convoy-selector select').selectOption('c2');
+	freigeben();
+	await page.waitForTimeout(500);
+	expect(aufrufe.filter((a) => a.pfad.endsWith('/calculate-route')).map((a) => a.pfad)).toEqual([]);
+});

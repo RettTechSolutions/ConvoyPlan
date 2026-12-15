@@ -1001,8 +1001,9 @@
 	 * umsortiert und neu berechnet, will dort weiterarbeiten. Hinweise sagt die
 	 * Marke am Reiter Route trotzdem.
 	 */
-	async function calculateRoute({ reiterWechseln = true }: { reiterWechseln?: boolean } = {}) {
-		if (!selected) return;
+	/** `true`, wenn eine neue Route vorliegt; Fehler zeigt sie selbst an. */
+	async function calculateRoute({ reiterWechseln = true }: { reiterWechseln?: boolean } = {}): Promise<boolean> {
+		if (!selected) return false;
 		loading = true; error = ''; routeDiagnose = null;
 		linksUnterschied = '';
 		try {
@@ -1026,6 +1027,7 @@
 			void loadClosuresInBackground();
 			void loadFlowInBackground();
 			void sucheBruecken(selected.id);
+			return true;
 		} catch (e: unknown) {
 			const diagnose = e instanceof ApiError ? (e.data?.diagnose as ZufahrtDiagnose | undefined) : undefined;
 			if (diagnose && (diagnose.punkte?.length || diagnose.abschnitte?.length)) {
@@ -1033,6 +1035,7 @@
 			} else {
 				error = e instanceof Error ? e.message : 'Routing fehlgeschlagen';
 			}
+			return false;
 		} finally { loading = false; }
 	}
 
@@ -1109,8 +1112,11 @@
 		try {
 			const antwort = await convoysApi.update(id, { gemiedene_kreuzungen: liste });
 			konvoiFelderSetzen(id, { gemiedene_kreuzungen: antwort?.gemiedene_kreuzungen ?? liste });
-			await calculateRoute({ reiterWechseln: false });
-			if (vorher && route && selected?.id === id) {
+			// Inzwischen ein anderer Konvoi gewählt: dessen Route bleibt, wie sie ist.
+			// Der Punkt ist gespeichert und gilt bei der nächsten Berechnung von `id`.
+			if (selected?.id !== id) return;
+			const neu = await calculateRoute({ reiterWechseln: false });
+			if (neu && vorher && route && selected?.id === id) {
 				linksUnterschied = unterschiedText(vorher, { m: route.distance_m ?? 0, s: route.duration_s ?? 0 });
 			}
 		} catch (e) {
