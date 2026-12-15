@@ -357,6 +357,11 @@ test('abgelaufene Bestätigung fragt höchstens einmal je Absenden erneut', asyn
 	const a = await artWaehlen(karte, 'webdav');
 	await felder(a, { name: 'X', aufbewahrung: '30', url: 'https://c.example.org/dav', benutzer: 'u', passwort: 'p' });
 	await bisZurAnmeldung(a);
+	// Erst die Maske nach dem 403, nicht die erste: Die steht noch da, solange `/bestaetigen` läuft.
+	// Wer dort schon tippt, tippt in eine Maske, die gleich verschwindet, und die neue bleibt leer
+	// (ihr „Bestätigen“ gesperrt, bis der Test ins Zeitlimit läuft). Den Hinweis trägt nur die zweite.
+	await expect(a.getByTestId('probe-fehler')).toContainText('erneut anmelden');
+	expect(angelegt).toHaveLength(1);
 	await expect(a.getByTestId('erneut-anmelden')).toBeVisible();
 	await a.getByTestId('erneut-passwort').fill('super-geheim-1');
 	await a.getByRole('button', { name: 'Bestätigen' }).click();
