@@ -118,20 +118,36 @@ export function koordinatenText(lat: number, lon: number): string {
 	return `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
 }
 
-/** Die Einträge, die zu jedem Punkt auf der Karte passen. */
-export function ortEintraege(lat: number, lon: number): Eintraege {
+/**
+ * Adressen, unter denen ein Punkt in fremden Karten aufgeht. Gesucht wird
+ * immer nach den Koordinaten, nie nach dem Namen — „WP Erfurt" fände Google
+ * irgendwo, nur nicht am Wegpunkt. Der Name ist bei Apple nur die Beschriftung
+ * der Stecknadel (`q` neben `ll`).
+ *
+ * Auf iPhone und Mac öffnet `maps.apple.com` die Karten-App, anderswo die
+ * Webfassung; Google Maps übernimmt seine App am Telefon ebenso selbst.
+ */
+export function kartenLinks(lat: number, lon: number, name?: string | null) {
+	const ll = `${lat},${lon}`;
+	return {
+		osm: `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`,
+		google: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(ll)}`,
+		apple: `https://maps.apple.com/?ll=${encodeURIComponent(ll)}&q=${encodeURIComponent(name?.trim() || koordinatenText(lat, lon))}`,
+	};
+}
+
+/**
+ * Die Einträge, die zu jedem Punkt auf der Karte passen. `name` beschriftet
+ * den Punkt in Apple Maps (Wegpunkt, Start, Ziel).
+ */
+export function ortEintraege(lat: number, lon: number, name?: string | null): Eintraege {
+	const links = kartenLinks(lat, lon, name);
+	const auf = (url: string) => () => window.open(url, '_blank', 'noopener');
 	return [
 		kopieren('Koordinaten kopieren', koordinatenText(lat, lon)),
-		{
-			label: 'In OpenStreetMap öffnen',
-			icon: '🗺',
-			aktion: () => window.open(`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`, '_blank', 'noopener'),
-		},
-		{
-			label: 'In Google Maps öffnen',
-			icon: '🌍',
-			aktion: () => window.open(`https://www.google.com/maps/search/?api=1&query=${lat},${lon}`, '_blank', 'noopener'),
-		},
+		{ label: 'In OpenStreetMap öffnen', icon: '🗺', aktion: auf(links.osm) },
+		{ label: 'In Google Maps öffnen', icon: '🌍', aktion: auf(links.google) },
+		{ label: 'In Apple Maps öffnen', icon: '🍏', aktion: auf(links.apple) },
 	];
 }
 

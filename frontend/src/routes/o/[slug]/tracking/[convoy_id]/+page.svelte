@@ -804,15 +804,18 @@
 
 	function kartenMenue(ort: KartenKontext) {
 		const { lat, lon, x, y, marker } = ort;
+		const name = marker?.art === 'fahrzeug'
+			? (convoy?.convoy_vehicles ?? []).find((c) => c.vehicle.id === marker.vehicleId)?.vehicle.name
+			: marker?.art === 'start' ? 'Start' : marker?.art === 'ziel' ? 'Ziel' : marker?.art === 'wegpunkt' ? marker.wegpunkt.name : null;
 		const eintraege: Eintraege = marker?.art === 'fahrzeug'
-			? [...fahrzeugEintraege(marker.vehicleId), TRENNER, ...ortEintraege(lat, lon)]
+			? [...fahrzeugEintraege(marker.vehicleId), TRENNER, ...ortEintraege(lat, lon, name)]
 			: [
 				{ titel: marker?.art === 'start' ? 'Startpunkt' : marker?.art === 'ziel' ? 'Zielpunkt' : marker?.art === 'wegpunkt' ? marker.wegpunkt.name : koordinatenText(lat, lon) },
 				transmitting && manualMode && myVehicleId && !marker && { label: 'Meine Position hierher', icon: '📍', aktion: () => handleMapTap(lat, lon) },
 				routeGeojson && { label: 'Ganze Route zeigen', icon: '⤢', aktion: () => mapView?.showRoute() },
 				mapView?.istGedreht() && { label: 'Karte einnorden', icon: '🧭', aktion: () => { headingUp = false; mapView?.resetNorth(); } },
 				TRENNER,
-				...ortEintraege(lat, lon),
+				...ortEintraege(lat, lon, name),
 			];
 		menueOeffnen(x, y, eintraege);
 	}

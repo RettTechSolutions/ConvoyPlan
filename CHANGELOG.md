@@ -30,6 +30,13 @@ ursprünglichen SemVer-Nummern.
   oder — mit Sondergenehmigung — eine **Ausnahme** setzen: dann wird der Punkt auf dem kürzesten Weg angefahren und auf
   demselben Weg verlassen, alle anderen Sperren gelten weiter. Nicht bei Höhe und Kartengebiet. Migration `0094`.
 
+### Behoben
+
+- **Die Karte in der Begleit-App bewegte sich nicht.** Die Kartenansicht `/track/<slug>/karte` zeigte die
+  Fahrzeuge nur an der Stelle, an der sie beim Öffnen standen: Sie verwarf jede Nachricht des Live-Kanals mit
+  `type`, und der Server schickt Positionen als `type: "position"`. Jetzt kommen sie an. Der Test schickte die
+  Position ohne `type` und lief deshalb grün.
+
 ## [2026.12.11] – 2026-12-14
 
 ### Neu
