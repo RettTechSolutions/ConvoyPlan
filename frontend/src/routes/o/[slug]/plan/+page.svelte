@@ -24,7 +24,7 @@
 		convoysApi, vehiclesApi, orgsApi, overpassApi, trafficApi, authApi, kartengebietApi, fahrtApi,
 		type Convoy, type Vehicle, type Organization, type FahrtAntwort,
 		type FuelAnalysis, type FuelStation, type Waypoint, type RoadPreference,
-		type KanalwechselEntry, type ConvoyVehicleItem, type DurchfahrtshoeheEntry, type RouteResult, type BrueckenPruefung, type GewichtsgrenzeEntry, type DurchfahrtsverbotEntry, type FaehreEntry,
+		type KanalwechselEntry, type ConvoyVehicleItem, type DurchfahrtshoeheEntry, type RouteResult, type BrueckenPruefung, type GewichtsgrenzeEntry, type DurchfahrtsverbotEntry, type LinksabbiegerEntry, type KreuzungPunkt, type FaehreEntry,
 	} from '$lib/api';
 	import { MAX_JE_ROLLE, formatStaerke, gesamt, sollAus } from '$lib/tracking/staerke';
 	import { loadPlanungsUmriss } from '$lib/map/region';
@@ -44,6 +44,8 @@
 	import KonvoiStatusSchalter from '$lib/components/KonvoiStatusSchalter.svelte';
 	import GewichtsGrenzen from '$lib/components/GewichtsGrenzen.svelte';
 	import DurchfahrtsVerbote from '$lib/components/DurchfahrtsVerbote.svelte';
+	import Linksabbieger from '$lib/components/Linksabbieger.svelte';
+	import { unterschiedText } from '$lib/route/linksabbieger';
 	import RouteHinweisMarke from '$lib/components/RouteHinweisMarke.svelte';
 	import { routeHinweise } from '$lib/route/hinweise';
 	import { vermerkeJeWegpunkt, vermerkText } from '$lib/route/halte';
@@ -61,7 +63,7 @@
 	// changes on every recalculation (avoids issues with the `unknown` type not
 	// being deeply proxied, which prevented the map from updating on re-clicks).
 	let routeGeojson = $state<Geometry | null>(null);
-	let route = $state<{ distance_m: number | null; duration_s: number | null; fuel_analysis: FuelAnalysis | null; kanalwechsel: KanalwechselEntry[]; durchfahrtshoehen: DurchfahrtshoeheEntry[] | null; bruecken: BrueckenPruefung | null; fahrzeughoehe_m: number | null; gewichtsgrenzen: GewichtsgrenzeEntry[] | null; durchfahrtsverbote: DurchfahrtsverbotEntry[] | null; faehren?: FaehreEntry[] | null; fahrzeuggewicht_t: number | null; achslast_t: number | null; planned_departure?: string | null; planned_arrival?: string | null } | null>(null);
+	let route = $state<{ distance_m: number | null; duration_s: number | null; fuel_analysis: FuelAnalysis | null; kanalwechsel: KanalwechselEntry[]; durchfahrtshoehen: DurchfahrtshoeheEntry[] | null; bruecken: BrueckenPruefung | null; fahrzeughoehe_m: number | null; gewichtsgrenzen: GewichtsgrenzeEntry[] | null; durchfahrtsverbote: DurchfahrtsverbotEntry[] | null; linksabbieger?: LinksabbiegerEntry[] | null; faehren?: FaehreEntry[] | null; fahrzeuggewicht_t: number | null; achslast_t: number | null; planned_departure?: string | null; planned_arrival?: string | null } | null>(null);
 	let fuelStations = $state<FuelStation[]>([]);
 	let showFuelStations = $state(false);
 	let fuelStationsLoading = $state(false);
@@ -272,6 +274,7 @@
 	async function loadStoredRoute(convoyId: string) {
 		brueckenSucheZuruecksetzen();
 		try {
+			linksUnterschied = '';
 			const r = await convoysApi.getRoute(convoyId);
 			// Guard against a slow response after the user switched convoys
 			if (!r || !r.geojson || get(activeConvoy)?.id !== convoyId) return;
@@ -286,6 +289,7 @@
 				fahrzeughoehe_m: fahrzeughoehe(r),
 				gewichtsgrenzen: r.gewichtsgrenzen ?? null,
 				durchfahrtsverbote: r.durchfahrtsverbote ?? null,
+				linksabbieger: r.linksabbieger ?? null,
 				faehren: r.faehren ?? null,
 				fahrzeuggewicht_t: fahrzeuggewicht(r),
 				achslast_t: achslast(r),
@@ -984,10 +988,11 @@
 	async function calculateRoute({ reiterWechseln = true }: { reiterWechseln?: boolean } = {}) {
 		if (!selected) return;
 		loading = true; error = '';
+		linksUnterschied = '';
 		try {
 			const r = await convoysApi.calculateRoute(selected.id);
 			routeGeojson = r.geojson;
-			route = { distance_m: r.distance_m, duration_s: r.duration_s, fuel_analysis: r.fuel_analysis, kanalwechsel: r.kanalwechsel ?? [], durchfahrtshoehen: r.durchfahrtshoehen ?? null, bruecken: null, fahrzeughoehe_m: fahrzeughoehe(r), gewichtsgrenzen: r.gewichtsgrenzen ?? null, durchfahrtsverbote: r.durchfahrtsverbote ?? null, faehren: r.faehren ?? null, fahrzeuggewicht_t: fahrzeuggewicht(r), achslast_t: achslast(r), planned_departure: r.planned_departure ?? null, planned_arrival: r.planned_arrival ?? null };
+			route = { distance_m: r.distance_m, duration_s: r.duration_s, fuel_analysis: r.fuel_analysis, kanalwechsel: r.kanalwechsel ?? [], durchfahrtshoehen: r.durchfahrtshoehen ?? null, bruecken: null, fahrzeughoehe_m: fahrzeughoehe(r), gewichtsgrenzen: r.gewichtsgrenzen ?? null, durchfahrtsverbote: r.durchfahrtsverbote ?? null, linksabbieger: r.linksabbieger ?? null, faehren: r.faehren ?? null, fahrzeuggewicht_t: fahrzeuggewicht(r), achslast_t: achslast(r), planned_departure: r.planned_departure ?? null, planned_arrival: r.planned_arrival ?? null };
 			fuelStations = [];
 			showFuelStations = false;
 			activeRoute.set(r);
@@ -1030,6 +1035,37 @@
 		darfFahrt && !!selected && (!!selected.fahrt_aufzeichnen || !!selected.fahrt_vorhanden || zeigeFahrt),
 	);
 	/** Einen Konvoi in der Liste ändern; `selected` nur, wenn er noch gewählt ist. */
+	// ── Linksabbieger meiden (services/linksabbieger.py) ──────────────
+	/** Einmal nach dem Meiden oder Zulassen gezeigt; jede andere Berechnung leert ihn. */
+	let linksUnterschied = $state('');
+	let kreuzungenSpeichern = $state(false);
+	async function kreuzungenSetzen(liste: KreuzungPunkt[]) {
+		if (!selected) return;
+		const id = selected.id;
+		const vorher = route ? { m: route.distance_m ?? 0, s: route.duration_s ?? 0 } : null;
+		kreuzungenSpeichern = true;
+		try {
+			const antwort = await convoysApi.update(id, { gemiedene_kreuzungen: liste });
+			konvoiFelderSetzen(id, { gemiedene_kreuzungen: antwort?.gemiedene_kreuzungen ?? liste });
+			await calculateRoute({ reiterWechseln: false });
+			if (vorher && route && selected?.id === id) {
+				linksUnterschied = unterschiedText(vorher, { m: route.distance_m ?? 0, s: route.duration_s ?? 0 });
+			}
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'Kreuzung konnte nicht gespeichert werden';
+		} finally {
+			kreuzungenSpeichern = false;
+		}
+	}
+	function kreuzungMeiden(e: LinksabbiegerEntry) {
+		const bisher = selected?.gemiedene_kreuzungen ?? [];
+		void kreuzungenSetzen([...bisher, { lat: e.lat, lon: e.lon, name: e.strasse }]);
+	}
+	function kreuzungZulassen(p: KreuzungPunkt) {
+		const bisher = selected?.gemiedene_kreuzungen ?? [];
+		void kreuzungenSetzen(bisher.filter((q) => q !== p && !(q.lat === p.lat && q.lon === p.lon)));
+	}
+
 	function konvoiFelderSetzen(id: string, felder: Partial<Convoy>) {
 		convoyList = convoyList.map((x) => (x.id === id ? { ...x, ...felder } : x));
 		convoys.set(convoyList);
@@ -1865,6 +1901,15 @@
 								eintraege={route.durchfahrtsverbote}
 								fahrzeuggewichtT={route.fahrzeuggewicht_t}
 								onZeigen={zeigeStelle}
+							/>
+							<Linksabbieger
+								eintraege={route.linksabbieger}
+								gemieden={selected?.gemiedene_kreuzungen ?? []}
+								unterschied={linksUnterschied}
+								beschaeftigt={kreuzungenSpeichern || loading}
+								onZeigen={zeigeStelle}
+								onMeiden={kreuzungMeiden}
+								onZulassen={kreuzungZulassen}
 							/>
 						{/if}
 					</div>

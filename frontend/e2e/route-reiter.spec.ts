@@ -63,3 +63,11 @@ test('ein Lkw-Verbot auf der Route färbt die Marke rot, eins für den MTW zähl
 	await oeffnen(page, 'lkw_verbot_mtw');
 	await expect(marke(page)).toHaveCount(0);
 });
+
+test('ein Linksabbieger zählt mit, färbt die Marke aber nicht rot', async ({ page }) => {
+	await oeffnen(page, 'eng');
+	const rot = await farbe(page);
+	await oeffnen(page, 'linksabbieger');
+	await expect(marke(page)).toHaveText('1');
+	expect(await farbe(page)).not.toBe(rot);
+});
