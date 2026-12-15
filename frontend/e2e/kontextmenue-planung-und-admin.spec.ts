@@ -129,6 +129,45 @@ test('Planung · Wegpunkte: der Knopf 🗺 bietet dieselben Kartenlinks wie das 
 	await expect(knopf).toBeFocused();
 });
 
+test('Planung · Wegpunkte: Start und Ziel stehen oben und unten, mit Knopf 🗺 und Menü', async ({ page }) => {
+	await page.addInitScript(() => {
+		(window as unknown as { geoeffnet: string[] }).geoeffnet = [];
+		window.open = (url?: string | URL) => {
+			(window as unknown as { geoeffnet: string[] }).geoeffnet.push(String(url));
+			return null;
+		};
+	});
+	await planung(page);
+	await tab(page, 'Wegpunkte').click();
+	const geoeffnet = () => page.evaluate(() => (window as unknown as { geoeffnet: string[] }).geoeffnet);
+
+	const start = page.locator('.wp-endpunkt', { hasText: 'Start' });
+	const ziel = page.locator('.wp-endpunkt', { hasText: 'Ziel' });
+	await expect(start).toContainText('49.79000, 9.93000');
+	await expect(ziel).toContainText('51.34000, 12.37000');
+	// Start vor dem ersten, Ziel nach dem letzten Wegpunkt — und nicht in der Ziehliste.
+	const oben = (l: typeof start) => l.evaluate((el) => el.getBoundingClientRect().top);
+	expect(await oben(start)).toBeLessThan(await oben(page.locator('.wp-item').first()));
+	expect(await oben(ziel)).toBeGreaterThan(await oben(page.locator('.wp-item').last()));
+	await expect(page.locator('.wp-list .wp-endpunkt')).toHaveCount(0);
+
+	await ziel.getByRole('button', { name: 'Ziel in einer Karten-App öffnen' }).click();
+	await expect(menue(page).locator('.titel').first()).toHaveText('Ziel');
+	await eintrag(page, 'In Google Maps öffnen').click();
+	await expect.poll(geoeffnet).toHaveLength(1);
+	expect(new URL((await geoeffnet())[0]).searchParams.get('query')).toBe('51.34,12.37');
+
+	// Rechtsklick auf die Zeile: dasselbe Menü wie am Marker.
+	await start.click({ button: 'right', position: { x: 8, y: 8 } });
+	await expect(menue(page).locator('.titel').first()).toHaveText('Startpunkt');
+	await expect(eintrag(page, 'Start neu setzen…')).toBeVisible();
+	await eintrag(page, 'In Apple Maps öffnen').click();
+	await expect.poll(geoeffnet).toHaveLength(2);
+	const apple = new URL((await geoeffnet())[1]);
+	expect(apple.searchParams.get('ll')).toBe('49.79,9.93');
+	expect(apple.searchParams.get('q')).toBe('Start');
+});
+
 test('Planung · Wegpunkte: Umsortieren und Löschen gehen denselben Weg wie Ziehen und ✕', async ({ page }) => {
 	const aufrufe = await planung(page);
 	await tab(page, 'Wegpunkte').click();
