@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { wegpunktZeilen } from '../src/lib/route/wegpunktblase';
 import type { Waypoint } from '../src/lib/api';
 import { CONVOY, GRUNDLAGE, mockApi, planung } from './kontextmenue-attrappe';
-import { blockExternal, mockOrgPortal } from './fixtures';
+import { blockExternal, mockOrgPortal, trackPayload } from './fixtures';
 
 // Die Blase an einem Wegpunkt auf der Karte. Vorher stand dort nur der Name und
 // der rohe Typschlüssel („waypoint"). Zusagen:
@@ -11,7 +11,8 @@ import { blockExternal, mockOrgPortal } from './fixtures';
 // - Ankunft, Abfahrt, Haltedauer und Bemerkung stehen da, wenn es sie gibt —
 //   und fehlen ohne Lücke, wenn nicht.
 // - Geht ein empfohlener Halt in dem Wegpunkt auf, steht der Vermerk aus der
-//   Liste („zugleich Technischer Halt (WOLKE) …") auch in der Blase (Planung und Tracking-Ansicht, die beide die Route laden).
+//   Liste („zugleich Technischer Halt (WOLKE) …") auch in der Blase — Planung und Tracking-Ansicht aus der Route, Fahrer- und Lese-Link
+//   vom Wegpunkt selbst (`TrackWaypoint.zusammengelegt`).
 // - Namen und Bemerkungen kommen als Text an, nie als Markup (Share-Link ist öffentlich).
 
 function wegpunkt(teil: Partial<Waypoint> = {}): Waypoint {
@@ -160,3 +161,37 @@ test('in der Tracking-Ansicht trägt die Blase den Halte-Vermerk ebenso', async 
 	await expect(page.locator('.wp-blase')).toContainText('Kontrollpunkt · 2 von 2');
 	await expect(page.locator('.wp-blase div.hinweis')).toHaveCount(0);
 });
+
+for (const scope of ['driver', 'track'] as const) {
+	test(`im ${scope === 'driver' ? 'Fahrer' : 'Lese'}-Link trägt die Blase den Vermerk vom Wegpunkt`, async ({ page }) => {
+		await blockExternal(page);
+		await page.routeWebSocket(/\/api\/ws\//, () => {});
+		await page.route('**/api/track/*', (route) => route.fulfill({
+			json: {
+				...trackPayload(scope),
+				geojson: { type: 'LineString', coordinates: [[8.69, 50.0], [8.69, 50.1], [8.69, 50.2]] },
+				waypoints: [
+					{ name: 'Tankhalt', type: 'technical_stop', lat: 50.1, lon: 8.69, planned_arrival: null,
+					  planned_departure: null, halt_purpose: 'fuel', hold_duration_min: 20,
+					  zusammengelegt: [{ kind: 'tech', duration_min: 30 }] },
+					// Älterer Server: weder Haltedauer noch Vermerk.
+					{ name: 'Kontrolle', type: 'checkpoint', lat: 50.15, lon: 8.69, planned_arrival: null,
+					  planned_departure: null, halt_purpose: null },
+				],
+			},
+		}));
+		await page.goto('/track/abc123', { waitUntil: 'domcontentloaded' });
+
+		await page.locator('.maplibregl-marker').filter({ hasText: 'Tankhalt' }).click();
+		const blase = page.locator('.wp-blase');
+		await expect(blase.locator('strong')).toHaveText('Tankhalt');
+		await expect(blase).toContainText('Technischer Halt – Tanken · 1 von 2');
+		await expect(blase).toContainText('Haltedauer 20 min');
+		await expect(blase.locator('div.hinweis')).toHaveText('zugleich Technischer Halt (WOLKE), empfohlen 30 min');
+
+		await page.locator('.maplibregl-popup-close-button').click();
+		await page.locator('.maplibregl-marker').filter({ hasText: 'Kontrolle' }).click();
+		await expect(page.locator('.wp-blase strong')).toHaveText('Kontrolle');
+		await expect(page.locator('.wp-blase div.hinweis')).toHaveCount(0);
+	});
+}

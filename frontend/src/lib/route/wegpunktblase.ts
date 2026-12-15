@@ -9,7 +9,7 @@
  * Reine Funktion: `MapView` setzt die Zeilen per `textContent` — Namen und
  * Bemerkungen kommen vom Anwender, und Share- und Fahrer-Link sind öffentlich.
  */
-import type { Waypoint, ZusammengelegterHalt } from '$lib/api';
+import type { HaltVermerk, Waypoint } from '$lib/api';
 import { haltegrundText } from './haltegrund';
 import { vermerkText } from './halte';
 
@@ -50,10 +50,11 @@ function dauer(min: number): string {
 /**
  * Zeilen der Blase, ohne den Namen (der steht als Überschrift).
  * `nr`/`von`: Platz in der Reihenfolge der Wegpunkte (1-basiert), ohne Angabe entfällt er.
- * `vermerk`: Halte, die in diesem Wegpunkt aufgehen (`halte.ts`) — derselbe Text wie in der Liste.
+ * `vermerk`: Halte, die in diesem Wegpunkt aufgehen (`halte.ts`) — derselbe Text wie in der Liste;
+ * ohne Angabe die vom Wegpunkt selbst (Fahrer-Link, `TrackWaypoint.zusammengelegt`).
  */
 export function wegpunktZeilen(
-	w: Waypoint, nr?: number, von?: number, vermerk?: ZusammengelegterHalt[],
+	w: Waypoint, nr?: number, von?: number, vermerk?: HaltVermerk[],
 ): WegpunktZeile[] {
 	const zeilen: WegpunktZeile[] = [];
 
@@ -70,7 +71,7 @@ export function wegpunktZeilen(
 
 	if (w.hold_duration_min > 0) zeilen.push({ text: `Haltedauer ${dauer(w.hold_duration_min)}` });
 
-	const zugleich = vermerkText(vermerk ?? [], w.hold_duration_min ?? 0);
+	const zugleich = vermerkText(vermerk ?? w.zusammengelegt ?? [], w.hold_duration_min ?? 0);
 	if (zugleich) zeilen.push({ text: zugleich, hinweis: true });
 
 	const notiz = w.notes?.trim();

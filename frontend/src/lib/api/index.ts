@@ -66,6 +66,9 @@ export interface RastplatzVorschlag {
 	quelle_sid?: boolean;
 }
 /** Ein fälliger Halt, der in einem geplanten Wegpunkt aufgeht („Tankhalt + TH"). */
+/** Was der Vermerk am Wegpunkt braucht — mehr gibt der Fahrer-Link nicht heraus. */
+export type HaltVermerk = Pick<ZusammengelegterHalt, 'kind' | 'duration_min'>;
+
 export interface ZusammengelegterHalt {
 	waypoint_id: string | null;
 	kind: HaltKind;
@@ -122,6 +125,11 @@ export interface Waypoint {
 	vorschlag_art?: HaltKind | null;
 	/** Sondergenehmigung: Zufahrt über Gewichts-, Lkw- und Zufahrtssperren (Migration 0094). */
 	zufahrt_ausnahme?: boolean;
+	/**
+	 * Halte der Empfehlung, die hier aufgehen — nur am Fahrer-/Lese-Link (`TrackWaypoint`);
+	 * Planung und Tracking-Ansicht nehmen sie aus `fuel_analysis` der Route.
+	 */
+	zusammengelegt?: HaltVermerk[];
 }
 
 export interface ConvoyVehicleItem {
@@ -912,6 +920,9 @@ export interface TrackWaypointPublic {
 	lat: number | null; lon: number | null;
 	planned_arrival: string | null; planned_departure: string | null;
 	halt_purpose: string | null;
+	/** Fehlen auf älteren Servern. */
+	hold_duration_min?: number;
+	zusammengelegt?: HaltVermerk[];
 }
 /** Ein Abbiegehinweis der Route, auf die Linie gelegt (`services/route_steps.py`). */
 export interface RouteStep {

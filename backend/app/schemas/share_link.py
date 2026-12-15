@@ -96,6 +96,12 @@ class TrackVehicle(BaseModel):
     betriebsstoff_gemeldet_at: datetime | None = None
 
 
+class TrackHaltVermerk(BaseModel):
+    kind: Literal["tech", "break", "daily_rest"]
+    # Dauer, die der Halt für sich empfohlen hätte
+    duration_min: int
+
+
 class TrackWaypoint(BaseModel):
     name: str
     type: str
@@ -104,6 +110,11 @@ class TrackWaypoint(BaseModel):
     planned_arrival: datetime | None = None
     planned_departure: datetime | None = None
     halt_purpose: str | None = None
+    hold_duration_min: int = 0
+    # Halte der Empfehlung, die in diesem Wegpunkt aufgehen („zugleich Technischer
+    # Halt (WOLKE)"), wie in Planung und Marschbefehl. Ohne Wegpunkt-ID und km —
+    # nur, was der Vermerk braucht.
+    zusammengelegt: list[TrackHaltVermerk] = []
 
 
 class TrackPosition(BaseModel):
