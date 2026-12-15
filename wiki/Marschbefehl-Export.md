@@ -89,7 +89,7 @@ Die Gruppen der Felder:
 
 - **`konvoi`**: Name, befehlende Stelle, Datum/Uhrzeit, Lage, Auftrag, Marschziel, Marschweg, Marschstrecke, Marschform, Ablaufpunkt/-zeit/-führer, Geschwindigkeiten, Abstände, Versorgung, Funkgruppe, Anlagen, Zahl der Fahrzeuge, höchstes und schwerstes Fahrzeug; dazu alle Punkte der FwDV 100, Anlage 4 (Abgangsort, -datum, -zeit, Raum, Karte, Eigene Lage, Kräfte, Marschentfernung, Marschführer/in, Führer/innen der Einzelgruppen, Schließende/r, Marschabstand, Durchschnittsgeschwindigkeit, Beleuchtung, Marschüberwachung, Besondere Einzelheiten, Verpflegung, Betriebsstoff, Instandsetzungsdienst, Ärztliche Versorgung, Sonstige Verbindungen, Platz der Führungskraft, Verteiler, Unterschrift Name und Dienststellung). `marschstrecke` und `marschentfernung` sind derselbe Wert; ältere Vorlagen funktionieren weiter.
 - **`organisation`**, **`erstellt`**: Name der Organisation, Datum und Uhrzeit des Exports
-- **Listen** (für Tabellen): `fahrzeuge`, `wegpunkte`, `durchlaufpunkte`, `marschpausen`, `technische_halte`, `raste`, `kanalwechsel`, `durchfahrtshoehen`, `gewichtsgrenzen`, `durchfahrtsverbote`
+- **Listen** (für Tabellen): `fahrzeuge`, `wegpunkte`, `durchlaufpunkte`, `marschpausen`, `technische_halte`, `raste`, `kanalwechsel`, `durchfahrtshoehen`, `gewichtsgrenzen`, `durchfahrtsverbote`, `linksabbieger`
 
 Die vollständige Liste mit allen Unterfeldern steht in der Feldübersicht der Beispielvorlage und im Org-Admin unter **Verfügbare Platzhalter**.
 

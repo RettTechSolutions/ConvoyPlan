@@ -21,6 +21,15 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Neu
+
+- **Linksabbiegen über Gegenverkehr wird angezeigt und lässt sich meiden.** Biegt die Route von einer Nebenstraße
+  links über den Gegenverkehr auf eine Bundes- oder Kraftfahrstraße ab, steht die Stelle im neuen Block
+  „↰ Linksabbiegen" im Reiter Route, im Marschbefehl (Word-Vorlage: Liste `linksabbieger`) und im Roadbook.
+  „Meiden" speichert die Kreuzung beim Konvoi und rechnet neu — die Route nimmt dann z. B. den Anschluss mit
+  Abbiegespur ein Stück weiter; danach steht einmal, was die neue Route länger dauert. Gemeldet an der Einmündung
+  der Römerkesselstraße auf die B 17. Kein Neuaufbau des Routing-Graphen; bestehende Routen neu berechnen.
+
 ## [2026.12.11] – 2026-12-14
 
 ### Neu

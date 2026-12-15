@@ -212,6 +212,20 @@ Nach dem Update auf diese Version baut jede Installation ihren Routing-Graphen e
 
 ---
 
+## Linksabbiegen über Gegenverkehr
+
+Biegt die Route von einer Nebenstraße **links über den Gegenverkehr** auf eine Bundesstraße oder Kraftfahrstraße ab, steht die Stelle im Block **↰ Linksabbiegen** (Tab **Route**) mit Kilometer und Straße. Das ist kein Fehler der Route — sie ist dort oft die kürzeste —, aber ein langer Verband braucht an so einer Einmündung eine große Lücke im Gegenverkehr. Gemeldet war die Einmündung der Römerkesselstraße auf die B 17 bei Fuchstal; ein paar hundert Meter weiter liegt ein Anschluss mit Abbiegespur.
+
+- **Was nicht gemeldet wird:** das Auffahren über eine Rampe (Anschlussstelle), Linksabbiegen *von* der Bundesstraße weg und alles auf Straßen unterhalb der Bundesstraße.
+- **Meiden:** Der Knopf **Meiden** neben einer Stelle speichert die Kreuzung beim Konvoi und berechnet die Route neu, ohne den Reiter zu wechseln. Danach steht einmal da, was die neue Route kostet („Neue Route: +1,5 km, +1 min"). Gemieden wird die **Zufahrt aus der Nebenstraße** an dieser Kreuzung — auch geradeaus und nach rechts, nicht nur das Linksabbiegen. Die Bundesstraße selbst bleibt frei.
+- **Wieder zulassen:** Unter **Gemieden** steht jede gespeicherte Kreuzung; **Wieder zulassen** nimmt sie heraus und rechnet neu.
+- **Ließ sich nicht umfahren:** Liegt ein Wegpunkt dahinter oder gibt es keinen anderen Weg, nimmt die Route die Stelle trotzdem; sie steht dann rot mit „ließ sich nicht umfahren" da.
+- **Ampeln** kennt die Routenberechnung nicht: Eine Kreuzung mit Ampel steht ebenfalls im Block. Ob man sie meidet, entscheidet, wer die Strecke kennt.
+
+Die Stellen stehen auch im Marschbefehl (unter 3., „Besondere Einzelheiten"; in der Word-Vorlage als Liste `linksabbieger`) und im Roadbook (Symbol ↰). Bestehende Routen zeigen den Block erst nach dem **Neuberechnen**; ein neuer Routing-Graph ist dafür nicht nötig.
+
+---
+
 ## Leitstellen & Kanalwechsel
 
 Führt die Route durch Bereiche verschiedener Leitstellen, werden automatisch **Kanalwechsel-Punkte** berechnet:
