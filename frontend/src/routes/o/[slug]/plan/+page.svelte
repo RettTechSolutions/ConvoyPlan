@@ -685,6 +685,30 @@
 		await calculateRoute();
 	}
 
+	/**
+	 * Start, Ziel oder Wegpunkt auf der Karte verschoben: speichern wie die
+	 * Adresssuche, dann eine vorhandene Route neu berechnen. `false` lässt den
+	 * Marker zurückspringen.
+	 */
+	async function punktGezogen(
+		punkt: { art: 'start' } | { art: 'ziel' } | { art: 'wegpunkt'; wegpunkt: Waypoint },
+		lat: number,
+		lon: number,
+	): Promise<boolean> {
+		if (!selected) return false;
+		try {
+			if (punkt.art === 'wegpunkt') await convoysApi.updateWaypoint(selected.id, punkt.wegpunkt.id, { lat, lon });
+			else await convoysApi.update(selected.id, punkt.art === 'start' ? { start_point: { lat, lon } } : { end_point: { lat, lon } });
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'Punkt konnte nicht verschoben werden';
+			return false;
+		}
+		const mitRoute = !!routeGeojson;
+		await refreshConvoy();
+		if (mitRoute) await calculateRoute({ reiterWechseln: false });
+		return true;
+	}
+
 	function wegpunktEintraege(wp: Waypoint): Eintraege {
 		const liste = dndWaypoints;
 		const i = liste.findIndex((w) => w.id === wp.id);
@@ -2600,6 +2624,7 @@
 			onKontextmenue={kartenMenue}
 			onRouteZiehen={darfRouteZiehen && routeGeojson && !loading ? routeGezogen : undefined}
 			routeZiehenNachbarn={(griff) => routeEinordnen(griff)}
+			onPunktZiehen={darfRouteZiehen && !loading ? punktGezogen : undefined}
 			startPoint={selected?.start_point}
 			endPoint={selected?.end_point}
 			waypoints={selected?.waypoints ?? []}
