@@ -5,7 +5,9 @@
  * einem geplanten Halt fällig wäre, mit diesem zusammen (Backend:
  * `fuel.halteplan`). Die WOLKE-Prüfung entfällt damit nicht, sie findet dort
  * statt — und das muss am Wegpunkt stehen. Derselbe Text steht auf dem
- * Ausdruck (`pdf.halt_vermerk`); wer ihn hier ändert, ändert ihn dort mit.
+ * Ausdruck (`pdf.halt_vermerk`) und im Zeitplan der Begleit-App
+ * (`packages/track-api/src/waypoints.ts`, `HALT_VERMERK_LABELS`); wer ihn hier
+ * ändert, ändert ihn dort mit.
  */
 import type { FuelAnalysis, HaltKind, HaltVermerk, ZusammengelegterHalt } from '$lib/api';
 

@@ -819,7 +819,7 @@ Zusammenlegen nicht verloren gehen. Abgeleitet, nicht gespeichert, damit der Ver
 mit dem Halt mitwandert. `routing._halteanalyse` ist die eine Stelle für Ansicht und
 Ausdruck und filtert übernommene Vorschläge heraus (kein „TH, zugleich TH"). Der Text
 steht zweimal: `pdf.halt_vermerk` (Roadbook, Marschbefehl) und `$lib/route/halte.ts`
-(`HaltVermerk.svelte`); wer einen ändert, zieht den anderen mit. Auf der Karte steht der Vermerk in der
+(`HaltVermerk.svelte`), dazu im Zeitplan der Begleit-App (`HALT_VERMERK_LABELS` in `packages/track-api`); wer einen ändert, zieht die anderen mit. Auf der Karte steht der Vermerk in der
 Wegpunkt-Blase (`$lib/route/wegpunktblase.ts`): Planung und Tracking-Ansicht reichen ihn aus `fuel_analysis` als
 `haltVermerke` an `MapView`, Fahrer-, Lese-Link, App-Karte und Share-Link bekommen ihn am Wegpunkt
 (`TrackWaypoint.zusammengelegt`, ebenso in `GET /api/convoys/share/{token}`; gerechnet von `_zusammengelegte_halte`
