@@ -555,6 +555,29 @@ async def _im_verband(convoy_uuid: uuid.UUID, vehicle_id: str) -> bool:
         return await db.get(ConvoyVehicle, (convoy_uuid, uuid.UUID(vehicle_id))) is not None
 
 
+async def _fahrt_stand_senden(ws: WebSocket, convoy_id: str, convoy_uuid: uuid.UUID) -> None:
+    """Der Schalter der Fahrtaufzeichnung, wie er jetzt in der Datenbank steht — nur an diese
+    Verbindung, bei jedem Aufbau, auch wenn er aus ist.
+
+    Ein Gerät, das im Funkloch war, hat das Umschalten verpasst; die Nutzlast holt es beim
+    Wiederverbinden nicht neu. Frisch gelesen, nicht aus ``fahrtaufzeichnung._zustand``: Der
+    Zwischenspeicher ist bis zu einer Minute alt. Die Sperre hält einen Umschalt-Frame zurück,
+    bis dieser Stand draußen ist (``fahrtaufzeichnung.schalter_sperre``).
+    """
+    try:
+        async with fahrtaufzeichnung.schalter_sperre(convoy_id):
+            async with AsyncSessionLocal() as db:
+                an = (
+                    await db.execute(select(Convoy.fahrt_aufzeichnen).where(Convoy.id == convoy_uuid))
+                ).scalar_one_or_none()
+            if an is None:
+                return
+            await ws.send_json(fahrtaufzeichnung.schalter_frame(an))
+    except Exception:
+        # Gleich nach dem Aufbau wieder getrennt — der nächste Aufbau schickt ihn neu.
+        logger.debug("Aufzeichnungsstand nicht zustellbar (convoy_id=%s)", convoy_id, exc_info=True)
+
+
 async def _nahfunk_senden(ws: WebSocket, vehicle_id: str) -> None:
     """Der Nahfunk-Zugang für das Fahrzeug, das diese Verbindung gerade belegt hat.
 
@@ -620,6 +643,9 @@ async def track_ws(
         # Belegung (``tracking_manager.connect``): Wer keine mitbringt, ist älter
         # als beides und kennt den Typ nicht.
         await ws.send_json(HELLO)
+        # Erst jetzt: Die Verbindung steht schon im ``tracking_manager``, ein Umschalten von
+        # hier an erreicht sie ohnehin.
+        await _fahrt_stand_senden(ws, convoy_id, convoy_uuid)
     try:
         while True:
             raw = await ws.receive_json()
