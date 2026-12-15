@@ -21,7 +21,28 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.12] – 2026-12-15
+
 ### Neu
+
+- **Alarme gehen im Einsatz nicht mehr unter.** Der Fahrer-Link zeigt Technischen Halt und Ausfall jetzt mit
+  Banner, Ton, Vibration und Systembenachrichtigung an und führt ein Protokoll im Reiter „Fahrzeuge"; quittieren
+  kann, wer einen Fahrer-Link hat. Die Meldungsliste der Tracking-Ansicht übersteht Neuladen und Funkloch.
+  „🔔 Alarme einschalten" schaltet den Ton frei, das Signal ist je Gerät und Alarmart einstellbar (Ton, nur
+  Vibration, aus). Der eigene Alarm tönt nicht.
+
+- **Live-Karten zeigen nur noch die Strecke, die vor einem liegt.** Im Fahrer-Link mit gewähltem Fahrzeug und in der
+  Karte der Begleit-App beginnt die Linie am eigenen Fahrzeug, sonst am Schluss des Verbands. Der Fahrer-Link kann
+  wahlweise nur bis zum nächsten Wegpunkt zeichnen; in der Tracking-Ansicht lässt sich die gefahrene Strecke über das
+  Kontextmenü wieder einblenden.
+
+- **Punkte in einer Karten-App öffnen.** Neben jedem Wegpunkt und an Start und Ziel (jetzt als eigene Zeilen im
+  Reiter Wegpunkte) öffnet der Knopf 🗺 OpenStreetMap, Google Maps, Apple Maps oder kopiert die Koordinaten. Apple Maps
+  steht auch in jedem Ortsmenü der Karte. Gesucht wird nach Koordinaten, nie nach dem Namen.
+
+- **Saison-Designs sind in ihrem Zeitraum von selbst an.** Beim ersten Mal je Saison erklärt eine Blase, wo man es
+  abschaltet; „Nie automatisch" bringt das alte Verhalten zurück. Fahrer-Link, Tracking-Ansicht, Share-Link und
+  Statusseite bleiben neutral.
 
 - **„Keine Route gefunden" nennt den Grund — und bietet einen Ausweg.** Bisher zählte die Meldung alle Sperren auf,
   die es *sein könnten*; gemeldet war ein 12-Tonner, dessen Wegpunkt an einer Schule hinter einer 3,5-t-Grenze lag.
@@ -1483,7 +1504,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.11...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.12...HEAD
+[2026.12.12]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.11...v2026.12.12
 [2026.12.11]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.10...v2026.12.11
 [2026.12.10]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.9...v2026.12.10
 [2026.12.9]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.8...v2026.12.9
