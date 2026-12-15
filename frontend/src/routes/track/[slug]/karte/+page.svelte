@@ -19,6 +19,8 @@
 	import MapView from '$lib/components/MapView.svelte';
 	import { trackApi, isTrackGate, type TrackPayload, type TrackPosition, type VehiclePosition, type Waypoint } from '$lib/api';
 	import { statusColor } from '$lib/tracking/status';
+	import { routeCoords } from '$lib/tracking/eta';
+	import { Fortschritt, laenge, naechsterWegpunktM, restLinie, wegpunktStaende } from '$lib/tracking/restroute';
 	import { createLiveSocket, CLOSE_UNAUTHORIZED, type LiveSocket } from '$lib/tracking/socket';
 
 	const slug = $derived(page.params.slug!);
@@ -41,6 +43,30 @@
 	const meinFahrzeug = $derived(
 		eigenesFahrzeug && (data?.vehicles ?? []).some((v) => v.id === eigenesFahrzeug) ? eigenesFahrzeug : null
 	);
+
+	// Nur der Rest der Route: ab dem eigenen Fahrzeug der App, sonst ab dem
+	// Schluss des Verbands (`$lib/tracking/restroute`, wie der Fahrer-Link).
+	const fortschritt = new Fortschritt();
+	const routeLinie = $derived(routeCoords(data?.geojson));
+	// „Nur bis nächsten Wegpunkt" wie im Fahrer-Link, nur mit eigenem Fahrzeug.
+	// Eine reine Anzeigewahl im `localStorage` des WebViews — sie sendet nichts.
+	const NUR_NAECHSTER_KEY = 'convoyplan-route-nur-naechster';
+	let nurNaechster = $state(false);
+	try { nurNaechster = localStorage.getItem(NUR_NAECHSTER_KEY) === '1'; } catch { /* ignore */ }
+	function nurNaechsterUmschalten() {
+		nurNaechster = !nurNaechster;
+		try { localStorage.setItem(NUR_NAECHSTER_KEY, nurNaechster ? '1' : '0'); } catch { /* ignore */ }
+	}
+	const wegpunktMeter = $derived(wegpunktStaende(routeLinie, data?.waypoints ?? []));
+	const routeEndeM = $derived(laenge(routeLinie));
+	const routeAnzeige = $derived.by(() => {
+		const staende = fortschritt.aktualisieren(routeLinie, livePositions.values());
+		const eigen = meinFahrzeug ? staende.get(meinFahrzeug) : undefined;
+		const von = eigen ?? (staende.size ? Math.min(...staende.values()) : null);
+		if (von == null || routeLinie.length < 2) return undefined;
+		const bis = nurNaechster && eigen != null ? naechsterWegpunktM(wegpunktMeter, eigen, routeEndeM) : Infinity;
+		return restLinie(routeLinie, von, bis);
+	});
 
 	function gespeichertesToken(): string | undefined {
 		try { return sessionStorage.getItem(`track_token_${slug}`) ?? undefined; } catch { return undefined; }
@@ -140,6 +166,7 @@
 			bind:this={mapView}
 			waypoints={data.waypoints as unknown as Waypoint[]}
 			routeGeojson={data.geojson}
+			{routeAnzeige}
 			{livePositions}
 			{vehicleNames}
 			{vehicleColors}
@@ -155,6 +182,9 @@
 			{/if}
 			{#if meinFahrzeug}
 				<button class="knopf" class:aktiv={folgen === meinFahrzeug} aria-label="Mein Fahrzeug" aria-pressed={folgen === meinFahrzeug} onclick={folgeMir}>📍 Ich</button>
+				{#if data.geojson}
+					<button class="knopf" class:aktiv={nurNaechster} aria-label="Nur bis nächsten Wegpunkt" aria-pressed={nurNaechster} onclick={nurNaechsterUmschalten} data-testid="nur-naechster">🏁 Bis Wegpunkt</button>
+				{/if}
 			{/if}
 		</div>
 	{:else if hinweis}
@@ -166,7 +196,7 @@
 	:global(body) { margin: 0; }
 	.karte { position: fixed; inset: 0; background: var(--bg); }
 	.knoepfe {
-		position: absolute; z-index: 5; display: flex; gap: .5rem; justify-content: center;
+		position: absolute; z-index: 5; display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center;
 		left: max(.75rem, env(safe-area-inset-left)); right: max(.75rem, env(safe-area-inset-right));
 		/* Über der OSM-Nennung, die am Telefon zweizeilig ist. */
 		bottom: calc(max(.75rem, env(safe-area-inset-bottom)) + 2.5rem);

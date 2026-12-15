@@ -12,7 +12,7 @@
 
 <script lang="ts">
 	import { tileUrlTemplate } from '$lib/map/tiles';
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount, onDestroy, untrack } from 'svelte';
 	import * as maplibregl from '$lib/map/maplibre';
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	import { get } from 'svelte/store';
@@ -31,6 +31,13 @@
 		endPoint?: { lat: number; lon: number } | null;
 		waypoints?: Waypoint[];
 		routeGeojson?: Geometry | null;
+		/**
+		 * Was von der Route gezeichnet wird, wenn es nicht die ganze ist (Live-Karten:
+		 * nur der Rest, `$lib/tracking/restroute`). `undefined` = die ganze Route;
+		 * `null` = nichts mehr. Eingepasst wird weiter auf `routeGeojson`, und eine
+		 * neue Anzeige verschiebt die Karte nicht.
+		 */
+		routeAnzeige?: Geometry | null;
 		livePositions?: Map<string, VehiclePosition>;
 		closuresGeojson?: FeatureCollection | null;
 		/** Live-Verkehrslage (HERE/TomTom): LineStrings mit jamFactor 0–10. */
@@ -86,6 +93,7 @@
 		endPoint = null,
 		waypoints = [],
 		routeGeojson = null,
+		routeAnzeige = undefined,
 		livePositions = new Map(),
 		closuresGeojson = null,
 		flowGeojson = null,
@@ -715,18 +723,24 @@
 			});
 	});
 
-	// Route geojson
+	// Route geojson — eingepasst wird nur, wenn sich die Route selbst ändert.
+	$effect(() => {
+		if (!ready) return;
+		void routeGeojson;
+		untrack(() => fitRoute());
+	});
 	$effect(() => {
 		if (!ready) return;
 		const src = map.getSource('route') as maplibregl.GeoJSONSource | undefined;
 		if (!src) return;
-		src.setData(
-			routeGeojson
-				? { type: 'Feature', geometry: routeGeojson, properties: {} }
-				: empty()
-		);
-		fitRoute();
+		const linie = routeAnzeige === undefined ? routeGeojson : routeAnzeige;
+		src.setData(linie ? { type: 'Feature', geometry: linie, properties: {} } : empty());
+		// Was gezeichnet ist, am Container — für die Tests, wie bei der Fahrt.
+		const c = linie?.type === 'LineString' ? (linie.coordinates as number[][]) : [];
+		const lage = (p?: number[]) => (p ? `${p[0].toFixed(4)},${p[1].toFixed(4)}` : '');
+		routeStand = { anfang: lage(c[0]), ende: lage(c[c.length - 1]) };
 	});
+	let routeStand = $state({ anfang: '', ende: '' });
 
 	// Live tracking markers
 	let following: string | null = null;
@@ -886,6 +900,8 @@
 	data-fahrt-stuecke={fahrtStand.stuecke}
 	data-fahrt-punkte={fahrtStand.punkte}
 	data-fahrt-plaene={fahrtPlaene}
+	data-route-anfang={routeStand.anfang}
+	data-route-ende={routeStand.ende}
 ></div>
 
 <style>
