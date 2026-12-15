@@ -43,6 +43,7 @@ Alle Rechte des Fahrers, zusätzlich:
 - **Fahrzeuge** anlegen, bearbeiten und dem Konvoi zuweisen
 - **Marschbefehl-Felder** bearbeiten
 - **Exporte** (PDF, GPX, JSON) erstellen
+- **Fahrtaufzeichnung** ein- und ausschalten, ansehen und als GPX/PDF-Fahrtbericht exportieren
 - **Freigabelinks** generieren
 - Lage-Ebenen und Kartendaten verwalten
 
@@ -52,7 +53,8 @@ Alle Rechte des Planers, zusätzlich:
 
 - **Konvois löschen**
 - **Organisationsmitglieder** einladen, Rollen ändern, Mitglieder entfernen
-- Organisations-Einstellungen bearbeiten
+- Organisations-Einstellungen bearbeiten, darunter die **Löschfrist der Fahrtaufzeichnung** (Reiter GPS-Freigaben)
+- **Fahrtaufzeichnung eines Konvois löschen**
 - **Marschbefehl-Vorlage** (Word) hochladen und entfernen, siehe [Marschbefehl & Export](Marschbefehl-Export#marschbefehl-als-word-dokument-eigene-vorlage)
 
 ---

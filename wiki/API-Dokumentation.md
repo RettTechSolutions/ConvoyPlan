@@ -515,6 +515,8 @@ Alle Endpunkte außer `mode` erfordern die Superadmin-Rolle. Aktivieren, Abholen
 | `GET` | `/api/convoys/{convoy_id}/export/json` | Route als JSON exportieren |
 | `GET` | `/api/convoys/{convoy_id}/export/pdf` | Marschbefehl als PDF exportieren |
 | `GET` | `/api/convoys/{convoy_id}/export/roadbook` | Roadbook (Karte + Navigationsanweisungen) als PDF |
+| `GET` | `/api/convoys/{convoy_id}/export/fahrt.gpx` | Gefahrene Strecke je Fahrzeug samt geplanter Fassungen als GPX (Rolle `admin`/`planer`) |
+| `GET` | `/api/convoys/{convoy_id}/export/fahrtbericht.pdf` | Fahrtbericht als PDF: Karte, Fahrzeuge, Abweichungen, Halte, Lücken (Rolle `admin`/`planer`) |
 | `POST` | `/api/convoys/{convoy_id}/import/gpx` | GPX-Track importieren |
 | `POST` | `/api/convoys/{convoy_id}/import/geojson` | GeoJSON-Route importieren |
 
@@ -523,6 +525,10 @@ Alle Endpunkte außer `mode` erfordern die Superadmin-Rolle. Aktivieren, Abholen
 | Methode | Endpunkt | Beschreibung |
 |---|---|---|
 | `GET` | `/api/convoys/{convoy_id}/fuel-stations` | Tankstellen entlang der Route |
+| `GET` | `/api/convoys/{convoy_id}/fahrt` | Fahrtaufzeichnung: gefahrene Strecken, Planfassungen und Auswertung (Abweichungen, Halte, Lücken), beim Abruf berechnet (Rolle `admin`/`planer`) |
+| `DELETE` | `/api/convoys/{convoy_id}/fahrt` | Aufzeichnung des Konvois löschen (nur `admin`) |
+
+Eingeschaltet wird die Aufzeichnung über das Feld `fahrt_aufzeichnen` beim Aktualisieren des Konvois (`PUT /api/convoys/{convoy_id}`, auch per MCP `konvoi_aktualisieren`). Siehe [Konvoi-Planung](Konvoi-Planung#gefahrene-strecke-aufzeichnen).
 | `GET` | `/api/convoys/share/{token}` | Öffentliche Routenansicht (kein Login) |
 
 ---
@@ -604,6 +610,8 @@ Eingehende Updates vom Server:
 | `DELETE` | `/api/organizations/{org_id}` | Organisation löschen |
 | `GET` | `/api/organizations/{org_id}/export` | Alle Daten der Organisation als ZIP (Org-Admin, nur mit Anmeldung, nicht per API-Key) |
 | `POST` | `/api/organizations/{org_id}/members` | Bestehenden Benutzer per E-Mail zur Org hinzufügen (Org-Admin-Rolle erforderlich) — löst eine Benachrichtigungs-Mail mit Org-Login-Link an den neuen Mitglied aus |
+| `GET` | `/api/org/fahrtaufzeichnung` | Löschfrist der Fahrtaufzeichnung (`aufbewahrung_tage`, Org-Admin) |
+| `PUT` | `/api/org/fahrtaufzeichnung` | Löschfrist setzen, 7–730 Tage (Org-Admin) |
 | `GET` | `/api/org/funktionen` | Welche Betreiberfunktionen der Org-Admin sieht (`plaene`, `module`, `kartengebiet`; ohne Betriebsart) |
 
 > Siehe auch **[Multi-Tenancy](Multi-Tenancy)**.
