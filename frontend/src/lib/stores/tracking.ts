@@ -65,6 +65,8 @@ export const gpsRevoked = writable<string | null>(null);
  * Tab). Sie lassen sich nicht wählen — siehe `$lib/tracking/belegung`.
  */
 export const fremdBelegt = writable<ReadonlySet<string>>(new Set());
+/** Davon die, die zwei Geräte halten (nur Anzeige: „2 Geräte"). */
+export const fremdVoll = writable<ReadonlySet<string>>(new Set());
 /** Das eigene Fahrzeug war schon vergeben; die Ansicht nimmt die Wahl zurück. */
 export const belegungAbgelehnt = writable<string | null>(null);
 /**
@@ -86,7 +88,7 @@ const belegung = createBelegung({
 		if (ws?.readyState !== WebSocket.OPEN) return false;
 		try { ws.send(JSON.stringify(frame)); return true; } catch { return false; }
 	},
-	onChange: (fremd) => fremdBelegt.set(fremd),
+	onChange: (fremd, voll) => { fremdBelegt.set(fremd); fremdVoll.set(voll); },
 	onAbgelehnt: (vehicleId) => belegungAbgelehnt.set(vehicleId),
 });
 
@@ -415,6 +417,7 @@ export function disconnectTracking() {
 	// Freigeben, solange der Kanal noch steht — danach ginge der Frame ins Leere.
 	belegung.stop();
 	fremdBelegt.set(new Set());
+	fremdVoll.set(new Set());
 	connectionGen++; // invalidate any in-flight connect and pending reconnect
 	desiredConvoyId = null;
 	if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }

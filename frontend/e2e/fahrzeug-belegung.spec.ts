@@ -99,4 +99,45 @@ test.describe('Fahrzeugbelegung am Fahrer-Link', () => {
 
 		await expect(option(page, 'v1')).toBeEnabled();
 	});
+
+	test('ein Fahrzeug mit zwei Geräten zeigt „2 Geräte" und bleibt gesperrt', async ({ page }) => {
+		// Das Web bleibt Erstgerät: `voll` ändert nichts an der Wählbarkeit, nur an der Anzeige.
+		const gegen = await oeffnen(page);
+
+		gegen.senden({ type: 'belegungen', vehicle_ids: ['v1', 'v2'], voll: ['v1'] });
+		await expect(option(page, 'v1')).toBeDisabled();
+		await expect(option(page, 'v1')).toContainText('belegt (2 Geräte)');
+		await expect(option(page, 'v2')).toBeDisabled();
+		await expect(option(page, 'v2')).not.toContainText('2 Geräte');
+
+		// Eines der beiden geht: weiter belegt, aber nur noch ein Gerät.
+		gegen.senden({ type: 'belegung', vehicle_id: 'v1', belegt: true, geraete: 1 });
+		await expect(option(page, 'v1')).toBeDisabled();
+		await expect(option(page, 'v1')).not.toContainText('2 Geräte');
+
+		gegen.senden({ type: 'belegung', vehicle_id: 'v1', belegt: true, geraete: 2 });
+		await expect(option(page, 'v1')).toContainText('belegt (2 Geräte)');
+
+		gegen.senden({ type: 'belegung', vehicle_id: 'v1', belegt: false, geraete: 0 });
+		await expect(option(page, 'v1')).toBeEnabled();
+		await expect(option(page, 'v1')).not.toContainText('belegt');
+	});
+
+	test('das Web sendet weder zweitgeraet noch kann_reserve', async ({ page }) => {
+		const gegen = await oeffnen(page);
+		await waehler(page).selectOption('v1');
+		await expect.poll(() => gegen.gesendet()).toContainEqual({ type: 'belegen', vehicle_id: 'v1' });
+		for (const f of gegen.gesendet()) {
+			expect(f).not.toHaveProperty('zweitgeraet');
+			expect(f).not.toHaveProperty('kann_reserve');
+		}
+	});
+
+	test('positionshalter und position_abgelehnt (zweitgeraet) stören die Wahl nicht', async ({ page }) => {
+		const gegen = await oeffnen(page);
+		await waehler(page).selectOption('v1');
+		gegen.senden({ type: 'positionshalter', vehicle_id: 'v1', eigen: true });
+		gegen.senden({ type: 'position_abgelehnt', vehicle_id: 'v1', grund: 'zweitgeraet' });
+		await expect(waehler(page)).toHaveValue('v1');
+	});
 });

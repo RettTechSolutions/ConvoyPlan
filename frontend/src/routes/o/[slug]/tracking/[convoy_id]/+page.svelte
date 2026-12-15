@@ -11,13 +11,13 @@
 		livePositions, vehicleStatuses, trackingAlerts, connectTracking, disconnectTracking,
 		sendPosition, trackingActive, trackingConnection, gpsRevoked, acknowledgeAlert, dismissAlert,
 		alarmQuittungen,
-		acknowledgeAllAlerts, beiNeuemAlarm, alarmeVorbelegen, vehicleStaerken, vehicleBetriebsstoff, fremdBelegt, belegungAbgelehnt,
+		acknowledgeAllAlerts, beiNeuemAlarm, alarmeVorbelegen, vehicleStaerken, vehicleBetriebsstoff, fremdBelegt, fremdVoll, belegungAbgelehnt,
 		positionAbgelehnt, trackerUebersteuert, fahrtAufzeichnung,
 		fahrzeugWaehlen, type VehicleStatusInfo,
 	} from '$lib/stores/tracking';
 	import FahrtHinweis from '$lib/fahrt/FahrtHinweis.svelte';
 	import { planFeatureCollection, zuFeatureCollection } from '$lib/fahrt/ebene';
-	import { BELEGT_HINWEIS } from '$lib/tracking/belegung';
+	import { BELEGT_HINWEIS, belegtZusatz } from '$lib/tracking/belegung';
 	import { TRACKER_HINWEIS, trackerHaeltPosition } from '$lib/tracking/positionsquelle';
 	import BetriebsstoffBadge from '$lib/components/BetriebsstoffBadge.svelte';
 	import BetriebsstoffForm from '$lib/components/BetriebsstoffForm.svelte';
@@ -1114,7 +1114,7 @@
 				<option value="">Fahrzeug wählen…</option>
 				{#each convoy?.convoy_vehicles ?? [] as cv}
 					<option value={cv.vehicle.id} disabled={belegtVonAnderem(cv.vehicle.id)}>
-						{cv.vehicle.name}{cv.vehicle.callsign ? ` (${cv.vehicle.callsign})` : ''}{belegtVonAnderem(cv.vehicle.id) ? ' – belegt' : ''}
+						{cv.vehicle.name}{cv.vehicle.callsign ? ` (${cv.vehicle.callsign})` : ''}{belegtZusatz(belegtVonAnderem(cv.vehicle.id), $fremdVoll.has(cv.vehicle.id))}
 					</option>
 				{/each}
 			</select>

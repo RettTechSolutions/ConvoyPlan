@@ -66,7 +66,7 @@ antwortet der Server dem Absender:
 
 Gründe: `invalid-vehicle`, `unknown-status`, `invalid-level`, `invalid-staerke`,
 `vehicle-not-in-convoy`, `vehicle-taken` (ein anderes Gerät hält das Fahrzeug —
-zusätzlich zu `belegung_abgelehnt`), `read-only` (Lese-Link), `server-error`.
+zusätzlich zu `belegung_abgelehnt`), `invalid-alter`, `read-only` (Lese-Link), `server-error`.
 
 - **Höchstens einmal.** Eine `client_id`, die der Server in den letzten 10 min
   schon gesehen hat, wird nicht erneut verarbeitet; der Client bekommt die
@@ -76,6 +76,47 @@ zusätzlich zu `belegung_abgelehnt`), `read-only` (Lese-Link), `server-error`.
 - **Ohne `client_id` ändert sich nichts.** Keine Quittung, kein Zusatzframe —
   die PWA und ältere Apps merken nichts davon.
 - Positionen werden nicht quittiert: Die nächste überschreibt sie ohnehin.
+
+#### Zweitgerät und Meldezeit (nur mit `client=`)
+
+Ein Fahrzeug kann von **höchstens zwei** Geräten gehalten werden; das zweite ist
+Reserve für die Position. `hello.features` nennt dafür `zweitgeraet` und
+`meldezeit`. Ältere Apps, der Browser-Fahrer-Link und die Führung im Web senden
+nichts davon und verhalten sich wie bisher (Erstgerät).
+
+Vom Client am `belegen`-Frame: `"zweitgeraet": true` (nur nach Bestätigung durch
+den Nutzer) und `"kann_reserve": true` (neue Apps immer). Der zweite Platz wird
+nur mit Einverständnis (Flag eines der beiden Geräte) vergeben, ein drittes Gerät
+bekommt `belegung_abgelehnt`. Ein Client ohne `client=` nimmt nie den zweiten
+Platz.
+
+Vom Server:
+
+```jsonc
+// an alle mit client=, bei jeder Änderung der Platzzahl (auch belegt:true, geraete:1,
+// wenn eines von zwei geht)
+{ "type": "belegung", "vehicle_id": "…", "belegt": true, "geraete": 2 }
+// nach dem Verbindungsaufbau: vehicle_ids = von einem anderen Gerät gehalten,
+// voll = zwei Geräte
+{ "type": "belegungen", "vehicle_ids": ["…"], "voll": ["…"] }
+// nur an den Absender, nur für Geräte, die zweitgeraet/kann_reserve gesendet haben
+{ "type": "positionshalter", "vehicle_id": "…", "eigen": true }
+{ "type": "position_abgelehnt", "vehicle_id": "…", "grund": "zweitgeraet" }
+```
+
+- **Positionshalter.** Die Positionen der Reserve werden verworfen
+  (`position_abgelehnt`, Grund `zweitgeraet`). Hat die Reserve nach der letzten
+  Position des Halters über mindestens 60 s (`UEBERNAHME_S`) Positionen
+  geliefert, der Halter keine, übernimmt sie; bei jedem Wechsel kommt
+  `positionshalter` mit `eigen: true` an den neuen Halter. Der Tracker-Vorrang
+  (300 s) steht über beiden Telefonen. `position_abgelehnt` mit Grund
+  `zweitgeraet` ist **kein** Tracker-Vorrang.
+- **`alter_ms`.** Status-, Stärke- und Betriebsstoff-Frames dürfen `alter_ms`
+  tragen (ganze Zahl, 0 bis 86 400 000; fehlend = 0): so alt war die Meldung bei
+  der Abgabe. Der Server speichert `abgegeben = jetzt − alter_ms` und verwirft
+  eine Meldung, die älter ist als der gespeicherte Stand, mit Quittung
+  `{"result":"superseded"}` — ohne Alarm und ohne Broadcast. Ein Wert außerhalb
+  des Bereichs wird mit Grund `invalid-alter` abgelehnt.
 - Die Merkliste lebt im Prozess (`TrackingManager`), wie die Verbindungen
   selbst. Mit mehreren Workern müssten beide in einen gemeinsamen Speicher.
 

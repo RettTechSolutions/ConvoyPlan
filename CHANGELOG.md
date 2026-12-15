@@ -21,6 +21,13 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Neu
+
+- **Zweites Telefon als GPS-Reserve.** Ein Fahrzeug kann von zwei Geräten gehalten werden; das zweite liefert nur
+  Reserve-Positionen und übernimmt, wenn das erste ausfällt. In der Fahrzeugwahl steht dann „belegt (2 Geräte)".
+  Meldungen tragen ihr Alter (`alter_ms`), und eine nachgeschickte, überholte Meldung löst keinen Alarm mehr aus.
+  Protokoll: `docs/tracking-app-plan.md`.
+
 ## [2026.12.12] – 2026-12-15
 
 ### Neu
