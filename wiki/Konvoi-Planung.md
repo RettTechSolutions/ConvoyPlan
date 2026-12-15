@@ -56,6 +56,19 @@ Haltedauer lassen sich danach im Reiter *Wegpunkte* ändern.
   Listenende und lässt sich in der Liste an seinen Platz ziehen).
 - Beobachter können die Route nicht ziehen.
 
+### Wegpunkte, Start und Ziel auf der Karte verschieben
+Jeden Wegpunkt sowie **Start** und **Ziel** kann man auf der Karte greifen und an
+eine andere Stelle ziehen, mit der Maus oder mit dem Finger. Beim Loslassen wird
+die neue Lage gespeichert, und eine schon berechnete Route wird sofort neu
+berechnet. Die Reihenfolge der Wegpunkte bleibt dabei, wie sie ist.
+
+- Ein bloßer Klick öffnet wie bisher die Infoblase, langes Drücken das Kontextmenü.
+- Lehnt der Server die neue Lage ab (etwa außerhalb des Kartengebiets), springt der
+  Punkt zurück, und die Meldung sagt, warum.
+- Ein übernommener Halte-Vorschlag gilt nach dem Verschieben als eigener Halt;
+  *Halte neu verteilen* ersetzt ihn nicht mehr.
+- Während eine Route berechnet wird und für Beobachter lassen sich die Punkte nicht ziehen.
+
 ### Routing-Präferenz
 Wähle im Konvoi-Menü die bevorzugte Streckenführung:
 
