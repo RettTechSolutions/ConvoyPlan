@@ -53,9 +53,14 @@ logger = logging.getLogger(__name__)
 #: So lange hält eine Belegung ohne jeden Frame ihres Geräts.
 ABLAUF_S = 300.0
 
+#: So lange muss die Reserve Positionen liefern, während der Halter schweigt, bevor sie
+#: die Position übernimmt.
+UEBERNAHME_S = 60.0
+
 _KENNUNG = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 
 Ergebnis = Literal["neu", "geteilt", "erneuert", "fremd"]
+Positionsrecht = Literal["annehmen", "uebernommen", "reserve"]
 
 
 def kennung_pruefen(roh: str | None) -> str | None:
@@ -99,6 +104,16 @@ class Belegungen:
         # Weg über den Tracker. Neu wird er erst, wenn ein anderes Gerät belegt oder jemand
         # freigibt.
         self._letzter: dict[tuple[str, str], str] = {}
+        # (convoy_id, vehicle_id) → [Positionshalter, Uhr seiner letzten angenommenen Position,
+        # Uhr der ersten Reserve-Position seither (oder None)]. Der Halter fällt nur weg, wenn
+        # sein Platz verschwindet (freigeben, ablaufen, leeren), nie schon in beanspruchen.
+        self._recht: dict[tuple[str, str], list] = {}
+
+    def _recht_pruefen(self, schluessel: tuple[str, str]) -> None:
+        """Räumt den Halter ab, dessen Platz verschwunden ist."""
+        recht = self._recht.get(schluessel)
+        if recht and recht[0] not in [p[0] for p in self._halter.get(schluessel, [])]:
+            del self._recht[schluessel]
 
     def _aktiv(self, platz: list, jetzt: float) -> bool:
         return jetzt - platz[1] <= self._ablauf_s
@@ -151,10 +166,12 @@ class Belegungen:
             # Abgelaufen, aber ausdrücklich freigegeben: Der Weg über den Tracker endet auch.
             if kennung is None or self._letzter.get(schluessel) == kennung:
                 self._letzter.pop(schluessel, None)
+            self._recht.pop(schluessel, None)
             return False
         if kennung is None:
             del self._halter[schluessel]
             self._letzter.pop(schluessel, None)
+            self._recht.pop(schluessel, None)
             return True
         rest = [p for p in plaetze if p[0] != kennung]
         if len(rest) == len(plaetze):
@@ -165,6 +182,7 @@ class Belegungen:
         else:
             del self._halter[schluessel]
             self._letzter.pop(schluessel, None)
+        self._recht_pruefen(schluessel)
         return True
 
     def ablaufen(self, convoy_id: str) -> list[tuple[str, int]]:
@@ -184,8 +202,43 @@ class Belegungen:
                 self._letzter[s] = rest[0][0]
             else:
                 del self._halter[s]
+            self._recht_pruefen(s)
             betroffen.append((s[1], len(rest)))
         return betroffen
+
+    def position(self, convoy_id: str, vehicle_id: str, kennung: str) -> Positionsrecht:
+        """Darf die Position dieses Geräts geschrieben werden?
+
+        ``annehmen``: Halter (oder einziges Gerät), ``uebernommen``: die Reserve hat den
+        Halter nach :data:`UEBERNAHME_S` eigener Positionen abgelöst, ``reserve``: verwerfen.
+        Frischt den Platz nicht auf; das tut vorher ``beanspruchen``.
+        """
+        jetzt = self._uhr()
+        schluessel = (convoy_id, vehicle_id)
+        aktive = [p[0] for p in self._halter.get(schluessel, []) if self._aktiv(p, jetzt)]
+        recht = self._recht.get(schluessel)
+        if len(aktive) < 2 or recht is None or recht[0] not in aktive:
+            self._recht[schluessel] = [kennung, jetzt, None]
+            return "annehmen"
+        if recht[0] == kennung:
+            recht[1] = jetzt
+            recht[2] = None
+            return "annehmen"
+        if recht[2] is None:
+            recht[2] = jetzt
+        if jetzt - recht[2] >= UEBERNAHME_S:
+            self._recht[schluessel] = [kennung, jetzt, None]
+            return "uebernommen"
+        return "reserve"
+
+    def positionshalter(self, convoy_id: str, vehicle_id: str) -> str | None:
+        """Wer die Position gerade schreiben darf, oder ``None``."""
+        schluessel = (convoy_id, vehicle_id)
+        recht = self._recht.get(schluessel)
+        jetzt = self._uhr()
+        if recht and any(p[0] == recht[0] and self._aktiv(p, jetzt) for p in self._halter.get(schluessel, [])):
+            return recht[0]
+        return None
 
     def geraete(self, convoy_id: str, vehicle_id: str) -> int:
         """Wie viele Geräte das Fahrzeug gerade halten (0–2)."""
@@ -232,6 +285,7 @@ class Belegungen:
     def leeren(self) -> None:
         self._halter.clear()
         self._letzter.clear()
+        self._recht.clear()
 
 
 belegungen = Belegungen()

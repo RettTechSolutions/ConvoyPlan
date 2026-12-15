@@ -10,7 +10,7 @@ zu sehen, den sie nicht kennen.
 import pytest
 
 from app.services import belegung as belegung_modul
-from app.services.belegung import ABLAUF_S, Belegungen, kennung_pruefen
+from app.services.belegung import ABLAUF_S, UEBERNAHME_S, Belegungen, kennung_pruefen
 from app.services.tracking import TrackingManager
 
 KONVOI = "k1"
@@ -283,3 +283,81 @@ def test_erneuern_ohne_kennzeichen_nimmt_das_einverstaendnis_nicht_zurueck(b):
     assert b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True) == "neu"
     assert b.beanspruchen(KONVOI, KDOW, "app-geraet-2") == "erneuert"
     assert b.beanspruchen(KONVOI, KDOW, WEB) == "geteilt"
+
+
+# --- Positionshalter und Übernahme ---------------------------------------------------------
+
+
+def _zwei(b):
+    b.beanspruchen(KONVOI, KDOW, APP)
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+
+
+def test_erstgeraet_ist_halter(b):
+    _zwei(b)
+    assert b.position(KONVOI, KDOW, APP) == "annehmen"
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"
+
+
+def test_reserve_uebernimmt_nach_einer_minute_eigener_punkte(b, uhr):
+    _zwei(b)
+    b.position(KONVOI, KDOW, APP)
+    uhr.t += 5
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"
+    uhr.t += UEBERNAHME_S - 1
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"
+    uhr.t += 1
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "uebernommen"
+    assert b.positionshalter(KONVOI, KDOW) == "app-geraet-2"
+    assert b.position(KONVOI, KDOW, APP) == "reserve"
+
+
+def test_nach_halt_bleibt_der_halter(b, uhr):
+    _zwei(b)
+    b.position(KONVOI, KDOW, APP)
+    uhr.t += 600  # Halt, keine Punkte; Keepalives hielten die Plätze (hier über beanspruchen)
+    b.beanspruchen(KONVOI, KDOW, APP)
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"
+    uhr.t += 3
+    assert b.position(KONVOI, KDOW, APP) == "annehmen"
+    uhr.t += UEBERNAHME_S
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"  # Uhr der Reserve neu gestartet
+
+
+def test_ohne_zweites_geraet_gilt_jeder_punkt(b):
+    b.beanspruchen(KONVOI, KDOW, APP)
+    assert b.position(KONVOI, KDOW, APP) == "annehmen"
+
+
+def test_freigabe_des_halters_macht_die_reserve_sofort_zum_halter(b):
+    _zwei(b)
+    b.position(KONVOI, KDOW, APP)
+    b.freigeben(KONVOI, KDOW, APP)
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "annehmen"
+
+
+def test_ablauf_des_halters_macht_die_reserve_zum_halter(b, uhr):
+    _zwei(b)
+    b.position(KONVOI, KDOW, APP)
+    uhr.t += ABLAUF_S - 1
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+    uhr.t += 2
+    b.ablaufen(KONVOI)
+    assert b.positionshalter(KONVOI, KDOW) is None
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "annehmen"
+
+
+def test_halter_ohne_aktiven_platz_gilt_als_abwesend(b, uhr):
+    _zwei(b)
+    b.position(KONVOI, KDOW, APP)
+    uhr.t += ABLAUF_S + 1
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "annehmen"
+
+
+def test_die_fuehrung_raeumt_den_halter_mit_ab(b):
+    _zwei(b)
+    b.position(KONVOI, KDOW, APP)
+    b.freigeben(KONVOI, KDOW, None)
+    assert b.positionshalter(KONVOI, KDOW) is None
