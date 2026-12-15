@@ -47,7 +47,7 @@
 		<span>Melden</span>
 	</button>
 	{#if $saisonStore.saison}
-		<!-- Nur im Fenster einer Saison, und nur auf Klick: ein Easter Egg. -->
+		<!-- Nur im Fenster einer Saison; dort von selbst an, hier wieder aus. -->
 		<button
 			class="theme-toggle"
 			onclick={() => saisonStore.umschalten()}

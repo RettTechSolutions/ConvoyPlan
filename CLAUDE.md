@@ -1852,16 +1852,21 @@ untereinander. Die Anmelde- und Demo-Karten halten mindestens `1rem` Rand
 `frontend/e2e/fahrer-link-am-telefon.spec.ts`, `frontend/e2e/share-link-am-telefon.spec.ts`,
 `frontend/e2e/seiten-am-telefon.spec.ts`.
 
-### Saison-Designs: ein Easter Egg, nur auf Klick
+### Saison-Designs: von selbst an, mit Blase zum Abschalten
 
 Halloween (30.10.–1.11.), Advent (1.–26.12., am 5.12. Gruß zum Tag des Ehrenamts),
 Winter (27.12.–6.1., Silvesternacht 23–1 Uhr Feuerwerk), Fasching (Weiberfastnacht bis
 Faschingsdienstag), 112 (11.2.), 1. April, Ostern (Gründonnerstag bis Ostermontag) und
 Wiesn. Wann was ist, rechnet `$lib/saison/kalender.ts` ohne DOM (Ortszeit des Browsers;
 eintägige Anlässe gehen den langen vor). Im Fenster erscheint in der Fußzeile der
-Planung, im Org-Admin und im Admin ein Knopf; eingeschaltet wird nur per Klick oder
-Konami-Code. Gemerkt je Saison **und Jahr** (`convoyplan-saison:<id>-<startjahr>`,
-`winter-2026` gilt bis 6.1.2027). `?saison=<id>` zeigt ein Design außerhalb seines
+Planung, im Org-Admin und im Admin ein Knopf, und das Design ist **von selbst an**; beim ersten
+Mal je Saison und Jahr sagt eine Blase (`SaisonRahmen.svelte`, `hinweisOffen`), wo es ausgeht.
+Gemerkt je Saison **und Jahr** (`convoyplan-saison:<id>-<startjahr>` = `an`/`aus`, nichts heißt
+automatisch; `winter-2026` gilt bis 6.1.2027; Blase unter `convoyplan-saison-hinweis:…`).
+„Nie automatisch" (`convoyplan-saison:automatisch` = `aus`) bringt das alte Verhalten zurück:
+an nur per Klick oder Konami-Code. **Die E2E-Suite setzt diesen Schalter global**
+(`storageState` in `playwright.config.ts`), weil sie mit echter Uhr läuft — sonst lägen im
+Advent Schnee und Blase über jedem Planungstest; die Saison-Specs heben ihn auf. `?saison=<id>` zeigt ein Design außerhalb seines
 Fensters (für den Tab, `sessionStorage`).
 
 Drei Regeln, die `frontend/e2e/saison-easteregg.spec.ts` festhält:
