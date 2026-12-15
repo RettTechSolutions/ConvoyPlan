@@ -10,7 +10,7 @@ zu sehen, den sie nicht kennen.
 import pytest
 
 from app.services import belegung as belegung_modul
-from app.services.belegung import ABLAUF_S, UEBERNAHME_S, Belegungen, kennung_pruefen
+from app.services.belegung import ABLAUF_S, RESERVE_LUECKE_S, UEBERNAHME_S, Belegungen, kennung_pruefen
 from app.services.tracking import TrackingManager
 
 KONVOI = "k1"
@@ -295,7 +295,7 @@ def _zwei(b):
 
 def test_erstgeraet_ist_halter(b):
     _zwei(b)
-    assert b.position(KONVOI, KDOW, APP) == "annehmen"
+    assert b.position(KONVOI, KDOW, APP) == "erster"
     assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"
 
 
@@ -304,7 +304,10 @@ def test_reserve_uebernimmt_nach_einer_minute_eigener_punkte(b, uhr):
     b.position(KONVOI, KDOW, APP)
     uhr.t += 5
     assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"
-    uhr.t += UEBERNAHME_S - 1
+    for _ in range(11):  # alle 5 s ein Punkt, ohne Lücke
+        uhr.t += 5
+        assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"
+    uhr.t += UEBERNAHME_S - 56
     assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"
     uhr.t += 1
     assert b.position(KONVOI, KDOW, "app-geraet-2") == "uebernommen"
@@ -327,6 +330,7 @@ def test_nach_halt_bleibt_der_halter(b, uhr):
 
 def test_ohne_zweites_geraet_gilt_jeder_punkt(b):
     b.beanspruchen(KONVOI, KDOW, APP)
+    assert b.position(KONVOI, KDOW, APP) == "erster"
     assert b.position(KONVOI, KDOW, APP) == "annehmen"
 
 
@@ -382,9 +386,77 @@ def test_ein_gerat_ohne_platz_neben_einem_einzelnen_halter_aendert_nichts(b):
     assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"
 
 
-def test_erster_halter_ist_keine_uebernahme(b):
+def test_erster_halter_ist_keine_uebernahme_erfaehrt_es_aber(b):
+    """Wer zuerst Halter wird, muss es erfahren: Ein Telefon, das sich für die Reserve hält, kommt
+    sonst nie aus dem Reserve-Modus (Start im Depot, Neustart des Servers, Freigabe der Führung)."""
     b.beanspruchen(KONVOI, KDOW, APP)
+    assert b.position(KONVOI, KDOW, APP) == "erster"
     assert b.position(KONVOI, KDOW, APP) == "annehmen"
+
+
+def test_im_depot_wird_halter_wer_zuerst_sendet_und_erfaehrt_es(b):
+    _zwei(b)
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "erster"
+    assert b.position(KONVOI, KDOW, APP) == "reserve"
+    assert b.positionshalter(KONVOI, KDOW) == "app-geraet-2"
+
+
+def test_nach_der_freigabe_der_fuehrung_erfaehrt_der_neue_erste_halter_es(b):
+    _zwei(b)
+    b.position(KONVOI, KDOW, APP)
+    b.freigeben(KONVOI, KDOW, None)
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "erster"
+
+
+def test_ein_vereinzelter_reserve_punkt_im_halt_startet_keine_uebernahme(b, uhr):
+    """Ein verirrter Punkt der Reserve im Halt und der erste beim Anfahren sind keine Minute
+    Positionen: Nach einer Lücke von mehr als RESERVE_LUECKE_S beginnt die Spanne neu."""
+    _zwei(b)
+    b.position(KONVOI, KDOW, APP)
+    uhr.t += 10
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"
+    uhr.t += 290  # Halt; Keepalives halten die Plätze
+    b.beanspruchen(KONVOI, KDOW, APP)
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"
+    for _ in range(11):
+        uhr.t += 5
+        assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"
+    uhr.t += 5
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "uebernommen"
+
+
+def test_eine_luecke_bis_zur_grenze_haelt_die_spanne(b, uhr):
+    _zwei(b)
+    b.position(KONVOI, KDOW, APP)
+    uhr.t += 1
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"
+    uhr.t += RESERVE_LUECKE_S
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"
+    uhr.t += UEBERNAHME_S - RESERVE_LUECKE_S
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "uebernommen"
+
+
+def test_auch_der_alte_halter_holt_sich_die_position_erst_nach_einer_minute_zurueck(b, uhr):
+    """Die Gegenrichtung: der überholte Halter ist jetzt Reserve und gewinnt nur nach derselben Regel."""
+    _zwei(b)
+    b.position(KONVOI, KDOW, APP)
+    uhr.t += 1
+    b.position(KONVOI, KDOW, "app-geraet-2")
+    for _ in range(12):
+        uhr.t += 5
+        ergebnis = b.position(KONVOI, KDOW, "app-geraet-2")
+    assert ergebnis == "uebernommen"
+    uhr.t += 5
+    assert b.position(KONVOI, KDOW, APP) == "reserve"
+    uhr.t += 100  # Lücke
+    assert b.position(KONVOI, KDOW, APP) == "reserve"
+    for _ in range(11):
+        uhr.t += 5
+        assert b.position(KONVOI, KDOW, APP) == "reserve"
+    uhr.t += 5
+    assert b.position(KONVOI, KDOW, APP) == "uebernommen"
 
 
 def test_kann_reserve_ist_klebrig(b):

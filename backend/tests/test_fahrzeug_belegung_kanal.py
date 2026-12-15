@@ -288,9 +288,11 @@ async def test_ueberholtes_geraet_ohne_kann_reserve_bleibt_stumm(verband, monkey
         verband.slug, [{"type": "belegen", "vehicle_id": verband.kdow}, _pos(verband.kdow, 48.1)], APP
     )
     b, b_task = await _verbinden(verband.slug, [_belegen_geteilt(verband.kdow), _pos(verband.kdow, 50.0)], WEB)
-    jetzt[0] += 61
+    jetzt[0] += 30  # ohne Lücke über RESERVE_LUECKE_S
     b.trennen()
     await _beendet(b_task)
+    mitte, mitte_task = await _verbinden(verband.slug, [_pos(verband.kdow, 50.05)], WEB)
+    jetzt[0] += 30
     b2, b2_task = await _verbinden(verband.slug, [_pos(verband.kdow, 50.1)], WEB)
     assert {"type": "positionshalter", "vehicle_id": verband.kdow, "eigen": True} in b2.empfangen
     a.empfangen.clear()
@@ -299,7 +301,7 @@ async def test_ueberholtes_geraet_ohne_kann_reserve_bleibt_stumm(verband, monkey
     assert not any(m.get("type") == "position_abgelehnt" for m in a2.empfangen)
     assert (await _position(verband, verband.kdow)).lat == pytest.approx(50.1)
 
-    await _alle_trennen((a, a_task), (b2, b2_task), (a2, a2_task))
+    await _alle_trennen((a, a_task), (mitte, mitte_task), (b2, b2_task), (a2, a2_task))
 
 
 async def test_neue_verbindung_bekommt_voll(verband):
@@ -343,12 +345,14 @@ async def test_ueberholtes_erstgeraet_mit_kann_reserve_bekommt_zweitgeraet(verba
         APP,
     )
     b, b_task = await _verbinden(verband.slug, [_belegen_geteilt(verband.kdow), _pos(verband.kdow, 50.0)], WEB)
-    jetzt[0] += 61
+    jetzt[0] += 30  # ohne Lücke über RESERVE_LUECKE_S
+    mitte, mitte_task = await _verbinden(verband.slug, [_pos(verband.kdow, 50.05)], WEB)
+    jetzt[0] += 30
     b2, b2_task = await _verbinden(verband.slug, [_pos(verband.kdow, 50.1)], WEB)
     a2, a2_task = await _verbinden(verband.slug, [_pos(verband.kdow, 48.2)], APP)
     assert {"type": "position_abgelehnt", "vehicle_id": verband.kdow, "grund": "zweitgeraet"} in a2.empfangen
     assert (await _position(verband, verband.kdow)).lat == pytest.approx(50.1)
-    await _alle_trennen((a, a_task), (b, b_task), (b2, b2_task), (a2, a2_task))
+    await _alle_trennen((a, a_task), (b, b_task), (mitte, mitte_task), (b2, b2_task), (a2, a2_task))
 
 
 async def test_aufgerueckte_reserve_erfaehrt_es_nach_freigabe_des_halters(verband):
@@ -385,4 +389,46 @@ async def test_client_ohne_kennung_nimmt_nie_den_zweiten_platz(verband):
     assert belegung_modul.belegungen.positionshalter(konvoi, verband.kdow) == APP
     assert not any(m.get("type") in ("belegung", "position_abgelehnt") for m in alt.empfangen)
     assert any(m.get("type") == "position" and m.get("lat") == 47.0 for m in a.empfangen)
+    await _alle_trennen((a, a_task), (alt, alt_task))
+
+
+async def test_im_depot_erfaehrt_die_reserve_dass_sie_erster_halter_ist(verband):
+    """Beide wählen im Depot, B (Reserve laut ``geteilt``) sendet zuerst: B ist Halter und muss es
+    erfahren, sonst bleibt die App im Reserve-Modus — und A wird verworfen, beide wären Reserve."""
+    a, a_task = await _verbinden(
+        verband.slug, [{"type": "belegen", "vehicle_id": verband.kdow, "kann_reserve": True}], APP
+    )
+    b, b_task = await _verbinden(verband.slug, [_belegen_geteilt(verband.kdow), _pos(verband.kdow, 50.0)], WEB)
+    assert {"type": "positionshalter", "vehicle_id": verband.kdow, "eigen": True} in b.empfangen
+    a2, a2_task = await _verbinden(verband.slug, [_pos(verband.kdow, 48.1)], APP)
+    assert {"type": "position_abgelehnt", "vehicle_id": verband.kdow, "grund": "zweitgeraet"} in a2.empfangen
+    assert not any(m.get("type") == "positionshalter" for m in a2.empfangen)
+    await _alle_trennen((a, a_task), (b, b_task), (a2, a2_task))
+
+
+async def test_nach_einem_neustart_erfaehrt_das_einzige_geraet_dass_es_halter_ist(verband):
+    """Der Server vergisst die Rollen. Kommt die frühere Reserve allein zurück (das Erstgerät ist
+    tot — der Fall, für den es die Reserve gibt), hält sie und muss es erfahren."""
+    b, b_task = await _verbinden(
+        verband.slug,
+        [{"type": "belegen", "vehicle_id": verband.kdow, "kann_reserve": True}, _pos(verband.kdow, 50.0)],
+        WEB,
+    )
+    assert {"type": "positionshalter", "vehicle_id": verband.kdow, "eigen": True} in b.empfangen
+    b.empfangen.clear()
+    b2, b2_task = await _verbinden(verband.slug, [_pos(verband.kdow, 50.1)], WEB)
+    # Nur beim ersten Mal, nicht bei jedem Punkt.
+    assert not any(m.get("type") == "positionshalter" for m in b2.empfangen)
+    await _alle_trennen((b, b_task), (b2, b2_task))
+
+
+async def test_ein_einzelnes_geraet_ohne_reserve_hinweise_bekommt_keinen_positionshalter(verband):
+    """Ältere App mit Kennung oder Browser-Fahrer-Link: nichts Neues, auch nicht als erster Halter."""
+    a, a_task = await _verbinden(
+        verband.slug, [{"type": "belegen", "vehicle_id": verband.kdow}, _pos(verband.kdow, 48.1)], APP
+    )
+    alt, alt_task = await _verbinden(verband.slug, [_pos(verband.elw, 47.0)], None)
+    assert not any(m.get("type") == "positionshalter" for m in a.empfangen)
+    assert not any(m.get("type") == "positionshalter" for m in alt.empfangen)
+    assert (await _position(verband, verband.kdow)).lat == pytest.approx(48.1)
     await _alle_trennen((a, a_task), (alt, alt_task))

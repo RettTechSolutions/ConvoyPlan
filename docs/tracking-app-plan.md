@@ -104,11 +104,19 @@ Vom Server:
 { "type": "position_abgelehnt", "vehicle_id": "…", "grund": "zweitgeraet" }
 ```
 
-- **Positionshalter.** Die Positionen der Reserve werden verworfen
-  (`position_abgelehnt`, Grund `zweitgeraet`). Hat die Reserve nach der letzten
-  Position des Halters über mindestens 60 s (`UEBERNAHME_S`) Positionen
-  geliefert, der Halter keine, übernimmt sie; bei jedem Wechsel kommt
-  `positionshalter` mit `eigen: true` an den neuen Halter. Der Tracker-Vorrang
+- **Positionshalter.** Halter wird, wer nach dem Belegen, nach einem Neustart
+  des Servers oder nach „GPS-Freigabe zurücksetzen" die **erste** Position
+  schickt — nicht zwingend das Erstgerät. Die Positionen der Reserve werden
+  verworfen (`position_abgelehnt`, Grund `zweitgeraet`). Hat die Reserve nach der
+  letzten Position des Halters über mindestens 60 s (`UEBERNAHME_S`) Positionen
+  geliefert, der Halter keine, übernimmt sie. Liegen zwischen zwei Positionen der
+  Reserve mehr als 30 s (`RESERVE_LUECKE_S`), beginnt die Spanne neu: Ein
+  verirrter Punkt im Halt und der erste beim Anfahren übernehmen nicht.
+  `positionshalter` mit `eigen: true` geht an den neuen Halter bei jedem Wechsel
+  **und** an den ersten Halter (mit der Position, die ihn dazu macht) — ein
+  Gerät, das sich nach `eigen: false` für die Reserve hält, erfährt sonst nie,
+  dass es hält. `eigen: false` kommt beim Vergeben des zweiten Platzes, auch wenn
+  noch niemand hält. Der Tracker-Vorrang
   (300 s) steht über beiden Telefonen. `position_abgelehnt` mit Grund
   `zweitgeraet` ist **kein** Tracker-Vorrang.
 - **`alter_ms`.** Status-, Stärke- und Betriebsstoff-Frames dürfen `alter_ms`
