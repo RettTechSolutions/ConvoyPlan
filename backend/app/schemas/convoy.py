@@ -2,11 +2,22 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.vehicle import VehicleResponse
 from app.schemas.waypoint import WaypointResponse
+from app.services.linksabbieger import MAX_PUNKTE
 from app.services.staerke import MAX_JE_ROLLE
+
+
+class KreuzungPunkt(BaseModel):
+    """Eine gemiedene Kreuzung (services/linksabbieger.py)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    name: str = Field(default="", max_length=120)
 
 
 class PointSchema(BaseModel):
@@ -118,6 +129,8 @@ class ConvoyUpdate(BaseModel):
     unterschrift_name: str | None = None
     unterschrift_dienststellung: str | None = None
     fahrt_aufzeichnen: bool | None = None
+    # ``[]`` leert, weglassen ändert nichts; ``null`` gilt wie weglassen.
+    gemiedene_kreuzungen: list[KreuzungPunkt] | None = Field(default=None, max_length=MAX_PUNKTE)
 
 
 class ConvoyVehicleItem(BaseModel):
@@ -200,6 +213,7 @@ class ConvoyResponse(BaseModel):
     unterschrift_name: str | None = None
     unterschrift_dienststellung: str | None = None
     fahrt_aufzeichnen: bool = False
+    gemiedene_kreuzungen: list[KreuzungPunkt] = []
     # Liegen Punkte der Fahrtaufzeichnung vor? Steuert Kartenebene und Exporte.
     fahrt_vorhanden: bool = False
 

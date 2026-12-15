@@ -155,6 +155,19 @@ class DurchfahrtsverbotEntry(BaseModel):
     stufe: Literal["betroffen", "unbekannt", "frei"]
 
 
+class LinksabbiegerEntry(BaseModel):
+    """Linksabbiegen über Gegenverkehr auf eine Hauptstraße (services/linksabbieger.py)."""
+
+    km: float
+    m: int
+    lat: float
+    lon: float
+    strasse: str
+    von_strasse: str
+    # "offen": lässt sich meiden; "nicht_umfahrbar": gemieden, aber ohne Alternative.
+    stufe: Literal["offen", "nicht_umfahrbar"]
+
+
 class GewichtsgrenzeEntry(BaseModel):
     km: float
     m: int
@@ -211,6 +224,7 @@ class RouteResponse(BaseModel):
     gewichtsgrenzen: list[GewichtsgrenzeEntry] | None = None
     # None = nicht ermittelt, [] = kein bekanntes Lkw-Verbot, keine Zufahrtsbeschränkung.
     durchfahrtsverbote: list[DurchfahrtsverbotEntry] | None = None
+    linksabbieger: list[LinksabbiegerEntry] | None = None
     # None = nicht ermittelt, [] = keine Fähre. duration_s enthält die Überfahrten.
     faehren: list[FaehreEntry] | None = None
     # Abmarschzeit und geplante Ankunft am Ziel. Beide werden auf derselben

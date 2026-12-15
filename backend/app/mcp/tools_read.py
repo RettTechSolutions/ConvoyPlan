@@ -732,6 +732,9 @@ def register(mcp) -> None:
                 # Lkw-Verbote (art lkw, gilt über 3,5 t) und Zufahrtsbeschränkungen
                 # (art zufahrt) aus OSM; stufe betroffen/unbekannt/frei. None: nicht ermittelt.
                 "durchfahrtsverbote": route.durchfahrtsverbote,
+                # Linksabbiegen über Gegenverkehr auf eine Hauptstraße; stufe
+                # offen/nicht_umfahrbar. None: nicht ermittelt.
+                "linksabbieger": route.linksabbieger,
             }
             if mit_geometrie:
                 data["geometrie_geojson"] = geo_svc.linestring_to_geojson(route.geometry)

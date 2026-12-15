@@ -37,6 +37,9 @@ class Route(Base):
     # Lkw-Verbote und Zufahrtsbeschränkungen (services/durchfahrtsverbote.py).
     # None = nicht ermittelt (alte Route, Import, Graph ohne hgv/road_access).
     durchfahrtsverbote: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # Linksabbiegen über Gegenverkehr auf eine Hauptstraße (services/linksabbieger.py).
+    # None = nicht ermittelt (alte Route, Import).
+    linksabbieger: Mapped[list | None] = mapped_column(JSON, nullable=True)
     # Fährabschnitte (services/faehre.py): Reisezeit ohne Lenkzeit. None =
     # nicht ermittelt (alte Route, Import, Graph ohne road_environment).
     faehren: Mapped[list | None] = mapped_column(JSON, nullable=True)

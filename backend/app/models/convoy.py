@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 
 from geoalchemy2 import Geometry
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, func
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -71,6 +71,12 @@ class Convoy(Base):
     # nach ``completed`` (NULL, solange nicht abgeschlossen).
     fahrt_aufzeichnen: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     abgeschlossen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Kreuzungen, an denen der Konvoi nicht von der Nebenstraße auf die
+    # Hauptstraße einbiegen soll (Migration 0094, services/linksabbieger.py):
+    # ``[{lat, lon, name}]``, jede Berechnung meidet sie.
+    gemiedene_kreuzungen: Mapped[list] = mapped_column(
+        JSON, default=list, server_default=text("'[]'"), nullable=False
+    )
 
     owner: Mapped["User"] = relationship(back_populates="convoys")
     org: Mapped["Organization | None"] = relationship(back_populates="convoys", foreign_keys=[organization_id])

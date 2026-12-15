@@ -613,6 +613,7 @@ async def get_route(
         bruecken=route.bruecken,
         gewichtsgrenzen=route.gewichtsgrenzen,
         durchfahrtsverbote=route.durchfahrtsverbote,
+        linksabbieger=route.linksabbieger,
         faehren=route.faehren,
         planned_departure=route_planned_departure,
         planned_arrival=route_planned_arrival,
@@ -694,6 +695,7 @@ async def calculate_route(
             vehicle_params or None,
             road_preference=convoy.road_preference,
             gebiet=gebiet.routing if gebiet is not None else None,
+            meiden=convoy.gemiedene_kreuzungen or None,
         )
     except routing_svc.RoutingOutOfBoundsError as exc:
         # Punkt außerhalb der geladenen Kartendaten (Standard: DACH).
@@ -827,6 +829,7 @@ async def calculate_route(
         route.schnellstrassen = schnellstrassen
         route.gewichtsgrenzen = gewichtsgrenzen
         route.durchfahrtsverbote = durchfahrtsverbote
+        route.linksabbieger = route_data.get("linksabbieger")
         route.faehren = faehren
         # Gesucht wurde an der alten Linie.
         route.bruecken = None
@@ -842,6 +845,7 @@ async def calculate_route(
             schnellstrassen=schnellstrassen,
             gewichtsgrenzen=gewichtsgrenzen,
             durchfahrtsverbote=durchfahrtsverbote,
+            linksabbieger=route_data.get("linksabbieger"),
             faehren=faehren,
         )
         db.add(route)
@@ -944,6 +948,7 @@ async def calculate_route(
         "bruecken": None,
         "gewichtsgrenzen": gewichtsgrenzen,
         "durchfahrtsverbote": durchfahrtsverbote,
+        "linksabbieger": route.linksabbieger,
         "faehren": faehren,
         "planned_departure": route_planned_departure,
         "planned_arrival": route_planned_arrival,
