@@ -37,6 +37,7 @@ from app.services import anwesenheit
 from app.services import betriebsstoff as betriebsstoff_svc
 from app.services import belegung
 from app.services import geometry as geo_svc
+from app.services import meldezeit
 from app.services import positionsquelle
 from app.services import fahrtaufzeichnung, positionsverlauf
 from app.services import route_steps as route_steps_svc
@@ -317,15 +318,22 @@ async def _ingest_driver_status(convoy_uuid: uuid.UUID, msg: dict) -> dict:
         return _rejected("invalid-level")
     note = msg.get("status_note")
     note = str(note)[:200] if isinstance(note, str) and note.strip() else None
+    abgegeben = meldezeit.abgegeben(msg, datetime.now(timezone.utc))
+    if abgegeben is None:
+        return _rejected("invalid-alter")
 
     async with AsyncSessionLocal() as db:
         cv = await db.get(ConvoyVehicle, (convoy_uuid, vehicle_id))
         if cv is None:
             return _rejected("vehicle-not-in-convoy")
+        if meldezeit.ueberholt(abgegeben, cv.status_changed_at):
+            # Eine nachgeschickte Meldung, die älter ist als der Stand: kein
+            # Schreiben, kein Broadcast, vor allem kein Alarm.
+            return {"result": "superseded"}
         cv.vehicle_status = status
         cv.status_level = level
         cv.status_note = note
-        cv.status_changed_at = datetime.now(timezone.utc)
+        cv.status_changed_at = abgegeben
         # Ein neuer Status ist ein neuer Alarm — oder keiner mehr.
         alarm_quittung.zuruecksetzen(cv)
         await db.commit()
@@ -370,15 +378,20 @@ async def _ingest_driver_staerke(convoy_uuid: uuid.UUID, msg: dict) -> dict:
     if werte is None:
         return _rejected("invalid-staerke")  # eine Meldung ohne jede Zahl ist keine
     fuehrer, unterfuehrer, mannschaften = werte
+    abgegeben = meldezeit.abgegeben(msg, datetime.now(timezone.utc))
+    if abgegeben is None:
+        return _rejected("invalid-alter")
 
     async with AsyncSessionLocal() as db:
         cv = await db.get(ConvoyVehicle, (convoy_uuid, vehicle_id))
         if cv is None:
             return _rejected("vehicle-not-in-convoy")
+        if meldezeit.ueberholt(abgegeben, cv.staerke_gemeldet_at):
+            return {"result": "superseded"}
         cv.staerke_ist_fuehrer = fuehrer
         cv.staerke_ist_unterfuehrer = unterfuehrer
         cv.staerke_ist_mannschaften = mannschaften
-        cv.staerke_gemeldet_at = datetime.now(timezone.utc)
+        cv.staerke_gemeldet_at = abgegeben
         await db.commit()
         ts = cv.staerke_gemeldet_at.isoformat()
 
@@ -420,10 +433,14 @@ async def _ingest_driver_staerke(convoy_uuid: uuid.UUID, msg: dict) -> dict:
 # ``nahfunk``: Die Verbindung, die ein Fahrzeug mit Tracker belegt, bekommt den Schlüssel,
 # mit dem die App ohne Netz über den Tracker meldet (``_nahfunk_senden``,
 # ``services/nahfunk.py``).
+#
+# ``meldezeit``: Status-, Stärke- und Betriebsstoff-Frames dürfen ``alter_ms`` tragen; der
+# Server ordnet nach der Abgabe und antwortet auf eine überholte mit ``superseded``
+# (``services/meldezeit.py``).
 HELLO = {
     "type": "hello",
     "protocol": 2,
-    "features": ["ack", "ack-betriebsstoff", "alarm-quittung", "nahfunk", "zweitgeraet"],
+    "features": ["ack", "ack-betriebsstoff", "alarm-quittung", "nahfunk", "zweitgeraet", "meldezeit"],
 }
 
 # Welche Frames eine Quittung bekommen, und wer sie verarbeitet.
@@ -505,15 +522,20 @@ async def _ingest_driver_betriebsstoff(convoy_uuid: uuid.UUID, msg: dict) -> dic
     if werte is None:
         return _rejected("invalid-betriebsstoff")  # eine Meldung ohne jede Angabe ist keine
     verbrauch, tank, fuellstand = werte
+    abgegeben = meldezeit.abgegeben(msg, datetime.now(timezone.utc))
+    if abgegeben is None:
+        return _rejected("invalid-alter")
 
     async with AsyncSessionLocal() as db:
         cv = await db.get(ConvoyVehicle, (convoy_uuid, vehicle_id))
         if cv is None:
             return _rejected("vehicle-not-in-convoy")
+        if meldezeit.ueberholt(abgegeben, cv.betriebsstoff_gemeldet_at):
+            return {"result": "superseded"}
         cv.betriebsstoff_verbrauch = verbrauch
         cv.betriebsstoff_tank = tank
         cv.betriebsstoff_fuellstand = fuellstand
-        cv.betriebsstoff_gemeldet_at = datetime.now(timezone.utc)
+        cv.betriebsstoff_gemeldet_at = abgegeben
         await db.commit()
         gemeldet_at = cv.betriebsstoff_gemeldet_at
 
