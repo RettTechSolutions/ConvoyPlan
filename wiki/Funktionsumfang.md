@@ -12,6 +12,7 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | Wegpunkte | Start, Ziel, Wegpunkte, Kontrollpunkte und technische Halte | ✅ |
 | Rastplätze für Großfahrzeuge | Zu jedem empfohlenen Halt bis zu drei Autohöfe, Rastanlagen oder Lkw-Parkplätze auf den 30 km davor, an der Strecke und in Fahrtrichtung; „Hier halten“ legt den Halt an ([Details](Konvoi-Planung#rastplätze-für-großfahrzeuge)) | ✅ |
 | Routenberechnung | GraphHopper-Routing über selbst gehosteten Dienst | ✅ |
+| Durchfahrtsbeschränkungen | Unterführungen, Gewichts- und Achslastgrenzen sowie Lkw-Verbote (`hgv`, ab 3,5 t) und Zufahrtsbeschränkungen (`road_access`, Anlieger frei) werden nach dem größten Fahrzeug im Verband gemieden; was die Route trotzdem befährt, steht als Liste in Planung und Marschbefehl ([Details](Konvoi-Planung#lkw-verbote-und-zufahrtsbeschränkungen)) | ✅ |
 | Zeitplan | Automatische Ankunfts- und Abfahrtszeiten | ✅ |
 | Marschgeschwindigkeiten | Separate innerörtliche und außerörtliche Geschwindigkeit | ✅ |
 | Kraftstoffplanung | Fahrzeugdaten und Tankstellenabfrage entlang der Route | ✅ |
@@ -58,6 +59,8 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | Streckenmeldungen | Erreichte Wegpunkte und Leitstellenwechsel werden aus der auf die Route projizierten Konvoiposition angekündigt (Spitze erreicht / Verband vollständig passiert) | ✅ |
 | Abbiegehinweise | Nächstes Manöver ab der eigenen Position im Fahrer-Link, alle Anweisungen mit Kilometrierung im Seitenmenü-Reiter „Route" (Stand ab Verbandsspitze) | ✅ |
 | Fahrzeugbelegung | Ein Fahrzeug sendet je Konvoi nur von einem Gerät gleichzeitig — serverseitig durchgesetzt für Fahrer-Link, Begleit-App und angemeldetes Tracking | ✅ |
+| Fahrtaufzeichnung | Pro Konvoi zuschaltbar: gefahrene Strecke jedes Fahrzeugs als Kartenebene neben der Route, die zur Fahrt galt, mit Abweichungen, Halten und Lücken; Export als GPX und PDF-Fahrtbericht, Löschfrist je Organisation (Vorgabe 90 Tage) ([Details](Konvoi-Planung#gefahrene-strecke-aufzeichnen)) | ✅ |
+| Kartenansicht der Begleit-App | Reiter „Karte“ in der Begleit-App, nur lesend über `/track/<slug>/karte` – belegt kein Fahrzeug und sendet nichts ([Details](Live-Tracking#die-karte-in-der-begleit-app)) | ✅ |
 | Verspätungsprognose | Der Zeitplan schätzt aus der Position des vordersten Fahrzeugs die aktuelle Abweichung und verschiebt die Ankunftszeiten aller Wegpunkte | ✅ |
 | Verbindungsüberwachung | Anwendungs-Heartbeat erkennt eine still abgerissene Mobilfunkverbindung binnen Sekunden und meldet sie im Klartext | ✅ |
 | Kartenbedienung | Frei drehbare Karte mit Norden-Rückstellung, Fahrtrichtungs-Modus und Folgen des eigenen Fahrzeugs; Richtungspfeile bleiben zur echten Fahrtrichtung ausgerichtet | ✅ |
