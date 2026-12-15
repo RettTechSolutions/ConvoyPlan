@@ -107,8 +107,9 @@
 				{/if}
 
 				<p class="la-hinweis">
-					Gemieden wird die Zufahrt aus der Nebenstraße an dieser Kreuzung, auch geradeaus und nach rechts. Ampeln kennt
-					das Routing nicht – eine Kreuzung mit Ampel steht ebenfalls hier.
+					Gemieden werden die Nebenstraßen an dieser Kreuzung (60 m um den Punkt), in beide Richtungen: die Zufahrt
+					auch geradeaus und nach rechts, und ebenso das Abbiegen von der Hauptstraße hinein. Liegt ein Ziel dahinter,
+					fährt die Route trotzdem dorthin. Ampeln kennt das Routing nicht – eine Kreuzung mit Ampel steht ebenfalls hier.
 				</p>
 			</div>
 		</details>

@@ -136,6 +136,10 @@ async def test_leeren_mit_leerer_liste(client, konvoi):
     await _put(client, konvoi, {"gemiedene_kreuzungen": [ROEMERKESSEL]})
     r = await _put(client, konvoi, {"name": "Umbenannt"})
     assert r.json()["gemiedene_kreuzungen"] == [ROEMERKESSEL]
+    # ``null`` ist kein Leeren: das Feld bleibt, wie es war.
+    r = await _put(client, konvoi, {"gemiedene_kreuzungen": None})
+    assert r.status_code == 200, r.text
+    assert r.json()["gemiedene_kreuzungen"] == [ROEMERKESSEL]
     r = await _put(client, konvoi, {"gemiedene_kreuzungen": []})
     assert r.json()["gemiedene_kreuzungen"] == []
 
@@ -180,7 +184,7 @@ async def test_mcp_liest_die_liste(client, konvoi, monkeypatch):
 
 
 def test_alter_wiederherstellungspunkt_ohne_feld():
-    # Ein Punkt von vor 0094 kennt das Feld nicht: es bleibt weg, und die
+    # Ein Punkt von vor 0095 kennt das Feld nicht: es bleibt weg, und die
     # Vorgabe der Spalte greift (``[]``, nie NULL).
     daten = wiederherstellung.zeile_zurueck(Convoy, {"name": "Alt"})
     assert "gemiedene_kreuzungen" not in daten

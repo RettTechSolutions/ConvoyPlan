@@ -977,8 +977,9 @@ war kürzer, aber ohne Abbiegespur. Kein Fehler, deshalb ein **Hinweis**, kein M
 - **Gemieden wird per Fläche im Custom Model**, wie das Kartengebiet: je Punkt ein Kreis (`RADIUS_M` 60), Regel
   `in_kreuzung_n && road_class` nicht PRIMARY/TRUNK/MOTORWAY → `FAKTOR` 0.01 (nie 0, sonst kein Weg zu einem Wegpunkt
   dahinter; ≤ 1 wegen LM). Beide schreiben `custom_model["areas"]`; `_payload` hängt an, überschreibt nicht, und die
-  Gebietsregel (`!in_kartengebiet`) greift nicht auf die Kreise. Gemieden wird damit die ganze Zufahrt aus der
-  Nebenstraße, auch geradeaus — das sagt die Oberfläche. Ein gemiedener Punkt, durch den die Route trotzdem führt,
+  Gebietsregel (`!in_kartengebiet`) greift nicht auf die Kreise. Priorität gilt je Kante in beide Richtungen: gemieden
+  werden die Nebenstraßen im Kreis ganz, auch geradeaus und das Abbiegen von der Hauptstraße hinein — das sagen
+  Oberfläche und Wiki. Ein gemiedener Punkt, durch den die Route trotzdem führt,
   heißt `nicht_umfahrbar`.
 - **`None` ist nicht `[]`**, wie bei den Lkw-Verboten. Der Text steht zweimal: `linksabbieger.text()` und
   `$lib/route/linksabbieger.ts`; `e2e/linksabbieger.spec.ts` vergleicht. `PUT` nimmt höchstens `MAX_PUNKTE` (50),

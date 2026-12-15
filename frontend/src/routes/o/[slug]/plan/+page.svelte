@@ -1099,7 +1099,6 @@
 	const fahrtKnopf = $derived(
 		darfFahrt && !!selected && (!!selected.fahrt_aufzeichnen || !!selected.fahrt_vorhanden || zeigeFahrt),
 	);
-	/** Einen Konvoi in der Liste ändern; `selected` nur, wenn er noch gewählt ist. */
 	// ── Linksabbieger meiden (services/linksabbieger.py) ──────────────
 	/** Einmal nach dem Meiden oder Zulassen gezeigt; jede andere Berechnung leert ihn. */
 	let linksUnterschied = $state('');
@@ -1134,6 +1133,7 @@
 		void kreuzungenSetzen(bisher.filter((q) => q !== p && !(q.lat === p.lat && q.lon === p.lon)));
 	}
 
+	/** Einen Konvoi in der Liste ändern; `selected` nur, wenn er noch gewählt ist. */
 	function konvoiFelderSetzen(id: string, felder: Partial<Convoy>) {
 		convoyList = convoyList.map((x) => (x.id === id ? { ...x, ...felder } : x));
 		convoys.set(convoyList);
@@ -1999,8 +1999,8 @@
 								unterschied={linksUnterschied}
 								beschaeftigt={kreuzungenSpeichern || loading}
 								onZeigen={zeigeStelle}
-								onMeiden={kreuzungMeiden}
-								onZulassen={kreuzungZulassen}
+								onMeiden={darfRouteZiehen ? kreuzungMeiden : undefined}
+								onZulassen={darfRouteZiehen ? kreuzungZulassen : undefined}
 							/>
 						{/if}
 					</div>

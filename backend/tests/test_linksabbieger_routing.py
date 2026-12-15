@@ -95,11 +95,10 @@ def test_ausnahme_und_kreuzungen_zugleich():
 
 
 class _Antwort:
-    status_code = 200
-    is_success = True
-
-    def __init__(self, body):
+    def __init__(self, body, status_code=200):
         self._body = body
+        self.status_code = status_code
+        self.is_success = status_code < 400
         self.text = str(body)
 
     def json(self):
@@ -154,3 +153,35 @@ async def test_gemiedener_punkt_reist_mit_und_wird_bewertet(monkeypatch):
     daten = await routing_svc.calculate_route(PUNKTE, None, "standard", meiden=[nah])
     assert [x["id"] for x in gesendet[0]["custom_model"]["areas"]["features"]] == ["kreuzung_0"]
     assert daten["linksabbieger"][0]["stufe"] == "nicht_umfahrbar"
+
+
+async def test_gemiedener_punkt_reist_auch_im_zweiten_durchlauf_mit(monkeypatch):
+    """Ein Graph ohne max_weight lehnt die erste Anfrage ab; die Wiederholung ohne
+    Gewicht muss die Kreuzung trotzdem meiden."""
+    p = copy.deepcopy(_PROBEN["roemerkessel_links"])
+    antworten = [
+        _Antwort({"message": "Cannot find encoded value max_weight"}, 400),
+        _Antwort({"paths": [{"distance": 5011.0, "time": 274_000, "points": p["points"],
+                             "details": p["details"], "instructions": p["instructions"]}]}),
+    ]
+    gesendet: list = []
+
+    class _Client:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, json):
+            gesendet.append(json)
+            return antworten.pop(0)
+
+    monkeypatch.setattr(routing_svc, "httpx", SimpleNamespace(AsyncClient=_Client))
+    await routing_svc.calculate_route(PUNKTE, {"max_weight_t": 12.0}, "standard", meiden=[ROEMERKESSEL])
+    assert len(gesendet) == 2
+    for anfrage in gesendet:
+        assert [x["id"] for x in anfrage["custom_model"]["areas"]["features"]] == ["kreuzung_0"]

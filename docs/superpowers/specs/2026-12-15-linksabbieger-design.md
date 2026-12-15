@@ -40,8 +40,10 @@ Zwei Stufen, beide in 10.2:
   oder `trunk` hat und `road_class_link` falsch ist, und die Kante **bis** *i* weder
   `primary`/`trunk`/`motorway` noch eine Rampe ist. −1 („leicht links“) zählt nicht, das ist
   meist eine Gabelung. Kreisverkehre (`sign` 6) zählen nicht.
-- **`None` ist nicht `[]`**: kennt der Graph `road_class_link` nicht (vor dem Neuaufbau),
-  wird ohne das Detail geroutet und die Liste ist `None` (Rückfall wie bei `hgv`).
+- **`None` ist nicht `[]`**: `None` heißt nicht ermittelt (alte Route, Import). Einen Rückfall
+  ohne `road_class_link` gibt es nicht: GraphHopper 10.2 legt `road_class_link` in jedem Graphen
+  an (geprüft über `/info` eines Graphen ohne Eintrag in `ENCODED_VALUES`). Wer GraphHopper hebt,
+  prüft das erneut.
 - **Meiden** (in `routing._payload`): je gespeichertem Punkt ein Kreis von `RADIUS_M` = 60 m
   als Fläche im Custom Model, `priority` × `FAKTOR` = 0.01 für Kanten darin, die nicht
   `primary`/`trunk`/`motorway` sind. Gemessen: 0,05 und 0,1 reichten an Römerkessel nicht,
@@ -54,7 +56,7 @@ Zwei Stufen, beide in 10.2:
 - **Ampeln kennt der Graph nicht.** Auch eine Kreuzung mit Ampel wird gemeldet; die
   Oberfläche sagt es.
 - **Gespeichert** am Konvoi (`convoys.gemiedene_kreuzungen`, JSON, höchstens `MAX_PUNKTE` =
-  50, je Eintrag `lat`, `lon`, `name`), gesetzt über `PATCH /api/convoys/{id}`. Doppelte
+  50, je Eintrag `lat`, `lon`, `name`), gesetzt über `PUT /api/convoys/{id}`. Doppelte
   (≤ 30 m) werden zusammengelegt. Liste an der Route: `routes.linksabbieger`.
 - **Texte stehen zweimal**: `linksabbieger.text()` (PDF, Roadbook, Word-Vorlage) und
   `$lib/route/linksabbieger.ts`.

@@ -414,10 +414,19 @@ def _linksabbieger(pdf: _PDF, eintraege: list[dict] | None, total_w: float) -> N
     fill = False
     for e in eintraege:
         pdf.set_fill_color(245, 246, 250) if fill else pdf.set_fill_color(255, 255, 255)
-        pdf.cell(cols[0][0], 6, f"{e.get('km', 0):.1f} km".replace(".", ","), border=1, fill=fill)
-        pdf.cell(cols[1][0], 6, linksabbieger_svc.text(e), border=1, fill=fill)
+        # Ohne Ref steht der Straßenname, und der kann lang sein: die Spalte
+        # bricht um, die Zeile wächst mit, statt in „Hinweis“ zu laufen.
+        text = linksabbieger_svc.text(e)
+        zeilen = len(pdf.multi_cell(cols[1][0], 6, text, dry_run=True, output="LINES")) or 1
+        hoehe = 6 * zeilen
+        if pdf.will_page_break(hoehe):
+            pdf.add_page()
+        x, y = pdf.get_x(), pdf.get_y()
+        pdf.cell(cols[0][0], hoehe, f"{e.get('km', 0):.1f} km".replace(".", ","), border=1, fill=fill)
+        pdf.multi_cell(cols[1][0], 6, text, border=1, fill=fill, new_x="RIGHT", new_y="TOP")
         hinweis = "ließ sich nicht umfahren" if e.get("stufe") == "nicht_umfahrbar" else ""
-        pdf.cell(cols[2][0], 6, hinweis, border=1, fill=fill, new_x="LMARGIN", new_y="NEXT")
+        pdf.set_xy(x + cols[0][0] + cols[1][0], y)
+        pdf.cell(cols[2][0], hoehe, hinweis, border=1, fill=fill, new_x="LMARGIN", new_y="NEXT")
         fill = not fill
     pdf.set_font("DV", "", 7.5)
     pdf.set_text_color(80, 80, 80)

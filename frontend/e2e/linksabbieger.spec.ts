@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { CONVOY, KONVOI, planung, tab } from './kontextmenue-attrappe';
+import { CONVOY, KONVOI, ich, planung, tab } from './kontextmenue-attrappe';
 
 // Linksabbiegen über Gegenverkehr in der Planung. Gemeldet: an der Römerkesselstraße
 // bog der Verband links über die Gegenspur auf die B 17, ein paar hundert Meter
@@ -145,4 +145,18 @@ test('wer während des Speicherns den Konvoi wechselt, rechnet den anderen nicht
 	freigeben();
 	await page.waitForTimeout(500);
 	expect(aufrufe.filter((a) => a.pfad.endsWith('/calculate-route')).map((a) => a.pfad)).toEqual([]);
+});
+
+test('Beobachter sehen Stellen und gemiedene Kreuzungen, aber keine Knöpfe', async ({ page }) => {
+	const konvoi = { ...KONVOI, gemiedene_kreuzungen: [ANDERER] };
+	await oeffnen(page, {
+		'GET /api/auth/me': (req: Parameters<typeof ich>[0]) => ({ ...(ich(req) as object), role: 'beobachter' }),
+		'GET /api/convoys/': [konvoi],
+		[`GET /api/convoys/${CONVOY}`]: konvoi,
+		[`GET /api/convoys/${CONVOY}/route`]: route([STELLE]),
+	});
+	await expect(eintraege(page)).toHaveCount(1);
+	await expect(block(page).getByRole('list', { name: 'Gemiedene Kreuzungen' })).toContainText('B 472');
+	await expect(block(page).getByRole('button', { name: 'Meiden' })).toHaveCount(0);
+	await expect(block(page).getByRole('button', { name: 'Wieder zulassen' })).toHaveCount(0);
 });

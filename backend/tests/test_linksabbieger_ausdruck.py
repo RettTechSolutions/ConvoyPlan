@@ -87,3 +87,20 @@ def test_vorlage_liest_die_route():
         {"km": "9,8 km", "text": "Linksabbiegen über Gegenverkehr", "hinweis": "ließ sich nicht umfahren"},
     ]
     assert vorlage._linksabbieger(SimpleNamespace(linksabbieger=None)) == []
+
+
+def test_langer_strassenname_bleibt_in_seiner_spalte(monkeypatch):
+    """Ohne Ref steht der Name; ein langer bricht um, statt in „Hinweis“ zu laufen."""
+    lang = {**STELLE, "strasse": "Staatsstraße zwischen Unterdießen und Fuchstal-Leeder über den Römerkessel"}
+    breiten: list[tuple[float, str]] = []
+    orig = pdf_svc._PDF.cell
+
+    def _cell(self, w=None, h=None, text="", *a, **k):
+        breiten.append((self.get_string_width(str(text)), w, str(text)))
+        return orig(self, w, h, text, *a, **k)
+
+    monkeypatch.setattr(pdf_svc._PDF, "cell", _cell)
+    _drucken([lang])
+    for breite, w, text in breiten:
+        if w:
+            assert breite <= w + 0.01, text
