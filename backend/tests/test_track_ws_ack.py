@@ -12,6 +12,7 @@ asyncpg-Pool in die Quere.
 
 import asyncio
 import uuid
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -164,8 +165,14 @@ async def test_der_server_sagt_beim_verbinden_was_er_kann(verband, gesendet):
     assert {
         "type": "hello",
         "protocol": 2,
-        "features": ["ack", "ack-betriebsstoff", "alarm-quittung", "nahfunk"],
+        "features": ["ack", "ack-betriebsstoff", "alarm-quittung", "nahfunk", "zweitgeraet", "meldezeit"],
     } in ws.sent
+
+
+async def test_hello_nennt_meldezeit(verband, gesendet):
+    ws = await _sprich(verband.fahrer, [])
+    [hello] = [f for f in ws.sent if f.get("type") == "hello"]
+    assert "meldezeit" in hello["features"]
 
 
 async def test_ohne_geraetekennung_kein_hello(verband, gesendet):
@@ -342,3 +349,86 @@ async def test_ein_abbruch_laesst_duplikate_nicht_ewig_warten(verband, gesendet,
     assert zweite.acks()[0]["reason"] == "server-error"
     # Freigegeben: Ein späterer Versuch wird wieder verarbeitet.
     assert tracking_manager._acks == {}
+
+
+# ── Meldezeit (alter_ms) ──────────────────────────────────────────────────────
+
+
+async def _stand(ids) -> ConvoyVehicle:
+    async with AsyncSessionLocal() as db:
+        return await db.get(ConvoyVehicle, (ids.convoy_id, ids.vehicle_id))
+
+
+async def test_ueberholter_technischer_halt_alarmiert_nicht(verband, gesendet):
+    await _sprich(verband.fahrer, [_status(verband, "arrived", client_id="a")])
+    gesendet.clear()
+    ws = await _sprich(
+        verband.fahrer,
+        [_status(verband, "technical_halt", "dringend", client_id="b", alter_ms=120_000)],
+    )
+
+    assert ws.acks() == [{"type": "ack", "client_id": "b", "frame": "status",
+                          "result": "superseded"}]
+    assert gesendet == []  # weder status_update noch alert
+    assert (await _stand(verband)).vehicle_status == "arrived"
+
+
+async def test_juengere_meldung_mit_alter_gilt_und_setzt_den_zeitpunkt(verband, gesendet):
+    vorher = datetime.now(timezone.utc)
+    ws = await _sprich(verband.fahrer, [_status(verband, "arrived", alter_ms=30_000)])
+    nachher = datetime.now(timezone.utc)
+
+    assert ws.acks()[0]["result"] == "ok"
+    cv = await _stand(verband)
+    assert vorher - timedelta(seconds=30) <= cv.status_changed_at <= nachher - timedelta(seconds=30)
+    assert [f["type"] for f in gesendet] == ["status_update"]
+
+
+async def test_staerke_ueberholt(verband, gesendet):
+    neu = {"type": "staerke", "client_id": "s1", "vehicle_id": str(verband.vehicle_id),
+           "fuehrer": 0, "unterfuehrer": 1, "mannschaften": 7}
+    await _sprich(verband.fahrer, [neu])
+    gesendet.clear()
+    alt = {**neu, "client_id": "s2", "mannschaften": 3, "alter_ms": 120_000}
+    ws = await _sprich(verband.fahrer, [alt])
+
+    assert ws.acks() == [{"type": "ack", "client_id": "s2", "frame": "staerke",
+                          "result": "superseded"}]
+    assert gesendet == []
+    assert (await _stand(verband)).staerke_ist_mannschaften == 7
+
+
+async def test_betriebsstoff_ueberholt(verband, gesendet):
+    neu = {"type": "betriebsstoff", "client_id": "b1", "vehicle_id": str(verband.vehicle_id),
+           "tank": 80}
+    first = await _sprich(verband.fahrer, [neu])
+    assert first.acks()[0]["result"] == "ok"
+    gesendet.clear()
+    alt = {**neu, "client_id": "b2", "tank": 20, "alter_ms": 120_000}
+    ws = await _sprich(verband.fahrer, [alt])
+
+    assert ws.acks() == [{"type": "ack", "client_id": "b2", "frame": "betriebsstoff",
+                          "result": "superseded"}]
+    assert gesendet == []
+    assert float((await _stand(verband)).betriebsstoff_tank) == 80
+
+
+@pytest.mark.parametrize("roh", [-1, 86_400_001, "5", 1.5, True, None])
+async def test_ungueltiges_alter_wird_abgelehnt(verband, gesendet, roh):
+    ws = await _sprich(verband.fahrer, [_status(verband, "arrived", alter_ms=roh)])
+
+    assert ws.acks() == [{"type": "ack", "client_id": "c1", "frame": "status",
+                          "result": "rejected", "reason": "invalid-alter"}]
+    assert gesendet == []
+    assert (await _stand(verband)).vehicle_status != "arrived"
+
+
+async def test_ungueltiges_alter_bei_staerke_und_betriebsstoff(verband, gesendet):
+    st = {"type": "staerke", "client_id": "s1", "vehicle_id": str(verband.vehicle_id),
+          "fuehrer": 0, "unterfuehrer": 1, "mannschaften": 7, "alter_ms": -5}
+    bs = {"type": "betriebsstoff", "client_id": "b1", "vehicle_id": str(verband.vehicle_id),
+          "tank": 80, "alter_ms": "x"}
+    ws = await _sprich(verband.fahrer, [st, bs])
+
+    assert [(a["frame"], a["reason"]) for a in ws.acks()] == [
+        ("staerke", "invalid-alter"), ("betriebsstoff", "invalid-alter")]

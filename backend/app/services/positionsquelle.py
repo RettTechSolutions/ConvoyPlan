@@ -44,6 +44,8 @@ from typing import Literal
 
 from fastapi import WebSocket
 
+from app.services import belegung
+
 logger = logging.getLogger(__name__)
 
 #: So lange nach seinem letzten Bündel hat der Tracker Vorrang vor dem Telefon.
@@ -110,21 +112,55 @@ async def telefon_erlaubt(
     uebersteuert_at: datetime | None,
     ws: WebSocket | None,
     mit_kennung: bool,
+    kennung: str | None = None,
 ) -> bool:
     """Für Fahrer-Link, REST und WebSocket: darf das Telefon diese Position schreiben?
 
     Wird sie verworfen, erfährt es nur der Absender — und nur, wenn er eine
     Gerätekennung hat: Der Store der angemeldeten Ansicht älterer Fassung las
     jede unbekannte Nachricht als Position, wie bei der Belegung.
+
+    Mit ``kennung`` entscheidet danach die Belegung, welches der (bis zu) zwei Geräte die
+    Position schreibt: die Reserve wird verworfen (``position_abgelehnt``, Grund
+    ``zweitgeraet`` — nur, wenn sie ``teilt`` oder ``kann_reserve`` gemeldet hat, eine ältere App
+    bleibt stumm), und wechselt der Halter, erfährt es das neue (``positionshalter eigen: true``).
     """
     ergebnis = entscheiden(
         "telefon", positionsquellen.tracker_sendet(convoy_id, vehicle_id), uebersteuert_at is not None
     )
     if ergebnis == "annehmen":
-        return True
+        if kennung is None:
+            return True
+        return await _halter_pruefen(convoy_id, vehicle_id, ws, mit_kennung, kennung)
     if ws is not None and mit_kennung:
         try:
             await ws.send_json({"type": "position_abgelehnt", "vehicle_id": vehicle_id, "grund": "tracker"})
         except Exception:
             logger.debug("position_abgelehnt nicht zustellbar (convoy_id=%s)", convoy_id, exc_info=True)
     return False
+
+
+async def _halter_pruefen(
+    convoy_id: str, vehicle_id: str, ws: WebSocket | None, mit_kennung: bool, kennung: str
+) -> bool:
+    recht = belegung.belegungen.position(convoy_id, vehicle_id, kennung)
+    if recht == "annehmen":
+        return True
+    # Nur Geräte, die Reserve-Hinweise verstehen (Kennzeichen oder ``kann_reserve``), hören davon.
+    if (
+        ws is not None
+        and mit_kennung
+        and (
+            belegung.belegungen.teilt(convoy_id, vehicle_id, kennung)
+            or belegung.belegungen.kann_reserve(convoy_id, vehicle_id, kennung)
+        )
+    ):
+        if recht == "uebernommen":
+            nachricht = {"type": "positionshalter", "vehicle_id": vehicle_id, "eigen": True}
+        else:
+            nachricht = {"type": "position_abgelehnt", "vehicle_id": vehicle_id, "grund": "zweitgeraet"}
+        try:
+            await ws.send_json(nachricht)
+        except Exception:
+            logger.debug("%s nicht zustellbar (convoy_id=%s)", nachricht["type"], convoy_id, exc_info=True)
+    return recht == "uebernommen"

@@ -10,7 +10,7 @@ zu sehen, den sie nicht kennen.
 import pytest
 
 from app.services import belegung as belegung_modul
-from app.services.belegung import ABLAUF_S, Belegungen, kennung_pruefen
+from app.services.belegung import ABLAUF_S, UEBERNAHME_S, Belegungen, kennung_pruefen
 from app.services.tracking import TrackingManager
 
 KONVOI = "k1"
@@ -83,7 +83,7 @@ def test_ablaufen_nennt_die_frei_gewordenen_fahrzeuge(b, uhr):
     uhr.t += 10
     b.beanspruchen(KONVOI, ELW, WEB)
     uhr.t += ABLAUF_S - 5
-    assert b.ablaufen(KONVOI) == [KDOW]
+    assert b.ablaufen(KONVOI) == [(KDOW, 0)]
     assert b.belegte(KONVOI) == [ELW]
 
 
@@ -165,11 +165,11 @@ async def test_eine_neue_belegung_erfahren_alle_mit_kennung(verbunden):
     await verbunden.connect(KONVOI, web, mit_kennung=True)
 
     await belegung_modul.pruefen(KONVOI, KDOW, APP, app, durchsetzen=True)
-    meldung = {"type": "belegung", "vehicle_id": KDOW, "belegt": True}
+    meldung = {"type": "belegung", "vehicle_id": KDOW, "belegt": True, "geraete": 1}
     assert meldung in web.gesendet
 
     await belegung_modul.freigeben(KONVOI, KDOW, APP)
-    assert web.gesendet[-1] == {"type": "belegung", "vehicle_id": KDOW, "belegt": False}
+    assert web.gesendet[-1] == {"type": "belegung", "vehicle_id": KDOW, "belegt": False, "geraete": 0}
 
 
 async def test_ein_aelterer_client_wird_nie_abgewiesen(verbunden):
@@ -210,7 +210,7 @@ async def test_eine_neue_verbindung_bekommt_den_stand_ohne_die_eigenen(verbunden
     await belegung_modul.pruefen(KONVOI, ELW, WEB, None, durchsetzen=True)
 
     await belegung_modul.stand_senden(KONVOI, WEB, web)
-    assert web.gesendet == [{"type": "belegungen", "vehicle_ids": [KDOW]}]
+    assert web.gesendet == [{"type": "belegungen", "vehicle_ids": [KDOW], "voll": []}]
 
 
 async def test_abgelaufene_belegung_wird_als_frei_gemeldet(verbunden, uhr):
@@ -221,4 +221,175 @@ async def test_abgelaufene_belegung_wird_als_frei_gemeldet(verbunden, uhr):
 
     uhr.t += ABLAUF_S + 1
     assert await belegung_modul.pruefen(KONVOI, ELW, WEB, web, durchsetzen=True) is True
-    assert {"type": "belegung", "vehicle_id": KDOW, "belegt": False} in app.gesendet
+    assert {"type": "belegung", "vehicle_id": KDOW, "belegt": False, "geraete": 0} in app.gesendet
+
+
+def test_zweites_geraet_mit_kennzeichen_bekommt_platz_zwei(b):
+    assert b.beanspruchen(KONVOI, KDOW, APP) == "neu"
+    assert b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True) == "geteilt"
+    assert b.geraete(KONVOI, KDOW) == 2
+
+
+def test_ohne_kennzeichen_bleibt_es_beim_alten(b):
+    b.beanspruchen(KONVOI, KDOW, APP)
+    assert b.beanspruchen(KONVOI, KDOW, WEB) == "fremd"
+
+
+def test_ein_drittes_geraet_wird_abgewiesen(b):
+    b.beanspruchen(KONVOI, KDOW, APP)
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+    assert b.beanspruchen(KONVOI, KDOW, "app-geraet-3", teilen=True) == "fremd"
+
+
+def test_wer_geteilt_hat_laesst_den_ohne_kennzeichen_wieder_herein(b):
+    # Neustart: die Reserve meldet sich zuerst, mit Kennzeichen
+    assert b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True) == "neu"
+    assert b.beanspruchen(KONVOI, KDOW, WEB) == "geteilt"
+
+
+def test_voll_nennt_nur_fahrzeuge_mit_zwei_fremden_geraeten(b):
+    b.beanspruchen(KONVOI, KDOW, APP)
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+    b.beanspruchen(KONVOI, ELW, WEB)
+    assert b.voll(KONVOI) == [KDOW]
+    assert b.voll(KONVOI, ausser=APP) == []
+
+
+def test_freigeben_des_ersten_laesst_den_zweiten_aufruecken(b):
+    b.beanspruchen(KONVOI, KDOW, APP)
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+    assert b.freigeben(KONVOI, KDOW, APP) is True
+    assert b.geraete(KONVOI, KDOW) == 1
+    assert b.letzter_halter(KONVOI, KDOW) == "app-geraet-2"
+
+
+def test_plaetze_laufen_einzeln_ab(b, uhr):
+    b.beanspruchen(KONVOI, KDOW, APP)
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+    uhr.t += ABLAUF_S - 10
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+    uhr.t += 20
+    assert b.ablaufen(KONVOI) == [(KDOW, 1)]
+
+
+def test_die_fuehrung_gibt_beide_frei(b):
+    b.beanspruchen(KONVOI, KDOW, APP)
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+    assert b.freigeben(KONVOI, KDOW, None) is True
+    assert b.geraete(KONVOI, KDOW) == 0
+
+
+def test_erneuern_ohne_kennzeichen_nimmt_das_einverstaendnis_nicht_zurueck(b):
+    assert b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True) == "neu"
+    assert b.beanspruchen(KONVOI, KDOW, "app-geraet-2") == "erneuert"
+    assert b.beanspruchen(KONVOI, KDOW, WEB) == "geteilt"
+
+
+# --- Positionshalter und Übernahme ---------------------------------------------------------
+
+
+def _zwei(b):
+    b.beanspruchen(KONVOI, KDOW, APP)
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+
+
+def test_erstgeraet_ist_halter(b):
+    _zwei(b)
+    assert b.position(KONVOI, KDOW, APP) == "annehmen"
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"
+
+
+def test_reserve_uebernimmt_nach_einer_minute_eigener_punkte(b, uhr):
+    _zwei(b)
+    b.position(KONVOI, KDOW, APP)
+    uhr.t += 5
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"
+    uhr.t += UEBERNAHME_S - 1
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"
+    uhr.t += 1
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "uebernommen"
+    assert b.positionshalter(KONVOI, KDOW) == "app-geraet-2"
+    assert b.position(KONVOI, KDOW, APP) == "reserve"
+
+
+def test_nach_halt_bleibt_der_halter(b, uhr):
+    _zwei(b)
+    b.position(KONVOI, KDOW, APP)
+    uhr.t += 600  # Halt, keine Punkte; Keepalives hielten die Plätze (hier über beanspruchen)
+    b.beanspruchen(KONVOI, KDOW, APP)
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"
+    uhr.t += 3
+    assert b.position(KONVOI, KDOW, APP) == "annehmen"
+    uhr.t += UEBERNAHME_S
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"  # Uhr der Reserve neu gestartet
+
+
+def test_ohne_zweites_geraet_gilt_jeder_punkt(b):
+    b.beanspruchen(KONVOI, KDOW, APP)
+    assert b.position(KONVOI, KDOW, APP) == "annehmen"
+
+
+def test_freigabe_des_halters_macht_die_reserve_sofort_zum_halter(b):
+    _zwei(b)
+    b.position(KONVOI, KDOW, APP)
+    b.freigeben(KONVOI, KDOW, APP)
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "uebernommen"
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "annehmen"
+
+
+def test_ablauf_des_halters_macht_die_reserve_zum_halter(b, uhr):
+    _zwei(b)
+    b.position(KONVOI, KDOW, APP)
+    uhr.t += ABLAUF_S - 1
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+    uhr.t += 2
+    b.ablaufen(KONVOI)
+    assert b.positionshalter(KONVOI, KDOW) is None
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "uebernommen"
+
+
+def test_halter_ohne_aktiven_platz_gilt_als_abwesend(b, uhr):
+    _zwei(b)
+    b.position(KONVOI, KDOW, APP)
+    uhr.t += ABLAUF_S + 1
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "uebernommen"
+
+
+def test_die_fuehrung_raeumt_den_halter_mit_ab(b):
+    _zwei(b)
+    b.position(KONVOI, KDOW, APP)
+    b.freigeben(KONVOI, KDOW, None)
+    assert b.positionshalter(KONVOI, KDOW) is None
+
+
+def test_wer_keinen_platz_haelt_aendert_den_halter_nicht(b):
+    _zwei(b)
+    b.position(KONVOI, KDOW, APP)
+    assert b.position(KONVOI, KDOW, "alt-fremd") == "annehmen"
+    assert b.positionshalter(KONVOI, KDOW) == APP
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"
+
+
+def test_ein_gerat_ohne_platz_neben_einem_einzelnen_halter_aendert_nichts(b):
+    b.beanspruchen(KONVOI, KDOW, APP)
+    b.position(KONVOI, KDOW, APP)
+    b.beanspruchen(KONVOI, KDOW, "alt-fremd")  # fremd
+    assert b.position(KONVOI, KDOW, "alt-fremd") == "annehmen"
+    assert b.positionshalter(KONVOI, KDOW) == APP
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+    assert b.position(KONVOI, KDOW, "app-geraet-2") == "reserve"
+
+
+def test_erster_halter_ist_keine_uebernahme(b):
+    b.beanspruchen(KONVOI, KDOW, APP)
+    assert b.position(KONVOI, KDOW, APP) == "annehmen"
+
+
+def test_kann_reserve_ist_klebrig(b):
+    b.beanspruchen(KONVOI, KDOW, APP, kann_reserve=True)
+    assert b.kann_reserve(KONVOI, KDOW, APP)
+    b.beanspruchen(KONVOI, KDOW, APP)
+    assert b.kann_reserve(KONVOI, KDOW, APP)
+    assert not b.kann_reserve(KONVOI, KDOW, "app-geraet-2")

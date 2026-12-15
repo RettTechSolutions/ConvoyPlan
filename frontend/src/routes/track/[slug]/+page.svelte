@@ -37,7 +37,7 @@
 	import AlarmEinstellungen from '$lib/components/AlarmEinstellungen.svelte';
 	import type { ConnectionState } from '$lib/tracking/connection';
 	import { createLiveSocket, CLOSE_UNAUTHORIZED, type LiveSocket } from '$lib/tracking/socket';
-	import { createBelegung, geraeteKennung, BELEGT_HINWEIS } from '$lib/tracking/belegung';
+	import { createBelegung, geraeteKennung, BELEGT_HINWEIS, belegtZusatz } from '$lib/tracking/belegung';
 	import { TRACKER_HINWEIS, istPositionAbgelehnt, istPositionsquelle, trackerHaeltPosition } from '$lib/tracking/positionsquelle';
 	import { reiterMerken } from '$lib/reiter-merken.svelte';
 	import FahrtHinweis from '$lib/fahrt/FahrtHinweis.svelte';
@@ -107,9 +107,10 @@
 	// Ansicht. Der Server führt die Liste (`$lib/tracking/belegung`); sie stehen
 	// im Wähler, lassen sich aber nicht nehmen.
 	let fremdBelegt = $state<ReadonlySet<string>>(new Set());
+	let fremdVoll = $state<ReadonlySet<string>>(new Set());
 	const belegung = createBelegung({
 		send: (frame) => live?.send(frame) ?? false,
-		onChange: (fremd) => { fremdBelegt = fremd; },
+		onChange: (fremd, voll) => { fremdBelegt = fremd; fremdVoll = voll; },
 		onAbgelehnt: () => {
 			stopTransmitting();
 			myVehicleId = '';
@@ -945,7 +946,7 @@
 						<option value="">Fahrzeug wählen…</option>
 						{#each data.vehicles as v}
 							<option value={v.id} disabled={v.id !== myVehicleId && fremdBelegt.has(v.id)}>
-								{v.name}{v.callsign ? ` (${v.callsign})` : ''}{v.id !== myVehicleId && fremdBelegt.has(v.id) ? ' – belegt' : ''}
+								{v.name}{v.callsign ? ` (${v.callsign})` : ''}{belegtZusatz(v.id !== myVehicleId && fremdBelegt.has(v.id), fremdVoll.has(v.id))}
 							</option>
 						{/each}
 					</select>

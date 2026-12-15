@@ -608,7 +608,7 @@ async def tracking_ws(
                 # Belegt ist das Fahrzeug jetzt — die Position aber gehört dem
                 # Tracker, solange er sendet (services/positionsquelle.py).
                 if not await positionsquelle.telefon_erlaubt(
-                    convoy_id, str(pos.vehicle_id), cv.tracker_uebersteuert_at, ws, durchsetzen
+                    convoy_id, str(pos.vehicle_id), cv.tracker_uebersteuert_at, ws, durchsetzen, kennung
                 ):
                     continue
                 stmt = (

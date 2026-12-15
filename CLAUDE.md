@@ -1300,6 +1300,9 @@ Drei Dinge, die man kennen muss:
   Umsetzungen. Wer eine ändert, zieht die andere mit.
   `frontend/e2e/fahrzeug-belegung.spec.ts` hält die Zusagen an der Oberfläche fest.
   Anwenderdoku: `wiki/Live-Tracking.md`, „Ein Fahrzeug, ein Gerät".
+- **Zweitgerät:** bis zu zwei Geräte je Fahrzeug, das zweite ist GPS-Reserve (Protokoll: `docs/tracking-app-plan.md`,
+  „Zweitgerät und Meldezeit"). `belegung` trägt `geraete`, `belegungen` trägt `voll`; das Web liest beides nur für die
+  Anzeige „2 Geräte" und sendet nie `zweitgeraet`/`kann_reserve`.
 
 **Kartenansicht für die Begleit-App** (`routes/track/[slug]/karte/+page.svelte`): Die App zeigt sie im
 WebView neben ihrem eigenen Live-Kanal. Eine eigene Route, kein Modus der Track-Seite — dort steckt die

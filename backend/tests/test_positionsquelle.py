@@ -227,7 +227,7 @@ async def test_am_fahrer_link_erfaehrt_nur_der_absender_davon(client, org):
         alt, alt_task = await _verbinden(slug, [_telefon(org.mtw, 11.80)], None)
         assert {"type": "position_abgelehnt", "vehicle_id": str(org.hlf), "grund": "tracker"} in app.empfangen
         # Belegt hat die App das Fahrzeug trotzdem: die Meldungen bleiben ihr.
-        assert {"type": "belegung", "vehicle_id": str(org.hlf), "belegt": True} in app.empfangen
+        assert {"type": "belegung", "vehicle_id": str(org.hlf), "belegt": True, "geraete": 1} in app.empfangen
         assert all(m.get("type") != "position_abgelehnt" for m in alt.empfangen)
         assert (await _position(org.konvoi, org.hlf)).lon == 11.10
         assert (await _position(org.konvoi, org.mtw)).lon == 11.80

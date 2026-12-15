@@ -88,6 +88,10 @@ War ein anderes Gerät schneller, nimmt die Ansicht die Wahl zurück und sagt es
 *„Dieses Fahrzeug sendet bereits von einem anderen Gerät."* Dann ein anderes
 Fahrzeug wählen oder die Besatzung fragen, wer schon sendet.
 
+Hält die Begleit-App ein Fahrzeug von **zwei Telefonen** (das zweite als
+GPS-Reserve), steht in der Fahrzeugwahl **„belegt (2 Geräte)"**. Die Browser-Ansichten
+bleiben Erstgerät: Sie lassen sich auch dann nicht auf ein solches Fahrzeug wählen.
+
 > Ältere Fassungen der Begleit-App kennen die Belegung noch nicht. Sie werden
 > nicht abgewiesen, und was sie senden, belegt das Fahrzeug für alle anderen —
 > sie selbst sehen aber nicht, welche Fahrzeuge schon vergeben sind.
