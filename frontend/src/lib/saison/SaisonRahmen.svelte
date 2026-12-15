@@ -6,18 +6,31 @@
 	 * die Blase, die sagt, wo sie wieder ausgeht. Eingehängt einmal im
 	 * Wurzel-Layout; wo die Saison sich zeigen darf, sagt `erlaubt()`.
 	 *
+	 * Ausnahme: die Kartenansicht für Zuschauer (`zuschauerSaison`). Dort nur
+	 * Tönung, Band und Partikel — keine Blase, kein Gruß, keine Suchspiele,
+	 * kein Konami: am Bildschirm bedient niemand etwas.
+	 *
 	 * Zweiter Auslöser neben dem Knopf: der Konami-Code.
 	 */
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { erlaubt, saisonStore } from './store';
+	import { erlaubt, saisonStore, zuschauerSaison } from './store';
 	import './saisons.css';
+
+	// Für `?saison=auto`: ein Bildschirm läuft auch über Mitternacht und Saisongrenzen.
+	let jetzt = $state(new Date());
+	onMount(() => {
+		const takt = setInterval(() => (jetzt = new Date()), 60_000);
+		return () => clearInterval(takt);
+	});
+	const zuschauer = $derived(zuschauerSaison(page.url, jetzt));
 
 	const sichtbar = $derived(
 		$saisonStore.aktiv && $saisonStore.saison !== null && erlaubt(page.url.pathname),
 	);
-	const saison = $derived(sichtbar ? $saisonStore.saison : null);
-	const hinweis = $derived(saison !== null && $saisonStore.hinweisOffen);
+	const saison = $derived(sichtbar ? $saisonStore.saison : zuschauer);
+	const spiele = $derived(sichtbar);
+	const hinweis = $derived(sichtbar && $saisonStore.hinweisOffen);
 	// Der Knopf steht in der Planung in der Seitenleiste, in beiden Admin-Bereichen oben.
 	const wo = $derived(/\/plan(\/|$)/.test(page.url.pathname) ? 'unten in der Seitenleiste' : 'oben rechts in der Kopfzeile');
 
@@ -41,7 +54,7 @@
 	let gegruesst = 0;
 	$effect(() => {
 		const wann = $saisonStore.eingeschaltet;
-		const zeilen = saison?.gruss ?? [];
+		const zeilen = (spiele && saison?.gruss) || [];
 		if (!wann || wann === gegruesst || !zeilen.length) return;
 		gegruesst = wann;
 		let i = 0;
@@ -77,19 +90,19 @@
 
 {#if saison}
 	<div class="saison-band" aria-hidden="true"></div>
-	{#if saison.id === 'halloween'}
+	{#if spiele && saison.id === 'halloween'}
 		<div class="saison-spinne" aria-hidden="true"><span>🕷️</span></div>
 		{#await import('./Geisterjagd.svelte') then { default: Geisterjagd }}
 			<Geisterjagd schluessel={saison.schluessel} {ruhig} />
 		{/await}
 	{/if}
-	{#if saison.id === 'ostern'}
+	{#if spiele && saison.id === 'ostern'}
 		{#if !ruhig}<div class="saison-hase" aria-hidden="true">🐇</div>{/if}
 		{#await import('./Ostereier.svelte') then { default: Ostereier }}
 			<Ostereier schluessel={saison.schluessel} {ruhig} />
 		{/await}
 	{/if}
-	{#if saison.id === 'advent'}
+	{#if spiele && saison.id === 'advent'}
 		{#await import('./Adventskalender.svelte') then { default: Adventskalender }}
 			<Adventskalender schluessel={saison.schluessel} {ruhig} />
 		{/await}

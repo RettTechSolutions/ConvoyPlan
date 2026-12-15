@@ -1961,7 +1961,11 @@ Drei Regeln, die `frontend/e2e/saison-easteregg.spec.ts` festhält:
 
 - **Nur auf erlaubten Seiten** (`erlaubt()` in `store.ts`: Planung, Org-Admin, Admin).
   Fahrer-Link, Tracking-Ansicht, Share-Link und Statusseite bleiben neutral, auch wenn
-  die Saison eingeschaltet ist — dort schaut jemand im Einsatz drauf.
+  die Saison eingeschaltet ist — dort schaut jemand im Einsatz drauf. Einzige Ausnahme:
+  die Kartenansicht als Zuschauer-Bildschirm (`zuschauerSaison`), nur mit `?saison=<id>`
+  oder `?saison=auto` **in der Adresse selbst** (nie aus Speicher, nie von selbst), nie mit
+  `?fahrzeug=` (Begleit-App im Fahrzeug), und dort nur Tönung, Band und Partikel — keine
+  Blase, kein Gruß, keine Suchspiele, kein Konami.
 - **Nur Flächen werden getönt** (`--bg`, `--sidebar-bg` in `saisons.css`). Branding
   (`--color-*`), Status-, Alarm- und Routenfarben und die Karte bleiben, wie sie sind.
 - **Reduzierte Bewegung heißt keine Partikel.** Die Leinwand (`Partikel.svelte`) wird
