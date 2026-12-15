@@ -125,8 +125,11 @@ aber noch mit dem alten Updater.
 Deshalb einmalig, **vor** dem Update und auf dem Host:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/RettTechSolutions/ConvoyPlan/main/scripts/updater-ersetzen.sh | sudo bash -s -- --dir /opt/convoyplan
+curl -fsSL https://convoyplan.de/updater-ersetzen.sh | sudo bash -s -- --dir /opt/convoyplan
 ```
+
+`convoyplan.de/updater-ersetzen.sh` leitet auf `scripts/updater-ersetzen.sh` im Repo weiter, wie
+`install.sh`.
 
 Das Skript zieht das Updater-Image des Kanals und prüft dessen Signatur mit `cosign` im noch
 laufenden alten Updater, gegen den Digest. Dann wartet es, bis der alte Updater nichts tut,
