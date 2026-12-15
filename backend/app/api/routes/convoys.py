@@ -247,10 +247,13 @@ async def update_convoy(
     if convoy.fahrt_aufzeichnen != fahrt_vorher or convoy.status != status_vorher:
         fahrtaufzeichnung.vergessen()
     if convoy.fahrt_aufzeichnen != fahrt_vorher:
-        # Nur an Verbindungen mit Gerätekennung (Belegung, Quittung: dasselbe Muster).
-        await tracking_manager.broadcast_neu(
-            str(convoy_id), {"type": "fahrt_aufzeichnung", "an": bool(convoy.fahrt_aufzeichnen)}
-        )
+        # Nur an Verbindungen mit Gerätekennung (Belegung, Quittung: dasselbe Muster). Unter der
+        # Sperre: Ein Gerät, das gerade verbindet und seinen Anfangsstand noch vor diesem Commit
+        # gelesen hat, bekommt ihn vor diesem Frame (``fahrtaufzeichnung.schalter_sperre``).
+        async with fahrtaufzeichnung.schalter_sperre(str(convoy_id)):
+            await tracking_manager.broadcast_neu(
+                str(convoy_id), fahrtaufzeichnung.schalter_frame(convoy.fahrt_aufzeichnen)
+            )
 
     changed = sorted(update_data.keys())
     if data.start_point:

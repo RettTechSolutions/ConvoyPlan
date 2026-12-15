@@ -23,6 +23,12 @@ ursprünglichen SemVer-Nummern.
 
 ### Behoben
 
+- **„Fahrt wird aufgezeichnet" stimmt nach einem Funkloch.** Wurde die Aufzeichnung umgeschaltet, während ein
+  Gerät keinen Empfang hatte, fehlte der Hinweis nach dem Wiederverbinden oder blieb stehen, obwohl nichts mehr
+  aufgezeichnet wurde: Der Live-Kanal meldete nur künftige Änderungen. Jetzt schickt der Server jeder Verbindung mit
+  Gerätekennung (Begleit-App, Fahrer-Link) beim Aufbau den gespeicherten Stand, auch „aus". Schaltet die Führung
+  genau währenddessen um, gewinnt ihr Umschalten.
+
 - **Die Karte in der Begleit-App bewegte sich nicht.** Die Kartenansicht `/track/<slug>/karte` zeigte die
   Fahrzeuge nur an der Stelle, an der sie beim Öffnen standen: Sie verwarf jede Nachricht des Live-Kanals mit
   `type`, und der Server schickt Positionen als `type: "position"`. Jetzt kommen sie an. Der Test schickte die

@@ -21,9 +21,11 @@ prüft das am Quelltext. Beim ersten Punkt eines Konvois friert ``plan_einfriere
 die geltende Route ein: verglichen wird mit dem Plan zur Fahrt, nicht mit einer
 später neu berechneten Route.
 """
+import asyncio
 import math
 import time
 import uuid
+import weakref
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import NamedTuple
@@ -132,6 +134,37 @@ _zustand: dict[uuid.UUID, tuple[tuple[str, bool, datetime | None], float]] = {}
 def vergessen() -> None:
     """Zwischenspeicher leeren — nach Umschalten oder Statuswechsel eines Konvois."""
     _zustand.clear()
+
+
+# Der Schalter beim Fahrer: Frame ``fahrt_aufzeichnung`` beim Umschalten (``convoys.py``) und
+# als Anfangsstand bei jedem Verbindungsaufbau mit Gerätekennung (``track.py``). Ohne den
+# Anfangsstand behielte die Begleit-App nach einem Funkloch, was sie vorher wusste.
+#
+# Beide Stellen senden nur unter dieser Sperre je Konvoi. Der Anfangsstand liest den Schalter
+# frisch aus der Datenbank und schickt ihn, ohne dass dazwischen ein Umschalt-Frame
+# hinausgeht. Schaltet die Führung genau dann um, kommt ihr Frame also **nach** dem
+# Anfangsstand an und überschreibt ihn — nie umgekehrt. Das reicht, weil die Verbindung schon
+# im ``tracking_manager`` steht, bevor gelesen wird: Ein Umschalten danach erreicht sie, eines
+# davor hat der Lesende schon in der Datenbank. Prozesslokal wie der ``tracking_manager``
+# selbst, dessen Frames auch nur die Verbindungen dieses Prozesses erreichen.
+_schalter_sperren: "weakref.WeakValueDictionary[str, asyncio.Lock]" = weakref.WeakValueDictionary()
+
+
+def schalter_sperre(convoy_id: str) -> asyncio.Lock:
+    """Die Sperre für den Schalterstand eines Konvois (``str(convoy_id)``).
+
+    Schwach gehalten: Sie lebt, solange jemand sie hält, und ein Konvoi ohne offene Verbindung
+    belegt keinen Speicher."""
+    sperre = _schalter_sperren.get(convoy_id)
+    if sperre is None:
+        sperre = asyncio.Lock()
+        _schalter_sperren[convoy_id] = sperre
+    return sperre
+
+
+def schalter_frame(an: bool) -> dict:
+    """Was die Begleit-App über den Schalter erfährt — beim Umschalten wie beim Verbinden."""
+    return {"type": "fahrt_aufzeichnung", "an": bool(an)}
 
 
 async def _konvoi_zustand(

@@ -1525,7 +1525,12 @@ bleibt unverändert.
 - **Hinweis „Fahrt wird aufgezeichnet"** (`FahrtHinweis.svelte`, nicht wegklickbar) in Fahrer-Link und angemeldeter
   Tracking-Ansicht; `TrackPublic` trägt `fahrt_aufzeichnen` für **alle** Link-Arten, also sieht ihn auch ein
   Lese-Link. Beim Umschalten geht der Frame `fahrt_aufzeichnung` über `broadcast_neu` (nur Verbindungen mit
-  Gerätekennung, wie die Belegung). Die Begleit-App zeigt den Hinweis erst nach eigenem Update (Folge-PR im
+  Gerätekennung, wie die Belegung); dieselben Verbindungen bekommen ihn bei **jedem Aufbau** als Anfangsstand, frisch
+  aus der Datenbank, auch `an: false` (`track._fahrt_stand_senden`) — sonst behielte ein Gerät nach einem Funkloch
+  den alten Hinweis. Beide senden nur unter `fahrtaufzeichnung.schalter_sperre(convoy_id)`: Ein Anfangsstand, der
+  vor dem Commit gelesen wurde, kommt vor dem Umschalt-Frame an, nie danach. Wer eine weitere Stelle baut, die den
+  Schalter umlegt und den Frame schickt, nimmt die Sperre mit
+  (`test_umschalten_im_aufbau_der_neuere_stand_gewinnt`). Die Begleit-App zeigt den Hinweis erst nach eigenem Update (Folge-PR im
   Companion-Repo: `packages/track-api`, Feld `fahrt_aufzeichnen`, Frame `fahrt_aufzeichnung`).
 - **Zustand im Prozess.** `fahrtaufzeichnung._zustand` (Schalter, Status, Abschluss je Konvoi, 60 s) ist
   prozesslokal und steht in Tabelle B des Skalierungsplans; `vergessen()` leert ihn beim Umschalten und bei

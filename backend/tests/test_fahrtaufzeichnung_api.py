@@ -313,6 +313,153 @@ async def test_umschalten_sendet_frame_nur_mit_kennung(client, fahrt):
     assert ohne.frames == []
 
 
+# ── Anfangsstand beim Verbinden: nach einem Funkloch gilt, was jetzt gespeichert ist ──
+
+import asyncio  # noqa: E402
+
+from fastapi import WebSocketDisconnect  # noqa: E402
+
+from app.api.routes import track as track_module  # noqa: E402
+
+_GERAET = "app-geraet-fahrt01"
+
+
+class _Kanal:
+    """Eine Verbindung zu ``track_ws``: sendet nichts, sammelt, was ankommt, bis ``trennen()``.
+
+    ``halten`` lässt den ersten Aufzeichnungsstand im Sendeaufruf stehen, bis ``loslassen()`` —
+    eine Verbindung, die genau im Aufbau hängt. Was ankommt, wird erst beim Zustellen notiert.
+    """
+
+    def __init__(self, halten: bool = False):
+        self.frames: list[dict] = []
+        self._getrennt = asyncio.Event()
+        self._halten = halten
+        self.haengt = asyncio.Event()
+        self._weiter = asyncio.Event()
+
+    async def accept(self):
+        pass
+
+    async def close(self, code: int = 1000):
+        pass
+
+    async def send_json(self, data):
+        if self._halten and data.get("type") == "fahrt_aufzeichnung":
+            self._halten = False
+            self.haengt.set()
+            await self._weiter.wait()
+        self.frames.append(data)
+
+    async def receive_json(self):
+        await self._getrennt.wait()
+        raise WebSocketDisconnect()
+
+    def loslassen(self):
+        self._weiter.set()
+
+    def trennen(self):
+        self._getrennt.set()
+
+    def staende(self) -> list[bool]:
+        return [f["an"] for f in self.frames if f.get("type") == "fahrt_aufzeichnung"]
+
+
+@pytest.fixture
+async def fahrer_link(fahrt):
+    async with AsyncSessionLocal() as db:
+        link = ConvoyShareLink(convoy_id=fahrt.convoy_id, slug=f"fk{uuid.uuid4().hex[:8]}",
+                               scope="driver", created_by_id=fahrt.users[0])
+        db.add(link)
+        await db.commit()
+        slug = link.slug
+    yield slug
+    async with AsyncSessionLocal() as db:
+        await db.execute(delete(ConvoyShareLink).where(ConvoyShareLink.slug == slug))
+        await db.commit()
+
+
+async def _schalter_setzen(convoy_id, an: bool):
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(Convoy).where(Convoy.id == convoy_id).values(fahrt_aufzeichnen=an))
+        await db.commit()
+
+
+async def _verbinden(slug: str, client: str | None, kanal: "_Kanal | None" = None):
+    kanal = kanal or _Kanal()
+    task = asyncio.create_task(track_module.track_ws(slug, kanal, token=None, client=client))
+    return kanal, task
+
+
+async def _bis_verbunden(kanal: _Kanal):
+    for _ in range(200):
+        if any(f.get("type") == "hello" for f in kanal.frames) and kanal.staende():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"kein Aufzeichnungsstand angekommen: {kanal.frames}")
+
+
+async def _schliessen(kanal: _Kanal, task: asyncio.Task):
+    kanal.loslassen()
+    kanal.trennen()
+    await asyncio.wait_for(task, timeout=5)
+
+
+async def test_verbinden_sendet_den_gespeicherten_stand(fahrt, fahrer_link):
+    """Die Führung schaltet um, während das Gerät im Funkloch ist: Nach dem Wiederverbinden
+    steht der Hinweis, ohne dass die App die Nutzlast neu holt — und verschwindet wieder."""
+    await _schalter_setzen(fahrt.convoy_id, True)
+    kanal, task = await _verbinden(fahrer_link, _GERAET)
+    await _bis_verbunden(kanal)
+    await _schliessen(kanal, task)
+    assert kanal.staende() == [True]
+
+    # „aus" muss ausdrücklich ankommen, sonst bliebe ein alter Hinweis stehen.
+    await _schalter_setzen(fahrt.convoy_id, False)
+    kanal, task = await _verbinden(fahrer_link, _GERAET)
+    await _bis_verbunden(kanal)
+    await _schliessen(kanal, task)
+    assert kanal.staende() == [False]
+    # Nach dem Gruß: Wer ``hello`` liest, kennt auch den Typ.
+    typen = [f["type"] for f in kanal.frames]
+    assert typen.index("hello") < typen.index("fahrt_aufzeichnung")
+
+
+async def test_ohne_kennung_kein_neuer_frame(fahrt, fahrer_link):
+    await _schalter_setzen(fahrt.convoy_id, True)
+    kanal, task = await _verbinden(fahrer_link, None)
+    await asyncio.sleep(0.3)
+    await _schliessen(kanal, task)
+    assert kanal.frames == []
+
+
+async def test_umschalten_im_aufbau_der_neuere_stand_gewinnt(client, fahrt, fahrer_link):
+    """Die Führung schaltet ein, während das Gerät seinen Anfangsstand (noch „aus") gerade
+    zustellt. Der ältere Anfangsstand darf das Live-Update nicht überschreiben: Was zuletzt
+    ankommt, ist, was gespeichert ist."""
+    kanal, task = await _verbinden(fahrer_link, _GERAET, _Kanal(halten=True))
+    try:
+        # Der Anfangsstand ist gelesen (aus) und hängt im Senden.
+        await asyncio.wait_for(kanal.haengt.wait(), timeout=5)
+        umschalten = asyncio.create_task(
+            _put(client, fahrt, fahrt.planer, {"fahrt_aufzeichnen": True})
+        )
+        # Dem Umschalten Zeit geben, bis zum Commit und an die Sperre zu kommen.
+        await asyncio.sleep(0.5)
+        kanal.loslassen()
+        r = await asyncio.wait_for(umschalten, timeout=5)
+        assert r.status_code == 200, r.text
+        assert r.json()["fahrt_aufzeichnen"] is True
+    finally:
+        await _schliessen(kanal, task)
+    assert kanal.staende() == [False, True]
+    async with AsyncSessionLocal() as db:
+        gespeichert = (await db.execute(
+            select(Convoy.fahrt_aufzeichnen).where(Convoy.id == fahrt.convoy_id)
+        )).scalar_one()
+    assert kanal.staende()[-1] is gespeichert is True
+
+
 async def _frist_setzen(org_id, tage):
     async with AsyncSessionLocal() as db:
         await db.execute(update(Organization).where(Organization.id == org_id)
