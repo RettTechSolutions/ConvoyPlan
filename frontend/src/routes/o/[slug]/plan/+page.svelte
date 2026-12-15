@@ -687,7 +687,7 @@
 			TRENNER,
 			...(i >= 0 ? reihenfolgeEintraege(liste, i, speichereWegpunktReihenfolge) : []),
 			TRENNER,
-			wp.lat != null && wp.lon != null && kopieren('Koordinaten kopieren', koordinatenText(wp.lat, wp.lon)),
+			...(wp.lat != null && wp.lon != null ? ortEintraege(wp.lat, wp.lon, wp.name) : []),
 			TRENNER,
 			{ label: 'Löschen', icon: '✕', gefahr: true, aktion: () => deleteWaypoint(wp.id) },
 		];
@@ -704,7 +704,7 @@
 				{ titel: start ? 'Startpunkt' : 'Zielpunkt' },
 				{ label: start ? 'Start neu setzen…' : 'Ziel neu setzen…', icon: start ? '📍' : '🏁', aktion: () => mapMode.set(start ? 'set-start' : 'set-end') },
 				TRENNER,
-				...ortEintraege(lat, lon),
+				...ortEintraege(lat, lon, start ? 'Start' : 'Ziel'),
 			];
 		} else {
 			const r = selected;
