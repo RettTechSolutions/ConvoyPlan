@@ -125,3 +125,39 @@ test('Konvoi-Ansicht: ab dem Schluss des Verbands, im Kontextmenü zurück auf d
 	await expect(karte).toHaveAttribute('data-route-anfang', '8.5000,50.0000');
 	expect(await page.evaluate(() => localStorage.getItem('convoyplan-gefahrene-strecke-ausblenden'))).toBe('0');
 });
+
+test('Karte der Begleit-App: ab dem eigenen Fahrzeug, „Nur bis nächsten Wegpunkt" ohne gesendeten Frame', async ({ page }) => {
+	let kanal: WebSocketRoute | null = null;
+	const gesendet: string[] = [];
+	await blockExternal(page);
+	await page.routeWebSocket(/\/api\/ws\/track\//, (ws) => {
+		kanal = ws;
+		ws.onMessage((m) => gesendet.push(String(m)));
+	});
+	await page.route('**/api/track/*', (r) => r.fulfill({
+		json: { ...trackPayload('driver', [SPITZE, SCHLUSS]), geojson: ROUTE, waypoints: WEGPUNKTE },
+	}));
+	await page.goto('/track/rEsTrOuTe/karte?fahrzeug=v2', { waitUntil: 'domcontentloaded' });
+	const karte = page.locator('.karte .map');
+	await expect(karte).toHaveAttribute('data-route-anfang', '8.5000,50.0000');
+	await expect.poll(() => kanal !== null).toBe(true);
+	const senden = (id: string, lon: number) => kanal!.send(JSON.stringify({
+		vehicle_id: id, lat: 50.0, lon, speed_kmh: 60, heading: 90,
+	}));
+
+	senden('v1', 8.75);
+	senden('v2', 8.65);
+	await expect(karte).toHaveAttribute('data-route-anfang', '8.6500,50.0000');
+	await expect(karte).toHaveAttribute('data-route-ende', '8.9000,50.0000');
+
+	const knopf = page.getByRole('button', { name: 'Nur bis nächsten Wegpunkt' });
+	await knopf.click();
+	await expect(knopf).toHaveAttribute('aria-pressed', 'true');
+	await expect(karte).toHaveAttribute('data-route-ende', '8.8000,50.0000');
+	expect(gesendet).toEqual([]);
+
+	// Ohne eigenes Fahrzeug gibt es den Knopf nicht, die Linie beginnt am Schluss.
+	await page.goto('/track/rEsTrOuTe/karte', { waitUntil: 'domcontentloaded' });
+	await expect(page.getByRole('button', { name: 'Ganze Route' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Nur bis nächsten Wegpunkt' })).toHaveCount(0);
+});

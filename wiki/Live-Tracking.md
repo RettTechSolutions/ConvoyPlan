@@ -315,7 +315,7 @@ Konvoi überhaupt ein Zeitplan hinterlegt ist.
 | Bedienelement | Wirkung |
 |---|---|
 | 🗺️ **Route** | Zeigt die gesamte Route und nordet ein; ein aktives Folgen endet dabei |
-| 📍 **Nur bis nächsten Wegpunkt** | Nur im Fahrer-Link mit eigenem Fahrzeug: zeigt die Route nur vom eigenen Fahrzeug bis zum nächsten Wegpunkt (hinter dem letzten bis zum Ziel). Bleibt auf dem Gerät gemerkt |
+| 📍 **Nur bis nächsten Wegpunkt** | Nur im Fahrer-Link mit eigenem Fahrzeug (in der Karte der Begleit-App **🏁 Bis Wegpunkt**): zeigt die Route nur vom eigenen Fahrzeug bis zum nächsten Wegpunkt (hinter dem letzten bis zum Ziel). Bleibt auf dem Gerät gemerkt |
 | 🚐 **Konvoi** | Zoomt auf alle Fahrzeuge, die gerade senden, und nordet ein; ein aktives Folgen endet dabei. Positionen, die älter als 30 Minuten sind, zählen nur, wenn kein Fahrzeug aktuell sendet |
 | 🧭 **Norden** | Dreht die Karte zurück nach Norden und hebt die Neigung auf |
 | ⬆️ **Fahrtrichtung** | Richtet die Karte in Fahrtrichtung des eigenen Fahrzeugs aus (Heading-up) und folgt ihm |
@@ -336,7 +336,8 @@ Die Linie wandert nur vorwärts: GPS-Zittern zieht sie nicht zurück, und ein Fa
 weiter als 500 m neben der Route (Umleitung, Parkplatz) ändert nichts. Fährt die Route
 ein Stück doppelt (Wendestelle, Abstecher zur Tankstelle), bleibt sie auf der richtigen
 Vorbeifahrt. Damit sich eine solche Route nicht übereinander malt, gibt es im
-Fahrer-Link **📍 Nur bis nächsten Wegpunkt**.
+Fahrer-Link **📍 Nur bis nächsten Wegpunkt** und in der Karte der Begleit-App
+**🏁 Bis Wegpunkt**.
 
 In der Konvoi-Ansicht schaltet das Kontextmenü der Karte (Rechtsklick, langes Drücken)
 mit **Gefahrene Strecke ausblenden** zurück auf die ganze Route, etwa zur Nachbereitung;
@@ -423,9 +424,10 @@ offen ist.
 
 Die Begleit-App hat einen Reiter **Karte**. Er zeigt dieselbe Karte wie dieser Link, aber nur die
 Karte: die restliche Route ab dem eigenen Fahrzeug (ohne gewähltes ab dem Schluss des Verbands),
-Wegpunkte und die Fahrzeuge live, dazu drei Knöpfe — **Route** (ganze Strecke),
-**Konvoi** (alle Fahrzeuge) und **Ich** (folgt dem eigenen Fahrzeug, sobald in der App eins
-gewählt ist). Diese Ansicht liest nur: Sie belegt kein Fahrzeug und sendet keine Position, das tut
+Wegpunkte und die Fahrzeuge live, dazu die Knöpfe **Route** (ganze Strecke),
+**Konvoi** (alle Fahrzeuge), **Ich** (folgt dem eigenen Fahrzeug, sobald in der App eins
+gewählt ist) und, mit eigenem Fahrzeug, **Bis Wegpunkt** (Route nur bis zum nächsten Wegpunkt,
+bleibt gemerkt). Diese Ansicht liest nur: Sie belegt kein Fahrzeug und sendet keine Position, das tut
 die App selbst. Sie braucht eine Verbindung; ohne Netz sagt der Reiter das.
 
 Im Browser liegt sie unter `/track/<link>/karte`, für einen eigenen Fahrzeugknopf mit

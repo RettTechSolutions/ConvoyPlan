@@ -1764,8 +1764,8 @@ Tracking-Ansicht, Fahrer-/Lese-Link und die Karte der Begleit-App zeichnen nur d
 Verbands — nie ab der Spitze. `distanceAlongRoute` nimmt die nächste Stelle der ganzen Linie und trifft auf
 doppelt befahrenen Abschnitten die falsche Vorbeifahrt; `Fortschritt` merkt sich deshalb je Fahrzeug den Stand
 (fast gleich nahe Stellen: die erste ab Stand − 300 m, nur vorwärts, über 500 m neben der Route ändert
-nichts). Wegpunkte werden in Reihenfolge projiziert (`wegpunktStaende`). Fahrer-Link: „Nur bis nächsten
-Wegpunkt“ (`localStorage`), Tracking-Ansicht: Schalter im Kontextmenü. Die Planungskarte bleibt unberührt.
+nichts). Wegpunkte werden in Reihenfolge projiziert (`wegpunktStaende`). Fahrer-Link und App-Karte (nur mit eigenem Fahrzeug, die
+App-Karte sendet dafür nichts): „Nur bis nächsten Wegpunkt“ (`localStorage`), Tracking-Ansicht: Schalter im Kontextmenü. Die Planungskarte bleibt unberührt.
 Tests: `frontend/e2e/restroute.spec.ts` (Rechnung), `frontend/e2e/restroute-auf-der-karte.spec.ts`.
 
 ### Alarmquittung: die Führung quittiert am Server
