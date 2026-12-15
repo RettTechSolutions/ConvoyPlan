@@ -61,13 +61,13 @@ auch als Knopf.
 
 | Wo | Was im Menü steht |
 |---|---|
-| **Karte der Planung** | Start/Ziel hier setzen, Wegpunkt oder Halt hier anlegen, Route berechnen, ganze Route zeigen, Karte einnorden, Sperrungen/Verkehrslage ein- und ausblenden, Koordinaten kopieren, in OpenStreetMap oder Google Maps öffnen |
-| **Marker auf der Karte** | Wegpunkt: bearbeiten, umsortieren, löschen · Start/Ziel: neu setzen |
-| **Wegpunktliste** | Bearbeiten, auf Karte zeigen, nach oben/unten, an den Anfang/ans Ende, Koordinaten kopieren, löschen |
+| **Karte der Planung** | Start/Ziel hier setzen, Wegpunkt oder Halt hier anlegen, Route berechnen, ganze Route zeigen, Karte einnorden, Sperrungen/Verkehrslage ein- und ausblenden, Koordinaten kopieren, in OpenStreetMap, Google Maps oder Apple Maps öffnen |
+| **Marker auf der Karte** | Wegpunkt: bearbeiten, umsortieren, löschen · Start/Ziel: neu setzen · jeweils in OpenStreetMap, Google Maps oder Apple Maps öffnen |
+| **Wegpunktliste** | Bearbeiten, auf Karte zeigen, nach oben/unten, an den Anfang/ans Ende, Koordinaten kopieren, in OpenStreetMap, Google Maps oder Apple Maps öffnen, löschen |
 | **Fahrzeuge** | Bearbeiten, zum Verband hinzufügen bzw. herausnehmen, Funkrufname/Kennzeichen kopieren, löschen |
 | **Marschfolge** | Eine Position vor/zurück, an die Spitze, ans Ende, aus dem Verband nehmen |
 | **Marschverband** (Kopf der Seitenleiste) | Bearbeiten, Route berechnen, Marschbefehl, Roadbook, GPX, Tracking-Ansicht, Link kopieren, öffentlich teilen |
-| **Konvoi-Ansicht (Tracking)** | Fahrzeug auf Karte zeigen, Karte folgen lassen, Funkrufname und Position kopieren; auf der Karte im manuellen Modus „Meine Position hierher" |
+| **Konvoi-Ansicht (Tracking)** | Fahrzeug auf Karte zeigen, Karte folgen lassen, Funkrufname und Position kopieren; auf der Karte Punkt in OpenStreetMap, Google Maps oder Apple Maps öffnen, im manuellen Modus „Meine Position hierher" |
 | **Org-Admin** | Mitglieder: Rolle wechseln, E-Mail kopieren, entfernen · Leitstellen · GPS-Freigaben · KI-Verbindungen |
 | **Admin-Bereich** | Benutzer: bearbeiten, aktiv/Superadmin schalten, Passwort, MFA, löschen · Organisationen · Leitstellen · API-Keys |
 
