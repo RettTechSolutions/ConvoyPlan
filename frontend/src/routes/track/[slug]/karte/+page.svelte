@@ -19,6 +19,8 @@
 	import MapView from '$lib/components/MapView.svelte';
 	import { trackApi, isTrackGate, type TrackPayload, type TrackPosition, type VehiclePosition, type Waypoint } from '$lib/api';
 	import { statusColor } from '$lib/tracking/status';
+	import { routeCoords } from '$lib/tracking/eta';
+	import { Fortschritt, restLinie } from '$lib/tracking/restroute';
 	import { createLiveSocket, CLOSE_UNAUTHORIZED, type LiveSocket } from '$lib/tracking/socket';
 
 	const slug = $derived(page.params.slug!);
@@ -41,6 +43,17 @@
 	const meinFahrzeug = $derived(
 		eigenesFahrzeug && (data?.vehicles ?? []).some((v) => v.id === eigenesFahrzeug) ? eigenesFahrzeug : null
 	);
+
+	// Nur der Rest der Route: ab dem eigenen Fahrzeug der App, sonst ab dem
+	// Schluss des Verbands (`$lib/tracking/restroute`, wie der Fahrer-Link).
+	const fortschritt = new Fortschritt();
+	const routeLinie = $derived(routeCoords(data?.geojson));
+	const routeAnzeige = $derived.by(() => {
+		const staende = fortschritt.aktualisieren(routeLinie, livePositions.values());
+		const eigen = meinFahrzeug ? staende.get(meinFahrzeug) : undefined;
+		const von = eigen ?? (staende.size ? Math.min(...staende.values()) : null);
+		return von == null || routeLinie.length < 2 ? undefined : restLinie(routeLinie, von);
+	});
 
 	function gespeichertesToken(): string | undefined {
 		try { return sessionStorage.getItem(`track_token_${slug}`) ?? undefined; } catch { return undefined; }
@@ -139,6 +152,7 @@
 			bind:this={mapView}
 			waypoints={data.waypoints as unknown as Waypoint[]}
 			routeGeojson={data.geojson}
+			{routeAnzeige}
 			{livePositions}
 			{vehicleNames}
 			{vehicleColors}

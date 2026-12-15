@@ -42,6 +42,7 @@
 	} from '$lib/tracking/status';
 	import { routeCoords, estimateDelay, haversine } from '$lib/tracking/eta';
 	import { prefetchRouteTiles } from '$lib/tracking/tileCache';
+	import { Fortschritt, restLinie } from '$lib/tracking/restroute';
 	import { buildRoutePoints, computeConvoyProgress, formatDistance, type RoutePoint } from '$lib/tracking/progress';
 	import { notifySignal } from '$lib/tracking/notify';
 	import { reiterMerken } from '$lib/reiter-merken.svelte';
@@ -54,6 +55,23 @@
 	let convoy = $state<Convoy | null>(null);
 	let route = $state<RouteResult | null>(null);
 	let routeGeojson = $derived(route?.geojson ?? null);
+	// Nur der Rest der Route, ab dem Schluss des Verbands: Die Führung sieht die
+	// Strecke, auf der noch eigene Fahrzeuge unterwegs sind (`$lib/tracking/restroute`).
+	// Abschaltbar im Kontextmenü der Karte, gemerkt im Browser.
+	const GEFAHRENE_KEY = 'convoyplan-gefahrene-strecke-ausblenden';
+	let gefahreneAusblenden = $state(true);
+	try { gefahreneAusblenden = localStorage.getItem(GEFAHRENE_KEY) !== '0'; } catch { /* ignore */ }
+	function gefahreneUmschalten() {
+		gefahreneAusblenden = !gefahreneAusblenden;
+		try { localStorage.setItem(GEFAHRENE_KEY, gefahreneAusblenden ? '1' : '0'); } catch { /* ignore */ }
+	}
+	const fortschritt = new Fortschritt();
+	let routeAnzeige = $derived.by(() => {
+		const coords = routeCoords(routeGeojson);
+		const staende = fortschritt.aktualisieren(coords, $livePositions.values());
+		if (!gefahreneAusblenden || !staende.size || coords.length < 2) return undefined;
+		return restLinie(coords, Math.min(...staende.values()));
+	});
 	let myVehicleId = $state('');
 	let transmitting = $state(false);
 	let manualMode = $state(false);
@@ -810,6 +828,7 @@
 				{ titel: marker?.art === 'start' ? 'Startpunkt' : marker?.art === 'ziel' ? 'Zielpunkt' : marker?.art === 'wegpunkt' ? marker.wegpunkt.name : koordinatenText(lat, lon) },
 				transmitting && manualMode && myVehicleId && !marker && { label: 'Meine Position hierher', icon: '📍', aktion: () => handleMapTap(lat, lon) },
 				routeGeojson && { label: 'Ganze Route zeigen', icon: '⤢', aktion: () => mapView?.showRoute() },
+				routeGeojson && { label: 'Gefahrene Strecke ausblenden', art: 'schalter', an: gefahreneAusblenden, aktion: gefahreneUmschalten },
 				mapView?.istGedreht() && { label: 'Karte einnorden', icon: '🧭', aktion: () => { headingUp = false; mapView?.resetNorth(); } },
 				TRENNER,
 				...ortEintraege(lat, lon),
@@ -1507,6 +1526,7 @@
 			endPoint={convoy?.end_point}
 			waypoints={convoy?.waypoints ?? []}
 			routeGeojson={routeGeojson}
+			{routeAnzeige}
 			fahrtGeojson={fahrtGeojson}
 			fahrtPlanGeojson={fahrtPlanGeojson}
 			livePositions={$livePositions}

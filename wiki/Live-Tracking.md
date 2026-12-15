@@ -315,10 +315,33 @@ Konvoi überhaupt ein Zeitplan hinterlegt ist.
 | Bedienelement | Wirkung |
 |---|---|
 | 🗺️ **Route** | Zeigt die gesamte Route und nordet ein; ein aktives Folgen endet dabei |
+| 📍 **Nur bis nächsten Wegpunkt** | Nur im Fahrer-Link mit eigenem Fahrzeug: zeigt die Route nur vom eigenen Fahrzeug bis zum nächsten Wegpunkt (hinter dem letzten bis zum Ziel). Bleibt auf dem Gerät gemerkt |
 | 🚐 **Konvoi** | Zoomt auf alle Fahrzeuge, die gerade senden, und nordet ein; ein aktives Folgen endet dabei. Positionen, die älter als 30 Minuten sind, zählen nur, wenn kein Fahrzeug aktuell sendet |
 | 🧭 **Norden** | Dreht die Karte zurück nach Norden und hebt die Neigung auf |
 | ⬆️ **Fahrtrichtung** | Richtet die Karte in Fahrtrichtung des eigenen Fahrzeugs aus (Heading-up) und folgt ihm |
 | **Folgen** | Sperrt die Karte auf das eigene Fahrzeug |
+
+### Nur die Strecke, die noch vor einem liegt
+
+Sobald Positionen eintreffen, zeigt die Karte nur noch den **Rest der Route**; was
+gefahren ist, verschwindet. Die Wegpunkte bleiben alle stehen.
+
+- **Fahrer-Link mit gewähltem Fahrzeug** und **Karte in der Begleit-App**: ab dem
+  **eigenen** Fahrzeug.
+- **Konvoi-Ansicht**, **Lese-Link**, Fahrer-Link ohne Fahrzeug: ab dem **Schluss des
+  Verbands** — die Führung sieht weiter die Strecke, auf der noch eigene Fahrzeuge
+  unterwegs sind, und das Schlusslicht verliert seine Linie nicht.
+
+Die Linie wandert nur vorwärts: GPS-Zittern zieht sie nicht zurück, und ein Fahrzeug
+weiter als 500 m neben der Route (Umleitung, Parkplatz) ändert nichts. Fährt die Route
+ein Stück doppelt (Wendestelle, Abstecher zur Tankstelle), bleibt sie auf der richtigen
+Vorbeifahrt. Damit sich eine solche Route nicht übereinander malt, gibt es im
+Fahrer-Link **📍 Nur bis nächsten Wegpunkt**.
+
+In der Konvoi-Ansicht schaltet das Kontextmenü der Karte (Rechtsklick, langes Drücken)
+mit **Gefahrene Strecke ausblenden** zurück auf die ganze Route, etwa zur Nachbereitung;
+die Wahl merkt sich der Browser. **Route** zeigt in jedem Fall die ganze Strecke im
+Ausschnitt.
 
 Die Karte lässt sich frei drehen. Die Richtungspfeile der Fahrzeuge
 kompensieren die Kartendrehung und zeigen immer die echte Fahrtrichtung. Im
@@ -399,7 +422,8 @@ offen ist.
 ### Die Karte in der Begleit-App
 
 Die Begleit-App hat einen Reiter **Karte**. Er zeigt dieselbe Karte wie dieser Link, aber nur die
-Karte: Route, Wegpunkte und die Fahrzeuge live, dazu drei Knöpfe — **Route** (ganze Strecke),
+Karte: die restliche Route ab dem eigenen Fahrzeug (ohne gewähltes ab dem Schluss des Verbands),
+Wegpunkte und die Fahrzeuge live, dazu drei Knöpfe — **Route** (ganze Strecke),
 **Konvoi** (alle Fahrzeuge) und **Ich** (folgt dem eigenen Fahrzeug, sobald in der App eins
 gewählt ist). Diese Ansicht liest nur: Sie belegt kein Fahrzeug und sendet keine Position, das tut
 die App selbst. Sie braucht eine Verbindung; ohne Netz sagt der Reiter das.

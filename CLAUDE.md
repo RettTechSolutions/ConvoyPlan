@@ -1756,6 +1756,18 @@ der Begleit-App — wer an Ableitung, MAC-Text oder Antwortformat dreht, zieht a
 Tests: `tests/test_tracker_weiterleitung.py`, `tests/test_tracker_bake.py`,
 `frontend/e2e/tracker-zustand.spec.ts` (Symbol statt Balken).
 
+### Live-Karten zeigen nur die Restroute
+
+Tracking-Ansicht, Fahrer-/Lese-Link und die Karte der Begleit-App zeichnen nur den Rest der Route
+(`$lib/tracking/restroute.ts`, `MapView.routeAnzeige`; eingepasst wird weiter auf `routeGeojson`). Ab dem
+**eigenen** Fahrzeug (Fahrer-Link mit Fahrzeug, App-Karte mit `?fahrzeug=`), sonst ab dem **Schluss** des
+Verbands — nie ab der Spitze. `distanceAlongRoute` nimmt die nächste Stelle der ganzen Linie und trifft auf
+doppelt befahrenen Abschnitten die falsche Vorbeifahrt; `Fortschritt` merkt sich deshalb je Fahrzeug den Stand
+(fast gleich nahe Stellen: die erste ab Stand − 300 m, nur vorwärts, über 500 m neben der Route ändert
+nichts). Wegpunkte werden in Reihenfolge projiziert (`wegpunktStaende`). Fahrer-Link: „Nur bis nächsten
+Wegpunkt“ (`localStorage`), Tracking-Ansicht: Schalter im Kontextmenü. Die Planungskarte bleibt unberührt.
+Tests: `frontend/e2e/restroute.spec.ts` (Rechnung), `frontend/e2e/restroute-auf-der-karte.spec.ts`.
+
 ### Alarmquittung: die Führung quittiert am Server
 
 Ein technischer Halt oder Ausfall löst `alert` aus; **quittiert** wird er seit
@@ -1841,7 +1853,7 @@ ebenso; dort stehen die Kartenknöpfe hochkant hinter einem „⋯" über der
 OSM-Nennung (`kartenKnoepfeOffen`), klappen nach einer Wahl oder einem Tipp daneben
 wieder zu, und ein grüner Punkt sagt, dass die Karte gerade folgt. Ihr Name steht in
 `aria-label` ohne Emoji. Quer und am Schreibtisch sind sie immer zu sehen. Der
-Fahrer-Link hat nur zwei Kartenknöpfe; sie stehen ohne „⋯" über der Nennung, und
+Fahrer-Link hat nur bis zu drei Kartenknöpfe; sie stehen ohne „⋯" über der Nennung, und
 sein Schubladenkopf ist ebenso klein. Der Share-Link (`/share/<token>`) ist ein
 Raster aus Kopf, Zeitplan und Karte: am Schreibtisch Leiste links, am Telefon
 untereinander. Die Anmelde- und Demo-Karten halten mindestens `1rem` Rand
