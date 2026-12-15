@@ -277,3 +277,9 @@ def test_die_fuehrung_gibt_beide_frei(b):
     b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
     assert b.freigeben(KONVOI, KDOW, None) is True
     assert b.geraete(KONVOI, KDOW) == 0
+
+
+def test_erneuern_ohne_kennzeichen_nimmt_das_einverstaendnis_nicht_zurueck(b):
+    assert b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True) == "neu"
+    assert b.beanspruchen(KONVOI, KDOW, "app-geraet-2") == "erneuert"
+    assert b.beanspruchen(KONVOI, KDOW, WEB) == "geteilt"

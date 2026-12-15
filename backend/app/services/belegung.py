@@ -119,7 +119,8 @@ class Belegungen:
         andere = [p for p in plaetze if p[0] != kennung and self._aktiv(p, jetzt)]
         if eigener is not None:
             eigener[1] = jetzt
-            eigener[2] = teilen
+            # Das Einverständnis wird nur gesetzt, nie von einem Frame ohne Kennzeichen gesenkt.
+            eigener[2] = eigener[2] or teilen
             ergebnis: Ergebnis = "erneuert"
             plaetze = [p for p in plaetze if p is eigener or p in andere]
         elif not andere:
