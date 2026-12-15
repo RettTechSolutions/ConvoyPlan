@@ -693,6 +693,18 @@
 		];
 	}
 
+	/**
+	 * Knopf 🗺 am Wegpunkt: dieselben Kartenlinks wie im Kontextmenü, als
+	 * Auswahl unter dem Knopf — am Telefon findet niemand das lange Drücken.
+	 */
+	function kartenLinksOeffnen(e: MouseEvent, wp: Waypoint) {
+		if (wp.lat == null || wp.lon == null) return;
+		const knopf = e.currentTarget as HTMLElement;
+		const r = knopf.getBoundingClientRect();
+		// detail 0: per Tastatur ausgelöst, dann steht der Fokus gleich im Menü.
+		menueOeffnen(r.left, r.bottom, [{ titel: wp.name }, ...ortEintraege(wp.lat, wp.lon, wp.name)], knopf, e.detail === 0);
+	}
+
 	function kartenMenue(ort: KartenKontext) {
 		const { lat, lon, x, y, marker } = ort;
 		let eintraege: Eintraege;
@@ -2146,6 +2158,9 @@
 									</div>
 									<div class="wp-actions">
 										<button class="btn-small" onclick={() => startEditWp(wp)} title="Bearbeiten">✎</button>
+										{#if wp.lat != null && wp.lon != null}
+											<button class="btn-small" onclick={(e) => kartenLinksOeffnen(e, wp)} title="In einer Karten-App öffnen" aria-label="In einer Karten-App öffnen" aria-haspopup="menu">🗺</button>
+										{/if}
 										<button class="btn-small danger" onclick={() => deleteWaypoint(wp.id)}>✕</button>
 									</div>
 									{#if editingWpId === wp.id}
