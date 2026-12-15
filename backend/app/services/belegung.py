@@ -29,6 +29,9 @@ die Verbindungen, zu denen sie gehört, und die hält ``tracking_manager`` auch
 nur im Speicher. Nach einem Neustart meldet sich jedes sendende Gerät binnen
 einer Minute mit seinem Keepalive zurück und hat sein Fahrzeug wieder.
 
+Ein Fahrzeug hat bis zu zwei Plätze (Erstgerät und Reserve für die Position, siehe
+:class:`Belegungen`); „belegt" meldet der Server, solange mindestens einer hält.
+
 Die Entscheidung steht in :class:`Belegungen`, ohne Netz und ohne Uhr von
 außen, und wird von ``tests/test_fahrzeug_belegung.py`` geprüft.
 """
@@ -52,7 +55,7 @@ ABLAUF_S = 300.0
 
 _KENNUNG = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 
-Ergebnis = Literal["neu", "erneuert", "fremd"]
+Ergebnis = Literal["neu", "geteilt", "erneuert", "fremd"]
 
 
 def kennung_pruefen(roh: str | None) -> str | None:
@@ -74,78 +77,151 @@ def alt_kennung() -> str:
 
 
 class Belegungen:
-    """Wer hält welches Fahrzeug. Je Verband, im Speicher, mit Ablauf."""
+    """Wer hält welches Fahrzeug. Je Verband, im Speicher, mit Ablauf.
+
+    Ein Fahrzeug hat bis zu **zwei** Plätze: das Erstgerät und eine Reserve für die Position
+    (Zweitgerät). Ein Gerät, das mit Kennzeichen belegt (``teilen=True``), erklärt sich
+    einverstanden, sein Fahrzeug zu teilen; das ist Einverständnis, kein Rang. Ein Gerät ohne
+    Kennzeichen bekommt den zweiten Platz nur, wenn der erste von einem Gerät mit Kennzeichen
+    gehalten wird — so kommt nach einem Neustart auch ein Erstgerät zurück, wenn sich die
+    Reserve zuerst gemeldet hat. Jeder Platz läuft für sich ab.
+    """
 
     def __init__(self, uhr: Callable[[], float] = time.monotonic, ablauf_s: float = ABLAUF_S):
         self._uhr = uhr
         self._ablauf_s = ablauf_s
-        # (convoy_id, vehicle_id) → (Kennung, zuletzt gesehen)
-        self._halter: dict[tuple[str, str], tuple[str, float]] = {}
-        # (convoy_id, vehicle_id) → das Gerät, das das Fahrzeug zuletzt hielt — auch über den
-        # Ablauf hinaus. Daran hängt der Nahfunk-Schlüssel (services/nahfunk.py): Eine
-        # Besatzung im Funkloch verliert nach fünf Minuten ihre Belegung, aber nicht den Weg
-        # über den Tracker. Neu wird er erst, wenn ein anderes Gerät belegt oder jemand freigibt.
+        # (convoy_id, vehicle_id) → geordnete Plätze [Kennung, zuletzt gesehen, teilt]; wer
+        # zuerst kam, steht vorn. Rückt Platz 1 weg, rückt Platz 2 auf.
+        self._halter: dict[tuple[str, str], list[list]] = {}
+        # (convoy_id, vehicle_id) → das Gerät, das das Fahrzeug zuletzt hielt (vorderer Platz) —
+        # auch über den Ablauf hinaus. Daran hängt der Nahfunk-Schlüssel (services/nahfunk.py):
+        # Eine Besatzung im Funkloch verliert nach fünf Minuten ihre Belegung, aber nicht den
+        # Weg über den Tracker. Neu wird er erst, wenn ein anderes Gerät belegt oder jemand
+        # freigibt.
         self._letzter: dict[tuple[str, str], str] = {}
 
-    def beanspruchen(self, convoy_id: str, vehicle_id: str, kennung: str) -> Ergebnis:
-        """Beansprucht oder erneuert. ``fremd``: ein anderes Gerät hält das Fahrzeug."""
+    def _aktiv(self, platz: list, jetzt: float) -> bool:
+        return jetzt - platz[1] <= self._ablauf_s
+
+    def beanspruchen(
+        self, convoy_id: str, vehicle_id: str, kennung: str, teilen: bool = False
+    ) -> Ergebnis:
+        """Beansprucht oder erneuert.
+
+        ``neu``: erster Platz, ``geteilt``: zweiter Platz, ``erneuert``: das Gerät hielt schon,
+        ``fremd``: abgewiesen (ein Gerät ohne Kennzeichen hält, oder beide Plätze sind besetzt).
+        """
         jetzt = self._uhr()
         schluessel = (convoy_id, vehicle_id)
-        bisher = self._halter.get(schluessel)
-        if bisher is not None and bisher[0] != kennung and jetzt - bisher[1] <= self._ablauf_s:
+        plaetze = self._halter.get(schluessel, [])
+        eigener = next((p for p in plaetze if p[0] == kennung), None)
+        # Abgelaufene Plätze anderer Geräte sind frei und rücken nicht mehr nach.
+        andere = [p for p in plaetze if p[0] != kennung and self._aktiv(p, jetzt)]
+        if eigener is not None:
+            eigener[1] = jetzt
+            eigener[2] = teilen
+            ergebnis: Ergebnis = "erneuert"
+            plaetze = [p for p in plaetze if p is eigener or p in andere]
+        elif not andere:
+            plaetze = [[kennung, jetzt, teilen]]
+            ergebnis = "neu"
+        elif len(andere) == 1 and (teilen or andere[0][2]):
+            plaetze = [andere[0], [kennung, jetzt, teilen]]
+            ergebnis = "geteilt"
+        else:
+            # Abgelaufenes wegräumen, ohne dass das fremde Gerät etwas bekommt.
+            if andere:
+                self._halter[schluessel] = andere
             return "fremd"
-        self._halter[schluessel] = (kennung, jetzt)
-        self._letzter[schluessel] = kennung
-        if bisher is not None and bisher[0] == kennung:
-            return "erneuert"
-        return "neu"
+        self._halter[schluessel] = plaetze
+        self._letzter[schluessel] = plaetze[0][0]
+        return ergebnis
 
     def freigeben(self, convoy_id: str, vehicle_id: str, kennung: str | None) -> bool:
-        """Gibt frei. ``kennung=None`` gibt ohne Ansehen des Halters frei (Führung).
+        """Gibt frei. ``kennung=None`` gibt ohne Ansehen des Halters frei (Führung, beide Plätze).
 
         Ein fremdes Gerät kann nichts freigeben, was es nicht hält — sonst reichte
-        ein ``freigeben``-Frame, um jemandem sein Fahrzeug wegzunehmen.
+        ein ``freigeben``-Frame, um jemandem sein Fahrzeug wegzunehmen. Gibt das Erstgerät
+        frei, rückt das zweite auf.
         """
         schluessel = (convoy_id, vehicle_id)
-        bisher = self._halter.get(schluessel)
-        if bisher is None:
+        plaetze = self._halter.get(schluessel)
+        if not plaetze:
             # Abgelaufen, aber ausdrücklich freigegeben: Der Weg über den Tracker endet auch.
             if kennung is None or self._letzter.get(schluessel) == kennung:
                 self._letzter.pop(schluessel, None)
             return False
-        if kennung is not None and bisher[0] != kennung:
+        if kennung is None:
+            del self._halter[schluessel]
+            self._letzter.pop(schluessel, None)
+            return True
+        rest = [p for p in plaetze if p[0] != kennung]
+        if len(rest) == len(plaetze):
             return False
-        del self._halter[schluessel]
-        self._letzter.pop(schluessel, None)
+        if rest:
+            self._halter[schluessel] = rest
+            self._letzter[schluessel] = rest[0][0]
+        else:
+            del self._halter[schluessel]
+            self._letzter.pop(schluessel, None)
         return True
 
-    def ablaufen(self, convoy_id: str) -> list[str]:
-        """Räumt abgelaufene Belegungen dieses Verbands ab und nennt ihre Fahrzeuge."""
+    def ablaufen(self, convoy_id: str) -> list[tuple[str, int]]:
+        """Räumt abgelaufene Plätze dieses Verbands ab.
+
+        Nennt je betroffenem Fahrzeug, wie viele Geräte es danach noch hält (0 = frei).
+        """
         grenze = self._uhr() - self._ablauf_s
-        weg = [
-            s for s, (_, zuletzt) in self._halter.items()
-            if s[0] == convoy_id and zuletzt < grenze
-        ]
-        for s in weg:
-            del self._halter[s]
-        return [vehicle_id for _, vehicle_id in weg]
+        betroffen: list[tuple[str, int]] = []
+        for s in [s for s in self._halter if s[0] == convoy_id]:
+            plaetze = self._halter[s]
+            rest = [p for p in plaetze if p[1] >= grenze]
+            if len(rest) == len(plaetze):
+                continue
+            if rest:
+                self._halter[s] = rest
+                self._letzter[s] = rest[0][0]
+            else:
+                del self._halter[s]
+            betroffen.append((s[1], len(rest)))
+        return betroffen
+
+    def geraete(self, convoy_id: str, vehicle_id: str) -> int:
+        """Wie viele Geräte das Fahrzeug gerade halten (0–2)."""
+        grenze = self._uhr() - self._ablauf_s
+        return sum(1 for p in self._halter.get((convoy_id, vehicle_id), []) if p[1] >= grenze)
 
     def belegte(self, convoy_id: str, ausser: str | None = None) -> list[str]:
-        """Fahrzeuge, die ein Gerät hält — ohne die, die ``ausser`` selbst hält."""
+        """Fahrzeuge, die ein anderes Gerät hält — ohne die, die ``ausser`` selbst hält."""
         grenze = self._uhr() - self._ablauf_s
-        return sorted(
-            vehicle_id
-            for (cid, vehicle_id), (kennung, zuletzt) in self._halter.items()
-            if cid == convoy_id and zuletzt >= grenze and kennung != ausser
-        )
+        ergebnis = []
+        for (cid, vehicle_id), plaetze in self._halter.items():
+            if cid != convoy_id:
+                continue
+            aktiv = [p[0] for p in plaetze if p[1] >= grenze]
+            if aktiv and ausser not in aktiv:
+                ergebnis.append(vehicle_id)
+        return sorted(ergebnis)
+
+    def voll(self, convoy_id: str, ausser: str | None = None) -> list[str]:
+        """Fahrzeuge mit zwei aktiven Plätzen, von denen ``ausser`` keinen hält."""
+        grenze = self._uhr() - self._ablauf_s
+        ergebnis = []
+        for (cid, vehicle_id), plaetze in self._halter.items():
+            if cid != convoy_id:
+                continue
+            aktiv = [p[0] for p in plaetze if p[1] >= grenze]
+            if len(aktiv) >= 2 and ausser not in aktiv:
+                ergebnis.append(vehicle_id)
+        return sorted(ergebnis)
 
     def gehalten(self, convoy_id: str, kennung: str) -> list[str]:
         """Fahrzeuge, die ``kennung`` selbst hält — für „wer hat quittiert"."""
         grenze = self._uhr() - self._ablauf_s
         return sorted(
             vehicle_id
-            for (cid, vehicle_id), (halter, zuletzt) in self._halter.items()
-            if cid == convoy_id and zuletzt >= grenze and halter == kennung
+            for (cid, vehicle_id), plaetze in self._halter.items()
+            if cid == convoy_id and any(p[0] == kennung and p[1] >= grenze for p in plaetze)
         )
 
     def letzter_halter(self, convoy_id: str, vehicle_id: str) -> str | None:
@@ -167,8 +243,9 @@ async def _melden(convoy_id: str, vehicle_id: str, belegt: bool) -> None:
 
 
 async def _abgelaufene_melden(convoy_id: str) -> None:
-    for vehicle_id in belegungen.ablaufen(convoy_id):
-        await _melden(convoy_id, vehicle_id, False)
+    for vehicle_id, verbleibend in belegungen.ablaufen(convoy_id):
+        if verbleibend == 0:
+            await _melden(convoy_id, vehicle_id, False)
 
 
 async def pruefen(
@@ -189,7 +266,7 @@ async def pruefen(
     if ergebnis == "neu":
         await _melden(convoy_id, vehicle_id, True)
         return True
-    if ergebnis == "erneuert":
+    if ergebnis in ("erneuert", "geteilt"):
         return True
     if not durchsetzen:
         return True

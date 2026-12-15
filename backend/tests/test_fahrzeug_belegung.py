@@ -83,7 +83,7 @@ def test_ablaufen_nennt_die_frei_gewordenen_fahrzeuge(b, uhr):
     uhr.t += 10
     b.beanspruchen(KONVOI, ELW, WEB)
     uhr.t += ABLAUF_S - 5
-    assert b.ablaufen(KONVOI) == [KDOW]
+    assert b.ablaufen(KONVOI) == [(KDOW, 0)]
     assert b.belegte(KONVOI) == [ELW]
 
 
@@ -222,3 +222,58 @@ async def test_abgelaufene_belegung_wird_als_frei_gemeldet(verbunden, uhr):
     uhr.t += ABLAUF_S + 1
     assert await belegung_modul.pruefen(KONVOI, ELW, WEB, web, durchsetzen=True) is True
     assert {"type": "belegung", "vehicle_id": KDOW, "belegt": False} in app.gesendet
+
+
+def test_zweites_geraet_mit_kennzeichen_bekommt_platz_zwei(b):
+    assert b.beanspruchen(KONVOI, KDOW, APP) == "neu"
+    assert b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True) == "geteilt"
+    assert b.geraete(KONVOI, KDOW) == 2
+
+
+def test_ohne_kennzeichen_bleibt_es_beim_alten(b):
+    b.beanspruchen(KONVOI, KDOW, APP)
+    assert b.beanspruchen(KONVOI, KDOW, WEB) == "fremd"
+
+
+def test_ein_drittes_geraet_wird_abgewiesen(b):
+    b.beanspruchen(KONVOI, KDOW, APP)
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+    assert b.beanspruchen(KONVOI, KDOW, "app-geraet-3", teilen=True) == "fremd"
+
+
+def test_wer_geteilt_hat_laesst_den_ohne_kennzeichen_wieder_herein(b):
+    # Neustart: die Reserve meldet sich zuerst, mit Kennzeichen
+    assert b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True) == "neu"
+    assert b.beanspruchen(KONVOI, KDOW, WEB) == "geteilt"
+
+
+def test_voll_nennt_nur_fahrzeuge_mit_zwei_fremden_geraeten(b):
+    b.beanspruchen(KONVOI, KDOW, APP)
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+    b.beanspruchen(KONVOI, ELW, WEB)
+    assert b.voll(KONVOI) == [KDOW]
+    assert b.voll(KONVOI, ausser=APP) == []
+
+
+def test_freigeben_des_ersten_laesst_den_zweiten_aufruecken(b):
+    b.beanspruchen(KONVOI, KDOW, APP)
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+    assert b.freigeben(KONVOI, KDOW, APP) is True
+    assert b.geraete(KONVOI, KDOW) == 1
+    assert b.letzter_halter(KONVOI, KDOW) == "app-geraet-2"
+
+
+def test_plaetze_laufen_einzeln_ab(b, uhr):
+    b.beanspruchen(KONVOI, KDOW, APP)
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+    uhr.t += ABLAUF_S - 10
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+    uhr.t += 20
+    assert b.ablaufen(KONVOI) == [(KDOW, 1)]
+
+
+def test_die_fuehrung_gibt_beide_frei(b):
+    b.beanspruchen(KONVOI, KDOW, APP)
+    b.beanspruchen(KONVOI, KDOW, "app-geraet-2", teilen=True)
+    assert b.freigeben(KONVOI, KDOW, None) is True
+    assert b.geraete(KONVOI, KDOW) == 0
