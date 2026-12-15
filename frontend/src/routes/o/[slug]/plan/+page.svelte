@@ -697,12 +697,22 @@
 	 * Knopf 🗺 am Wegpunkt: dieselben Kartenlinks wie im Kontextmenü, als
 	 * Auswahl unter dem Knopf — am Telefon findet niemand das lange Drücken.
 	 */
-	function kartenLinksOeffnen(e: MouseEvent, wp: Waypoint) {
-		if (wp.lat == null || wp.lon == null) return;
+	function kartenLinksOeffnen(e: MouseEvent, name: string, lat: number | null | undefined, lon: number | null | undefined) {
+		if (lat == null || lon == null) return;
 		const knopf = e.currentTarget as HTMLElement;
 		const r = knopf.getBoundingClientRect();
 		// detail 0: per Tastatur ausgelöst, dann steht der Fokus gleich im Menü.
-		menueOeffnen(r.left, r.bottom, [{ titel: wp.name }, ...ortEintraege(wp.lat, wp.lon, wp.name)], knopf, e.detail === 0);
+		menueOeffnen(r.left, r.bottom, [{ titel: name }, ...ortEintraege(lat, lon, name)], knopf, e.detail === 0);
+	}
+
+	/** Menü für Start und Ziel — am Marker und an ihrer Zeile im Reiter Wegpunkte. */
+	function endpunktEintraege(start: boolean, lat: number, lon: number): Eintraege {
+		return [
+			{ titel: start ? 'Startpunkt' : 'Zielpunkt' },
+			{ label: start ? 'Start neu setzen…' : 'Ziel neu setzen…', icon: start ? '📍' : '🏁', aktion: () => mapMode.set(start ? 'set-start' : 'set-end') },
+			TRENNER,
+			...ortEintraege(lat, lon, start ? 'Start' : 'Ziel'),
+		];
 	}
 
 	function kartenMenue(ort: KartenKontext) {
@@ -711,13 +721,7 @@
 		if (marker?.art === 'wegpunkt') {
 			eintraege = wegpunktEintraege(marker.wegpunkt);
 		} else if (marker?.art === 'start' || marker?.art === 'ziel') {
-			const start = marker.art === 'start';
-			eintraege = [
-				{ titel: start ? 'Startpunkt' : 'Zielpunkt' },
-				{ label: start ? 'Start neu setzen…' : 'Ziel neu setzen…', icon: start ? '📍' : '🏁', aktion: () => mapMode.set(start ? 'set-start' : 'set-end') },
-				TRENNER,
-				...ortEintraege(lat, lon, start ? 'Start' : 'Ziel'),
-			];
+			eintraege = endpunktEintraege(marker.art === 'start', lat, lon);
 		} else {
 			const r = selected;
 			eintraege = [
@@ -2137,6 +2141,7 @@
 								+ Karte
 							</button>
 						</div>
+						{@render endpunktZeile(true, selected.start_point)}
 						{#if !selected.waypoints.length}
 							<p class="hint">Noch keine Wegpunkte.</p>
 						{/if}
@@ -2159,7 +2164,7 @@
 									<div class="wp-actions">
 										<button class="btn-small" onclick={() => startEditWp(wp)} title="Bearbeiten">✎</button>
 										{#if wp.lat != null && wp.lon != null}
-											<button class="btn-small" onclick={(e) => kartenLinksOeffnen(e, wp)} title="In einer Karten-App öffnen" aria-label="In einer Karten-App öffnen" aria-haspopup="menu">🗺</button>
+											<button class="btn-small" onclick={(e) => kartenLinksOeffnen(e, wp.name, wp.lat, wp.lon)} title="In einer Karten-App öffnen" aria-label="In einer Karten-App öffnen" aria-haspopup="menu">🗺</button>
 										{/if}
 										<button class="btn-small danger" onclick={() => deleteWaypoint(wp.id)}>✕</button>
 									</div>
@@ -2198,6 +2203,7 @@
 								</li>
 							{/each}
 						</ul>
+						{@render endpunktZeile(false, selected.end_point)}
 					</div>
 				{/if}
 
@@ -2478,6 +2484,25 @@
 		/>
 	</main>
 </div>
+
+<!--
+  Start und Ziel als Zeile im Reiter Wegpunkte: oben und unten, außerhalb der
+  Ziehliste (sie lassen sich nicht umsortieren), nur mit dem Knopf 🗺 — setzen
+  geht weiter über 📍/🏁 im Reiter Plan und über das Menü.
+-->
+{#snippet endpunktZeile(start: boolean, punkt: { lat: number; lon: number } | null | undefined)}
+	{#if punkt}
+		<div class="wp-endpunkt" use:kontextmenue={() => endpunktEintraege(start, punkt.lat, punkt.lon)}>
+			<div class="wp-main">
+				<strong>{start ? '📍 Start' : '🏁 Ziel'}</strong>
+				<span class="tag">{koordinatenText(punkt.lat, punkt.lon)}</span>
+			</div>
+			<div class="wp-actions">
+				<button class="btn-small" onclick={(e) => kartenLinksOeffnen(e, start ? 'Start' : 'Ziel', punkt.lat, punkt.lon)} title="In einer Karten-App öffnen" aria-label="{start ? 'Start' : 'Ziel'} in einer Karten-App öffnen" aria-haspopup="menu">🗺</button>
+			</div>
+		</div>
+	{/if}
+{/snippet}
 
 <!--
   Regelbesatzung im Fahrzeugformular — dieselben drei Felder beim Anlegen und
@@ -2894,6 +2919,8 @@
 	.wp-list { list-style: none; padding: 0; margin: 0; }
 	.wp-item { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; padding: .35rem 0; border-bottom: 1px solid var(--border); font-size: var(--text-sm); cursor: grab; }
 	.wp-main { flex: 1; }
+	/* Wie .wp-item, aber ohne Ziehgriff — und eine eigene Klasse, damit „die Wegpunkte“ weiter nur die Wegpunkte sind. */
+	.wp-endpunkt { display: flex; justify-content: space-between; align-items: center; padding: .35rem 0; border-bottom: 1px solid var(--border); font-size: var(--text-sm); }
 	.wp-actions { display: flex; gap: .25rem; }
 	.wp-edit-form {
   width: 100%;

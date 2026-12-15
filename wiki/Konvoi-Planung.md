@@ -36,7 +36,7 @@ Die Routenberechnung deckt standardmäßig den gesamten DACH-Raum ab (Deutschlan
 
 Für jeden Wegpunkt kann eine **Haltedauer** (Minuten) sowie eine **Notiz** erfasst werden.
 
-Der Knopf **🗺** in der Wegpunktliste öffnet den Punkt in OpenStreetMap, Google Maps oder Apple Maps (oder kopiert seine Koordinaten) — etwa um sich die Zufahrt zu einem Halt in Street View oder auf dem Luftbild anzusehen. Gesucht wird nach den Koordinaten, der Name beschriftet nur die Stecknadel. Dieselben Einträge stehen im Kontextmenü des Wegpunkts.
+Der Knopf **🗺** in der Wegpunktliste öffnet den Punkt in OpenStreetMap, Google Maps oder Apple Maps (oder kopiert seine Koordinaten) — etwa um sich die Zufahrt zu einem Halt in Street View oder auf dem Luftbild anzusehen. Gesucht wird nach den Koordinaten, der Name beschriftet nur die Stecknadel. Dieselben Einträge stehen im Kontextmenü des Wegpunkts. **Start** und **Ziel** stehen als eigene Zeile über bzw. unter der Liste, ebenfalls mit 🗺; sie lassen sich nicht in die Liste ziehen.
 
 Berechnet wird im Tab **Plan** mit „Route berechnen". Wer gerade in einem anderen Tab ist (etwa Wegpunkte umsortiert), findet links unten auf der Karte denselben Knopf, nach der ersten Berechnung als „Route neu berechnen". Er lässt den Tab stehen, statt nach der Berechnung zur Route oder zum Zeitplan zu springen. Am Telefon gibt es dafür den Knopf rechts unten.
 
