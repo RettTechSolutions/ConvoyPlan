@@ -907,7 +907,7 @@ verworfen. Drei Regeln, die man kennen muss:
 - **Overpass hat zwei Slots je IP**, und die Instanz teilt sich eine. Nach der
   Berechnung laufen Sperrungen, Tankstellen und Brücken gleichzeitig los; die dritte
   bekam 429, und die Suche meldete „nicht erreichbar". `_post_overpass` lässt deshalb
-  höchstens zwei zugleich laufen und fragt einen besetzten Server (429/503/504) nach
+  höchstens zwei zugleich laufen und fragt einen besetzten Server (429/502/503/504) nach
   einer Pause erneut, bevor es zum Spiegel geht. Ein `remark: runtime error` (Abbruch,
   HTTP 200, halbe Liste) ist ein Fehler — sonst stünde „keine Brücke gefunden" da.
 - **Gleiche Abfrage, eine Anfrage.** `_post_overpass(cache_s=…)` bewahrt Antworten auf

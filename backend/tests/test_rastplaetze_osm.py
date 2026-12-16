@@ -133,6 +133,7 @@ def _status(code, text=""):
 def test_fehlertext_nennt_was_overpass_sagte():
     assert "ausgelastet (HTTP 429)" in osm_lauf.fehlertext(_status(429))
     assert "ausgelastet (HTTP 504)" in osm_lauf.fehlertext(_status(504))
+    assert "ausgelastet (HTTP 502)" in osm_lauf.fehlertext(_status(502))
     html = '<p><strong style="color:#FF0000">Error</strong>: line 1: parse error: Unknown   type "x" </p>'
     assert osm_lauf.fehlertext(_status(400, html)) == (
         'Overpass hat die Abfrage abgelehnt (HTTP 400: line 1: parse error: Unknown type "x")')

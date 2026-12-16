@@ -34,7 +34,7 @@ async def probe() -> dict:
     """Lightweight reachability check, cached for 60 s to avoid hammering Overpass.
 
     Fragt die Spiegel in derselben Reihenfolge wie die echten Abfragen. Ein
-    besetzter Server (429/503/504) ist ``busy``, nicht ``error``: overpass-api.de
+    besetzter Server (429/502/503/504) ist ``busy``, nicht ``error``: overpass-api.de
     gibt je IP zwei Slots, und die Probe konkurriert mit den Abfragen dieser
     Instanz. Echte Abfragen warten in dem Fall und kommen durch — die Probe
     meldete bis dahin jeden belegten Slot als Ausfall. ``detail`` nennt den
@@ -74,8 +74,14 @@ async def probe() -> dict:
 # ebenfalls nicht zu haben, und die Brückensuche meldete „nicht erreichbar".
 # Deshalb höchstens zwei gleichzeitig, und ein besetzter Server wird nach einer
 # Pause noch einmal gefragt, bevor es zum nächsten Spiegel geht.
+#
+# 502 gehört dazu: overpass-api.de steht hinter einem Lastverteiler, und der
+# antwortet 502, wenn gerade kein Backend annimmt (Neustart, Überlast). Das ist
+# ein Augenblick, keine Ablehnung der Abfrage. Ohne Wiederholung brach der
+# Rastplatz-Import an der ersten Kachel mit „abgelehnt (HTTP 502)" ab, und die
+# Statusanzeige stand auf Ausfall.
 _SLOTS = asyncio.Semaphore(2)
-_BESETZT = {429, 503, 504}
+_BESETZT = {429, 502, 503, 504}
 _WARTEN_S = (5.0, 15.0)
 _WARTEN_MAX_S = 30.0
 
