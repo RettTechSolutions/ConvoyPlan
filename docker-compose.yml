@@ -314,6 +314,9 @@ services:
       # Absender und nimmt dieselbe Zahl als Slots für diesen Host.
       OVERPASS_RATE_LIMIT: ${OVERPASS_RATE_LIMIT:-8}
       OVERPASS_MAX_TIMEOUT: ${OVERPASS_MAX_TIMEOUT:-300s}
+      # Elemente je Schreibvorgang beim Import (1–256). Kleiner = weniger RAM,
+      # langsamer; ungültige Werte nimmt der Entrypoint als 16.
+      OVERPASS_FLUSH_SIZE: ${OVERPASS_FLUSH_SIZE:-16}
     volumes:
       - osm_data:/data/osm:ro
       - overpass_db:/db

@@ -148,4 +148,19 @@ else
     echo "FAIL — 13 Reihenfolge Schlafen/Anlegen in entrypoint.sh"; FAILED=1
 fi
 
+# 14 — Flush-Größe: gültige Werte durch, alles andere die Vorgabe
+check "14a leer heißt Vorgabe" "$(op_flush_size '' 2>/dev/null)" "16"
+check "14b kleiner Wert für wenig RAM" "$(op_flush_size 4 2>/dev/null)" "4"
+check "14c Obergrenze" "$(op_flush_size 256 2>/dev/null)" "256"
+check "14d darüber: Vorgabe" "$(op_flush_size 257 2>/dev/null)" "16"
+check "14e Null: Vorgabe" "$(op_flush_size 0 2>/dev/null)" "16"
+check "14f keine Zahl: Vorgabe" "$(op_flush_size '8 ; rm -rf /' 2>/dev/null)" "16"
+check "14g ungültig meldet es" "$(op_flush_size abc 2>&1 >/dev/null | grep -c ungültig)" "1"
+if grep -q -- '--flush-size="$flush"' "$HERE/../entrypoint.sh" \
+        && grep -q 'flush="$(op_flush_size' "$HERE/../entrypoint.sh"; then
+    echo "ok   — 14h der Import nimmt den geprüften Wert"
+else
+    echo "FAIL — 14h entrypoint.sh reicht OVERPASS_FLUSH_SIZE ungeprüft durch"; FAILED=1
+fi
+
 exit "$FAILED"
