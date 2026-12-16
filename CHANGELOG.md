@@ -21,7 +21,24 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.14] – 2026-12-16
+
+### Neu
+
+- **Eigene Overpass-Instanz (optional).** Brücken ohne Höhenangabe, Tankstellen und Sperrungen lassen sich aus einer
+  eigenen OpenStreetMap-Abfrage beantworten statt vom öffentlichen Overpass-Server. Der neue Dienst `overpass` baut
+  seine Datenbank aus derselben PBF-Datei, die GraphHopper geladen hat, und hält sie stündlich mit Diffs aktuell.
+  Standardmäßig ruht er (`OVERPASS_LOCAL=false`); eingeschaltet wird er im Installer (`--overpass`) oder in der
+  `.env`. Gefragt wird er nur, solange seine Datenbank zur aktiven Kartenregion passt; während des ersten Aufbaus
+  oder nach einem Regionswechsel geht die Anfrage an die öffentlichen Server in `OVERPASS_URLS` oder antwortet mit
+  einem klaren Hinweis statt mit „nichts gefunden“. Neues siebtes Image `overpass`. Anleitung: Wiki,
+  „Installation und Setup“, Abschnitt „Eigene Overpass-Instanz“.
+
 ### Behoben
+
+- **Overpass-Antwort 502 wird wiederholt.** Der öffentliche Overpass-Server antwortet unter Last oft mit 502; die
+  Brückensuche, Tankstellen, Sperrungen und der Rastplatz-Import aus OpenStreetMap fragten dann nicht erneut und
+  meldeten „abgelehnt“. 502 gilt jetzt wie 429/503/504 als „besetzt“ und wird nach einer Pause erneut gefragt.
 
 - **Überholte Meldung über Nahfunk ist keine Ablehnung mehr.** Kommt eine Fahrer-Meldung über den Tracker an, nachdem
   schon eine neuere gilt, meldet der Server dem Tracker jetzt `superseded` statt „abgelehnt, server-error“. Die
@@ -1534,7 +1551,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.13...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.14...HEAD
+[2026.12.14]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.13...v2026.12.14
 [2026.12.13]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.12...v2026.12.13
 [2026.12.12]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.11...v2026.12.12
 [2026.12.11]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.10...v2026.12.11
