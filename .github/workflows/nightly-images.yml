@@ -115,6 +115,15 @@ jobs:
           images: ghcr.io/${{ github.repository }}/medien
           tags: type=raw,value=nightly
 
+      # Eigene Overpass-Instanz (docker-compose.yml: overpass), optional und
+      # ruhend. Statisch wie medien: nur bei einem Grund neu gebaut.
+      - name: Docker metadata – overpass
+        id: meta-overpass
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        with:
+          images: ghcr.io/${{ github.repository }}/overpass
+          tags: type=raw,value=nightly
+
       # Base-Images stammen alle von Docker Hub und sind gelegentlich von
       # transienten Registry-Timeouts betroffen — vorab ziehen mit Retry
       # (gleiche Logik wie release.yml).
@@ -171,8 +180,8 @@ jobs:
             GIT_SHA=${{ github.sha }}
             APP_VERSION=${{ steps.appver.outputs.version }}
 
-      # ── Die vier statischen Images ──────────────────────────────────────
-      # graphhopper, updater, osmium und medien haengen nicht am Anwendungscode: ihre
+      # ── Die fuenf statischen Images ─────────────────────────────────────
+      # graphhopper, updater, osmium, medien und overpass haengen nicht am Anwendungscode: ihre
       # Verzeichnisse aendern sich selten, gebaut wurden sie bisher trotzdem
       # bei jedem Lauf. Jeder Bau erzeugt einen neuen Digest — Commit-SHA und
       # Zeitstempel stehen als Label in der Image-Konfiguration, und die
@@ -233,6 +242,18 @@ jobs:
           labels: ${{ steps.meta-medien.outputs.labels }}
           force: ${{ inputs.force_rebuild || false }}
 
+      - name: overpass bauen oder weiterverwenden
+        id: build-overpass
+        uses: ./.github/actions/build-or-reuse
+        with:
+          image: ghcr.io/${{ steps.repo.outputs.lowercase }}/overpass
+          context: ./docker/overpass
+          source-path: docker/overpass
+          channel-tag: nightly
+          tags: ${{ steps.meta-overpass.outputs.tags }}
+          labels: ${{ steps.meta-overpass.outputs.labels }}
+          force: ${{ inputs.force_rebuild || false }}
+
       # ── Signatur (Sigstore/cosign, keyless) ─────────────────────────────
       # Ohne Signatur heisst "Image mit dem richtigen Tag" nur: irgendjemand
       # mit Schreibrecht auf GHCR hat es dort abgelegt. Der Updater auf jeder
@@ -258,16 +279,18 @@ jobs:
           DIGEST_UPDATER: ${{ steps.build-updater.outputs.digest }}
           DIGEST_OSMIUM: ${{ steps.build-osmium.outputs.digest }}
           DIGEST_MEDIEN: ${{ steps.build-medien.outputs.digest }}
-          # Ob die vier statischen Images in DIESEM Lauf wirklich gebaut
+          DIGEST_OVERPASS: ${{ steps.build-overpass.outputs.digest }}
+          # Ob die fuenf statischen Images in DIESEM Lauf wirklich gebaut
           # wurden — siehe .github/actions/build-or-reuse.
           REBUILT_GRAPHHOPPER: ${{ steps.build-graphhopper.outputs.rebuilt }}
           REBUILT_UPDATER: ${{ steps.build-updater.outputs.rebuilt }}
           REBUILT_OSMIUM: ${{ steps.build-osmium.outputs.rebuilt }}
           REBUILT_MEDIEN: ${{ steps.build-medien.outputs.rebuilt }}
+          REBUILT_OVERPASS: ${{ steps.build-overpass.outputs.rebuilt }}
         run: |
           set -euo pipefail
           # backend und frontend werden immer gebaut (der Commit-SHA steckt als
-          # Build-Arg im Image), die vier anderen nur bei Bedarf. Ein
+          # Build-Arg im Image), die fuenf anderen nur bei Bedarf. Ein
           # weiterverwendetes Image braucht keine zweite Signatur: cosign
           # signiert den DIGEST, und genau der ist unveraendert — ein erneuter
           # Aufruf legte nur einen weiteren Eintrag ins Transparenzlog.
@@ -277,7 +300,8 @@ jobs:
             "graphhopper|${DIGEST_GRAPHHOPPER}|${REBUILT_GRAPHHOPPER}" \
             "updater|${DIGEST_UPDATER}|${REBUILT_UPDATER}" \
             "osmium|${DIGEST_OSMIUM}|${REBUILT_OSMIUM}" \
-            "medien|${DIGEST_MEDIEN}|${REBUILT_MEDIEN}"
+            "medien|${DIGEST_MEDIEN}|${REBUILT_MEDIEN}" \
+            "overpass|${DIGEST_OVERPASS}|${REBUILT_OVERPASS}"
           do
             IFS='|' read -r name digest rebuilt <<<"${entry}"
             if [ -z "$digest" ]; then

@@ -517,6 +517,63 @@ function Set-HostsEintrag {
     }
 }
 
+# Eigene Overpass-Instanz (docker/overpass) - dieselbe Regel wie _overpass_waehlen
+# und _overpass_env in install.sh. Ergebnis: @(an, rueckfall) als 1/0.
+$OverpassEigeneUrl = 'http://overpass/api/interpreter'
+$OverpassOeffentlichUrl = 'https://overpass-api.de/api/interpreter'
+function Get-OverpassWahl {
+    param([hashtable]$Alt, [switch]$OhneFrage)
+    $an = if ("$($Alt['OVERPASS_LOCAL'])" -eq 'true') { 1 } else { 0 }
+    $urls = "$($Alt['OVERPASS_URLS'])"
+    $rueck = if ($an -and $urls -match 'overpass-api\.de') { 1 } else { 0 }
+    if ($env:CONVOYPLAN_OVERPASS -match '^(1|true|yes|ja)$') { $an = 1 }
+    elseif ($env:CONVOYPLAN_OVERPASS -match '^(0|false|no|nein)$') { $an = 0 }
+    elseif (-not $Unattended -and -not $OhneFrage) {
+        Write-Host ''
+        Write-Host 'Eigene OpenStreetMap-Abfrage-Instanz (Overpass): Bruecken, Tankstellen und'
+        Write-Host 'Baustellen kommen dann aus dieser Installation statt von overpass-api.de.'
+        Write-Host 'Sie baut aus derselben Kartenregion wie das Routing, braucht zusaetzlich Platte'
+        Write-Host 'und beim Aufbau Stunden.'
+        $std = if ($an) { 'J/n' } else { 'j/N' }
+        $antwort = Read-Frage "Eigene Instanz betreiben? [$std]"
+        if ($antwort) { $an = if ($antwort -match '^[jJyY]') { 1 } else { 0 } }
+    }
+    if (-not $an) { return @(0, 0) }
+    if ($env:CONVOYPLAN_OVERPASS_FALLBACK -match '^(1|true|yes|ja)$') { $rueck = 1 }
+    elseif ($env:CONVOYPLAN_OVERPASS_FALLBACK -match '^(0|false|no|nein)$') { $rueck = 0 }
+    elseif (-not $Unattended -and -not $OhneFrage) {
+        $std = if ($rueck) { 'J/n' } else { 'j/N' }
+        $antwort = Read-Frage "Solange sie baut, overpass-api.de fragen (die Route geht dann dorthin)? [$std]"
+        if ($antwort) { $rueck = if ($antwort -match '^[jJyY]') { 1 } else { 0 } }
+    }
+    return @($an, $rueck)
+}
+
+# Schreibt OVERPASS_LOCAL/OVERPASS_URLS - nur, wenn die Compose-Datei (vom letzten
+# Release) den Dienst kennt; eine von Hand gesetzte OVERPASS_URLS bleibt beim Abschalten.
+function Set-OverpassEnv {
+    param([string]$Verzeichnis, [int]$An, [int]$Rueckfall)
+    $datei = Join-Path $Verzeichnis '.env'
+    if ($An) {
+        $compose = Get-Content (Join-Path $Verzeichnis 'docker-compose.yml') -ErrorAction SilentlyContinue
+        if (-not ($compose | Where-Object { $_ -match '^  overpass:' })) {
+            Write-Host '  WARNUNG: Diese Fassung der Stack-Dateien kennt die eigene Overpass-Instanz noch' -ForegroundColor Yellow
+            Write-Host '           nicht. Sie kommt mit dem naechsten Release; bis dahin bleibt es bei' -ForegroundColor Yellow
+            Write-Host '           overpass-api.de. Danach erneut mit CONVOYPLAN_OVERPASS=1.' -ForegroundColor Yellow
+            return
+        }
+        $urls = if ($Rueckfall) { "$OverpassEigeneUrl,$OverpassOeffentlichUrl" } else { $OverpassEigeneUrl }
+        Set-EnvZeile 'OVERPASS_LOCAL' 'true' $datei
+        Set-EnvZeile 'OVERPASS_URLS' $urls $datei
+        Write-Host '✓ Eigene Overpass-Instanz an' -ForegroundColor Green
+    } else {
+        Set-EnvZeile 'OVERPASS_LOCAL' '' $datei
+        if ((Get-EnvValue 'OVERPASS_URLS' $datei).Trim('"').StartsWith($OverpassEigeneUrl)) {
+            Set-EnvZeile 'OVERPASS_URLS' '' $datei
+        }
+    }
+}
+
 # Eingaben
 $InstallDir = if ($env:CONVOYPLAN_DIR) { $env:CONVOYPLAN_DIR } else { Read-Input 'Installationsverzeichnis' (Join-Path $env:USERPROFILE 'convoyplan') 'CONVOYPLAN_DIR' }
 $Ref = Get-ReleaseRef
@@ -527,13 +584,15 @@ $Vorher = @{}
 if (Test-Path $EnvFile) {
     foreach ($k in 'DOMAIN', 'ACME_EMAIL', 'POSTGRES_PASSWORD', 'JWT_SECRET', 'INSTANCE_MODE',
                    'OSM_DOWNLOAD_URL', 'OSM_FILENAME', 'JAVA_OPTS', 'LICENSE_KEY', 'GITHUB_TOKEN', 'CADDY_TLS_MODE',
-                   'ADDITIONAL_HOSTS') {
+                   'ADDITIONAL_HOSTS', 'OVERPASS_LOCAL', 'OVERPASS_URLS') {
         $Vorher[$k] = Get-EnvValue $k $EnvFile
     }
     # JAVA_OPTS steht in Anfuehrungszeichen in der .env — abziehen, sonst kommt bei
     # jeder Neukonfiguration eine Schicht dazu (""-Xmx8g ..."" liest Compose als leer).
     $Vorher['JAVA_OPTS'] = $Vorher['JAVA_OPTS'].Trim('"')
     $Vorher['ADDITIONAL_HOSTS'] = $Vorher['ADDITIONAL_HOSTS'].Trim('"')
+    $Vorher['OVERPASS_LOCAL'] = $Vorher['OVERPASS_LOCAL'].Trim('"')
+    $Vorher['OVERPASS_URLS'] = $Vorher['OVERPASS_URLS'].Trim('"')
 
     if ($Vorher['POSTGRES_PASSWORD'] -and $Vorher['DOMAIN']) {
         if ($Unattended) {
@@ -559,6 +618,7 @@ if (Test-Path $EnvFile) {
             Add-EnvKeyIfMissing 'GRAPHHOPPER_IMAGE'     'ghcr.io/retttechsolutions/convoyplan/graphhopper:latest' $EnvFile
             Add-EnvKeyIfMissing 'REGION_MERGE_IMAGE'    'ghcr.io/retttechsolutions/convoyplan/osmium:latest'      $EnvFile
             Add-EnvKeyIfMissing 'MEDIEN_IMAGE'          'ghcr.io/retttechsolutions/convoyplan/medien:latest'      $EnvFile
+            Add-EnvKeyIfMissing 'OVERPASS_IMAGE'        'ghcr.io/retttechsolutions/convoyplan/overpass:latest'    $EnvFile
             Add-EnvKeyIfMissing 'GITHUB_REPO'           'RettTechSolutions/ConvoyPlan'                          $EnvFile
             if ($env:CONVOYPLAN_ADDITIONAL_HOSTS) {
                 $zusatz = if ($env:CONVOYPLAN_ADDITIONAL_HOSTS -eq '-') { '' } else { Get-ZusatzHosts $env:CONVOYPLAN_ADDITIONAL_HOSTS }
@@ -568,6 +628,11 @@ if (Test-Path $EnvFile) {
             }
 
             Get-StackDateien $InstallDir $Ref
+            # Beim Update nur auf ausdruecklichen Wunsch (CONVOYPLAN_OVERPASS), ohne Rueckfrage.
+            if ($env:CONVOYPLAN_OVERPASS) {
+                $op = Get-OverpassWahl $Vorher -OhneFrage
+                Set-OverpassEnv $InstallDir $op[0] $op[1]
+            }
             Invoke-ImagesZiehen $InstallDir
             Start-Stack $InstallDir 'ConvoyPlan neu starten'
 
@@ -725,6 +790,8 @@ $GithubToken = Get-Vorher 'GITHUB_TOKEN'
 $JwtSecret = Get-Vorher 'JWT_SECRET'
 if (-not $JwtSecret) { $JwtSecret = New-ZufallsHex 32 }
 
+$Overpass = Get-OverpassWahl $Vorher
+
 Write-Host ''
 Test-Vorab $XmxGb 80 443
 Set-HostsEintrag $Domain $TlsMode
@@ -753,6 +820,7 @@ GRAPHHOPPER_IMAGE=ghcr.io/retttechsolutions/convoyplan/graphhopper:latest
 UPDATER_IMAGE=ghcr.io/retttechsolutions/convoyplan/updater:latest
 REGION_MERGE_IMAGE=ghcr.io/retttechsolutions/convoyplan/osmium:latest
 MEDIEN_IMAGE=ghcr.io/retttechsolutions/convoyplan/medien:latest
+OVERPASS_IMAGE=ghcr.io/retttechsolutions/convoyplan/overpass:latest
 GITHUB_REPO=RettTechSolutions/ConvoyPlan
 INSTANCE_MODE=$InstanceMode
 STACK_FILE_PATH=$InstallDir\docker-compose.yml
@@ -771,6 +839,7 @@ $Utf8NoBom = New-Object System.Text.UTF8Encoding $false
 # Mit Zeilenende am Schluss — sonst klebt ein spaeteres `echo ... >> .env`
 # an der letzten Zeile fest.
 [System.IO.File]::WriteAllText((Join-Path $InstallDir '.env'), $EnvContent + "`n", $Utf8NoBom)
+Set-OverpassEnv $InstallDir $Overpass[0] $Overpass[1]
 
 # Stack starten
 Invoke-ImagesZiehen $InstallDir

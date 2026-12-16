@@ -152,6 +152,8 @@ aktualisiert `--yes` sie (wie [J]).
 | `--backup-dir PFAD` | `CONVOYPLAN_BACKUP_DIR` | Ziel der Backups |
 | `--additional-hosts LISTE` | `CONVOYPLAN_ADDITIONAL_HOSTS` | weitere Namen der Instanz (IP, `.local`, zweiter DNS-Eintrag), siehe [Unter weiteren Namen erreichbar](#unter-weiteren-namen-erreichbar); `""` oder `-` entfernt sie, wirkt auch mit `--update` |
 | `--hosts`, `--no-hosts` | `CONVOYPLAN_HOSTS=1\|0` | nur bei interner CA: Domain, die nicht auflöst, auf dem Server in die hosts-Datei (`127.0.0.1`); Standard: eintragen |
+| `--overpass`, `--no-overpass` | `CONVOYPLAN_OVERPASS=1\|0` | eigene OpenStreetMap-Abfrage-Instanz, siehe [Eigene Overpass-Instanz](#eigene-overpass-instanz); Standard: nein bzw. wie bisher, wirkt auch mit `--update` |
+| `--overpass-fallback`, `--no-overpass-fallback` | `CONVOYPLAN_OVERPASS_FALLBACK=1\|0` | mit eigener Instanz: solange sie baut, overpass-api.de fragen; Standard: nein |
 | `--update`, `--reconfigure` | – | bestehende Installation aktualisieren bzw. neu konfigurieren |
 | `--skip-preflight` | – | Vorabprüfung überspringen |
 | `--ref REF` | `CONVOYPLAN_REF` | Stand der Stack-Dateien (Standard: letztes Release) |
@@ -160,6 +162,37 @@ aktualisiert `--yes` sie (wie [J]).
 
 Unter Windows gelten dieselben Umgebungsvariablen (`irm … | iex` nimmt keine
 Parameter): `$env:CONVOYPLAN_YES='1'; $env:CONVOYPLAN_DOMAIN='…'; irm https://convoyplan.de/install.ps1 | iex`.
+
+### Eigene Overpass-Instanz
+
+Brücken ohne Höhenangabe, Tankstellen und Baustellen fragt ConvoyPlan bei einem
+Overpass-Server ab, standardmäßig bei `overpass-api.de`. Der ist frei, aber geteilt:
+zwei Abfragen zugleich je IP, unter Last Absagen (429, 502), und jede Abfrage
+enthält die geplante Route. Mit `--overpass` (bzw. der Rückfrage im Installer)
+betreibt die Installation einen eigenen:
+
+- **Aus derselben Kartenregion wie das Routing.** Der Dienst `overpass` liest die
+  PBF-Datei, die GraphHopper schon geladen hat, und baut daraus seine Datenbank
+  (Volume `overpass_db`). Das dauert — bei Bayern Minuten, bei DACH Stunden — und
+  braucht zusätzlich Platte, ein Mehrfaches der PBF-Datei.
+- **Nach einem Regionswechsel baut er neu**, die alte Datenbank antwortet bis
+  dahin weiter. Gefragt wird sie in der Zeit aber nicht: Für die neue Region gäbe
+  sie leere Listen, und „keine Brücke gefunden" wäre gelogen. Die Planung sagt
+  stattdessen „Die eigene OpenStreetMap-Instanz baut gerade neu auf", die
+  Statusseite zeigt eine Pause, nicht einen Ausfall.
+- **Aktuell per Diffs**, wenn die Region eine einzelne Geofabrik-Datei ist: der
+  Dienst holt stündlich die Änderungen. Eine zusammengesetzte oder eigene Region
+  bekommt keine; sie wird mit dem nächsten Download der Region neu gebaut.
+- **Rückfall** (`--overpass-fallback`): solange die eigene baut, fragt ConvoyPlan
+  `overpass-api.de`. Standard ist nein — wer die eigene Instanz wegen der Route
+  betreibt, will sie gerade dann nicht hinausschicken.
+
+Der Rastplatz-Import im Admin-Portal fragt ganze Länder, auch außerhalb der
+Region; er nimmt deshalb immer einen öffentlichen Server aus `OVERPASS_URLS`.
+
+Die eigene Instanz braucht eine Fassung der Stack-Dateien, die den Dienst kennt
+(ab dem Release nach 2026-12-16). Ist die heruntergeladene älter, warnt der
+Installer und schreibt nichts; ein späteres `--update --overpass` holt es nach.
 
 ### HTTPS im internen Netz
 
@@ -1146,7 +1179,9 @@ openssl rand -hex 32
 | Variable | Beschreibung |
 |---|---|
 | `HERE_TRAFFIC_API_KEY` / `TOMTOM_TRAFFIC_API_KEY` | Optionale API-Keys für die Live-Verkehrslage. Ohne Key bleibt die Funktion inaktiv. Alternativ im Admin-Bereich hinterlegbar (hat Vorrang). |
-| `OVERPASS_URLS` | Overpass-Server für Sperrungen, Tankstellen und Brücken ohne Höhenangabe, kommagetrennt, in dieser Reihenfolge versucht. Standard: `https://overpass-api.de/api/interpreter`. Die Abfragen enthalten die geplante Route. Nur Server mit weltweiten Daten eintragen, ideal ist eine eigene Instanz. |
+| `OVERPASS_URLS` | Overpass-Server für Sperrungen, Tankstellen und Brücken ohne Höhenangabe, kommagetrennt, in dieser Reihenfolge versucht. Standard: `https://overpass-api.de/api/interpreter`. Die Abfragen enthalten die geplante Route. Nur Server mit weltweiten Daten eintragen — oder die eigene Instanz (`http://overpass/api/interpreter`), siehe [Eigene Overpass-Instanz](#eigene-overpass-instanz). |
+| `OVERPASS_LOCAL` | `true` baut und betreibt die eigene Overpass-Instanz (Dienst `overpass`). Standard: `false`, dann ruht der Dienst. |
+| `OVERPASS_RATE_LIMIT` | Gleichzeitige Abfragen an die eigene Instanz (Dienst und Backend). Standard: 8. |
 | `TRAFFIC_FLOW_PROVIDER` | Anbieter erzwingen (`here`/`tomtom`). Standard: automatisch, HERE bevorzugt. |
 | `HERE_API_KEY` | Optional. Aktiviert die Adresssuche im Plan-Editor über HERE Geocoding & Search (serverseitig proxied). Leer = `HERE_TRAFFIC_API_KEY` mitbenutzen bzw. Photon-Fallback. |
 | `HERE_MONTHLY_LIMIT` | Kostendeckel für die Adresssuche: max. HERE-Anfragen pro Kalendermonat (Standard `25000`, `0` = kein App-Deckel). Deckel erreicht → automatischer Photon-Fallback. |

@@ -74,6 +74,16 @@ bestehenden Installation; fehlt ein Pflichtwert, bricht er ab.
       --hosts / --no-hosts  Domain in /etc/hosts auf 127.0.0.1 eintragen, wenn
                             sie auf dem Server nicht auflöst (nur --tls internal).
                             Standard: eintragen              (CONVOYPLAN_HOSTS=1|0)
+      --overpass / --no-overpass
+                            Eigene OpenStreetMap-Abfrage-Instanz (Overpass) für
+                            Brücken, Tankstellen und Baustellen, aus derselben
+                            Kartenregion wie das Routing. Braucht zusätzlich
+                            Platte und beim Aufbau Stunden.
+                            Standard: nein (bisheriger Wert) (CONVOYPLAN_OVERPASS=1|0)
+      --overpass-fallback / --no-overpass-fallback
+                            Mit eigener Instanz: solange sie baut, overpass-api.de
+                            fragen (dann geht die Route dorthin).
+                            Standard: nein               (CONVOYPLAN_OVERPASS_FALLBACK=1|0)
       --update              Bestehende Installation nur aktualisieren
       --reconfigure         Bestehende Installation neu konfigurieren
       --skip-preflight      Vorabprüfung (RAM, Platte, Ports, DNS) überspringen
@@ -105,6 +115,8 @@ OPT_HTTPS_PORT="${CONVOYPLAN_HTTPS_PORT:-}"
 OPT_BACKUP="${CONVOYPLAN_BACKUP:-}"
 OPT_BACKUP_DIR="${CONVOYPLAN_BACKUP_DIR:-}"
 OPT_HOSTS="${CONVOYPLAN_HOSTS:-}"
+OPT_OVERPASS="${CONVOYPLAN_OVERPASS:-}"
+OPT_OVERPASS_FALLBACK="${CONVOYPLAN_OVERPASS_FALLBACK:-}"
 # Gesetzt (auch leer) heißt: ausdrücklich angegeben — leer entfernt die Namen.
 OPT_ZUSATZ="${CONVOYPLAN_ADDITIONAL_HOSTS:-}"
 OPT_ZUSATZ_GESETZT="${CONVOYPLAN_ADDITIONAL_HOSTS+1}"
@@ -143,6 +155,10 @@ _optionen_lesen() {
       --no-backup) OPT_BACKUP=0 ;;
       --hosts) OPT_HOSTS=1 ;;
       --no-hosts) OPT_HOSTS=0 ;;
+      --overpass) OPT_OVERPASS=1 ;;
+      --no-overpass) OPT_OVERPASS=0 ;;
+      --overpass-fallback) OPT_OVERPASS_FALLBACK=1 ;;
+      --no-overpass-fallback) OPT_OVERPASS_FALLBACK=0 ;;
       --update) OPT_MODUS=update ;;
       --reconfigure) OPT_MODUS=reconfigure ;;
       --skip-preflight) OPT_SKIP_PREFLIGHT=1 ;;
@@ -154,6 +170,10 @@ _optionen_lesen() {
   case "$OPT_YES" in 1|true|yes|ja) OPT_YES=1 ;; *) OPT_YES="" ;; esac
   case "$OPT_BACKUP" in 1|true|yes|ja) OPT_BACKUP=1 ;; 0|false|no|nein) OPT_BACKUP=0 ;; *) OPT_BACKUP="" ;; esac
   case "$OPT_HOSTS" in 1|true|yes|ja) OPT_HOSTS=1 ;; 0|false|no|nein) OPT_HOSTS=0 ;; *) OPT_HOSTS="" ;; esac
+  case "$OPT_OVERPASS" in 1|true|yes|ja) OPT_OVERPASS=1 ;; 0|false|no|nein) OPT_OVERPASS=0 ;; *) OPT_OVERPASS="" ;; esac
+  case "$OPT_OVERPASS_FALLBACK" in
+    1|true|yes|ja) OPT_OVERPASS_FALLBACK=1 ;; 0|false|no|nein) OPT_OVERPASS_FALLBACK=0 ;; *) OPT_OVERPASS_FALLBACK="" ;;
+  esac
   if [[ -n "$OPT_TLS" ]] && ! _tls_gueltig "$OPT_TLS"; then
     _fehler "--tls kennt nur 'letsencrypt' oder 'internal' (nicht '$OPT_TLS')."; return 2
   fi
@@ -775,6 +795,7 @@ GRAPHHOPPER_IMAGE=ghcr.io/retttechsolutions/convoyplan/graphhopper:latest
 UPDATER_IMAGE=ghcr.io/retttechsolutions/convoyplan/updater:latest
 REGION_MERGE_IMAGE=ghcr.io/retttechsolutions/convoyplan/osmium:latest
 MEDIEN_IMAGE=ghcr.io/retttechsolutions/convoyplan/medien:latest
+OVERPASS_IMAGE=ghcr.io/retttechsolutions/convoyplan/overpass:latest
 GITHUB_REPO=RettTechSolutions/ConvoyPlan
 # Betriebsart: selfhost = eigene Instanz einer Organisation. Meldungen aus der
 # Anwendung gehen zusätzlich an den Hersteller (CENTRAL_URL= leer schaltet das ab).
@@ -1074,6 +1095,87 @@ _backup_gewuenscht() {
   [[ "$antwort" != [nN] ]]
 }
 
+# ── Eigene Overpass-Instanz ──────────────────────────────────────────────────
+# docker/overpass, Plan docs/superpowers/plans/2026-10-09-eigene-overpass-instanz.md.
+# Der Dienst steht immer in der Compose-Datei und ruht ohne OVERPASS_LOCAL=true.
+
+OVERPASS_EIGENE_URL="http://overpass/api/interpreter"
+OVERPASS_OEFFENTLICH_URL="https://overpass-api.de/api/interpreter"
+
+# _ja_nein FRAGE STANDARD(1|0) — Rückfrage mit Standard; ohne Antwort der Standard.
+_ja_nein() {
+  local frage="$1" std="$2" antwort zeichen="j/N"
+  [[ "$std" == 1 ]] && zeichen="J/n"
+  read -rp "$frage [$zeichen]: " antwort </dev/tty || true
+  if [[ -z "$antwort" ]]; then [[ "$std" == 1 ]]; return; fi
+  [[ "$antwort" == [jJyY]* ]]
+}
+
+# _overpass_vorher DATEI — "1 1" (an, mit Rückfall), "1 0", "0 0" aus einer vorhandenen .env.
+_overpass_vorher() {
+  local datei="$1" an=0 rueck=0 urls
+  grep -qE '^OVERPASS_LOCAL="?true"?$' "$datei" 2>/dev/null && an=1
+  urls=$(grep -m1 '^OVERPASS_URLS=' "$datei" 2>/dev/null | cut -d= -f2- | tr -d '"') || true
+  [[ "$urls" == *overpass-api.de* && "$urls" == *"$OVERPASS_EIGENE_URL"* ]] && rueck=1
+  echo "$an $rueck"
+}
+
+# _overpass_waehlen VORHER_AN VORHER_RUECKFALL — setzt OVERPASS_AN und OVERPASS_RUECKFALL
+# (1|0): Option > --yes (bisheriger Wert) > Rückfrage mit bisherigem Wert als Standard.
+_overpass_waehlen() {
+  local prev_an="$1" prev_rueck="$2"
+  OVERPASS_AN="$prev_an" OVERPASS_RUECKFALL="$prev_rueck"
+  if [[ -n "$OPT_OVERPASS" ]]; then
+    OVERPASS_AN="$OPT_OVERPASS"
+  elif [[ -z "$OPT_YES" ]]; then
+    echo ""
+    echo "Eigene OpenStreetMap-Abfrage-Instanz (Overpass): Brücken, Tankstellen und"
+    echo "Baustellen kommen dann aus dieser Installation statt von overpass-api.de —"
+    echo "keine Route geht hinaus, kein fremdes Limit. Sie baut aus derselben"
+    echo "Kartenregion wie das Routing, braucht zusätzlich Platte und beim Aufbau Stunden."
+    _ja_nein "Eigene Instanz betreiben?" "$prev_an" && OVERPASS_AN=1 || OVERPASS_AN=0
+  fi
+  if [[ "$OVERPASS_AN" != 1 ]]; then OVERPASS_RUECKFALL=0; return 0; fi
+  if [[ -n "$OPT_OVERPASS_FALLBACK" ]]; then
+    OVERPASS_RUECKFALL="$OPT_OVERPASS_FALLBACK"
+  elif [[ -z "$OPT_YES" ]]; then
+    _ja_nein "Solange sie baut, overpass-api.de fragen (die Route geht dann dorthin)?" "$prev_rueck" \
+      && OVERPASS_RUECKFALL=1 || OVERPASS_RUECKFALL=0
+  fi
+  return 0
+}
+
+# _overpass_env DIR AN RUECKFALL — schreibt OVERPASS_LOCAL und OVERPASS_URLS in DIR/.env.
+# Nur, wenn die Compose-Datei den Dienst kennt: die kommt vom letzten Release, und
+# ohne Dienst zeigte OVERPASS_URLS auf einen Namen, den es nicht gibt. Eine eigene,
+# von Hand gesetzte OVERPASS_URLS fasst das Abschalten nicht an.
+_overpass_env() {
+  local dir="$1" an="$2" rueck="$3" datei="$1/.env" urls
+  if [[ "$an" == 1 ]]; then
+    if ! grep -qE '^  overpass:' "$dir/docker-compose.yml" 2>/dev/null; then
+      echo "  WARNUNG: Diese Fassung der Stack-Dateien kennt die eigene Overpass-Instanz"
+      echo "           noch nicht. Sie kommt mit dem nächsten Release; bis dahin bleibt es"
+      echo "           bei overpass-api.de. Danach: Installer mit --update --overpass."
+      return 0
+    fi
+    urls="$OVERPASS_EIGENE_URL"
+    [[ "$rueck" == 1 ]] && urls="$urls,$OVERPASS_OEFFENTLICH_URL"
+    _env_zeile_setzen "$datei" OVERPASS_LOCAL true
+    _env_zeile_setzen "$datei" OVERPASS_URLS "$urls"
+    if [[ "$rueck" == 1 ]]; then
+      echo "✓ Eigene Overpass-Instanz an, solange sie baut: overpass-api.de"
+    else
+      echo "✓ Eigene Overpass-Instanz an (baut nach dem Start; bis dahin keine Brückensuche)"
+    fi
+  else
+    _env_zeile_setzen "$datei" OVERPASS_LOCAL ""
+    if grep -q "^OVERPASS_URLS=\"\?${OVERPASS_EIGENE_URL}" "$datei" 2>/dev/null; then
+      _env_zeile_setzen "$datei" OVERPASS_URLS ""
+    fi
+  fi
+  chmod 600 "$datei"
+}
+
 # ── Start ────────────────────────────────────────────────────────────────────
 
 # _container_zustand DIR DIENST — "healthy", "unhealthy", "starting",
@@ -1183,6 +1285,7 @@ _aktualisieren() {
   _patch_env "GRAPHHOPPER_IMAGE"       "ghcr.io/retttechsolutions/convoyplan/graphhopper:latest"
   _patch_env "REGION_MERGE_IMAGE"      "ghcr.io/retttechsolutions/convoyplan/osmium:latest"
   _patch_env "MEDIEN_IMAGE"            "ghcr.io/retttechsolutions/convoyplan/medien:latest"
+  _patch_env "OVERPASS_IMAGE"          "ghcr.io/retttechsolutions/convoyplan/overpass:latest"
   _patch_env "GITHUB_REPO"             "RettTechSolutions/ConvoyPlan"
   _patch_env "INSTANCE_MODE"           "selfhost"
   if [[ -n "$OPT_ZUSATZ_GESETZT" ]]; then
@@ -1197,6 +1300,13 @@ _aktualisieren() {
   chmod 600 "$INSTALL_DIR/.env"
 
   _stack_dateien_holen "$INSTALL_DIR" "$ref" || exit 1
+  # Beim Update nur auf ausdrücklichen Wunsch (--overpass/--no-overpass), ohne Rückfrage.
+  if [[ -n "$OPT_OVERPASS" ]]; then
+    local _op_an _op_rueck
+    read -r _op_an _op_rueck < <(_overpass_vorher "$INSTALL_DIR/.env")
+    OPT_YES=1 _overpass_waehlen "$_op_an" "$_op_rueck"
+    _overpass_env "$INSTALL_DIR" "$OVERPASS_AN" "$OVERPASS_RUECKFALL"
+  fi
   _images_ziehen "$INSTALL_DIR" || exit 1
 
   echo "→ Verwaiste Updater-Container aufräumen..."
@@ -1500,6 +1610,9 @@ main() {
 
   local backup=0
   _backup_gewuenscht && backup=1
+  local _op_an _op_rueck
+  read -r _op_an _op_rueck < <(_overpass_vorher "$INSTALL_DIR/.env")
+  _overpass_waehlen "$_op_an" "$_op_rueck"
 
   mkdir -p "$INSTALL_DIR"
   # Docker (Daemon läuft als root) kann Dateien und Verzeichnisse im Install-Dir
@@ -1510,6 +1623,7 @@ main() {
   echo ""
   _stack_dateien_holen "$INSTALL_DIR" "$ref" || exit 1
   _env_schreiben "$INSTALL_DIR/.env"
+  _overpass_env "$INSTALL_DIR" "$OVERPASS_AN" "$OVERPASS_RUECKFALL"
   if (( backup == 1 )); then
     _backup_pfade_in_env "$INSTALL_DIR" "${OPT_BACKUP_DIR:-$INSTALL_DIR/backups}"
   fi

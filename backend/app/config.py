@@ -19,6 +19,13 @@ class Settings(BaseSettings):
     # außerhalb seiner Region mit einer leeren Liste, und die sähe aus wie
     # „keine Brücke gefunden".
     overpass_urls: str = "https://overpass-api.de/api/interpreter"
+    # Eigene Overpass-Instanz (docker/overpass, services/overpass_lokal.py):
+    # Eine URL in OVERPASS_URLS mit diesem Host gilt als eigene. Sie wird nur
+    # gefragt, wenn ihre Region die dieser Installation ist (status.json,
+    # lesend gemountet), und darf mehr Abfragen zugleich als die öffentliche.
+    overpass_lokal_host: str = "overpass"
+    overpass_status_path: str = "/data/overpass/status.json"
+    overpass_local_slots: int = 8
     # Kacheln für die Übersichtskarte im Roadbook-PDF (services/static_map.py).
     # Dieselbe Quelle wie die Karte im Frontend. Leer = ohne Kartenhintergrund,
     # nur die Route (für Instanzen ohne Internetzugang).

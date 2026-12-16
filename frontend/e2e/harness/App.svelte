@@ -74,7 +74,13 @@
 			bruecke(22.0, 'Fuß-/Radwegbrücke', 'Steg', 103, true),
 		],
 	};
-	let suche = $state<'idle' | 'laeuft' | 'fehler'>(fall === 'suche_fehler' ? 'fehler' : fall === 'suche_laeuft' ? 'laeuft' : 'idle');
+	let suche = $state<'idle' | 'laeuft' | 'fehler'>(
+		fall === 'suche_fehler' || fall === 'suche_neuaufbau' ? 'fehler' : fall === 'suche_laeuft' ? 'laeuft' : 'idle'
+	);
+	const sucheFehler =
+		fall === 'suche_neuaufbau'
+			? 'Die eigene OpenStreetMap-Instanz baut gerade neu auf. Bitte danach erneut versuchen.'
+			: null;
 	let gesucht = $state<BrueckenPruefung | null>(
 		fall === 'gemischt' ? GESUCHT : fall === 'leer' || fall === 'alle_frei' ? { geprueft_at: '2026-10-09T10:00:00Z', eintraege: [] } : null,
 	);
@@ -101,6 +107,7 @@
 		leer: { eintraege: [], hoehe: 3.2, ohne: 0 },
 		alt: { eintraege: null, hoehe: 3.2, ohne: 0 },
 		suche_fehler: { eintraege: [], hoehe: 3.2, ohne: 0 },
+		suche_neuaufbau: { eintraege: [], hoehe: 3.2, ohne: 0 },
 		suche_laeuft: { eintraege: [], hoehe: 3.2, ohne: 0 },
 		ungesucht: { eintraege: [], hoehe: 3.2, ohne: 0 },
 		ohne_knopf: { eintraege: [], hoehe: 3.2, ohne: 0 },
@@ -209,6 +216,7 @@
 				ohneHoehe={hoehen.ohne}
 				bruecken={gesucht}
 				{suche}
+				{sucheFehler}
 				onSuchen={fall === 'ohne_knopf' ? undefined : () => { suchenGeklickt++; suche = 'laeuft'; }}
 				onZeigen={fall === 'ohne_karte' ? undefined : zeigen}
 			/>

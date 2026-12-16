@@ -173,6 +173,54 @@ trap 'rm -rf "$BASIS"' EXIT
     check "Optionen: CONVOYPLAN_HOSTS=nein zaehlt als 0" "$OPT_HOSTS" 0
     OPT_HOSTS=""
 
+    # Eigene Overpass-Instanz
+    _optionen_lesen --overpass --no-overpass-fallback
+    check "Optionen: --overpass" "$OPT_OVERPASS" 1
+    check "Optionen: --no-overpass-fallback" "$OPT_OVERPASS_FALLBACK" 0
+    OPT_OVERPASS=ja; OPT_OVERPASS_FALLBACK=true; _optionen_lesen
+    check "Optionen: CONVOYPLAN_OVERPASS=ja zaehlt als 1" "$OPT_OVERPASS" 1
+    check "Optionen: CONVOYPLAN_OVERPASS_FALLBACK=true zaehlt als 1" "$OPT_OVERPASS_FALLBACK" 1
+    OPT_OVERPASS=""; OPT_OVERPASS_FALLBACK=""
+    OP="$(mktemp -d)"
+    check "Overpass vorher: ohne .env aus" "$(_overpass_vorher "$OP/.env")" "0 0"
+    printf 'OVERPASS_LOCAL="true"\nOVERPASS_URLS="http://overpass/api/interpreter,https://overpass-api.de/api/interpreter"\n' > "$OP/.env"
+    check "Overpass vorher: an, mit Rueckfall" "$(_overpass_vorher "$OP/.env")" "1 1"
+    printf 'OVERPASS_LOCAL=true\nOVERPASS_URLS=http://overpass/api/interpreter\n' > "$OP/.env"
+    check "Overpass vorher: an, ohne Rueckfall" "$(_overpass_vorher "$OP/.env")" "1 0"
+    OPT_YES=1
+    _overpass_waehlen 1 1 </dev/null
+    check "Overpass --yes: bisheriger Wert bleibt" "$OVERPASS_AN $OVERPASS_RUECKFALL" "1 1"
+    _overpass_waehlen 0 0 </dev/null
+    check "Overpass --yes: Standard aus" "$OVERPASS_AN $OVERPASS_RUECKFALL" "0 0"
+    OPT_OVERPASS=1; _overpass_waehlen 0 0 </dev/null
+    check "Overpass --overpass: an, Rueckfall Standard nein" "$OVERPASS_AN $OVERPASS_RUECKFALL" "1 0"
+    OPT_OVERPASS_FALLBACK=1; _overpass_waehlen 0 0 </dev/null
+    check "Overpass --overpass-fallback" "$OVERPASS_AN $OVERPASS_RUECKFALL" "1 1"
+    OPT_OVERPASS=0; _overpass_waehlen 1 1 </dev/null
+    check "Overpass --no-overpass: aus, ohne Rueckfall" "$OVERPASS_AN $OVERPASS_RUECKFALL" "0 0"
+    OPT_OVERPASS=""; OPT_OVERPASS_FALLBACK=""; OPT_YES=""
+
+    printf 'DOMAIN=x\n' > "$OP/.env"; chmod 600 "$OP/.env"
+    printf 'services:\n  db:\n    image: x\n' > "$OP/docker-compose.yml"
+    _overpass_env "$OP" 1 0 > "$OP/aus"
+    check "Overpass: alte Compose-Datei schreibt nichts" "$(grep -c '^OVERPASS_' "$OP/.env")" 0
+    check "Overpass: alte Compose-Datei sagt warum" "$(grep -c 'nächsten Release' "$OP/aus")" 1
+    printf 'services:\n  db:\n    image: x\n  overpass:\n    image: y\n' > "$OP/docker-compose.yml"
+    _overpass_env "$OP" 1 0 >/dev/null
+    check "Overpass an: OVERPASS_LOCAL" "$(grep '^OVERPASS_LOCAL=' "$OP/.env")" 'OVERPASS_LOCAL="true"'
+    check "Overpass an: nur die eigene URL" "$(grep '^OVERPASS_URLS=' "$OP/.env")" \
+        'OVERPASS_URLS="http://overpass/api/interpreter"'
+    _overpass_env "$OP" 1 1 >/dev/null
+    check "Overpass mit Rueckfall: beide URLs" "$(grep '^OVERPASS_URLS=' "$OP/.env")" \
+        'OVERPASS_URLS="http://overpass/api/interpreter,https://overpass-api.de/api/interpreter"'
+    check "Overpass: .env bleibt 600" "$(stat -c %a "$OP/.env" 2>/dev/null || stat -f %Lp "$OP/.env")" 600
+    check "Overpass: andere Zeilen bleiben" "$(grep -c '^DOMAIN=x$' "$OP/.env")" 1
+    _overpass_env "$OP" 0 0 >/dev/null
+    check "Overpass aus: beide Zeilen weg" "$(grep -c '^OVERPASS_' "$OP/.env")" 0
+    printf 'OVERPASS_URLS=https://eigener.example/api/interpreter\n' >> "$OP/.env"
+    _overpass_env "$OP" 0 0 >/dev/null
+    check "Overpass aus: fremde OVERPASS_URLS bleibt" "$(grep -c '^OVERPASS_URLS=https://eigener' "$OP/.env")" 1
+
     # Weitere Namen (ADDITIONAL_HOSTS)
     _optionen_lesen --additional-hosts "192.168.1.10, convoyplan.local"
     check "Optionen: --additional-hosts" "$OPT_ZUSATZ" "192.168.1.10, convoyplan.local"
@@ -427,6 +475,7 @@ check "Installation: kein Logs-Befehl ohne Verzeichnis" \
 check "Installation: interne CA ohne DNS -> hosts-Eintrag" \
     "$(awk '$2 == "convoy.example.org" {print $1}' "$TMP/etc-hosts")" 127.0.0.1
 check "Installation: ohne Option keine ADDITIONAL_HOSTS" "$(grep -c '^ADDITIONAL_HOSTS=' "$ZIEL/.env")" 0
+check "Installation: ohne Option keine eigene Overpass-Instanz" "$(grep -cE '^OVERPASS_(LOCAL|URLS)=' "$ZIEL/.env")" 0
 
 # Zweiter Lauf mit --yes: bestehende Installation wird aktualisiert, die .env
 # (Passwort, Secret) bleibt.
@@ -450,6 +499,13 @@ installieren --yes --dir "$ZIEL" --no-backup --additional-hosts "x_y"
 check "Update mit ungueltigem Namen: Exit 2" "$?" 2
 installieren --yes --dir "$ZIEL" --no-backup --additional-hosts ""
 check "Update mit leerer Liste: ADDITIONAL_HOSTS entfernt" "$(grep -c '^ADDITIONAL_HOSTS=' "$ZIEL/.env")" 0
+
+# Update mit --overpass: die Compose-Datei der Attrappe kennt den Dienst nicht
+# (sie kommt vom letzten Release) — also Warnung statt einer URL ins Leere.
+installieren --yes --dir "$ZIEL" --no-backup --overpass
+check "Update mit --overpass, alte Compose-Datei: Exit 0" "$?" 0
+check "Update mit --overpass, alte Compose-Datei: nichts geschrieben" "$(grep -c '^OVERPASS_URLS=' "$ZIEL/.env")" 0
+check "Update mit --overpass, alte Compose-Datei: Hinweis" "$(grep -c 'nächsten Release' "$TMP/ausgabe")" 1
 
 # Ohne Pflichtwerte: Abbruch mit Hinweis statt Lesefehler an /dev/tty
 installieren --yes --dir "$TMP/leer" --no-backup --skip-preflight

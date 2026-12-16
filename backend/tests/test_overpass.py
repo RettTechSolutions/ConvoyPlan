@@ -159,6 +159,17 @@ async def test_besetzter_server_wird_erneut_gefragt_statt_zum_spiegel(skript):
 
 
 @pytest.mark.asyncio
+async def test_bad_gateway_wird_erneut_gefragt(skript):
+    """502 kommt vom Lastverteiler vor overpass-api.de, wenn kein Backend antwortet —
+    ein Augenblick, keine Ablehnung der Abfrage. Gemeldet beim Rastplatz-Import:
+    „abgelehnt (HTTP 502) — Abschnitt 1 von 12", ohne einen zweiten Versuch."""
+    skript.antworten = [(502, {}), (200, {"elements": [{"id": 7}]})]
+    data = await overpass_svc._post_overpass("q")
+    assert data["elements"] == [{"id": 7}]
+    assert skript.calls == [_ZWEI[0]] * 2
+
+
+@pytest.mark.asyncio
 async def test_dauerhaft_besetzt_geht_zum_naechsten_spiegel(skript):
     skript.antworten = [(429, {})] * 3 + [(200, {"elements": []})]
     await overpass_svc._post_overpass("q")
@@ -193,7 +204,6 @@ async def test_hoechstens_zwei_abfragen_gleichzeitig(monkeypatch):
             return httpx.Response(200, json={"elements": []}, request=httpx.Request("POST", url))
 
     monkeypatch.setattr(overpass_svc.httpx, "AsyncClient", _Langsam)
-    monkeypatch.setattr(overpass_svc, "_SLOTS", asyncio.Semaphore(2))
     await asyncio.gather(*(overpass_svc._post_overpass("q") for _ in range(5)))
     assert hoechstens == 2
 
@@ -253,6 +263,13 @@ async def test_probe_belegter_slot_ist_ausgelastet_nicht_ausgefallen(monkeypatch
     check = await overpass_svc.probe()
     assert check["status"] == "busy"
     assert check["detail"] == "HTTP 429"
+
+
+async def test_probe_bad_gateway_ist_ausgelastet(monkeypatch):
+    _probe_mit(monkeypatch, {"https://a.example/i": 502})
+    check = await overpass_svc.probe()
+    assert check["status"] == "busy"
+    assert check["detail"] == "HTTP 502"
 
 
 async def test_probe_fragt_den_spiegel_wie_die_abfragen(monkeypatch):
