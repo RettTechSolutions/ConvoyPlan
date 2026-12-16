@@ -145,13 +145,18 @@ def ergebnis_aus_quittung(client_id: str, quittung: dict[str, Any]) -> dict[str,
     """Die Quittung des WebSockets (``_ack``) als Ergebnis für den Tracker."""
     if quittung.get("result") == "ok":
         return {"client_id": client_id, "ergebnis": "ok", "applied": quittung.get("applied") or {}}
+    if quittung.get("result") == "superseded":
+        # E77: gespeichert, aber eine neuere Meldung gilt — keine Ablehnung, nicht erneut senden.
+        return {"client_id": client_id, "ergebnis": "superseded"}
     return abgelehnt(client_id, str(quittung.get("reason") or "server-error"))
 
 
 def zusammenfassen(client_id: str, ergebnisse: list[dict[str, Any]]) -> dict[str, Any]:
     """Ein Fahrzeug in mehreren laufenden Konvois (E8): Die Meldung gilt in jedem. Eine
-    Zusage genügt — abgelehnt ist sie nur, wenn kein Konvoi sie genommen hat."""
-    for e in ergebnisse:
-        if e["ergebnis"] == "ok":
-            return e
+    Zusage genügt — abgelehnt ist sie nur, wenn kein Konvoi sie genommen hat. Rang: ok vor
+    superseded (gespeichert, aber überholt, E77) vor abgelehnt."""
+    for art in ("ok", "superseded"):
+        for e in ergebnisse:
+            if e["ergebnis"] == art:
+                return e
     return ergebnisse[0] if ergebnisse else abgelehnt(client_id, "kein-konvoi")

@@ -122,6 +122,16 @@ class TestMeldungenLesen:
         assert nahfunk.zusammenfassen("c1", [nein, ok]) == ok
         assert nahfunk.zusammenfassen("c1", [nein]) == nein
 
+    def test_ueberholt_bleibt_ueberholt(self):
+        """E77: Eine ältere Meldung ist gespeichert, aber überholt — das ist keine Ablehnung."""
+        ok = nahfunk.ergebnis_aus_quittung("c1", {"result": "ok", "applied": {}})
+        alt = nahfunk.ergebnis_aus_quittung("c1", {"result": "superseded"})
+        nein = nahfunk.ergebnis_aus_quittung("c1", {"result": "rejected", "reason": "invalid-level"})
+        assert alt == {"client_id": "c1", "ergebnis": "superseded"}
+        assert nahfunk.zusammenfassen("c1", [nein, alt]) == alt
+        assert nahfunk.zusammenfassen("c1", [alt, ok]) == ok
+        assert nahfunk.zusammenfassen("c1", [alt, nein]) == alt
+
 
 class TestLetzterHalter:
     def test_ueberdauert_den_ablauf_wechselt_mit_dem_naechsten_geraet(self):
