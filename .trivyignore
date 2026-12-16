@@ -363,3 +363,29 @@ CVE-2026-78661
 # and both SHA256 values in docker/updater/Dockerfile.
 # Review by: 2027-01-13.
 CVE-2026-116591
+
+# Go stdlib (1.27.3, fixed in 1.27.5) and golang.org/x/net (0.62.0, fixed in
+# 0.64.0), five HIGH findings published mid-December 2026. Only the Go binaries
+# shipped in the updater image are affected: cosign 3.1.6, docker-compose 5.8.1
+# and docker-buildx 0.39.1 — each the latest release as of 2026-12-16 (Go module
+# proxy), all built before the Go fix. Nothing to upgrade to yet.
+#   CVE-2026-97044  IDNA: no length limit converting Unicode hostnames (DoS)
+#   CVE-2026-97047  HTTP: a malicious backend returning very many trailers (DoS)
+#   CVE-2026-97048  mime: crafted Content-Type/Content-Disposition header (DoS)
+#   CVE-2026-97049  mime: crafted Content-Disposition field/file name (DoS)
+#   CVE-2026-97053  HTTP: an HTTPS proxy in the path could observe content
+# Each needs a hostile counterpart. The updater talks only to ghcr.io (TLS),
+# the local Docker daemon over its socket and its own compose file; hostnames
+# come from our configuration, and the standard installation sets no HTTPS
+# proxy. Worst case is a hung or failed update run; image signatures are still
+# checked fail-closed (VEX: vulnerable_code_cannot_be_controlled_by_adversary).
+# Drop these once cosign, compose and buildx ship builds with Go >= 1.27.5 and
+# x/net >= 0.64.0 — bump COSIGN_VERSION and both SHA256 values in
+# docker/updater/Dockerfile; compose and buildx come with docker:cli, which the
+# container scan pulls fresh.
+# Review by: 2027-01-16.
+CVE-2026-97044
+CVE-2026-97047
+CVE-2026-97048
+CVE-2026-97049
+CVE-2026-97053
