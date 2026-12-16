@@ -21,12 +21,15 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.16] – 2026-12-16
+
 ### Sicherheit
 
 - **rclone für die Kopie außer Haus auf 1.76.1.** Das Image in `scripts/offsite.sh` (`RCLONE_IMAGE`, Tag und Digest)
   folgt keiner Dependabot-Regel und wurde von Hand gehoben. 1.76.1 bringt Go 1.27.5 (u. a. CVE-2026-97053,
   CVE-2026-97054) und `pkg/sftp` 1.13.13 (GHSA-2cq8-f6vp-3rjq) — SFTP ist eine der Ziel-Arten. Installationen bekommen
-  es mit dem nächsten Release, weil `offsite.sh` vom letzten Release auf den Host kommt.
+  es mit diesem Release, weil `offsite.sh` vom letzten Release auf den Host kommt.
+- Backend: `fastapi` 0.168.0, `pyotp` 2.12.5.
 
 ## [2026.12.15] – 2026-12-16
 
@@ -1585,7 +1588,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.15...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.16...HEAD
+[2026.12.16]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.15...v2026.12.16
 [2026.12.15]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.14...v2026.12.15
 [2026.12.14]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.13...v2026.12.14
 [2026.12.13]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.12...v2026.12.13
