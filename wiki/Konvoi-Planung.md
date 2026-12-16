@@ -69,6 +69,21 @@ berechnet. Die Reihenfolge der Wegpunkte bleibt dabei, wie sie ist.
   *Halte neu verteilen* ersetzt ihn nicht mehr.
 - Während eine Route berechnet wird und für Beobachter lassen sich die Punkte nicht ziehen.
 
+### Infoblase am Wegpunkt
+Ein Klick auf einen Wegpunkt öffnet seine Blase. Sie zeigt mehr als den Namen:
+
+- **Art** auf Deutsch (Wegpunkt, Halt, Kontrollpunkt, Technischer Halt), bei Halten
+  den Haltegrund, dazu den Platz in der Reihenfolge („3 von 7“),
+- geplante **Ankunft und Abfahrt** sowie die **Haltedauer**,
+- hervorgehoben den **Halte-Vermerk**, wenn ein empfohlener Halt in diesem Wegpunkt
+  aufgeht („zugleich Technischer Halt, empfohlen 30 min“) — derselbe Text wie in der Liste,
+- die **Bemerkung**, eine gesetzte [Ausnahme für die Zufahrt](#keine-route-gefunden-punkt-nicht-erreichbar),
+  einen Hinweis auf noch einzuordnende Halte-Vorschläge und die Koordinaten.
+
+Dieselbe Blase gibt es in der Tracking-Ansicht, im Fahrer- und Lese-Link, auf dem
+Share-Link und in der Karte der Begleit-App. Dort steht der Halte-Vermerk nur mit Art und
+empfohlener Dauer.
+
 ### Routing-Präferenz
 Wähle im Konvoi-Menü die bevorzugte Streckenführung:
 
