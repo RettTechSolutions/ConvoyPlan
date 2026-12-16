@@ -115,8 +115,9 @@ _importieren() {
     op_status import
     log "Import von $PBF_NAME beginnt (läuft je nach Region Minuten bis Stunden)."
 
-    local version
+    local version flush
     version="$(osmium fileinfo -e -g data.timestamp.last "$PBF" 2>/dev/null || true)"
+    flush="$(op_flush_size "${OVERPASS_FLUSH_SIZE:-}")"
     # Direkt per Pipe, ohne Zwischendatei: ein .osm.bz2 kostete bei DACH
     # zweistellige GB temporäre Platte und Stunden.
     (
@@ -125,7 +126,7 @@ _importieren() {
             | /app/bin/update_database --db-dir="$st/" ${version:+--version="$version"} \
                 --compression-method="${OVERPASS_COMPRESSION:-gz}" \
                 --map-compression-method="${OVERPASS_COMPRESSION:-gz}" \
-                --flush-size="${OVERPASS_FLUSH_SIZE:-16}" \
+                --flush-size="$flush" \
         && cp -R /app/etc/rules "$st/" \
         && /app/bin/osm3s_query --progress --rules --db-dir="$st" < "$st/rules/areas.osm3s"
     ) &

@@ -34,6 +34,24 @@ OP_DB="${OP_DB:-/db}"
 # Sekunden — sonst importierte ein kaputtes PBF im Kreis, Stunde um Stunde CPU.
 OP_RETRY_S="${OP_RETRY_S:-21600}"
 
+# Flush-Größe des Imports (update_database --flush-size): wie viele Elemente
+# es im Speicher sammelt, bevor es schreibt. Kleiner heißt weniger RAM und
+# langsamer. Ein Tippfehler in der .env darf den Import nicht scheitern lassen —
+# er liefe sonst alle OP_RETRY_S erneut ins selbe Ende. Ungültig: Vorgabe 16
+# mit Hinweis auf stderr.
+#   op_flush_size <wert>
+op_flush_size() {
+    case "${1:-}" in
+        '') echo 16; return 0 ;;
+    esac
+    if [[ "$1" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$1" -le 256 ]; then
+        echo "$1"
+    else
+        echo "Overpass: OVERPASS_FLUSH_SIZE='$1' ungültig (1–256), nehme 16." >&2
+        echo 16
+    fi
+}
+
 # Fingerprint aus Dateiname, Größe, Replikationsnummer und Overpass-Fassung.
 #   op_fingerprint <name> <groesse> <seq> <fassung>
 op_fingerprint() {

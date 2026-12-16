@@ -183,6 +183,11 @@ betreibt die Installation einen eigenen:
 - **Aktuell per Diffs**, wenn die Region eine einzelne Geofabrik-Datei ist: der
   Dienst holt stündlich die Änderungen. Eine zusammengesetzte oder eigene Region
   bekommt keine; sie wird mit dem nächsten Download der Region neu gebaut.
+- **Speicher beim Import**: Der Import sammelt Elemente im RAM, bevor er schreibt.
+  Scheitert er auf einem kleinen Server am Speicher (`dmesg` meldet „Killed process“),
+  in der `.env` `OVERPASS_FLUSH_SIZE=8` (oder kleiner) setzen und
+  `docker compose up -d overpass`; der Import beginnt dann von vorn. `docker stats`
+  zählt den Seitencache mit — maßgeblich ist „available“ in `free -h`.
 - **Rückfall** (`--overpass-fallback`): solange die eigene baut, fragt ConvoyPlan
   `overpass-api.de`. Standard ist nein — wer die eigene Instanz wegen der Route
   betreibt, will sie gerade dann nicht hinausschicken.
@@ -1182,6 +1187,7 @@ openssl rand -hex 32
 | `OVERPASS_URLS` | Overpass-Server für Sperrungen, Tankstellen und Brücken ohne Höhenangabe, kommagetrennt, in dieser Reihenfolge versucht. Standard: `https://overpass-api.de/api/interpreter`. Die Abfragen enthalten die geplante Route. Nur Server mit weltweiten Daten eintragen — oder die eigene Instanz (`http://overpass/api/interpreter`), siehe [Eigene Overpass-Instanz](#eigene-overpass-instanz). |
 | `OVERPASS_LOCAL` | `true` baut und betreibt die eigene Overpass-Instanz (Dienst `overpass`). Standard: `false`, dann ruht der Dienst. |
 | `OVERPASS_RATE_LIMIT` | Gleichzeitige Abfragen an die eigene Instanz (Dienst und Backend). Standard: 8. |
+| `OVERPASS_FLUSH_SIZE` | Speicher beim Import der eigenen Instanz (1–256): kleiner braucht weniger RAM und dauert länger. Ungültige Werte gelten als 16. Standard: 16. |
 | `TRAFFIC_FLOW_PROVIDER` | Anbieter erzwingen (`here`/`tomtom`). Standard: automatisch, HERE bevorzugt. |
 | `HERE_API_KEY` | Optional. Aktiviert die Adresssuche im Plan-Editor über HERE Geocoding & Search (serverseitig proxied). Leer = `HERE_TRAFFIC_API_KEY` mitbenutzen bzw. Photon-Fallback. |
 | `HERE_MONTHLY_LIMIT` | Kostendeckel für die Adresssuche: max. HERE-Anfragen pro Kalendermonat (Standard `25000`, `0` = kein App-Deckel). Deckel erreicht → automatischer Photon-Fallback. |
