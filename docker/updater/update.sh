@@ -52,6 +52,11 @@ gh_deploy_graphhopper() {
     GIT_SHA="$(git -C "${REPO_DIR}" rev-parse HEAD 2>/dev/null || echo unknown)" \
         docker compose "${COMPOSE_FILES[@]}" up -d --build graphhopper 2>&1 | tee -a "${LOG_FILE}"
 }
+# Dasselbe fuer die eigene Overpass-Instanz (Abschnitt in graphhopper-deploy.sh).
+op_deploy_overpass() {
+    GIT_SHA="$(git -C "${REPO_DIR}" rev-parse HEAD 2>/dev/null || echo unknown)" \
+        docker compose "${COMPOSE_FILES[@]}" up -d --build overpass 2>&1 | tee -a "${LOG_FILE}"
+}
 # shellcheck source=./graphhopper-deploy.sh
 source /graphhopper-deploy.sh
 # Kein automatisches Update, solange Nutzer angemeldet sind (Kopf der Datei).
@@ -302,6 +307,7 @@ while true; do
   # — vor dem Ziel-Check, damit ein fertiger Graph nicht bis zum naechsten
   # Update auf seinen Stand wartet.
   _deploy_deferred_graphhopper
+  _deploy_deferred_overpass
 
   CHANNEL="$(read_channel)"
 

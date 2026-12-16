@@ -697,6 +697,10 @@ GraphHopper geladen hat, eine Overpass-Datenbank. Drei Dinge, die man kennen mus
   `OVERPASS_LOCAL_SLOTS` (= `OVERPASS_RATE_LIMIT` des Dienstes). Genommen je URL in der
   Schleife, nicht um sie herum. `last_check()["quelle"]` nennt `eigene` oder den Host.
 
+**Ein Deploy wartet auf den Import**: `graphhopper-deploy.sh` (Abschnitt Overpass) nimmt den Dienst aus dem Deploy,
+solange `/db/status.json` per `docker exec` `"zustand":"import"` meldet, und zieht ihn danach nach (`_deploy_deferred_overpass`,
+`op_deploy_overpass` in **beiden** Updatern), gedeckelt durch `OP_IMPORT_GRACE` (24 h). Per `exec`, nicht per Mount — eine
+Compose-Datei von vor der Regel reicht. Test: `docker/updater/tests/test_overpass_import_deploy.sh`.
 Diffs holt das Base-Image (`update_overpass.sh`) stündlich, wenn der PBF-Kopf eine
 Replikationsquelle nennt — nur bei einer einzelnen Geofabrik-Datei, nicht bei `OSM_SOURCES`.
 Im Updater stehen **keine** `OVERPASS_*` außer dem Image: seine Umgebung geht in Compose vor
