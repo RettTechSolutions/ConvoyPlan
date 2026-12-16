@@ -9,10 +9,13 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | Funktion | Beschreibung | Status |
 |---|---|---:|
 | Karte | Interaktive OSM-Karte mit Planungsansicht, konfigurierbarer Kartenregion (Standard DACH-Fokusmaske: Deutschland, Österreich, Schweiz, Liechtenstein) und Hell-/Dunkel-Kartendesign | ✅ |
-| Wegpunkte | Start, Ziel, Wegpunkte, Kontrollpunkte und technische Halte | ✅ |
+| Wegpunkte | Start, Ziel, Wegpunkte, Kontrollpunkte und technische Halte; jeder Punkt lässt sich per Knopf 🗺 oder Kontextmenü in einer Karten-App öffnen (auch Apple Maps), die Infoblase auf der Karte zeigt Art, Zeiten, Haltedauer und Halte-Vermerk ([Details](Konvoi-Planung#infoblase-am-wegpunkt)) | ✅ |
+| Punkte und Route ziehen | Wegpunkte, Start und Ziel auf der Karte verschieben; die Route wird danach neu berechnet, die Reihenfolge bleibt ([Details](Konvoi-Planung#wegpunkte-start-und-ziel-auf-der-karte-verschieben)) | ✅ |
 | Rastplätze für Großfahrzeuge | Zu jedem empfohlenen Halt bis zu drei Autohöfe, Rastanlagen oder Lkw-Parkplätze auf den 30 km davor, an der Strecke und in Fahrtrichtung; „Hier halten“ legt den Halt an ([Details](Konvoi-Planung#rastplätze-für-großfahrzeuge)) | ✅ |
 | Routenberechnung | GraphHopper-Routing über selbst gehosteten Dienst | ✅ |
 | Durchfahrtsbeschränkungen | Unterführungen, Gewichts- und Achslastgrenzen sowie Lkw-Verbote (`hgv`, ab 3,5 t) und Zufahrtsbeschränkungen (`road_access`, Anlieger frei) werden nach dem größten Fahrzeug im Verband gemieden; was die Route trotzdem befährt, steht als Liste in Planung und Marschbefehl ([Details](Konvoi-Planung#lkw-verbote-und-zufahrtsbeschränkungen)) | ✅ |
+| Unerreichbare Punkte | Findet das Routing keine Verbindung, nennt die Planung den Punkt, die Ursache (Höhe, Gewicht, Lkw-Verbot, Zufahrt, Kartengebiet) und eine Ausweichstelle; mit Sondergenehmigung lässt sich eine Ausnahme setzen, die nur die kürzeste Zufahrt freigibt ([Details](Konvoi-Planung#keine-route-gefunden-punkt-nicht-erreichbar)) | ✅ |
+| Linksabbiegen über Gegenverkehr | Hinweis auf Stellen, an denen die Route von einer Nebenstraße links auf eine Hauptstraße abbiegt; einzelne Kreuzungen lassen sich gezielt meiden ([Details](Konvoi-Planung#linksabbiegen-über-gegenverkehr)) | ✅ |
 | Zeitplan | Automatische Ankunfts- und Abfahrtszeiten | ✅ |
 | Marschgeschwindigkeiten | Separate innerörtliche und außerörtliche Geschwindigkeit | ✅ |
 | Kraftstoffplanung | Fahrzeugdaten und Tankstellenabfrage entlang der Route | ✅ |
@@ -55,10 +58,11 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | Fahrzeugstatus | Geplant, unterwegs, angekommen, technischer Halt (drei Dringlichkeitsstufen) und Ausfall/Störung (zwei Schweregrade), je mit optionaler Bemerkung | ✅ |
 | Mannschaftsstärke | Besatzung meldet Führer/Unterführer/Mannschaften je Fahrzeug (Notation 0/1/8//9), die Führung trägt auch Funkmeldungen nach; Verbandsstärke als Summe, Abgleich mit geplanter Sollstärke ([Details](Live-Tracking)) | ✅ |
 | Betriebsstofflage | Besatzung meldet Füllstand, Verbrauch und Tankvolumen (bei E-Fahrzeugen Ladestand und kWh-Reichweite), die Führung trägt auch Funkmeldungen nach; Anzeige mit Reichweite je Fahrzeug, ab 25 % hervorgehoben ([Details](Live-Tracking)) | ✅ |
-| Alarmierung | Technischer Halt und Ausfall lösen bei allen verbundenen Clients Banner, Ton und Vibration aus; die Quittung läuft über den Server, sodass auch die meldende Besatzung sieht, ob und von wem quittiert wurde | ✅ |
+| Alarmierung | Technischer Halt und Ausfall lösen bei allen verbundenen Clients Banner, Ton und Vibration aus, auch im Fahrer-Link; Signal (Ton, Vibration, aus) je Gerät wählbar, Systembenachrichtigung bei verdeckter Seite, Alarmprotokoll der letzten Meldungen. Die Quittung läuft über den Server, sodass auch die meldende Besatzung sieht, ob und von wem quittiert wurde ([Details](Live-Tracking#alarme-einschalten)) | ✅ |
 | Streckenmeldungen | Erreichte Wegpunkte und Leitstellenwechsel werden aus der auf die Route projizierten Konvoiposition angekündigt (Spitze erreicht / Verband vollständig passiert) | ✅ |
 | Abbiegehinweise | Nächstes Manöver ab der eigenen Position im Fahrer-Link, alle Anweisungen mit Kilometrierung im Seitenmenü-Reiter „Route" (Stand ab Verbandsspitze) | ✅ |
-| Fahrzeugbelegung | Ein Fahrzeug sendet je Konvoi nur von einem Gerät gleichzeitig — serverseitig durchgesetzt für Fahrer-Link, Begleit-App und angemeldetes Tracking | ✅ |
+| Fahrzeugbelegung | Ein Fahrzeug sendet je Konvoi nur von einem Gerät gleichzeitig — serverseitig durchgesetzt für Fahrer-Link, Begleit-App und angemeldetes Tracking; die Begleit-App kann ein zweites Telefon als GPS-Reserve anmelden („belegt (2 Geräte)") ([Details](Live-Tracking#ein-fahrzeug-ein-gerät)) | ✅ |
+| Restroute | Live-Karten zeigen nur die Strecke, die noch vor dem eigenen Fahrzeug (sonst vor dem Schluss des Verbands) liegt; im Fahrer-Link wahlweise nur bis zum nächsten Wegpunkt ([Details](Live-Tracking#nur-die-strecke-die-noch-vor-einem-liegt)) | ✅ |
 | Fahrtaufzeichnung | Pro Konvoi zuschaltbar: gefahrene Strecke jedes Fahrzeugs als Kartenebene neben der Route, die zur Fahrt galt, mit Abweichungen, Halten und Lücken; Export als GPX und PDF-Fahrtbericht, Löschfrist je Organisation (Vorgabe 90 Tage) ([Details](Konvoi-Planung#gefahrene-strecke-aufzeichnen)) | ✅ |
 | Kartenansicht der Begleit-App | Reiter „Karte“ in der Begleit-App, nur lesend über `/track/<slug>/karte` – belegt kein Fahrzeug und sendet nichts ([Details](Live-Tracking#die-karte-in-der-begleit-app)) | ✅ |
 | Verspätungsprognose | Der Zeitplan schätzt aus der Position des vordersten Fahrzeugs die aktuelle Abweichung und verschiebt die Ankunftszeiten aller Wegpunkte | ✅ |

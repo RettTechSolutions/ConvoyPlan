@@ -501,6 +501,10 @@ Alle Endpunkte außer `mode` erfordern die Superadmin-Rolle. Aktivieren, Abholen
 
 > Die Fahrzeit je Wegpunkt wird streckenproportional zur Gesamtroute berechnet; die Antwort enthält zusätzlich `planned_departure` (Abmarsch) und `planned_arrival` des Ziels — siehe [Konvoi-Planung → Automatische Zeitplanung](Konvoi-Planung#automatische-zeitplanung).
 
+> Findet GraphHopper keine Verbindung, antwortet die Berechnung mit **422**. Konnte die Ursache bestimmt werden, ist `detail` ein Objekt `{message, diagnose: {punkte, abschnitte}}` mit dem unerreichbaren Punkt, der Sperrklasse, der Stelle, einem `vorschlag` für eine Ausweichstelle und `ausnahme_moeglich`; sonst bleibt `detail` ein Text. Eine Ausnahme setzt `zufahrt_ausnahme: true` am Wegpunkt (`PUT …/waypoints/{waypoint_id}`) bzw. `start_zufahrt_ausnahme`/`ziel_zufahrt_ausnahme` am Konvoi (`PUT /api/convoys/{convoy_id}`) — siehe [Konvoi-Planung → Keine Route gefunden](Konvoi-Planung#keine-route-gefunden-punkt-nicht-erreichbar).
+>
+> Die Route trägt `linksabbieger` (Stellen, an denen sie über Gegenverkehr links auf eine Hauptstraße abbiegt; `null` = nicht ermittelt, `[]` = keine). Zu meidende Kreuzungen setzt `gemiedene_kreuzungen` am Konvoi (`PUT /api/convoys/{convoy_id}`, höchstens 50 Punkte, `[]` leert) — siehe [Konvoi-Planung → Linksabbiegen über Gegenverkehr](Konvoi-Planung#linksabbiegen-über-gegenverkehr).
+
 ### Teilverbände
 
 | Methode | Endpunkt | Beschreibung |
