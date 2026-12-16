@@ -155,7 +155,7 @@ async def _halter_pruefen(
             or belegung.belegungen.kann_reserve(convoy_id, vehicle_id, kennung)
         )
     ):
-        if recht == "uebernommen":
+        if recht in ("erster", "uebernommen"):
             nachricht = {"type": "positionshalter", "vehicle_id": vehicle_id, "eigen": True}
         else:
             nachricht = {"type": "position_abgelehnt", "vehicle_id": vehicle_id, "grund": "zweitgeraet"}
@@ -163,4 +163,4 @@ async def _halter_pruefen(
             await ws.send_json(nachricht)
         except Exception:
             logger.debug("%s nicht zustellbar (convoy_id=%s)", nachricht["type"], convoy_id, exc_info=True)
-    return recht == "uebernommen"
+    return recht != "reserve"

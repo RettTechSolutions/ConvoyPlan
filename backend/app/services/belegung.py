@@ -57,10 +57,14 @@ ABLAUF_S = 300.0
 #: die Position übernimmt.
 UEBERNAHME_S = 60.0
 
+#: Liegen zwischen zwei Positionen der Reserve mehr als so viele Sekunden, beginnt ihre Spanne
+#: neu. Sonst ergäben ein verirrter Punkt im Halt und der erste beim Anfahren schon „eine Minute".
+RESERVE_LUECKE_S = 30.0
+
 _KENNUNG = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 
 Ergebnis = Literal["neu", "geteilt", "erneuert", "fremd"]
-Positionsrecht = Literal["annehmen", "uebernommen", "reserve"]
+Positionsrecht = Literal["annehmen", "erster", "uebernommen", "reserve"]
 
 
 def kennung_pruefen(roh: str | None) -> str | None:
@@ -105,8 +109,9 @@ class Belegungen:
         # freigibt.
         self._letzter: dict[tuple[str, str], str] = {}
         # (convoy_id, vehicle_id) → [Positionshalter, Uhr seiner letzten angenommenen Position,
-        # Uhr der ersten Reserve-Position seither (oder None)]. Der Halter fällt nur weg, wenn
-        # sein Platz verschwindet (freigeben, ablaufen, leeren), nie schon in beanspruchen.
+        # Uhr der ersten Reserve-Position seither (oder None), Uhr der letzten Reserve-Position
+        # (oder None)]. Der Halter fällt nur weg, wenn sein Platz verschwindet (freigeben,
+        # ablaufen, leeren), nie schon in beanspruchen.
         self._recht: dict[tuple[str, str], list] = {}
 
     def _recht_pruefen(self, schluessel: tuple[str, str]) -> None:
@@ -221,10 +226,14 @@ class Belegungen:
     def position(self, convoy_id: str, vehicle_id: str, kennung: str) -> Positionsrecht:
         """Darf die Position dieses Geräts geschrieben werden?
 
-        ``annehmen``: Halter (oder einziges Gerät), ``uebernommen``: die Reserve hat den
-        Halter nach :data:`UEBERNAHME_S` eigener Positionen abgelöst — oder sein Platz ist
-        verschwunden (Freigabe, Ablauf) —, ``reserve``: verwerfen. Wer keinen aktiven Platz hält,
-        wird angenommen und ändert nichts.
+        ``annehmen``: Halter (oder einziges Gerät), ``erster``: annehmen, und das Gerät ist eben
+        Halter geworden, ohne dass es vorher einen gab (erste Position nach dem Belegen, nach
+        einem Neustart, nach der Freigabe durch die Führung) — es muss das erfahren, weil es sich
+        vielleicht für die Reserve hält. ``uebernommen``: die Reserve hat den Halter nach
+        :data:`UEBERNAHME_S` eigener Positionen abgelöst — oder sein Platz ist verschwunden
+        (Freigabe, Ablauf) —, ``reserve``: verwerfen. Wer keinen aktiven Platz hält, wird
+        angenommen und ändert nichts. Eine Lücke von mehr als :data:`RESERVE_LUECKE_S` zwischen
+        zwei Reserve-Positionen startet deren Spanne neu.
         Frischt den Platz nicht auf; das tut vorher ``beanspruchen``.
         """
         jetzt = self._uhr()
@@ -235,18 +244,24 @@ class Belegungen:
             return "annehmen"
         recht = self._recht.get(schluessel)
         if len(aktive) < 2 or recht is None or recht[0] not in aktive:
-            # Wechselt der Halter von einem anderen Gerät, erfährt es das neue (``uebernommen``).
-            wechsel = recht is not None and recht[0] != kennung
-            self._recht[schluessel] = [kennung, jetzt, None]
-            return "uebernommen" if wechsel else "annehmen"
+            # Wechselt der Halter von einem anderen Gerät, erfährt es das neue (``uebernommen``);
+            # gab es keinen, erfährt es der erste (``erster``).
+            if recht is not None and recht[0] == kennung:
+                ergebnis: Positionsrecht = "annehmen"
+            else:
+                ergebnis = "erster" if recht is None else "uebernommen"
+            self._recht[schluessel] = [kennung, jetzt, None, None]
+            return ergebnis
         if recht[0] == kennung:
             recht[1] = jetzt
             recht[2] = None
+            recht[3] = None
             return "annehmen"
-        if recht[2] is None:
+        if recht[2] is None or jetzt - recht[3] > RESERVE_LUECKE_S:
             recht[2] = jetzt
+        recht[3] = jetzt
         if jetzt - recht[2] >= UEBERNAHME_S:
-            self._recht[schluessel] = [kennung, jetzt, None]
+            self._recht[schluessel] = [kennung, jetzt, None, None]
             return "uebernommen"
         return "reserve"
 
