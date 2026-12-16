@@ -392,6 +392,26 @@ async def test_ohne_overpass_bleibt_es_ungesucht(verband, monkeypatch):
         assert route.bruecken is None
 
 
+async def test_eigene_instanz_im_neuaufbau_sagt_es(verband, monkeypatch):
+    """Eigene Overpass-Instanz baut: 503 mit Grund, nicht „nicht erreichbar"."""
+    from app.services import overpass_lokal
+
+    monkeypatch.setattr(routing_svc, "httpx", _graphhopper())
+
+    async def _overpass(coords):
+        raise routing_routes.overpass_svc.OverpassNichtBereit(overpass_lokal.GRUND_IMPORT)
+
+    monkeypatch.setattr(routing_routes.overpass_svc, "bruecken_entlang", _overpass)
+    async with _client() as client:
+        await _berechnen(client, verband)
+        gesucht = await client.post(f"/api/convoys/{verband.convoy_id}/route/bruecken")
+    assert gesucht.status_code == 503
+    assert gesucht.json()["detail"] == overpass_lokal.MELDUNG[overpass_lokal.GRUND_IMPORT]
+    async with AsyncSessionLocal() as db:
+        route = (await db.execute(select(Route).where(Route.convoy_id == verband.convoy_id))).scalar_one()
+        assert route.bruecken is None
+
+
 async def test_ergebnis_zur_alten_linie_wird_nicht_gespeichert(verband, monkeypatch):
     monkeypatch.setattr(routing_svc, "httpx", _graphhopper())
 

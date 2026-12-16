@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.rastplatz import Rastplatz
 from app.schemas.rastplatz import RastplatzDaten
 from app.services import overpass
+from app.services import overpass_lokal
 from app.services import rastplatz_osm as osm
 
 CACHE_S = 6 * 3600
@@ -35,6 +36,8 @@ def fehlertext(exc: Exception) -> str:
     nicht, ob der Server besetzt war oder die Abfrage abgelehnt hat."""
     if isinstance(exc, overpass.OverpassUnvollstaendig):
         return "Overpass hat die Abfrage abgebrochen (Teilergebnis)"
+    if isinstance(exc, overpass.OverpassNichtBereit):
+        return overpass_lokal.MELDUNG.get(exc.grund, "Kein Overpass-Server verfügbar")
     if isinstance(exc, httpx.HTTPStatusError):
         code = exc.response.status_code
         if code in overpass._BESETZT:
@@ -56,7 +59,11 @@ async def holen(land: str) -> list[osm.Kandidat]:
     for nr, kachel in enumerate(kacheln, 1):
         try:
             antworten.append(await overpass._post_overpass(
-                osm.abfrage(land, kachel), timeout=osm.QL_TIMEOUT_S + 30, cache_s=CACHE_S))
+                osm.abfrage(land, kachel), timeout=osm.QL_TIMEOUT_S + 30, cache_s=CACHE_S,
+                # Ganze Länder, auch außerhalb der Kartenregion: die eigene
+                # Instanz kennt nur ihre Region und antwortete sonst mit einer
+                # leeren Kachel — der Abgleich läse das als abgerissene Rastplätze.
+                lokal_erlaubt=False))
         except Exception as exc:
             raise ImportFehler(f"{fehlertext(exc)} — Abschnitt {nr} von {len(kacheln)}, nichts übernommen. "
                                "Später erneut versuchen; schon geholte Abschnitte kommen dann aus dem "

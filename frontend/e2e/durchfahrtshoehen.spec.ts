@@ -120,6 +120,13 @@ test('eine gescheiterte Suche sagt das und bietet einen neuen Versuch', async ({
 	await expect(page.getByText('Suchen geklickt: 1')).toBeVisible();
 });
 
+test('baut die eigene OpenStreetMap-Instanz neu, steht das da und nicht „nicht erreichbar"', async ({ page }) => {
+	await oeffnen(page, 'suche_neuaufbau');
+	await expect(block(page)).toContainText('Die eigene OpenStreetMap-Instanz baut gerade neu auf.');
+	await expect(block(page)).not.toContainText('nicht erreichbar');
+	await expect(block(page).getByRole('button', { name: 'Erneut suchen' })).toBeVisible();
+});
+
 test('wer nicht suchen darf, bekommt keinen Knopf', async ({ page }) => {
 	await oeffnen(page, 'ohne_knopf');
 	await expect(block(page)).toContainText('Nicht gesucht.');

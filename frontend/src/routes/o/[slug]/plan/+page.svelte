@@ -1112,6 +1112,8 @@
 	// Ein Lauf zählt nur, solange kein neuerer begonnen hat oder der Verband
 	// gewechselt wurde — sonst stünde „Suche läuft" am falschen Konvoi.
 	let brueckenSuche = $state<'idle' | 'laeuft' | 'fehler'>('idle');
+	// 503 mit Grund (eigene OpenStreetMap-Instanz baut neu) statt „nicht erreichbar".
+	let brueckenSucheFehler = $state<string | null>(null);
 	let brueckenLauf = 0;
 	// Die Suche speichert an der Route und braucht deshalb Schreibrecht.
 	// Wie `PUT /api/convoys/{id}`: ab Planer.
@@ -1215,18 +1217,22 @@
 	function brueckenSucheZuruecksetzen() {
 		brueckenLauf++;
 		brueckenSuche = 'idle';
+		brueckenSucheFehler = null;
 	}
 	async function sucheBruecken(convoyId: string) {
 		if (!darfBrueckenSuchen) return;
 		const lauf = ++brueckenLauf;
 		brueckenSuche = 'laeuft';
+		brueckenSucheFehler = null;
 		try {
 			const ergebnis = await convoysApi.findBridges(convoyId);
 			if (lauf !== brueckenLauf) return;
 			if (get(activeConvoy)?.id === convoyId && route) route = { ...route, bruecken: ergebnis };
 			brueckenSuche = 'idle';
-		} catch {
-			if (lauf === brueckenLauf) brueckenSuche = 'fehler';
+		} catch (e) {
+			if (lauf !== brueckenLauf) return;
+			brueckenSuche = 'fehler';
+			brueckenSucheFehler = e instanceof ApiError && e.status === 503 && e.detail ? e.detail : null;
 		}
 	}
 
@@ -2006,6 +2012,7 @@
 								ohneHoehe={selected?.convoy_vehicles.filter((cv) => !cv.vehicle.height_cm).length ?? 0}
 								bruecken={route.bruecken}
 								suche={brueckenSuche}
+								sucheFehler={brueckenSucheFehler}
 								onSuchen={darfBrueckenSuchen ? () => selected && sucheBruecken(selected.id) : undefined}
 								onZeigen={zeigeStelle}
 							/>

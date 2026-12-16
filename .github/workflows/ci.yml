@@ -66,8 +66,8 @@ jobs:
           # Image-Name -> Build-Kontext. Gescannt wird ein Image, wenn sich sein
           # Kontext geaendert hat oder etwas, das jeden Scan betrifft (dieser
           # Workflow, .trivyignore, der Docker-Hub-Spiegel). Neue CVEs ohne
-          # Codeaenderung findet der woechentliche Lauf, der alle sechs scannt.
-          kontexte="backend:backend frontend:frontend graphhopper:graphhopper updater:docker/updater osmium:docker/osmium medien:docker/medien"
+          # Codeaenderung findet der woechentliche Lauf, der alle sieben scannt.
+          kontexte="backend:backend frontend:frontend graphhopper:graphhopper updater:docker/updater osmium:docker/osmium medien:docker/medien overpass:docker/overpass"
           scan_alle=true
           case "$EVENT" in
             pull_request) range="$PR_BASE...$PR_HEAD" ;;
@@ -383,7 +383,7 @@ jobs:
     # merges while actionable ones do. See docs/iso-certifications-review.md.
     #
     # Welche Images, entscheidet `changes` (Ausgabe `images`): auf PR und Queue
-    # nur die mit geaendertem Kontext, woechentlich alle sechs. Die Liste dort
+    # nur die mit geaendertem Kontext, woechentlich alle sieben. Die Liste dort
     # ist die einzige — auch osmium (laeuft nicht im Stack, bekommt aber beim
     # Regionswechsel Schreibzugriff auf die Kartendaten) und medien (ffmpeg,
     # nimmt Videos von aussen entgegen) gehoeren hinein.
@@ -481,7 +481,7 @@ jobs:
         run: |
           rc=0
           for t in docker/updater/tests/test_*.sh graphhopper/tests/test_*.sh \
-                   scripts/tests/test_*.sh \
+                   docker/overpass/tests/test_*.sh scripts/tests/test_*.sh \
                    .github/actions/*/tests/test_*.sh .github/workflows/tests/test_*.sh; do
             echo "::group::$t"
             if bash "$t"; then
@@ -1396,6 +1396,7 @@ jobs:
           - { name: updater, context: ./docker/updater }
           - { name: osmium, context: ./docker/osmium }
           - { name: medien, context: ./docker/medien }
+          - { name: overpass, context: ./docker/overpass }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

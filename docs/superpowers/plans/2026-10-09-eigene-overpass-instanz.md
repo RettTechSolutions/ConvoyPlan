@@ -1,7 +1,46 @@
 # Eigene Overpass-Instanz — optionaler Dienst neben GraphHopper
 
-Stand: Plan, nicht umgesetzt. Entworfen 2026-10-09, auf den Stand vom 2026-12-01
-gebracht (Abschnitt 0). Bezug: `services/overpass.py`, Regionswechsel, Betriebsart.
+Stand: **umgesetzt am 2026-12-16** (Schritte 1–6, Abweichungen unten). Entworfen
+2026-10-09, auf den Stand vom 2026-12-01 gebracht (Abschnitt 0). Bezug:
+`docker/overpass/`, `services/overpass.py`, `services/overpass_lokal.py`.
+
+## Umsetzung und Abweichungen (2026-12-16)
+
+Gebaut: Image `docker/overpass` auf `wiktorn/overpass-api` (Digest gepinnt), eigener
+Entrypoint mit `.fingerprint` **vor** und `.fertig` **nach** dem Import, Neuaufbau in
+`staging/` während `aktiv/` weiter antwortet, `/db/db` als Verweis auf `aktiv` (alle
+Skripte des Base-Images rechnen fest mit `/db/db`), `status.json` für das Backend.
+Dienst `overpass` in `docker-compose.yml`, ruhend ohne `OVERPASS_LOCAL=true`
+(`sleep infinity`, kein Byte im Volume). Siebtes Image in Updater, `.env`-Kanal,
+Signaturprüfung, CI, Release, Nightly, Dependabot und Installern. Backend: Slots je
+Server (eigene `OVERPASS_LOCAL_SLOTS`), eigene Instanz nur bei passender Region, Region
+und Stand im Schlüssel des Zwischenspeichers, 503 mit Grund statt „nicht erreichbar",
+Probe meldet den Neuaufbau als `building`. Installer: `--overpass`,
+`--overpass-fallback`.
+
+Spike (synthetische OSM-Datei, Integrationslauf mit Regionswechsel): Pipe
+`osmium cat … -f osm | update_database`, Flächen (`osm3s_query --rules`), Brücken- und
+flächenbasierte Rastplatzabfrage, `timestamp_osm_base` in der Antwort — alles wie
+erwartet. Gegen echte Geofabrik-Daten und DACH-Größe **nicht** gemessen (Sandbox ohne
+Zugang); Platte und Importzeit für DACH stehen deshalb nirgends als Zahl.
+
+Abweichungen vom Plan:
+
+- **Diff-Quelle aus dem PBF-Kopf** (`osmosis_replication_base_url`,
+  `…_sequence_number`), nicht aus der Adresse abgeleitet. Damit ist die Frage nach
+  den neuen Geofabrik-Pfaden (Abschnitt 0) gegenstandslos: die Datei sagt selbst, wo
+  ihre Diffs liegen.
+- **Kein Hook im Updater.** Der Entrypoint prüft alle fünf Minuten
+  (`OVERPASS_PRUEF_S`), ob das PBF zu seiner Datenbank passt; ein Regionswechsel
+  braucht keine Zusammenarbeit mit `switch-region.sh`.
+- **Zusammengesetzte und eigene Regionen** (`OSM_SOURCES`) bekommen keine Diffs und
+  keinen wöchentlichen Neuaufbau — der hätte die Merge-Logik ein drittes Mal gebraucht.
+  Sie werden neu gebaut, wenn das PBF sich ändert. `status.json` sagt
+  `aktualisierung: keine` und nennt den Stand.
+- **Rastplatz-Import immer öffentlich** (`lokal_erlaubt=False`): er fragt ganze
+  Länder, auch außerhalb der Region.
+- Die Regionsvorschau (`region_estimate`) nennt die Instanz nicht — ohne gemessene
+  Faktoren wäre jede Zahl geraten.
 
 Anlass: Die Brückensuche meldete „OpenStreetMap-Dienst nicht erreichbar"
 (RettTechSolutions/ConvoyPlan#608). Ein Teil davon war hausgemacht: drei

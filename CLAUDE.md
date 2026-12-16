@@ -114,7 +114,7 @@ ein (Phase 2, Tabellen A–C). Test: `tests/test_mehrere_knoten_vorbereitung.py`
 
 ### Images werden nur gebaut, wenn es einen Grund gibt
 
-`graphhopper`, `updater`, `osmium` und `medien` hängen nicht am Anwendungscode. Gebaut
+`graphhopper`, `updater`, `osmium`, `medien` und `overpass` hängen nicht am Anwendungscode. Gebaut
 wurden sie trotzdem bei jedem Lauf — und jeder Bau erzeugt einen neuen Digest,
 weil `metadata-action` Commit-SHA und Zeitstempel als Label in die
 Image-Konfiguration schreibt und die zum Digest gehört. Der Updater vergleicht
@@ -122,7 +122,7 @@ Image-IDs, sieht eine neue und tauscht den Container: bei GraphHopper mit
 minutenlangem Routing-Ausfall für das erneute Laden des Graphen, im
 Nightly-Kanal mehrmals täglich, ohne dass sich ein Byte geändert hätte.
 
-`.github/actions/build-or-reuse/` entscheidet deshalb vor jedem dieser vier
+`.github/actions/build-or-reuse/` entscheidet deshalb vor jedem dieser fünf
 Bauten. Gebaut wird bei geändertem Quelltext (Tree-Hash des Verzeichnisses,
 liegt als `de.convoyplan.source-tree` im Image), bei bewegtem Base-Image
 (Digest der letzten `FROM`-Zeile, `de.convoyplan.base-digest`) oder wenn das
@@ -145,7 +145,7 @@ Den Kanal setzt der Updater nur in seiner eigenen Umgebung durch
 (`_apply_channel_images`); die `.env` des Hosts blieb auf dem `:latest` des
 Installers. Ein `docker compose pull` von Hand tauschte deshalb eine
 Nightly-Instanz still auf das ältere Stable-Image — am 2026-10-09 samt erneutem
-Neuaufbau des Graphen. `docker/updater/env-kanal.sh` zieht die sechs `*_IMAGE`-Zeilen
+Neuaufbau des Graphen. `docker/updater/env-kanal.sh` zieht die sieben `*_IMAGE`-Zeilen
 beim Start des Updaters und nach jedem Kanalwechsel nach, über einen Hilfscontainer
 wie beim Zurückschreiben der Compose-Datei. Gemountet wird das **Verzeichnis**, nicht
 die Datei (ein Datei-Mount legte bei fehlender `.env` ein Verzeichnis an), und
@@ -667,6 +667,45 @@ bemerkt damit nur noch `caches` beim Laden, nicht mehr jeder PR. Der Spiegel lie
 Original. Der Schritt „Beleg: Berlin kam vom Geofabrik-Spiegel“ im Job verlangt HEAD,
 `.md5` und Download im Protokoll des Spiegels — sonst wäre ein grüner Lauf, der am
 Spiegel vorbei doch Geofabrik erreicht hat, nicht von einem echten zu unterscheiden.
+
+### Eigene Overpass-Instanz: gefragt nur bei passender Region
+
+Optionaler Dienst `overpass` (`docker/overpass`, Plan
+`docs/superpowers/plans/2026-10-09-eigene-overpass-instanz.md`, oben die Abweichungen). Er
+steht immer in `docker-compose.yml` und **ruht** ohne `OVERPASS_LOCAL=true` (`sleep infinity`
+vor jedem Zugriff auf `/db`, Test 13). Mit ihm baut er aus dem PBF in `osm_data`, das
+GraphHopper geladen hat, eine Overpass-Datenbank. Drei Dinge, die man kennen muss:
+
+- **Dieselben Lehren wie beim Graphen.** `.fingerprint` (Datei, Größe, Replikationsstand,
+  Overpass-Fassung) vor dem Import, `.fertig` danach — nur `.fertig` belegt eine Datenbank.
+  Neu gebaut wird in `staging/`, `aktiv/` antwortet weiter, getauscht wird erst fertig; ein
+  gescheiterter Import (`.import_fehler`) wird erst nach `OP_RETRY_S` wiederholt. **Kein**
+  `rm -rf /db/*` (Test 12). Alle Skripte des Base-Images rechnen fest mit `/db/db`, deshalb
+  ist das ein Verweis auf `aktiv`. Die Entscheidungen stehen ohne Docker in
+  `docker/overpass/lib.sh` (`test_entscheidungen.sh`); `region-source.sh` ist eine Kopie der
+  Datei von GraphHopper (`test_region_source_gleich.sh`) — wer eine ändert, zieht die andere mit.
+- **Leer ist nicht „nichts gefunden", solange die Region nicht passt.** Das Backend liest
+  `status.json` (lesend gemountet, `services/overpass_lokal.py`) und fragt die eigene Instanz
+  (Host `OVERPASS_LOKAL_HOST`, Vorgabe `overpass`) nur, wenn die Region ihrer **aktiven**
+  Datenbank `_read_active_region()["filename"]` ist. Sonst geht es zur nächsten URL in
+  `OVERPASS_URLS`; ist keine da, `OverpassNichtBereit(grund)` → 503 mit `MELDUNG[grund]`
+  (Brücken, Tankstellen; `DurchfahrtsHoehen` zeigt den Text), Probe `building`. Region und
+  Stand stehen im Schlüssel des Zwischenspeichers — eine Antwort der alten Region kommt nach
+  dem Wechsel nie zurück. Wer einen weiteren Overpass-Leser baut, der über die Region
+  hinausfragen kann, ruft `_post_overpass(lokal_erlaubt=False)` (Rastplatz-Import je Land).
+- **Slots je Server**, nicht für alle zusammen: öffentlich `OEFFENTLICH_SLOTS` (2), eigene
+  `OVERPASS_LOCAL_SLOTS` (= `OVERPASS_RATE_LIMIT` des Dienstes). Genommen je URL in der
+  Schleife, nicht um sie herum. `last_check()["quelle"]` nennt `eigene` oder den Host.
+
+Diffs holt das Base-Image (`update_overpass.sh`) stündlich, wenn der PBF-Kopf eine
+Replikationsquelle nennt — nur bei einer einzelnen Geofabrik-Datei, nicht bei `OSM_SOURCES`.
+Im Updater stehen **keine** `OVERPASS_*` außer dem Image: seine Umgebung geht in Compose vor
+die `.env`, und ein leerer Wert schaltete die Instanz bei jedem Update ab. Installer:
+`--overpass`/`--overpass-fallback` (`_overpass_waehlen`, `_overpass_env`; `install.ps1`
+`Get-OverpassWahl`, `Set-OverpassEnv`), geschrieben nur, wenn die Compose-Datei vom Release
+den Dienst kennt. Tests: `docker/overpass/tests/`, `tests/test_overpass_eigene_instanz.py`,
+`tests/test_overpass.py`, `scripts/tests/test_install.sh`, `frontend/e2e/durchfahrtshoehen.spec.ts`.
+Anwenderdoku: `wiki/Installation-und-Setup.md`, „Eigene Overpass-Instanz".
 
 ### Speicher: Import im Heap, Betrieb per MMAP
 
@@ -2774,13 +2813,13 @@ Was in `.github/workflows/ci.yml` blockierend läuft, ist die verbindliche Liste
   (`.github/workflows/tests/`). Beide **schneiden ihr Original aus der
   YAML-Datei heraus**, statt es nachzubauen — ein Nachbau prüft die Kopie. Wer
   dort einen weiteren Test anlegt, braucht nichts zu verdrahten: der Job
-  sammelt `test_*.sh` aus allen fünf Verzeichnissen ein (dazu `scripts/tests/`, Installer und Caddy-Entrypoint).
-- **Container** — Trivy scannt die sechs Images (`backend`, `frontend`,
-  `graphhopper`, `updater`, `osmium`, `medien`) auf HIGH/CRITICAL mit verfügbarem Fix.
+  sammelt `test_*.sh` aus allen sechs Verzeichnissen ein (auch `docker/overpass/tests/`) (dazu `scripts/tests/`, Installer und Caddy-Entrypoint).
+- **Container** — Trivy scannt die sieben Images (`backend`, `frontend`,
+  `graphhopper`, `updater`, `osmium`, `medien`, `overpass`) auf HIGH/CRITICAL mit verfügbarem Fix.
   Ausnahmen gehören mit Begründung in `.trivyignore`. Auf PR und Queue nur die, deren
   Kontext sich geändert hat (alle bei `ci.yml`, `.trivyignore`, `docker-spiegel`),
   wöchentlich alle ohne Cache; welche, entscheidet `changes` (Ausgabe `images`,
-  `.github/workflows/tests/test_ci_aenderungen.sh`). Ein siebtes Image kommt dort in
+  `.github/workflows/tests/test_ci_aenderungen.sh`). Ein achtes Image kommt dort in
   `kontexte` und in `caches-images`. An welchen Stellen ein Image **überhaupt** stehen
   muss (Compose, Updater samt Signaturprüfung und `.env`, beide Installer, CI, beide
   Release-Workflows, Dependabot), prüft `.github/workflows/tests/test_image_liste.sh`

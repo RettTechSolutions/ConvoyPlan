@@ -91,7 +91,7 @@ pruefe() {  # pruefe <fall> <erwartete images> [code] [medien] [grenzrouting]
     fi
 }
 
-ALLE="backend frontend graphhopper medien osmium updater"
+ALLE="backend frontend graphhopper medien osmium overpass updater"
 
 lauf pull_request "$(aendern docs/a.md README.md)"
 pruefe "Nur Doku" "" false false false

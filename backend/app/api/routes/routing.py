@@ -52,6 +52,7 @@ from app.services import fahrtaufzeichnung as fahrt_svc
 from app.services import fuel as fuel_svc
 from app.services import halte_vorschlag
 from app.services import overpass as overpass_svc
+from app.services import overpass_lokal
 from app.services import importer as importer_svc
 from app.services import waypoint_order
 
@@ -1152,6 +1153,10 @@ async def bruecken_pruefen(
     await db.commit()
     try:
         elemente = await overpass_svc.bruecken_entlang(coords)
+    except overpass_svc.OverpassNichtBereit as exc:
+        # Eigene Instanz baut oder hat eine andere Region: sagen, was los ist,
+        # statt „nicht erreichbar" — sie kommt von selbst wieder.
+        raise HTTPException(status_code=503, detail=overpass_lokal.MELDUNG[exc.grund])
     except Exception as exc:
         logger.warning("Bridge lookup failed for convoy %s: %s", convoy_id, exc)
         raise HTTPException(status_code=502, detail="Brückendaten nicht verfügbar")
@@ -1426,7 +1431,10 @@ async def find_fuel_stations(
     if not (100 <= radius_m <= 50_000):
         raise HTTPException(status_code=422, detail="radius_m must be between 100 and 50000")
     await _load_convoy(convoy_id, current_user, db, require="read")
-    stations = await overpass_svc.find_fuel_stations(lat, lon, radius_m)
+    try:
+        stations = await overpass_svc.find_fuel_stations(lat, lon, radius_m)
+    except overpass_svc.OverpassNichtBereit as exc:
+        raise HTTPException(status_code=503, detail=overpass_lokal.MELDUNG[exc.grund])
     return stations
 
 

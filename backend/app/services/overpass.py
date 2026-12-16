@@ -8,9 +8,13 @@ from collections import OrderedDict
 
 from datetime import datetime, timezone
 
+from urllib.parse import urlsplit
+
 import httpx
 
 from app.config import settings
+from app.services import overpass_lokal
+from app.services.overpass_lokal import NichtBereit as OverpassNichtBereit  # noqa: F401
 
 # In dieser Reihenfolge versucht (OVERPASS_URLS). overpass.kumi.systems und
 # overpass.private.coffee standen hier als Ersatz und antworteten im Oktober
@@ -48,8 +52,16 @@ async def probe() -> dict:
     query = "[out:json][timeout:5];node(51.505,-0.09,51.51,-0.08);out 1;"
     besetzt = False
     detail: str | None = None
+    nicht_bereit: str | None = None
     async with httpx.AsyncClient(timeout=8.0) as client:
         for url in OVERPASS_MIRRORS:
+            if overpass_lokal.ist_lokal(url):
+                zustand = overpass_lokal.zustand()
+                if not zustand.verfuegbar:
+                    # Baut sie oder hat sie eine andere Region, fragen auch die
+                    # echten Abfragen sie nicht — die Probe auch nicht.
+                    nicht_bereit = nicht_bereit or zustand.grund
+                    continue
             t0 = time.monotonic()
             try:
                 resp = await client.post(url, data={"data": query}, headers=_HEADERS)
@@ -58,12 +70,18 @@ async def probe() -> dict:
                 log.warning("Overpass-Probe %s: %s", url, detail)
                 continue
             if resp.is_success:
-                _vermerken("ok", latency_ms=round((time.monotonic() - t0) * 1000))
+                _vermerken("ok", latency_ms=round((time.monotonic() - t0) * 1000), quelle=_quelle_name(url))
                 return dict(_last_check)
             detail = f"HTTP {resp.status_code}"
             besetzt = besetzt or resp.status_code in _BESETZT
             log.warning("Overpass-Probe %s: %s", url, detail)
 
+    if detail is None and nicht_bereit is not None:
+        # Nur die eigene Instanz, und die ist noch nicht so weit: ein Neuaufbau
+        # ist eine Pause wie beim Graphen, kein Ausfall.
+        status = "building" if nicht_bereit == overpass_lokal.GRUND_IMPORT else "error"
+        _vermerken(status, detail=overpass_lokal.MELDUNG[nicht_bereit], quelle="eigene")
+        return dict(_last_check)
     _vermerken("busy" if besetzt else "error", detail=detail)
     return dict(_last_check)
 
@@ -80,7 +98,14 @@ async def probe() -> dict:
 # ein Augenblick, keine Ablehnung der Abfrage. Ohne Wiederholung brach der
 # Rastplatz-Import an der ersten Kachel mit „abgelehnt (HTTP 502)" ab, und die
 # Statusanzeige stand auf Ausfall.
-_SLOTS = asyncio.Semaphore(2)
+#
+# Die Grenze gilt je Server, nicht für alle zusammen: jeder öffentliche Server
+# zählt seine Slots selbst. Die eigene Instanz (docker/overpass) hat keine
+# fremde Grenze; dort gilt OVERPASS_LOCAL_SLOTS (= OVERPASS_RATE_LIMIT des
+# Dienstes), sonst stünden Abfragen im Backend Schlange, die der Dienst
+# längst angenommen hätte.
+OEFFENTLICH_SLOTS = 2
+_slots: dict[str, asyncio.Semaphore] = {}
 _BESETZT = {429, 502, 503, 504}
 _WARTEN_S = (5.0, 15.0)
 _WARTEN_MAX_S = 30.0
@@ -128,6 +153,42 @@ def cache_leeren() -> None:
     _cache.clear()
     _cache_bytes = 0
     _laufend.clear()
+    _slots.clear()
+
+
+def _quelle_name(url: str) -> str:
+    if overpass_lokal.ist_lokal(url):
+        return "eigene"
+    return urlsplit(url).hostname or url
+
+
+def _slot(url: str) -> asyncio.Semaphore:
+    name = _quelle_name(url)
+    sem = _slots.get(name)
+    if sem is None:
+        anzahl = settings.overpass_local_slots if name == "eigene" else OEFFENTLICH_SLOTS
+        sem = _slots[name] = asyncio.Semaphore(max(1, anzahl))
+    return sem
+
+
+def _quelle(lokal_erlaubt: bool) -> tuple[str, dict[str, overpass_lokal.Zustand]]:
+    """Wer zuerst gefragt würde, und der Zustand der eigenen Instanz.
+
+    Die Kennung geht in den Schlüssel des Zwischenspeichers: Eine Antwort der
+    eigenen Instanz gilt nur für deren Region und Datenstand. Nach einem
+    Regionswechsel fände eine alte Antwort sonst ihren Weg zurück — für die
+    neue Region sähe sie aus wie „nichts gefunden".
+    """
+    zustaende: dict[str, overpass_lokal.Zustand] = {}
+    for url in OVERPASS_MIRRORS:
+        if not overpass_lokal.ist_lokal(url):
+            return "oeffentlich", zustaende
+        if not lokal_erlaubt:
+            continue
+        zustand = zustaende.setdefault("eigene", overpass_lokal.zustand())
+        if zustand.verfuegbar:
+            return zustand.kennung, zustaende
+    return "keine", zustaende
 
 
 def _cache_lesen(schluessel: str) -> bytes | None:
@@ -158,7 +219,9 @@ def _cache_schreiben(schluessel: str, roh: bytes, dauer_s: float) -> None:
         _cache_bytes -= len(verdraengt)
 
 
-async def _post_overpass(query: str, timeout: float = 40.0, cache_s: float = 0) -> dict:
+async def _post_overpass(
+    query: str, timeout: float = 40.0, cache_s: float = 0, lokal_erlaubt: bool = True
+) -> dict:
     """POST a query to Overpass, falling back through the mirror list.
 
     Eine Antwort mit ``remark: runtime error …`` ist ein Abbruch mit
@@ -167,18 +230,23 @@ async def _post_overpass(query: str, timeout: float = 40.0, cache_s: float = 0) 
 
     Mit ``cache_s`` wird eine erfolgreiche Antwort so lange aufbewahrt; eine
     gleiche Abfrage, die gerade läuft, wird mitbenutzt.
-    """
-    if not cache_s:
-        return json.loads(await _abrufen(query, timeout))
 
-    schluessel = hashlib.sha256(query.encode()).hexdigest()
+    ``lokal_erlaubt=False`` lässt die eigene Instanz aus — für Abfragen, die
+    über ihre Region hinausgehen können (Rastplatz-Import je Land). Bleibt
+    kein Server übrig, kommt :class:`OverpassNichtBereit` mit Grund.
+    """
+    kennung, zustaende = _quelle(lokal_erlaubt)
+    if not cache_s:
+        return json.loads(await _abrufen(query, timeout, lokal_erlaubt, zustaende))
+
+    schluessel = hashlib.sha256(f"{kennung}\n{query}".encode()).hexdigest()
     roh = _cache_lesen(schluessel)
     if roh is not None:
         return json.loads(roh)
 
     aufgabe = _laufend.get(schluessel)
     if aufgabe is None:
-        aufgabe = asyncio.ensure_future(_abrufen(query, timeout))
+        aufgabe = asyncio.ensure_future(_abrufen(query, timeout, lokal_erlaubt, zustaende))
         _laufend[schluessel] = aufgabe
 
         def _fertig(t: asyncio.Task) -> None:
@@ -195,32 +263,63 @@ async def _post_overpass(query: str, timeout: float = 40.0, cache_s: float = 0) 
     return json.loads(await asyncio.shield(aufgabe))
 
 
-async def _abrufen(query: str, timeout: float) -> bytes:
+async def _abrufen(
+    query: str,
+    timeout: float,
+    lokal_erlaubt: bool = True,
+    zustaende: dict[str, overpass_lokal.Zustand] | None = None,
+) -> bytes:
     """Eine Abfrage über die Spiegel; gibt den geprüften Antwortkörper zurück.
 
     Vermerkt das Ergebnis für die Statusanzeige — hier und nicht beim Aufrufer,
     denn ein Treffer im Zwischenspeicher sagt nichts über den Server.
+
+    Die eigene Instanz wird nur gefragt, wenn ihre Region passt
+    (``overpass_lokal``); sonst geht es zum nächsten Server. Der Slot wird je
+    Server genommen, nicht für die ganze Schleife — wer auf die eigene Instanz
+    wartet, soll keinen Slot von overpass-api.de blockieren und umgekehrt.
     """
+    zustaende = dict(zustaende or {})
     last_exc: Exception | None = None
+    nicht_bereit: str | None = None
     t0 = time.monotonic()
-    async with _SLOTS, httpx.AsyncClient(timeout=timeout) as client:
+    async with httpx.AsyncClient(timeout=timeout) as client:
         for url in OVERPASS_MIRRORS:
-            for versuch in range(len(_WARTEN_S) + 1):
-                try:
-                    resp = await client.post(url, data={"data": query}, headers=_HEADERS)
-                    if resp.status_code in _BESETZT and versuch < len(_WARTEN_S):
-                        await asyncio.sleep(_wartezeit(resp, _WARTEN_S[versuch]))
-                        continue
-                    resp.raise_for_status()
-                    data = resp.json()
-                    remark = str(data.get("remark") or "")
-                    if remark.startswith("runtime error"):
-                        raise OverpassUnvollstaendig(remark)
-                    _vermerken("ok", latency_ms=round((time.monotonic() - t0) * 1000))
-                    return resp.content
-                except Exception as exc:
-                    last_exc = exc
-                break
+            if overpass_lokal.ist_lokal(url):
+                if not lokal_erlaubt:
+                    nicht_bereit = nicht_bereit or overpass_lokal.GRUND_AUSSERHALB
+                    continue
+                zustand = zustaende.setdefault("eigene", overpass_lokal.zustand())
+                if not zustand.verfuegbar:
+                    nicht_bereit = nicht_bereit or zustand.grund
+                    continue
+            async with _slot(url):
+                for versuch in range(len(_WARTEN_S) + 1):
+                    try:
+                        resp = await client.post(url, data={"data": query}, headers=_HEADERS)
+                        if resp.status_code in _BESETZT and versuch < len(_WARTEN_S):
+                            await asyncio.sleep(_wartezeit(resp, _WARTEN_S[versuch]))
+                            continue
+                        resp.raise_for_status()
+                        data = resp.json()
+                        remark = str(data.get("remark") or "")
+                        if remark.startswith("runtime error"):
+                            raise OverpassUnvollstaendig(remark)
+                        _vermerken(
+                            "ok",
+                            latency_ms=round((time.monotonic() - t0) * 1000),
+                            quelle=_quelle_name(url),
+                        )
+                        return resp.content
+                    except Exception as exc:
+                        last_exc = exc
+                    break
+    if last_exc is None:
+        # Niemand gefragt: nur die eigene Instanz eingetragen, und die darf nicht.
+        grund = nicht_bereit or overpass_lokal.GRUND_AUS
+        if grund == overpass_lokal.GRUND_IMPORT:
+            _vermerken("building", detail=overpass_lokal.MELDUNG[grund], quelle="eigene")
+        raise overpass_lokal.NichtBereit(grund)
     besetzt = (
         isinstance(last_exc, httpx.HTTPStatusError)
         and last_exc.response.status_code in _BESETZT
@@ -235,7 +334,9 @@ def _grund(exc: Exception | None) -> str | None:
     return type(exc).__name__ if exc else None
 
 
-def _vermerken(status: str, latency_ms: int | None = None, detail: str | None = None) -> None:
+def _vermerken(
+    status: str, latency_ms: int | None = None, detail: str | None = None, quelle: str | None = None
+) -> None:
     global _last_check
     _last_check = {
         "status": status,
@@ -244,6 +345,9 @@ def _vermerken(status: str, latency_ms: int | None = None, detail: str | None = 
     }
     if detail:
         _last_check["detail"] = detail
+    if quelle:
+        # „eigene" oder der Host des öffentlichen Servers — nie die ganze Adresse.
+        _last_check["quelle"] = quelle
 
 
 def _closures_query(around_filter: str, timeout_s: int = 25) -> str:

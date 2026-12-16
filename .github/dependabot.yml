@@ -78,3 +78,10 @@ updates:
     labels:
       - "dependencies"
       - "auto-merge"
+  - package-ecosystem: "docker"
+    directory: "/docker/overpass"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+      - "auto-merge"

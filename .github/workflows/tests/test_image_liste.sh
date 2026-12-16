@@ -26,6 +26,7 @@ graphhopper:GRAPHHOPPER_IMAGE:graphhopper
 updater:UPDATER_IMAGE:docker/updater
 osmium:REGION_MERGE_IMAGE:docker/osmium
 medien:MEDIEN_IMAGE:docker/medien
+overpass:OVERPASS_IMAGE:docker/overpass
 "
 PREFIX="ghcr.io/retttechsolutions/convoyplan"
 

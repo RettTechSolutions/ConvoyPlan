@@ -145,11 +145,11 @@ async def test_eine_gescheiterte_kachel_laesst_alles_scheitern(client, chef, hos
     echt = overpass._post_overpass
     abfragen: list[str] = []
 
-    async def dritte_besetzt(query, timeout=40.0, cache_s=0):
+    async def dritte_besetzt(query, timeout=40.0, cache_s=0, **kw):
         abfragen.append(query)
         if len(abfragen) == 3:
             raise _status(429)
-        return await echt(query, timeout, cache_s)
+        return await echt(query, timeout, cache_s, **kw)
 
     monkeypatch.setattr(overpass, "_post_overpass", dritte_besetzt)
     overpass_antwort["elemente"] = [way(1, 48.0, 11.0, highway="services", name="Rastanlage Nord")]
@@ -292,11 +292,11 @@ async def leer(reset_db_engine):  # noqa: F811
 def overpass_antwort(monkeypatch):
     zustand = {"elemente": [], "aufrufe": 0, "fehler": None}
 
-    async def abrufen(query, timeout=40.0, cache_s=0):
+    async def abrufen(query, timeout=40.0, cache_s=0, lokal_erlaubt=True):
         zustand["aufrufe"] += 1
         if zustand["fehler"]:
             raise zustand["fehler"]
-        assert '"ISO3166-1"="DE"' in query and cache_s > 0
+        assert '"ISO3166-1"="DE"' in query and cache_s > 0 and lokal_erlaubt is False
         return {"elements": zustand["elemente"]}
 
     monkeypatch.setattr(overpass, "_post_overpass", abrufen)
@@ -387,9 +387,9 @@ async def test_antwortet_sofort_und_der_stand_bleibt_abrufbar(client, chef, host
     frei = asyncio.Event()
     echt = overpass._post_overpass
 
-    async def haengt(query, timeout=40.0, cache_s=0):
+    async def haengt(query, timeout=40.0, cache_s=0, **kw):
         await frei.wait()
-        return await echt(query, timeout, cache_s)
+        return await echt(query, timeout, cache_s, **kw)
 
     monkeypatch.setattr(overpass, "_post_overpass", haengt)
     overpass_antwort["elemente"] = [way(1, 48.0, 11.0, highway="services", name="Rastanlage Nord")]

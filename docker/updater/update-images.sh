@@ -232,6 +232,7 @@ _apply_channel_images() {
     # beliebig neueres osmium:latest.
     export REGION_MERGE_IMAGE="$(_retag "${REGION_MERGE_IMAGE:-ghcr.io/retttechsolutions/convoyplan/osmium:latest}" "${tag}")"
     export MEDIEN_IMAGE="$(_retag "${MEDIEN_IMAGE:-ghcr.io/retttechsolutions/convoyplan/medien:latest}" "${tag}")"
+    export OVERPASS_IMAGE="$(_retag "${OVERPASS_IMAGE:-ghcr.io/retttechsolutions/convoyplan/overpass:latest}" "${tag}")"
 }
 
 # Nightly-Kanal-Ziel: Commit-SHA des letzten ERFOLGREICHEN :nightly-Image-Builds.
@@ -600,7 +601,8 @@ _verify_target_images() {
 
     local img failed=""
     for img in "${BACKEND_IMAGE:-}" "${FRONTEND_IMAGE:-}" "${GRAPHHOPPER_IMAGE:-}" \
-               "${UPDATER_IMAGE:-}" "${REGION_MERGE_IMAGE:-}" "${MEDIEN_IMAGE:-}"; do
+               "${UPDATER_IMAGE:-}" "${REGION_MERGE_IMAGE:-}" "${MEDIEN_IMAGE:-}" \
+               "${OVERPASS_IMAGE:-}"; do
         [ -z "${img}" ] && continue
         if cosign verify \
                 --certificate-identity-regexp "${SIGNATURE_IDENTITY}" \

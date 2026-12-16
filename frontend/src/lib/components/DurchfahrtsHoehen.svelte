@@ -23,6 +23,7 @@
 		ohneHoehe = 0,
 		bruecken = null,
 		suche = 'idle',
+		sucheFehler = null,
 		onSuchen,
 		onZeigen,
 	}: {
@@ -34,6 +35,8 @@
 		/** Brücken über der Route ohne Höhenangabe (Backend: `services/bruecken.py`); null = nicht gesucht. */
 		bruecken?: BrueckenPruefung | null;
 		suche?: 'idle' | 'laeuft' | 'fehler';
+		/** Grund vom Server (etwa: eigene OpenStreetMap-Instanz baut neu); ohne ihn der allgemeine Text. */
+		sucheFehler?: string | null;
 		/** Fehlt, wer nicht suchen darf — dann gibt es keinen Knopf. */
 		onSuchen?: () => void;
 		/** Stelle auf der Karte zeigen; fehlt er, bleibt der Kilometer reiner Text. */
@@ -160,7 +163,9 @@
 					{#if suche === 'laeuft'}
 						<p class="dh-text dh-ohne">Suche läuft …</p>
 					{:else if suche === 'fehler'}
-						<p class="dh-text dh-ohne">Suche fehlgeschlagen – OpenStreetMap-Dienst nicht erreichbar.</p>
+						<p class="dh-text dh-ohne">
+							{sucheFehler ?? 'Suche fehlgeschlagen – OpenStreetMap-Dienst nicht erreichbar.'}
+						</p>
 						{#if onSuchen}<button type="button" class="dh-mehr" onclick={onSuchen}>Erneut suchen</button>{/if}
 					{:else if !bruecken}
 						<p class="dh-text dh-ohne">Nicht gesucht.</p>

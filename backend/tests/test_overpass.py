@@ -204,7 +204,6 @@ async def test_hoechstens_zwei_abfragen_gleichzeitig(monkeypatch):
             return httpx.Response(200, json={"elements": []}, request=httpx.Request("POST", url))
 
     monkeypatch.setattr(overpass_svc.httpx, "AsyncClient", _Langsam)
-    monkeypatch.setattr(overpass_svc, "_SLOTS", asyncio.Semaphore(2))
     await asyncio.gather(*(overpass_svc._post_overpass("q") for _ in range(5)))
     assert hoechstens == 2
 

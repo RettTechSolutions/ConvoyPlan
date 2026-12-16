@@ -119,8 +119,12 @@ services:
       HERE_TRAFFIC_API_KEY: ${HERE_TRAFFIC_API_KEY:-}
       TOMTOM_TRAFFIC_API_KEY: ${TOMTOM_TRAFFIC_API_KEY:-}
       TRAFFIC_FLOW_PROVIDER: ${TRAFFIC_FLOW_PROVIDER:-}
-      # Overpass-Server, kommagetrennt (siehe .env.example).
+      # Overpass-Server, kommagetrennt (siehe .env.example). Die eigene Instanz
+      # ist http://overpass/api/interpreter (Dienst `overpass` unten).
       OVERPASS_URLS: ${OVERPASS_URLS:-https://overpass-api.de/api/interpreter}
+      # Gleichzeitige Abfragen an die eigene Instanz — dieselbe Zahl wie ihr
+      # Dispatcher (--rate-limit). Die öffentliche bleibt bei zwei.
+      OVERPASS_LOCAL_SLOTS: ${OVERPASS_RATE_LIMIT:-8}
       # Firmware-Ablage für Tracker (leer = keine Updates anbieten).
       TRACKER_FIRMWARE_URL: ${TRACKER_FIRMWARE_URL-https://firmware.convoyplan.de}
       # Wurzelzertifikate, die die Instanz an ihre Tracker verteilt (PEM-Datei,
@@ -180,6 +184,10 @@ services:
       # (backend/app/services/graph_aufbau.py).
       - osm_data:/data/osm:ro
       - gh_graph:/data/graph:ro
+      # Nur lesend: status.json der eigenen Overpass-Instanz (Region, Stand,
+      # Import). Ohne passende Region fragt das Backend sie nicht
+      # (backend/app/services/overpass_lokal.py).
+      - overpass_db:/data/overpass:ro
     depends_on:
       db:
         condition: service_healthy
@@ -286,6 +294,29 @@ services:
       timeout: 10s
       retries: 360
       start_period: 120s
+
+  overpass:
+    # Eigene OpenStreetMap-Abfrage-Instanz (optional). Steht IMMER hier und ruht
+    # mit OVERPASS_LOCAL=false (Standard): kein Import, kein Byte in overpass_db.
+    # Kein Profil und keine Zusatzdatei — der Updater überschreibt diese Datei
+    # bei jedem Update, und was dann fehlte, verschwände still
+    # (docs/superpowers/plans/2026-10-09-eigene-overpass-instanz.md, Abschnitt 2).
+    # Mit OVERPASS_LOCAL=true baut sie die Datenbank aus dem PBF, das
+    # GraphHopper in osm_data hat (nur lesend), und zieht nach einem
+    # Regionswechsel selbst nach (docker/overpass/entrypoint.sh). Nur im
+    # Compose-Netz erreichbar (kein `ports:`): die geplante Route bleibt im Haus.
+    image: ${OVERPASS_IMAGE:-ghcr.io/retttechsolutions/convoyplan/overpass:latest}
+    restart: unless-stopped
+    environment:
+      OVERPASS_LOCAL: ${OVERPASS_LOCAL:-false}
+      OSM_FILENAME: ${OSM_FILENAME:-dach-latest.osm.pbf}
+      # Gleichzeitige Abfragen je Absender (Dispatcher). Das Backend ist ein
+      # Absender und nimmt dieselbe Zahl als Slots für diesen Host.
+      OVERPASS_RATE_LIMIT: ${OVERPASS_RATE_LIMIT:-8}
+      OVERPASS_MAX_TIMEOUT: ${OVERPASS_MAX_TIMEOUT:-300s}
+    volumes:
+      - osm_data:/data/osm:ro
+      - overpass_db:/db
 
   medien:
     # Kodiert Videos aus Telegram mit ffmpeg neu (Metadaten weg, aufrecht,
@@ -422,6 +453,7 @@ services:
       GRAPHHOPPER_IMAGE: ${GRAPHHOPPER_IMAGE:-ghcr.io/retttechsolutions/convoyplan/graphhopper:latest}
       UPDATER_IMAGE: ${UPDATER_IMAGE:-ghcr.io/retttechsolutions/convoyplan/updater:latest}
       MEDIEN_IMAGE: ${MEDIEN_IMAGE:-ghcr.io/retttechsolutions/convoyplan/medien:latest}
+      OVERPASS_IMAGE: ${OVERPASS_IMAGE:-ghcr.io/retttechsolutions/convoyplan/overpass:latest}
       MEDIEN_URL: ${MEDIEN_URL:-http://medien:8090}
       # Wegwerf-Image fuer das Zusammenfuehren mehrerer Kartenregionen
       # (docker/updater/merge-extracts.sh). Kein Stack-Dienst — es laeuft nur
@@ -482,6 +514,7 @@ volumes:
   postgres_data:
   osm_data:
   gh_graph:
+  overpass_db:
   caddy_data:
   caddy_config:
   cert_uploads:
