@@ -21,6 +21,13 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Sicherheit
+
+- **rclone für die Kopie außer Haus auf 1.76.1.** Das Image in `scripts/offsite.sh` (`RCLONE_IMAGE`, Tag und Digest)
+  folgt keiner Dependabot-Regel und wurde von Hand gehoben. 1.76.1 bringt Go 1.27.5 (u. a. CVE-2026-97053,
+  CVE-2026-97054) und `pkg/sftp` 1.13.13 (GHSA-2cq8-f6vp-3rjq) — SFTP ist eine der Ziel-Arten. Installationen bekommen
+  es mit dem nächsten Release, weil `offsite.sh` vom letzten Release auf den Host kommt.
+
 ## [2026.12.15] – 2026-12-16
 
 ### Neu
