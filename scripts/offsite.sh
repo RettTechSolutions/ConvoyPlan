@@ -65,7 +65,7 @@ set -euo pipefail
 
 # rclone als Wegwerf-Container, per Tag und Digest festgelegt (Index-Digest von
 # Docker Hub, gilt für alle Architekturen). Heben: Tag und Digest zusammen.
-RCLONE_IMAGE="rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466"
+RCLONE_IMAGE="rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134"
 # Name des crypt-Remotes in rclone.conf; alles geht über ihn, nie am Ziel vorbei.
 CRYPT_REMOTE="convoyplan-offsite"
 

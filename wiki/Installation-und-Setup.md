@@ -796,7 +796,7 @@ ConvoyPlan installieren und die aufbewahrte `.env` zurücklegen, dann:
 # Arbeitsverzeichnis nur für root
 sudo install -d -m 700 /root/offsite-zurueck
 # rclone wie in scripts/offsite.sh (dort steht RCLONE_IMAGE, dieselbe Fassung nehmen)
-IMG=rclone/rclone:1.76.0
+IMG=rclone/rclone:1.76.1
 rc() { sudo docker run --rm -i -v /root/offsite-zurueck:/config/rclone \
   -v /opt/convoyplan/backups:/data -e RCLONE_CONFIG=/config/rclone/rclone.conf "$IMG" "$@"; }
 
