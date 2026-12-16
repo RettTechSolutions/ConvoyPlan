@@ -21,6 +21,33 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.15] – 2026-12-16
+
+### Neu
+
+- **Speicher beim Overpass-Import einstellbar.** `OVERPASS_FLUSH_SIZE` in der `.env` (1–256, Vorgabe 16) legt fest,
+  wie viel der Import im Arbeitsspeicher sammelt, bevor er schreibt. Auf Servern mit wenig freiem RAM senkt `8` die
+  Spitze beim ersten Aufbau. Ungültige Werte fallen mit Warnung auf 16 zurück.
+- **Alte Docker-Images werden täglich aufgeräumt.** Der Installer richtet einen systemd-Timer ein
+  (`docker-image-prune.sh`), der ungenutzte Images älter als sieben Tage entfernt; jüngere bleiben für ein Rollback
+  liegen. Bestehende Installationen bekommen ihn mit dem nächsten Installer-Lauf.
+
+### Behoben
+
+- **Ein Update bricht den Overpass-Import nicht mehr ab.** Solange die eigene Overpass-Instanz ihre Datenbank baut,
+  nimmt der Updater den Dienst aus dem Deploy und zieht ihn danach nach (höchstens 24 h, `OP_IMPORT_GRACE`). Vorher
+  begann der Import nach jedem Update von vorn. Wirkt ab dem Update **nach** diesem Release, weil jedes Update noch der
+  installierte Updater fährt — wer es sofort will, ersetzt ihn vorher mit `scripts/updater-ersetzen.sh`.
+
+### Sicherheit
+
+- **Backend-Image:** `passwd`/`login.defs` auf 1:4.17.5-0+deb13u1 (CVE-2026-150246); der Bau scheitert, wenn eine
+  ältere Fassung im Image landet.
+- **Updater-Image:** fünf Go-CVEs in cosign, Compose und Buildx (CVE-2026-97044, -97047, -97048, -97049, -97053) sind
+  mit Begründung in `.trivyignore` vermerkt — eine Fassung mit Fix gibt es upstream noch nicht; Wiedervorlage
+  2027-01-16.
+- `softprops/action-gh-release` 3.0.6.
+
 ## [2026.12.14] – 2026-12-16
 
 ### Neu
@@ -1551,7 +1578,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.14...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.15...HEAD
+[2026.12.15]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.14...v2026.12.15
 [2026.12.14]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.13...v2026.12.14
 [2026.12.13]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.12...v2026.12.13
 [2026.12.12]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.11...v2026.12.12
