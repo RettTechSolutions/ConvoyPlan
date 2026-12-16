@@ -21,6 +21,13 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Behoben
+
+- **Überholte Meldung über Nahfunk ist keine Ablehnung mehr.** Kommt eine Fahrer-Meldung über den Tracker an, nachdem
+  schon eine neuere gilt, meldet der Server dem Tracker jetzt `superseded` statt „abgelehnt, server-error“. Die
+  Companion-App zeigt dann „Überholt, inzwischen gemeldet: …“ und fordert nicht mehr zum erneuten Senden auf. Gilt die
+  Meldung in mehreren Konvois, geht „ok“ vor „überholt“ vor „abgelehnt“.
+
 ## [2026.12.13] – 2026-12-16
 
 ### Neu
