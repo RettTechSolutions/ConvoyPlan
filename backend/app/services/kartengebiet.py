@@ -293,6 +293,18 @@ def auswaehlbar(laender: list[Land], region: list[dict]) -> list[Land]:
     return out
 
 
+def anteil_in_region(geometrie: dict, region: list[dict]) -> float:
+    """Welcher Flächenanteil von ``geometrie`` in der Region liegt (0 bis 1).
+
+    Für den Rastplatz-Import: Ein Land, das ganz in der Region liegt, darf die
+    eigene Overpass-Instanz fragen (``rastplatz_osm.land_ganz_in_region``)."""
+    g = _flaeche(geometrie)
+    teile = [t for t in (_flaeche(r) for r in region) if t is not None]
+    if g is None or not teile or g.area <= 0:
+        return 0.0
+    return g.intersection(unary_union(teile)).area / g.area
+
+
 def speicherform(geometrie: dict) -> dict | None:
     """Vereinfachte, gültige GeoJSON-Geometrie zum Ablegen."""
     g = _flaeche(geometrie)

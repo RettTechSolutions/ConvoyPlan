@@ -46,7 +46,7 @@ MELDUNG = {
     GRUND_IMPORT: "Die eigene OpenStreetMap-Instanz baut gerade neu auf. Bitte danach erneut versuchen.",
     GRUND_REGION: "Die eigene OpenStreetMap-Instanz hat noch eine andere Kartenregion geladen. Bitte später erneut versuchen.",
     GRUND_FEHLER: "Die eigene OpenStreetMap-Instanz konnte die Kartenregion nicht laden. Bitte den Betreiber informieren.",
-    GRUND_AUSSERHALB: "Diese Abfrage kann über die Kartenregion hinausgehen und braucht einen öffentlichen Overpass-Server in OVERPASS_URLS.",
+    GRUND_AUSSERHALB: "Diese Abfrage geht über das hinaus, was die eigene OpenStreetMap-Instanz kennt, und braucht zusätzlich einen öffentlichen Overpass-Server in OVERPASS_URLS (Installer: --overpass-fallback).",
     GRUND_AUS: "Die eigene OpenStreetMap-Instanz läuft nicht. Bitte den Betreiber informieren.",
 }
 
