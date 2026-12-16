@@ -53,6 +53,19 @@
 #       Gehoert in die Poll-Schleife und nicht an das Ende des Deploys: zwischen
 #       beidem liegt bis zu eine Stunde, und solange darf der Updater nicht
 #       stehenbleiben.
+#
+#   _deploy_deferred_overpass
+#       Dasselbe fuer die eigene Overpass-Instanz (Abschnitt unten). Braucht beim
+#       Aufrufer zusaetzlich op_deploy_overpass().
+#
+# Eigene Overpass-Instanz (docker/overpass): Ihr Import aus dem PBF dauert bei
+# Deutschland samt Nachbarn Stunden. Ein Deploy, der den Container neu erzeugt
+# (neues Image, geaenderte Compose-Konfiguration), bricht ihn ab; der
+# Entrypoint verwirft danach das halbe Staging und beginnt von vorn. Belegt wird
+# der Import ueber den Zustand, den der Entrypoint selbst meldet
+# (/db/status.json, "zustand":"import"), gelesen per `docker exec` — so braucht
+# der Updater keinen weiteren Mount, und eine Compose-Datei von vor dieser
+# Aenderung reicht.
 
 # Ueberschreibbar fuer Tests; die Betriebs-Defaults bleiben unveraendert —
 # dasselbe Muster wie TRIGGER_FILE und REGION_STATUS_DIR.
@@ -97,8 +110,80 @@ _gh_defer_since() {
     fi
 }
 
+OP_DEFER_FILE="${OP_DEFER_FILE:-/update_status/overpass_deferred}"
+# Obergrenze wie GH_IMPORT_GRACE, aber laenger: Der Import einer grossen Region
+# dauert ein Vielfaches des Graphen. Ein Import, der scheitert, meldet `fehler`
+# statt `import` und haelt dann nichts mehr auf; die Frist faengt nur den Fall,
+# in dem der Zustand auf `import` haengen bleibt.
+OP_IMPORT_GRACE="${OP_IMPORT_GRACE:-86400}"
+
+_overpass_cid() {
+    docker ps -q \
+        --filter "label=com.docker.compose.project=${COMPOSE_PROJECT}" \
+        --filter "label=com.docker.compose.service=overpass" | head -1
+}
+
+# Importiert die eigene Overpass-Instanz gerade? Laufender Container UND
+# "zustand":"import" in seinem status.json. Kein Container, kein status.json
+# (ruhende Instanz, OVERPASS_LOCAL=false) oder ein anderer Zustand: NEIN.
+_overpass_importing() {
+    local cid
+    cid="$(_overpass_cid)"
+    [ -n "${cid}" ] || return 1
+    docker exec "${cid}" cat /db/status.json 2>/dev/null \
+        | tr -d ' \n' | grep -q '"zustand":"import"'
+}
+
+_op_defer_since() {
+    if [ -f "${OP_DEFER_FILE}" ]; then
+        tr -dc '0-9' < "${OP_DEFER_FILE}" 2>/dev/null || true
+    fi
+}
+
+# Nimmt overpass aus DEPLOY_SERVICES, solange importiert wird (gerufen aus
+# _plan_deploy_services, nach dem GraphHopper-Teil).
+_plan_overpass() {
+    local since now
+    if ! _overpass_importing; then
+        rm -f "${OP_DEFER_FILE}" 2>/dev/null || true
+        return 0
+    fi
+    now="$(date +%s)"
+    since="$(_op_defer_since)"
+    if [ -z "${since}" ]; then
+        since="${now}"
+        echo "${since}" > "${OP_DEFER_FILE}" 2>/dev/null || true
+    fi
+    if [ "$((now - since))" -ge "${OP_IMPORT_GRACE}" ]; then
+        log "Overpass meldet seit $(( (now - since) / 60 )) Minuten einen Import — Geduldsfrist abgelaufen, der Dienst wird jetzt mitgetauscht."
+        rm -f "${OP_DEFER_FILE}" 2>/dev/null || true
+        return 0
+    fi
+    log "Die eigene Overpass-Instanz importiert gerade — dieser Dienst wird aus dem Deploy herausgenommen und nach dem Import nachgezogen; alle anderen werden aktualisiert."
+    DEPLOY_SERVICES="$(echo "${DEPLOY_SERVICES}" | tr ' ' '\n' | grep -v '^overpass$' | tr '\n' ' ')"
+}
+
+_deploy_deferred_overpass() {
+    [ -f "${OP_DEFER_FILE}" ] || return 0
+    if _overpass_importing; then
+        return 0
+    fi
+    log "Zurueckgestellter Overpass-Deploy wird nachgeholt (Import ist durch)."
+    if op_deploy_overpass; then
+        rm -f "${OP_DEFER_FILE}" 2>/dev/null || true
+        log "Overpass laeuft auf dem aktuellen Stand."
+    else
+        log "WARNUNG: Nachholen des Overpass-Deploys fehlgeschlagen — der naechste Zyklus versucht es erneut."
+    fi
+}
+
 DEPLOY_SERVICES=""
 _plan_deploy_services() {
+    _plan_graphhopper "$1"
+    _plan_overpass
+}
+
+_plan_graphhopper() {
     local all="$1" since now
     DEPLOY_SERVICES="${all}"
     if ! _graphhopper_importing; then

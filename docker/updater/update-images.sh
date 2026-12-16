@@ -639,6 +639,12 @@ gh_deploy_graphhopper() {
     docker compose -p "${COMPOSE_PROJECT}" -f "${COMPOSE_FILE}" \
         up -d --no-build graphhopper 2>&1 | tee -a "${LOG_FILE}"
 }
+# Dasselbe fuer die eigene Overpass-Instanz (Abschnitt in graphhopper-deploy.sh).
+op_deploy_overpass() {
+    _apply_channel_images
+    docker compose -p "${COMPOSE_PROJECT}" -f "${COMPOSE_FILE}" \
+        up -d --no-build overpass 2>&1 | tee -a "${LOG_FILE}"
+}
 # shellcheck source=./graphhopper-deploy.sh
 source /graphhopper-deploy.sh
 # shellcheck source=./env-kanal.sh
@@ -924,6 +930,7 @@ while true; do
     # ist — vor dem Ziel-Check, damit ein fertiger Graph nicht bis zum naechsten
     # Kanal-Ziel auf sein Image wartet.
     _deploy_deferred_graphhopper
+    _deploy_deferred_overpass
 
     # Automatic update when the channel's target (release tag / main HEAD) moved
     check_target_and_update

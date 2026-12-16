@@ -188,6 +188,9 @@ betreibt die Installation einen eigenen:
   in der `.env` `OVERPASS_FLUSH_SIZE=8` (oder kleiner) setzen und
   `docker compose up -d overpass`; der Import beginnt dann von vorn. `docker stats`
   zählt den Seitencache mit — maßgeblich ist „available“ in `free -h`.
+- **Updates unterbrechen den Import nicht**: Solange er läuft, lässt der Updater den
+  Dienst `overpass` aus und tauscht ihn danach (höchstens 24 Stunden lang); alle
+  anderen Dienste werden wie gewohnt aktualisiert.
 - **Rückfall** (`--overpass-fallback`): solange die eigene baut, fragt ConvoyPlan
   `overpass-api.de`. Standard ist nein — wer die eigene Instanz wegen der Route
   betreibt, will sie gerade dann nicht hinausschicken.
