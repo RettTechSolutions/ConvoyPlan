@@ -21,7 +21,23 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.13] – 2026-12-16
+
 ### Neu
+
+- **Wegpunkte, Start und Ziel auf der Karte ziehen.** In der Planung lassen sich die Marker greifen und verschieben;
+  Loslassen speichert wie die Adresssuche und rechnet eine vorhandene Route neu, die Reihenfolge bleibt. Lehnt der
+  Server ab, springt der Marker zurück. Ein Wegpunkt auf der Linie greift dabei nicht mehr zugleich die Route.
+
+- **Mehr Angaben in der Wegpunkt-Blase.** Ein Klick auf einen Wegpunkt der Karte zeigt jetzt Art und Haltegrund,
+  Platz in der Reihenfolge, Ankunft, Abfahrt, Haltedauer, Bemerkung, Zufahrtsausnahme und Koordinaten — und den
+  Halte-Vermerk, wenn ein fälliger Halt darin aufgeht („zugleich Technischer Halt (WOLKE), empfohlen 30 min“). In
+  Planung, Tracking-Ansicht, Fahrer- und Lese-Link, Share-Link und der Karte der Begleit-App; öffentliche Links
+  bekommen dafür nur Art und Dauer der Halte.
+
+- **Saison-Design auf der Kartenansicht als Zuschauer-Bildschirm.** `/track/<slug>/karte` zeigt ein Saison-Design,
+  wenn die Adresse selbst `?saison=<id>` oder `?saison=auto` trägt — nie von selbst und nie mit `?fahrzeug=`
+  (Begleit-App im Fahrzeug). Nur Tönung, Band und Partikel.
 
 - **Zweites Telefon als GPS-Reserve.** Ein Fahrzeug kann von zwei Geräten gehalten werden; das zweite liefert nur
   Reserve-Positionen und übernimmt, wenn das erste ausfällt. In der Fahrzeugwahl steht dann „belegt (2 Geräte)".
@@ -1511,7 +1527,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.12...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.13...HEAD
+[2026.12.13]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.12...v2026.12.13
 [2026.12.12]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.11...v2026.12.12
 [2026.12.11]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.10...v2026.12.11
 [2026.12.10]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.9...v2026.12.10
