@@ -725,6 +725,54 @@ UNIT
   echo "  ✓ Watchdog aktiv (alle 2 Min.)"
 }
 
+# ── Install systemd image-prune timer ────────────────────────────────────────
+# Der Updater pullt laufend :latest; jeder neue Build lässt das alte Image
+# liegen. Ohne Aufräumen füllen die toten Layer die Platte (auf einem Host im
+# Dez. 2026: 773 Images, 271 GB, davon 252 GB ungenutzt).
+# Silently skipped on non-systemd systems.
+_install_prune_timer() {
+  local install_dir="$1" ref="$2"
+
+  if ! _systemd_da; then
+    echo "  → systemd nicht erkannt — Image-Prune wird übersprungen"
+    return 0
+  fi
+
+  echo "→ Image-Aufräumer (systemd-Timer) installieren..."
+  _herunterladen "$ref" scripts/docker-image-prune.sh "$install_dir/docker-image-prune.sh" \
+    || { echo "  WARNUNG: Prune-Skript konnte nicht heruntergeladen werden — Image-Prune wird übersprungen"; return 0; }
+  chmod +x "$install_dir/docker-image-prune.sh"
+
+  _sudo tee /etc/systemd/system/convoyplan-image-prune.service >/dev/null <<UNIT
+[Unit]
+Description=ConvoyPlan unused Docker image cleanup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart="${install_dir}/docker-image-prune.sh" 168h
+UNIT
+
+  _sudo tee /etc/systemd/system/convoyplan-image-prune.timer >/dev/null <<UNIT
+[Unit]
+Description=Run ConvoyPlan image cleanup daily
+
+[Timer]
+OnCalendar=*-*-* 04:30:00
+RandomizedDelaySec=15min
+Unit=convoyplan-image-prune.service
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+  _sudo systemctl daemon-reload
+  _sudo systemctl enable --now convoyplan-image-prune.timer >/dev/null 2>&1
+  echo "  ✓ Image-Aufräumer aktiv (täglich, behält 7 Tage)"
+}
+
 # ── Rückfragen ───────────────────────────────────────────────────────────────
 
 # _frage "Text" STANDARD VARIABLE OPTION — mit --yes ohne Rückfrage: Standard
@@ -1319,6 +1367,7 @@ _aktualisieren() {
   _starten "$INSTALL_DIR" "ConvoyPlan neu starten" || rc=$?
 
   _install_watchdog "$INSTALL_DIR" "$ref"
+  _install_prune_timer "$INSTALL_DIR" "$ref"
   if (( wunsch == 1 )); then
     _backup_einrichten "$INSTALL_DIR" "${OPT_BACKUP_DIR:-$INSTALL_DIR/backups}"
   fi
@@ -1635,6 +1684,7 @@ main() {
   _starten "$INSTALL_DIR" "ConvoyPlan starten" || rc=$?
 
   _install_watchdog "$INSTALL_DIR" "$ref"
+  _install_prune_timer "$INSTALL_DIR" "$ref"
   (( backup == 1 )) && _backup_einrichten "$INSTALL_DIR" "${OPT_BACKUP_DIR:-$INSTALL_DIR/backups}"
   (( rc == 0 )) || exit "$rc"
 
