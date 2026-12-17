@@ -104,6 +104,7 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | Kopie außer Haus | Jede fertige Sicherung verschlüsselt (rclone crypt) an ein oder mehrere Ziele — 29 Vorlagen, u. a. S3 (mit Object Lock unlöschbar für die Sperrfrist), Backblaze B2, Google Cloud Storage, Azure Blob, Google Drive, Dropbox, OneDrive (auch ohne Firmenkonto per Token), Box, pCloud, MEGA, WebDAV, SFTP, SMB und FTP. Angelegt, pausiert und geändert im Portal oder mit `scripts/offsite-einrichten.sh` am Server; Änderungen an Zugangsdaten verlangen erneutes Anmelden, greifen erst nach 24 h und gehen per Mail an alle Superadmins ([Details](Installation-und-Setup#kopie-außer-haus)) | ✅ |
 | Deinstallation | `uninstall.sh` / `uninstall.ps1` räumen ab, was der Installer anlegt; Daten und Backups bleiben ohne ausdrückliche Option | ✅ |
 | Host-Watchdog | systemd-Timer räumt verwaiste Updater-Container auf und startet abgestürzte Updater neu | ✅ |
+| Image-Aufräumer | systemd-Timer entfernt täglich ungenutzte Docker-Images, die älter als 7 Tage sind | ✅ |
 | Systemübersicht | Admin-Reiter mit Hardware-, Container-, Platten- und Portalnutzungskennzahlen sowie offenen Live-Verbindungen, live und im Verlauf; jede Stichprobe trägt die Kennung des Servers (`NODE_ID`) | ✅ |
 | System-API-Keys | Nicht ablaufende, nur lesende API-Keys für eigenes Monitoring (Admin → API-Keys, Geltungsbereich *System*) | ✅ |
 | PRTG-Anbindung | `GET /api/admin/system/prtg` liefert die Systemkennzahlen im Kanalformat des Sensortyps „HTTP Data Advanced" | ✅ |
