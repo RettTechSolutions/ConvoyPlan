@@ -106,7 +106,9 @@ Danach:
   will, startet mit `CONVOYPLAN_PLAIN=1`.
 - Unter Linux mit systemd richtet er einen Watchdog-Timer ein
   (`convoyplan-updater-watchdog.timer`, alle 2 Minuten), der einen
-  hängengebliebenen Updater zurückholt, und auf Wunsch den
+  hängengebliebenen Updater zurückholt, einen täglichen Timer, der alte
+  Docker-Images aufräumt (`convoyplan-image-prune.timer`, behält die letzten 7 Tage,
+  siehe [Auto-Updater](Auto-Updater#alte-images-aufräumen)), und auf Wunsch den
   [Backup-Timer](#backup-und-wiederherstellung).
 
 Am Ende nennt der Installer die Adresse des Setup-Wizards:
@@ -894,6 +896,11 @@ Fremde Images (PostGIS, Caddy, Alpine) bleiben liegen, weil andere Anwendungen
 sie nutzen können; `docker image prune -a` räumt sie ab, wenn nichts sie mehr
 braucht. Gehört das Docker-Projekt zu einer Installation in einem anderen
 Verzeichnis als dem angegebenen, bricht das Skript ab und nennt das richtige.
+
+> ℹ️ Den Image-Aufräumer (`convoyplan-image-prune.timer`) entfernt die
+> Deinstallation derzeit noch nicht. Wer ihn loswerden will:
+> `sudo systemctl disable --now convoyplan-image-prune.timer` und danach
+> `sudo rm /etc/systemd/system/convoyplan-image-prune.{service,timer}`.
 
 > ⚠️ **Mit `--delete-data` ist auch die `.env` weg.** Wer die Backups später
 > einspielen will, kopiert sie vorher weg — sonst fehlt das `JWT_SECRET`.

@@ -189,6 +189,18 @@ Alle übrigen Dienste werden normal aktualisiert; das Update gilt als erfolgreic
 
 Bleibt trotzdem ein unvollständiger Graph zurück (Host-Neustart, abgeschossener Container), erkennt GraphHopper das beim nächsten Start selbst, räumt das Verzeichnis und baut neu. Das kostet den Import erneut, aber die Instanz routet danach wieder statt in einer Neustart-Schleife zu hängen.
 
+### Eigene Overpass-Instanz
+
+Dasselbe gilt für die optionale [eigene Overpass-Instanz](Installation-und-Setup#eigene-overpass-instanz). Ihr Import dauert bei großen Regionen Stunden und begänne nach einem Containertausch von vorn. Solange sie in `/db/status.json` `"zustand":"import"` meldet, nimmt der Updater den Dienst `overpass` aus dem Deploy und zieht ihn nach, sobald der Import durch ist. Im Update-Log steht dann:
+
+```
+Die eigene Overpass-Instanz importiert gerade — dieser Dienst wird aus dem
+Deploy herausgenommen und nach dem Import nachgezogen; alle anderen werden
+aktualisiert.
+```
+
+Die Frist ist hier länger: nach **24 Stunden** (`OP_IMPORT_GRACE`) wird der Dienst trotzdem mitgetauscht. Ein gescheiterter Import meldet `fehler` und hält kein Update auf. Abgefragt wird per `docker exec`, eine ältere Compose-Datei reicht dafür.
+
 Sichtbar ist ein laufender Bau an zwei Stellen. Die öffentliche Statusseite (`/status`) nennt ihn als Grund, warum die Routenplanung gerade nicht verfügbar ist. Im Admin-Portal steht er unter **System → Kartenregion**, mit Beginn und Dauer:
 
 - **Kartendaten werden heruntergeladen**: Es liegt noch kein Extract vor, GraphHopper lädt es und baut danach.
@@ -204,5 +216,16 @@ Abgelesen wird das an den Dateien im Graph-Volume, nicht am Container. Einen Leb
 ## Host-Watchdog
 
 Ein systemd-Timer (`scripts/updater-watchdog.sh`) räumt verwaiste Updater-Container auf und startet abgestürzte Updater neu. Er wird vom Linux-Installer eingerichtet.
+
+## Alte Images aufräumen
+
+Jedes Update zieht neue Images, die alten bleiben liegen. Ohne Aufräumen füllen sie mit der Zeit die Platte — auf einem Host im Nightly-Kanal kamen so über 250 GB zusammen. Der Linux-Installer richtet deshalb einen zweiten Timer ein, `convoyplan-image-prune.timer`. Er läuft täglich gegen 04:30 Uhr und ruft `docker-image-prune.sh` im Installationsverzeichnis auf, also `docker image prune -a --filter until=168h`:
+
+- Images, die ein Container benutzt, bleiben immer.
+- Images der letzten **7 Tage** bleiben ebenfalls, damit ein Rollback auf eine gerade ersetzte Fassung ohne neuen Download geht.
+
+> ⚠️ Der Befehl gilt für den **ganzen Docker-Host**, nicht nur für ConvoyPlan: auch ungenutzte Images anderer Anwendungen, die älter als 7 Tage sind, werden entfernt. Wer das nicht will, schaltet den Timer ab: `sudo systemctl disable --now convoyplan-image-prune.timer`.
+
+Bestehende Installationen bekommen den Timer beim nächsten Lauf des Installers. Was er freigegeben hat, steht im Journal: `journalctl -u convoyplan-image-prune.service`.
 
 > In Portainer übernimmt der Stack-Update-Mechanismus von Portainer selbst das Deployment neuer Images; der `updater`-Container ist nur in `docker-compose.yml` enthalten.

@@ -78,11 +78,12 @@ ConvoyPlan/
 ├── wiki/                     # Wiki-Quellen (Markdown) — Sync ins GitHub Wiki via sync-wiki.yml
 ├── .hooks/pre-commit         # Lokaler Pre-Commit-Hook (ruff + svelte-check)
 ├── scripts/
-│   ├── install.sh            # Linux-Installer (+ systemd-Watchdog)
+│   ├── install.sh            # Linux-Installer (+ systemd-Watchdog, Image-Aufräumer)
 │   ├── install.ps1           # Windows-Installer
 │   ├── backup.sh             # PostgreSQL-Dump + Volumes + Prüfsummen + Retention
 │   ├── restore.sh            # Wiederherstellung aus Backup
 │   ├── updater-watchdog.sh   # Räumt verwaiste Updater-Container auf
+│   ├── docker-image-prune.sh # Räumt ungenutzte Docker-Images auf (täglicher Timer)
 │   ├── deploy.sh             # Einmalige Server-Migration / Notfall-Deploy
 │   └── install-hooks.sh      # Installiert .hooks/ in .git/hooks/
 ├── logo/                     # Logo-, Favicon- und Design-Assets
