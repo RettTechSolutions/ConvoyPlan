@@ -692,7 +692,10 @@ GraphHopper geladen hat, eine Overpass-Datenbank. Drei Dinge, die man kennen mus
   (Brücken, Tankstellen; `DurchfahrtsHoehen` zeigt den Text), Probe `building`. Region und
   Stand stehen im Schlüssel des Zwischenspeichers — eine Antwort der alten Region kommt nach
   dem Wechsel nie zurück. Wer einen weiteren Overpass-Leser baut, der über die Region
-  hinausfragen kann, ruft `_post_overpass(lokal_erlaubt=False)` (Rastplatz-Import je Land).
+  hinausfragen kann, ruft `_post_overpass(lokal_erlaubt=False)`. Der Rastplatz-Import je Land
+  tut das nur, wenn das Land nicht ganz in der Region liegt (`rastplatz_osm.land_ganz_in_region`,
+  `LOKAL_ANTEIL` 99 % laut Geofabrik-Index; `rastplatz_osm_lauf.lokal_erlaubt`); findet die eigene
+  Instanz im ganzen Land nichts (Landesfläche fehlt), fragt er öffentlich nach — nie ein leeres Land.
 - **Slots je Server**, nicht für alle zusammen: öffentlich `OEFFENTLICH_SLOTS` (2), eigene
   `OVERPASS_LOCAL_SLOTS` (= `OVERPASS_RATE_LIMIT` des Dienstes). Genommen je URL in der
   Schleife, nicht um sie herum. `last_check()["quelle"]` nennt `eigene` oder den Host.

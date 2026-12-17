@@ -72,6 +72,42 @@ _FALLBACK_NAME = {"autohof": "Autohof", "rastanlage": "Rastanlage", "parkplatz":
 
 Kachel = tuple[float, float, float, float]
 
+# Ab diesem Anteil seiner Fläche gilt ein Land als ganz in der Kartenregion. Nicht 1:
+# Umrisse aus dem Geofabrik-Index sind vereinfacht, und die einer Zusammenfassung
+# (`europe/dach`) decken die ihrer Länder nicht auf den Meter.
+LOKAL_ANTEIL = 0.99
+
+
+def land_ganz_in_region(land: str, features: list[dict], region_pfade: list[str], pfad_aus_url) -> bool:
+    """Darf der Import dieses Landes die eigene Overpass-Instanz fragen?
+
+    Nur, wenn das Land (Umriss aus dem Geofabrik-Index, das Feature mit genau diesem
+    ISO-Code) zu `LOKAL_ANTEIL` in der Region der Installation liegt. Sonst kennt die
+    Instanz einen Teil des Landes nicht und antwortete dort mit leeren Kacheln — der
+    Abgleich läse das als abgerissene Rastplätze. Im Zweifel nein: dann fragt der
+    Import wie bisher nur öffentliche Server."""
+    from app.services import kartengebiet
+
+    if land not in LAENDER:
+        return False
+    pfade = set(region_pfade)
+    land_geom = None
+    region: list[dict] = []
+    for f in features:
+        props = f.get("properties") if isinstance(f, dict) else None
+        geom = f.get("geometry") if isinstance(f, dict) else None
+        if not isinstance(props, dict) or not isinstance(geom, dict):
+            continue
+        urls = props.get("urls")
+        pbf = urls.get("pbf") if isinstance(urls, dict) else None
+        if isinstance(pbf, str) and pfad_aus_url(pbf) in pfade:
+            region.append(geom)
+        if props.get("iso3166-1:alpha2") == [land] and land_geom is None:
+            land_geom = geom
+    if land_geom is None or not region:
+        return False
+    return kartengebiet.anteil_in_region(land_geom, region) >= LOKAL_ANTEIL
+
 
 def kacheln(land: str) -> list[Kachel]:
     """Der Rahmen des Landes in Kacheln von höchstens `KACHEL_GRAD` (Süd, West, Nord, Ost)."""

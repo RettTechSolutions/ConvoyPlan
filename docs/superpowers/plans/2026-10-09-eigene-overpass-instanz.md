@@ -37,8 +37,9 @@ Abweichungen vom Plan:
   keinen wöchentlichen Neuaufbau — der hätte die Merge-Logik ein drittes Mal gebraucht.
   Sie werden neu gebaut, wenn das PBF sich ändert. `status.json` sagt
   `aktualisierung: keine` und nennt den Stand.
-- **Rastplatz-Import immer öffentlich** (`lokal_erlaubt=False`): er fragt ganze
-  Länder, auch außerhalb der Region.
+- **Rastplatz-Import öffentlich, außer das Land liegt ganz in der Region** (2026-12:
+  `rastplatz_osm.land_ganz_in_region`, ≥ 99 % der Fläche laut Geofabrik-Index; ohne
+  Treffer im ganzen Land noch einmal öffentlich). Vorher immer `lokal_erlaubt=False`.
 - Die Regionsvorschau (`region_estimate`) nennt die Instanz nicht — ohne gemessene
   Faktoren wäre jede Zahl geraten.
 

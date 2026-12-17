@@ -197,8 +197,11 @@ betreibt die Installation einen eigenen:
   `overpass-api.de`. Standard ist nein — wer die eigene Instanz wegen der Route
   betreibt, will sie gerade dann nicht hinausschicken.
 
-Der Rastplatz-Import im Admin-Portal fragt ganze Länder, auch außerhalb der
-Region; er nimmt deshalb immer einen öffentlichen Server aus `OVERPASS_URLS`.
+Der Rastplatz-Import im Admin-Portal fragt ganze Länder. Die eigene Instanz nimmt er
+nur, wenn das Land ganz in der Kartenregion liegt (etwa Deutschland bei der Region
+Deutschland oder DACH); für jedes andere Land braucht er einen öffentlichen Server in
+`OVERPASS_URLS`, also `--overpass-fallback`. Findet die eigene Instanz für ein ganzes
+Land nichts, fragt er ebenfalls den öffentlichen Server.
 
 Die eigene Instanz braucht eine Fassung der Stack-Dateien, die den Dienst kennt
 (ab dem Release nach 2026-12-16). Ist die heruntergeladene älter, warnt der

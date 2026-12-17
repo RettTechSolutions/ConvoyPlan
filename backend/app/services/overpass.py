@@ -232,7 +232,8 @@ async def _post_overpass(
     gleiche Abfrage, die gerade läuft, wird mitbenutzt.
 
     ``lokal_erlaubt=False`` lässt die eigene Instanz aus — für Abfragen, die
-    über ihre Region hinausgehen können (Rastplatz-Import je Land). Bleibt
+    über ihre Region hinausgehen können (Rastplatz-Import eines Landes, das
+    nicht ganz in der Region liegt). Bleibt
     kein Server übrig, kommt :class:`OverpassNichtBereit` mit Grund.
     """
     kennung, zustaende = _quelle(lokal_erlaubt)
