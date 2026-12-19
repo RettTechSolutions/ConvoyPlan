@@ -43,7 +43,7 @@
 		"postcss": "^8.5.28"
 	},
 	"dependencies": {
-		"maplibre-gl": "^6.20.0",
+		"maplibre-gl": "^6.23.0",
 		"qrcode": "^1.5.4",
 		"svelte-dnd-action": "^0.9.81"
 	}
