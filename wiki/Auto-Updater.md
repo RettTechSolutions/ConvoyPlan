@@ -215,7 +215,9 @@ Abgelesen wird das an den Dateien im Graph-Volume, nicht am Container. Einen Leb
 
 ## Host-Watchdog
 
-Ein systemd-Timer (`scripts/updater-watchdog.sh`) räumt verwaiste Updater-Container auf und startet abgestürzte Updater neu. Er wird vom Linux-Installer eingerichtet.
+Ein systemd-Timer (`scripts/updater-watchdog.sh`) räumt verwaiste Updater-Container auf und startet einen fehlenden oder beendeten Updater neu. Er wird vom Linux-Installer eingerichtet; eine neue Fassung des Skripts bringt erst der nächste Lauf des Installers (`--update`).
+
+Fassungen bis 2026.12.16 starten einen **fehlenden** Updater nicht. Im Journal (`journalctl -u convoyplan-updater-watchdog`) steht dann „unbekannter Status … missing — keine Aktion“, und das Portal meldet keinen Sicherungsstand. Abhilfe im Installationsverzeichnis: `sudo docker compose up -d --no-deps updater`.
 
 ## Alte Images aufräumen
 

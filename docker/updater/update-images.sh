@@ -447,6 +447,11 @@ _spawn_restart_helper() {
     # lief danach ohne MFA_ENCRYPTION_KEY und INSTANCE_MODE, konnte den
     # Instanzschluessel nicht lesen und erzeugte einen neuen; die gebundene
     # Lizenz galt nicht mehr (2026-12-10, tests/test_restart_helper.sh).
+    # Bis zu drei Versuche: Scheitert der Tausch, nachdem der alte Container weg ist,
+    # gibt es sonst keinen Updater mehr. So geschehen, als der Host-Watchdog den neuen
+    # Container mitten im Tausch abraeumte (2026-12-21, scripts/updater-watchdog.sh);
+    # Hosts behalten ihr altes Watchdog-Skript bis zum naechsten Installer-Lauf.
+    #
     # Write with a restrictive umask and delete it right after `docker run` has
     # read it, to minimise the window in which secrets sit on disk.
     local env_file=/tmp/updater-restart-env
@@ -459,7 +464,10 @@ _spawn_restart_helper() {
         --env-file "${env_file}" \
         docker:24-cli sh -c "
             sleep 3
-            docker compose -p '${COMPOSE_PROJECT}' -f /compose.yml up -d --no-build --no-deps --force-recreate updater
+            for versuch in 1 2 3; do
+                docker compose -p '${COMPOSE_PROJECT}' -f /compose.yml up -d --no-build --no-deps --force-recreate updater && break
+                sleep 15
+            done
         " >/dev/null 2>&1
 
     # The CLI has already loaded --env-file into the container config by now.

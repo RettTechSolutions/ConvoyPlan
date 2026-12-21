@@ -32,6 +32,15 @@ ursprünglichen SemVer-Nummern.
   der Bot seine Anleitung in der Gruppe binnen etwa einer Minute. Für Gruppen, die ab dieser Fassung verbunden
   werden; ältere einmal neu verbinden.
 
+### Behoben
+
+- **Der Updater verschwand nach einem Update und kam nicht wieder.** Damit standen auch Sicherungen aus dem
+  Portal, der tägliche Zeitplan und automatische Updates still. Zwei Fehler im Host-Watchdog: Er konnte den
+  neuen Updater-Container abräumen, während Docker ihn gerade austauschte, und einen fehlenden Updater
+  erkannte er nicht („unbekannter Status … missing — keine Aktion“). Beides ist behoben, und der Updater
+  wiederholt einen gescheiterten Neustart jetzt selbst. Das Watchdog-Skript auf dem Host ersetzt erst der
+  nächste Lauf des Installers (`--update`).
+
 ## [2026.12.16] – 2026-12-16
 
 ### Sicherheit
