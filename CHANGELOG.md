@@ -40,6 +40,10 @@ ursprünglichen SemVer-Nummern.
   erkannte er nicht („unbekannter Status … missing — keine Aktion“). Beides ist behoben, und der Updater
   wiederholt einen gescheiterten Neustart jetzt selbst. Das Watchdog-Skript auf dem Host ersetzt erst der
   nächste Lauf des Installers (`--update`).
+- **Die Deinstallation entfernt den Image-Aufräumer.** `uninstall.sh` ließ `convoyplan-image-prune.timer` und
+  `.service` stehen: Der Timer räumte weiter Images auf dem ganzen Docker-Host auf oder scheiterte täglich, wenn sein
+  Skript mit `--delete-data` gelöscht war. Wer schon deinstalliert hat, entfernt ihn von Hand
+  (Wiki „Installation und Setup“, „Deinstallation“).
 
 ## [2026.12.16] – 2026-12-16
 
