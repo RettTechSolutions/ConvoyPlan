@@ -226,6 +226,6 @@ Jedes Update zieht neue Images, die alten bleiben liegen. Ohne Aufräumen fülle
 
 > ⚠️ Der Befehl gilt für den **ganzen Docker-Host**, nicht nur für ConvoyPlan: auch ungenutzte Images anderer Anwendungen, die älter als 7 Tage sind, werden entfernt. Wer das nicht will, schaltet den Timer ab: `sudo systemctl disable --now convoyplan-image-prune.timer`.
 
-Bestehende Installationen bekommen den Timer beim nächsten Lauf des Installers. Was er freigegeben hat, steht im Journal: `journalctl -u convoyplan-image-prune.service`.
+Bestehende Installationen bekommen den Timer beim nächsten Lauf des Installers. Was er freigegeben hat, steht im Journal: `journalctl -u convoyplan-image-prune.service`. Die [Deinstallation](Installation-und-Setup#deinstallation) entfernt den Timer wieder.
 
 > In Portainer übernimmt der Stack-Update-Mechanismus von Portainer selbst das Deployment neuer Images; der `updater`-Container ist nur in `docker-compose.yml` enthalten.

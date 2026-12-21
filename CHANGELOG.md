@@ -39,6 +39,10 @@ ursprünglichen SemVer-Nummern.
 - **Rastplatz-Import mit eigener Overpass-Instanz.** „Aus OpenStreetMap übernehmen“ brach ohne öffentlichen Server in
   `OVERPASS_URLS` ab, auch wenn die eigene Instanz das Land kennt. Liegt das Land ganz in der geladenen Region, fragt
   der Import jetzt die eigene Instanz; sonst nennt die Meldung den Ausweg (`--overpass-fallback`).
+- **Die Deinstallation entfernt den Image-Aufräumer.** `uninstall.sh` ließ `convoyplan-image-prune.timer` und
+  `.service` stehen: Der Timer räumte weiter Images auf dem ganzen Docker-Host auf oder scheiterte täglich, wenn sein
+  Skript mit `--delete-data` gelöscht war. Wer schon deinstalliert hat, entfernt ihn von Hand
+  (Wiki „Installation und Setup“, „Deinstallation“).
 
 ### Sicherheit
 
