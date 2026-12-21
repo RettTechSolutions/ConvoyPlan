@@ -28,6 +28,9 @@ ursprünglichen SemVer-Nummern.
   Mitglieder und unter die angeheftete Anleitung setzt — etwa Treffpunkt, Ansprechpartner oder Funkkanal.
   Er ergänzt den festen Text, ersetzt ihn nicht: Der Hinweis, dass Fotos öffentlich werden können, bleibt.
   Nur intern, nicht auf der öffentlichen Seite. Migration `0096`.
+- **Die angeheftete Anleitung bleibt aktuell.** Ändern sich Zusatz, Titel oder Verzögerung der Seite, bearbeitet
+  der Bot seine Anleitung in der Gruppe binnen etwa einer Minute. Für Gruppen, die ab dieser Fassung verbunden
+  werden; ältere einmal neu verbinden.
 
 ## [2026.12.16] – 2026-12-16
 

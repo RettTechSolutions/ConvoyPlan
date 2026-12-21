@@ -137,9 +137,11 @@ Die Presse gibt sie dort frei; erst dann erscheinen sie auf der Aktionsseite —
   Seite unter *Zusatz zur Begrüßung in Telegram* ein (höchstens 1000 Zeichen).
   Der Bot hängt ihn an die Begrüßung und an die angeheftete Anleitung an. Den
   Hinweis, dass Fotos öffentlich werden können, ersetzt er **nicht**: Der steht
-  immer davor. Der Zusatz geht nicht auf die öffentliche Seite. Die angeheftete
-  Anleitung schreibt der Bot beim Verbinden; ändert ihr den Zusatz danach, gilt
-  er ab der nächsten Begrüßung, oben angeheftet bleibt der alte Stand.
+  immer davor. Der Zusatz geht nicht auf die öffentliche Seite. Ändert ihr ihn
+  (oder Titel und Verzögerung der Seite), bearbeitet der Bot die angeheftete
+  Anleitung binnen etwa einer Minute selbst. Das gilt für Gruppen, die ab
+  dieser Fassung verbunden wurden; ältere verbindet ihr dafür einmal neu.
+  Hat jemand die Anleitung gelöscht, lässt er es dabei.
 - Auf jeden Beitrag antwortet der Bot mit **einer** Karte und Knöpfen:
   *Freigeben*, *Text ändern*, *Ablehnen*, nach der Freigabe *Zurückziehen*.
   Drücken darf nur, wer als Presse eingetragen ist. Die Karte zeigt, wann der

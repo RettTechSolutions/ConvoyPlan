@@ -192,6 +192,12 @@ class PublicTrackerChat(Base):
     # Wann der Bot zuletzt die Zeile „WhatsApp-Beiträge warten“ in die Gruppe
     # gesetzt hat — eigener Zeitpunkt, ``ansage_*`` bleibt für Telegram.
     wa_hinweis_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Die Anleitung des Bots in der Gruppe (Antwort auf /verbinden, meist
+    # angeheftet) und der SHA-256 des Textes, den sie gerade zeigt. Weicht der
+    # vom Text ab, den sie jetzt hätte (Zusatz, Titel, Verzögerung geändert),
+    # bearbeitet der Bot sie im nächsten Durchgang (``anleitungen_nachziehen``).
+    anleitung_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    anleitung_stand: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

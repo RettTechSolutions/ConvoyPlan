@@ -410,8 +410,8 @@
 		<p class="hint">
 			Steht unter der Begrüßung neuer Mitglieder und unter der angehefteten Anleitung — der
 			Hinweis, dass Fotos öffentlich werden können, bleibt immer davor. Geht nicht auf die
-			öffentliche Seite. Die angeheftete Anleitung bekommt ihn beim Verbinden der Gruppe; eine
-			schon verbundene Gruppe sieht Änderungen ab der nächsten Begrüßung.
+			öffentliche Seite. Änderungen zieht der Bot in der angehefteten Anleitung binnen einer
+			Minute nach — in Gruppen, die vor dieser Fassung verbunden wurden, erst nach neuem Verbinden.
 		</p>
 
 		<fieldset>

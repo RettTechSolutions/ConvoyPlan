@@ -11,6 +11,9 @@ Gegen die gestellte Bot-API aus ``test_aktionsseite_telegram.py``. Zusagen:
 - Was die Organisation ihren Leuten sonst noch sagen will (``welcome_note``),
   steht unter Begrüßung und angehefteter Anleitung — darunter, nie statt des
   festen Textes, der sagt, dass Fotos öffentlich werden können.
+- Ändert sich, was in der Anleitung steht (Zusatz, Titel, Verzögerung), zieht
+  der Bot sie im nächsten Durchgang nach — einmal, mit Knopf. Drosselt
+  Telegram, versucht er es wieder; ist die Nachricht weg, vergisst er sie.
 - Die angeheftete Anleitung sagt denen, die posten, was sie tun können und was
   daraus wird; wer sich als Presse einträgt, bekommt seine Kurzanleitung gleich
   mit. Ausführlich: ``wiki/Telegram-Fotos-posten.md``, ``wiki/Telegram-Presse-Freigabe.md``.
@@ -22,10 +25,10 @@ import io
 import re
 
 from PIL import Image
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from app.database import AsyncSessionLocal
-from app.models.public_tracker import PublicTracker
+from app.models.public_tracker import PublicTracker, PublicTrackerChat
 from app.services import aktionsseite_gruppe as gruppe
 from app.services import aktionsseite_telegram as tg
 from tests.aktionsseite_fixtures import (  # noqa: F401 — Fixtures, per Import aktiviert
@@ -222,6 +225,67 @@ async def test_geaenderter_zusatz_gilt_ab_der_naechsten_begruessung(aktion, seit
     await _zusatz_setzen(seite, "Neu: Abfahrt erst um 7.")
     await _update("message", _nachricht(new_chat_members=[{"id": 11, "is_bot": False, "first_name": "Anna"}]))
     assert _texte(telegram)[-1].endswith("Neu: Abfahrt erst um 7.")
+
+
+async def _nachziehen(aktion) -> None:
+    """Ein Abholdurchgang — an seinem Ende zieht der Bot Anleitungen nach."""
+    assert await tg.einmal_abholen(aktion.org_id, warten=0, pause_bei_fehler=0) is True
+
+
+async def _chat() -> PublicTrackerChat:
+    async with AsyncSessionLocal() as db:
+        return (await db.execute(select(PublicTrackerChat))).scalar_one()
+
+
+async def test_geaenderter_zusatz_zieht_die_angeheftete_anleitung_nach(aktion, seite, telegram):
+    await _verbunden(aktion, seite)
+    [angeheftet] = telegram.gesendet("pinChatMessage")
+    assert (await _chat()).anleitung_id == angeheftet["message_id"]
+
+    await _nachziehen(aktion)
+    assert telegram.gesendet("editMessageText") == []  # nichts geändert, nichts bearbeitet
+
+    await _zusatz_setzen(seite, ZUSATZ)
+    await _nachziehen(aktion)
+    [bearbeitet] = telegram.gesendet("editMessageText")
+    assert bearbeitet["chat_id"] == GRUPPE and bearbeitet["message_id"] == angeheftet["message_id"]
+    assert bearbeitet["text"].startswith("Verbunden mit") and bearbeitet["text"].endswith("\n\n" + ZUSATZ)
+    # Der Knopf bleibt: editMessageText ohne reply_markup nähme ihn weg.
+    assert _knoepfe(bearbeitet) == [{"text": tg.KNOPF_ANLEITUNG, "url": ANLEITUNG_LINK}]
+
+    await _nachziehen(aktion)
+    assert len(telegram.gesendet("editMessageText")) == 1  # einmal, nicht in jedem Durchgang
+
+
+async def test_auch_ein_neuer_titel_zieht_die_anleitung_nach(aktion, seite, telegram):
+    await _verbunden(aktion, seite)
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(PublicTracker).where(PublicTracker.id == seite).values(title="Osterkonvoi"))
+        await db.commit()
+    await _nachziehen(aktion)
+    [bearbeitet] = telegram.gesendet("editMessageText")
+    assert "„Osterkonvoi“" in bearbeitet["text"]
+
+
+async def test_gedrosselt_versucht_er_es_wieder(aktion, seite, telegram):
+    await _verbunden(aktion, seite)
+    await _zusatz_setzen(seite, ZUSATZ)
+    telegram.fehler["editMessageText"] = (429, "Too Many Requests: retry after 5")
+    await _nachziehen(aktion)
+    assert (await _chat()).anleitung_id is not None
+    del telegram.fehler["editMessageText"]
+    await _nachziehen(aktion)
+    assert telegram.gesendet("editMessageText")[-1]["text"].endswith(ZUSATZ)
+
+
+async def test_geloeschte_anleitung_vergisst_er(aktion, seite, telegram):
+    await _verbunden(aktion, seite)
+    await _zusatz_setzen(seite, ZUSATZ)
+    telegram.fehler["editMessageText"] = (400, "Bad Request: message to edit not found")
+    await _nachziehen(aktion)
+    assert (await _chat()).anleitung_id is None
+    await _nachziehen(aktion)
+    assert len(telegram.gesendet("editMessageText")) == 1  # kein neuer Versuch
 
 
 async def test_zusatz_im_org_admin(aktion, seite, client):
