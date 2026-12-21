@@ -8,6 +8,8 @@ import { test, expect } from '@playwright/test';
 // - Unter einer Stunde Verzögerung lässt sich nichts einstellen.
 // - Der interne Konvoiname geht nicht als öffentlicher Name hinaus: Ohne
 //   eigenen Namen lässt sich ein gewählter Konvoi nicht speichern.
+// - Der Zusatz zur Telegram-Begrüßung geht so mit, wie er geschrieben ist,
+//   ohne Leerraum drumherum.
 //
 // Gemountet in der Hülle (`e2e/harness/`, `?k=aktion`), `$lib/api` gestubbt.
 
@@ -27,6 +29,7 @@ test('Anlegen zeigt das Token einmal, mit dem Eintrag für den EventTracker', as
 	await expect(anlegen).toBeDisabled();
 	await form.getByLabel('Öffentlicher Name').fill('Konvoi Bosnien');
 	await form.getByLabel('Ziel optional').fill('Tuzla');
+	await form.getByLabel('Zusatz zur Begrüßung in Telegram').fill('  Treffpunkt 6 Uhr am Bauhof.\n');
 	await anlegen.click();
 
 	const box = page.getByTestId('neues-token');
@@ -50,6 +53,7 @@ test('Anlegen zeigt das Token einmal, mit dem Eintrag für den EventTracker', as
 	expect(gesendet?.delay_minutes).toBe(120);
 	// Absender nennen ist der Standard, wie bisher.
 	expect(gesendet?.show_sender).toBe(true);
+	expect(gesendet?.welcome_note).toBe('Treffpunkt 6 Uhr am Bauhof.');
 
 	// Bestätigt: Box weg, die Seite steht in der Liste — ohne Token.
 	await box.getByRole('button', { name: 'Ich habe es übernommen' }).click();

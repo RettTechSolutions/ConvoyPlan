@@ -8,6 +8,9 @@ Gegen die gestellte Bot-API aus ``test_aktionsseite_telegram.py``. Zusagen:
 - Kommt er in eine fremde Gruppe, erklärt er, wie man ihn verbindet.
 - Neue Mitglieder erfahren, was mit ihren Fotos geschieht — einmal, nicht bei
   jedem Beitritt, und die vorige Begrüßung verschwindet.
+- Was die Organisation ihren Leuten sonst noch sagen will (``welcome_note``),
+  steht unter Begrüßung und angehefteter Anleitung — darunter, nie statt des
+  festen Textes, der sagt, dass Fotos öffentlich werden können.
 - Die angeheftete Anleitung sagt denen, die posten, was sie tun können und was
   daraus wird; wer sich als Presse einträgt, bekommt seine Kurzanleitung gleich
   mit. Ausführlich: ``wiki/Telegram-Fotos-posten.md``, ``wiki/Telegram-Presse-Freigabe.md``.
@@ -19,7 +22,10 @@ import io
 import re
 
 from PIL import Image
+from sqlalchemy import update
 
+from app.database import AsyncSessionLocal
+from app.models.public_tracker import PublicTracker
 from app.services import aktionsseite_gruppe as gruppe
 from app.services import aktionsseite_telegram as tg
 from tests.aktionsseite_fixtures import (  # noqa: F401 — Fixtures, per Import aktiviert
@@ -42,6 +48,14 @@ from tests.test_aktionsseite_telegram import (  # noqa: F401 — Fixtures und He
 )
 
 KEINE_RECHTE = (400, "Bad Request: not enough rights to change chat description")
+
+ZUSATZ = "Treffpunkt 6 Uhr am Bauhof.\nFunk: Kanal {7} — Fragen an Jens."
+
+
+async def _zusatz_setzen(seite_id, text_: str | None) -> None:
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(PublicTracker).where(PublicTracker.id == seite_id).values(welcome_note=text_))
+        await db.commit()
 
 
 def _mitglied(vorher: str, jetzt: str, chat: int = GRUPPE) -> dict:
@@ -178,6 +192,65 @@ async def test_neue_mitglieder_werden_begruesst_einmal_je_minute(aktion, seite, 
 async def test_ohne_verbindung_keine_begruessung(aktion, seite, telegram):
     await _update("message", _nachricht(new_chat_members=[{"id": 11, "is_bot": False, "first_name": "Anna"}]))
     assert telegram.gesendet("sendMessage") == []
+
+
+# ── Zusatz der Organisation ────────────────────────────────────────────────
+
+
+async def test_zusatz_steht_unter_begruessung_und_angehefteter_anleitung(aktion, seite, telegram):
+    await _zusatz_setzen(seite, ZUSATZ)
+    await _verbunden(aktion, seite)
+    [anleitung] = [t for t in _texte(telegram) if t.startswith("Verbunden mit")]
+    # Angehängt, und erst nach dem Einsetzen: {7} bleibt, wie es geschrieben wurde.
+    assert anleitung.endswith("\n\n" + ZUSATZ)
+    assert "postet hier keine Fotos" in anleitung
+
+    await _update("message", _nachricht(new_chat_members=[{"id": 11, "is_bot": False, "first_name": "Anna"}]))
+    begruessung = _texte(telegram)[-1]
+    assert begruessung.startswith("Willkommen, Anna!") and begruessung.endswith("\n\n" + ZUSATZ)
+    assert "Wer das nicht möchte, postet hier keine Fotos" in begruessung
+
+
+async def test_ohne_zusatz_bleibt_die_begruessung_wie_sie_war(aktion, seite, telegram):
+    await _verbunden(aktion, seite)
+    await _update("message", _nachricht(new_chat_members=[{"id": 11, "is_bot": False, "first_name": "Anna"}]))
+    assert _texte(telegram)[-1].endswith("schicke ich euch auf Knopfdruck privat.")
+
+
+async def test_geaenderter_zusatz_gilt_ab_der_naechsten_begruessung(aktion, seite, telegram):
+    await _verbunden(aktion, seite)
+    await _zusatz_setzen(seite, "Neu: Abfahrt erst um 7.")
+    await _update("message", _nachricht(new_chat_members=[{"id": 11, "is_bot": False, "first_name": "Anna"}]))
+    assert _texte(telegram)[-1].endswith("Neu: Abfahrt erst um 7.")
+
+
+async def test_zusatz_im_org_admin(aktion, seite, client):
+    url = f"/api/org/aktionsseiten/{seite}"
+    [zeile] = (await client.get("/api/org/aktionsseiten", headers=h(aktion.admin))).json()
+    assert zeile["welcome_note"] is None
+    koerper = {k: zeile[k] for k in ("title", "theme", "delay_minutes", "convoys")}
+
+    r = await client.put(url, json={**koerper, "welcome_note": "  " + ZUSATZ + "\n"}, headers=h(aktion.admin))
+    assert r.status_code == 200, r.text
+    assert r.json()["welcome_note"] == ZUSATZ
+
+    # Nur Leerraum heißt: kein Zusatz — keine leere Zeile unter der Begrüßung.
+    r = await client.put(url, json={**koerper, "welcome_note": " \n "}, headers=h(aktion.admin))
+    assert r.json()["welcome_note"] is None
+
+    r = await client.put(url, json={**koerper, "welcome_note": "x" * 1001}, headers=h(aktion.admin))
+    assert r.status_code == 422
+
+
+async def test_zusatz_geht_nicht_auf_die_oeffentliche_seite(aktion, seite, client):
+    await _zusatz_setzen(seite, ZUSATZ)
+    [zeile] = (await client.get("/api/org/aktionsseiten", headers=h(aktion.admin))).json()
+    token = (await client.post(f"/api/org/aktionsseiten/{seite}/token", headers=h(aktion.admin))).json()
+    r = await client.get(
+        f"/api/public/aktion/{zeile['slug']}", headers={"Authorization": f"Bearer {token['fetch_token']}"}
+    )
+    assert r.status_code == 200, r.text
+    assert "Bauhof" not in r.text
 
 
 # ── Anleitungen ────────────────────────────────────────────────────────────

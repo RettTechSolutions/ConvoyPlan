@@ -21,6 +21,14 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Neu
+
+- **Eigener Zusatz zur Begrüßung in Telegram.** An der Aktionsseite lässt sich ein Text hinterlegen
+  (*Zusatz zur Begrüßung in Telegram*, höchstens 1000 Zeichen), den der Bot unter die Begrüßung neuer
+  Mitglieder und unter die angeheftete Anleitung setzt — etwa Treffpunkt, Ansprechpartner oder Funkkanal.
+  Er ergänzt den festen Text, ersetzt ihn nicht: Der Hinweis, dass Fotos öffentlich werden können, bleibt.
+  Nur intern, nicht auf der öffentlichen Seite. Migration `0096`.
+
 ## [2026.12.16] – 2026-12-16
 
 ### Sicherheit

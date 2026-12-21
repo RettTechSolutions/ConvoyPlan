@@ -1591,6 +1591,9 @@ Org-Logos sind oft SVG, das Backend rastert keine) und Anleitung anheften; **nie
 ein Thema. Fehlende Rechte sagt der Bot, andere Fehler gehen ins Log — das Verbinden scheitert nie
 daran. `allowed_updates` enthält deshalb `my_chat_member`. Neue Mitglieder begrüßt `_begruessen`
 höchstens einmal je `WILLKOMMEN_PAUSE` und löscht die vorige Begrüßung (Zustand im Speicher).
+Der Zusatz der Organisation (`public_trackers.welcome_note`, Migration `0096`, ≤ 1000 Zeichen) kommt
+über `_mit_zusatz` **unter** Begrüßung und angeheftete Anleitung, nie statt des festen Textes, und erst
+nach `format` (Klammern im Freitext sind kein Platzhalter). Nur intern: nicht in die Positivliste.
 Tests: `tests/test_aktionsseite_gruppe_einrichten.py`.
 **Absender** (`public_trackers.show_sender`, Migration `0071`): aus heißt, `_absender` gibt `None` —
 der Name wird gar nicht erst gespeichert —, und `aendern` löscht die vorhandenen der Seite. Ein

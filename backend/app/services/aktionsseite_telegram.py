@@ -664,8 +664,17 @@ def _minuten(seite: PublicTracker) -> int:
     return max(seite.delay_minutes, aktionsseite.MIN_VERZOEGERUNG_MIN)
 
 
+def _mit_zusatz(text_: str, seite: PublicTracker) -> str:
+    """Der Zusatz der Organisation kommt **nach** dem festen Text, nie statt ihm,
+    und erst nach ``format`` — geschweifte Klammern im Freitext sind kein Platzhalter."""
+    return f"{text_}\n\n{seite.welcome_note}" if seite.welcome_note else text_
+
+
 def _anleitung(seite: PublicTracker, konvoi: PublicTrackerConvoy) -> str:
-    return TEXT_VERBUNDEN.format(konvoi=konvoi.display_name, seite=seite.title, minuten=_minuten(seite))
+    return _mit_zusatz(
+        TEXT_VERBUNDEN.format(konvoi=konvoi.display_name, seite=seite.title, minuten=_minuten(seite)),
+        seite,
+    )
 
 
 async def _einrichten(
@@ -720,7 +729,11 @@ async def _begruessen(lauf: _Lauf, nachricht: dict, neu: list[dict]) -> None:
     if len(neu) > 5:
         namen.append("und alle anderen")
     gesendet = await lauf.api.senden(
-        chat_id, TEXT_WILLKOMMEN.format(namen=", ".join(namen), seite=seite.title, minuten=_minuten(seite)),
+        chat_id,
+        _mit_zusatz(
+            TEXT_WILLKOMMEN.format(namen=", ".join(namen), seite=seite.title, minuten=_minuten(seite)),
+            seite,
+        ),
         knoepfe=_anleitung_knopf(lauf),
     )
     _willkommen[chat_id] = (jetzt, gesendet.get("message_id"))

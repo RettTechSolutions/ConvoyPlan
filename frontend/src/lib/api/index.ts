@@ -2304,6 +2304,8 @@ export interface Aktionsseite {
     delay_minutes: number;
     show_destination: boolean;
     show_sender: boolean;
+    /** Zusatz unter Begrüßung und angehefteter Anleitung in Telegram — nur intern. */
+    welcome_note: string | null;
     valid_until: string | null;
     enabled: boolean;
     /** Eingeschaltet und nicht abgelaufen — so sieht es auch der Abruf. */
@@ -2326,6 +2328,7 @@ export interface AktionsseiteDaten {
     delay_minutes: number;
     show_destination: boolean;
     show_sender: boolean;
+    welcome_note: string | null;
     valid_until: string | null;
     enabled: boolean;
     convoys: AktionsseiteKonvoi[];

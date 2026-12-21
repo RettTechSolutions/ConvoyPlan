@@ -52,6 +52,11 @@ class PublicTracker(Base):
     show_destination: Mapped[bool] = mapped_column(Boolean, default=False)
     # Absender auf der Karte des Bots („von Jonas“). Aus: Name wird nicht gespeichert.
     show_sender: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # Zusatz der Organisation zur Begrüßung neuer Mitglieder und zur
+    # angehefteten Anleitung in den Telegram-Gruppen („Treffpunkt 6 Uhr am
+    # Bauhof“). Angehängt, nie statt des festen Textes: Der sagt, dass Fotos
+    # öffentlich werden können, und das darf niemand wegkonfigurieren.
+    welcome_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Danach gibt es die Seite nicht mehr, und es wird nicht mehr aufgezeichnet.
     valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
