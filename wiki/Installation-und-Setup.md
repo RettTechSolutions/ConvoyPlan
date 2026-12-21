@@ -880,7 +880,7 @@ Standard ist die zurückhaltende Seite:
 | Was | Standard | Option (Umgebung) |
 |---|---|---|
 | Container, Netz, Hilfscontainer des Updaters | entfernt | – |
-| systemd-Units (Watchdog, Backup-Timer) | entfernt, wenn sie zu diesem Verzeichnis gehören | – |
+| systemd-Units (Watchdog, Backup-Timer, [Image-Aufräumer](Auto-Updater#alte-images-aufräumen)) | entfernt, wenn sie zu diesem Verzeichnis gehören | – |
 | hosts-Eintrag des Installers | entfernt (nur die Zeile mit `# ConvoyPlan (Installer)`) | – |
 | ConvoyPlan-Images (`ghcr.io/retttechsolutions/convoyplan/*`) | entfernt | `--keep-images` (`CONVOYPLAN_KEEP_IMAGES=1`) |
 | Datenbank, Uploads, Zertifikate, Routing-Graph, Installationsverzeichnis samt `.env` | **bleiben** | `--delete-data` (`CONVOYPLAN_DELETE_DATA=1`) |
@@ -900,8 +900,9 @@ sie nutzen können; `docker image prune -a` räumt sie ab, wenn nichts sie mehr
 braucht. Gehört das Docker-Projekt zu einer Installation in einem anderen
 Verzeichnis als dem angegebenen, bricht das Skript ab und nennt das richtige.
 
-> ℹ️ Den Image-Aufräumer (`convoyplan-image-prune.timer`) entfernt die
-> Deinstallation derzeit noch nicht. Wer ihn loswerden will:
+> ℹ️ Frühere Fassungen von `uninstall.sh` ließen den Image-Aufräumer
+> (`convoyplan-image-prune.timer`) stehen; er wirkt auf den ganzen Docker-Host. Ist er
+> noch da (`systemctl list-timers 'convoyplan-*'`), von Hand entfernen:
 > `sudo systemctl disable --now convoyplan-image-prune.timer` und danach
 > `sudo rm /etc/systemd/system/convoyplan-image-prune.{service,timer}`.
 

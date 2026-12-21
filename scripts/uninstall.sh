@@ -21,7 +21,7 @@ set -euo pipefail
 
 IMAGE_PREFIX="ghcr.io/retttechsolutions/convoyplan/"
 HOSTS_MARKE="# ConvoyPlan (Installer)"
-UNITS="convoyplan-updater-watchdog convoyplan-backup"
+UNITS="convoyplan-updater-watchdog convoyplan-backup convoyplan-image-prune"
 
 _hilfe() {
 cat <<'HILFE'
@@ -45,8 +45,8 @@ alles, was nicht angegeben ist, den zurückhaltenden Standard (Daten bleiben).
   -h, --help                Diese Hilfe
 
 Immer entfernt: Container und Netz des Stacks, Hilfscontainer des Updaters,
-die systemd-Units (Watchdog, Backup-Timer) und der hosts-Eintrag des
-Installers. Fremde Images (PostGIS, Caddy, Alpine) bleiben; die räumt
+die systemd-Units (Watchdog, Backup-Timer, Image-Aufräumer) und der
+hosts-Eintrag des Installers. Fremde Images (PostGIS, Caddy, Alpine) bleiben; die räumt
 `docker image prune -a` auf, wenn sonst nichts sie braucht.
 HILFE
 }

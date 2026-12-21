@@ -87,6 +87,12 @@ trap 'rm -rf "$TMP"' EXIT
     check "Unit: nicht zu /srv/c (Praefix)" "$(ja _unit_gehoert_zu "$U" /srv/c)" nein
     check "Unit: Backup-Ziel gelesen"       "$(_backup_dir_aus_unit "$U")" /mnt/nas/cp
 
+    # Jede Unit, die der Installer anlegt, muss der Abbau kennen — und umgekehrt.
+    check "Units: dieselben wie in install.sh" \
+        "$(tr ' ' '\n' <<<"$UNITS" | sort | xargs)" \
+        "$(grep -oE 'tee /etc/systemd/system/[a-z-]+\.(service|timer)' "$HERE/../install.sh" \
+            | sed -E 's|.*/||; s|\.[a-z]+$||' | sort -u | xargs)"
+
     # Backups im Installationsverzeichnis
     check "Backups: Standardort bleibt"     "$(_behalten_unter /srv/cp /srv/cp/backups)" backups
     check "Backups: tiefer liegend"         "$(_behalten_unter /srv/cp /srv/cp/daten/backups)" daten
@@ -124,7 +130,7 @@ printf '#!/bin/sh\nwhile [ "${1#-}" != "$1" ]; do shift; done\nexec "$@"\n' > "$
 chmod +x "$BIN"/*
 
 # Legt eine Installation an wie install.sh: .env, Compose-Datei, Skripte,
-# Backups im Standardort, beide Units, hosts-Eintrag.
+# Backups im Standardort, alle Units, hosts-Eintrag.
 anlegen() {
     local d="$1"
     rm -rf "$d" "$TMP/units" "$TMP/etc-hosts"
@@ -137,6 +143,9 @@ anlegen() {
     printf '[Service]\nEnvironment="BACKUP_DIR=%s/backups"\nExecStart="%s/scripts/backup.sh"\n' "$d" "$d" \
         > "$TMP/units/convoyplan-backup.service"
     printf '[Timer]\n' > "$TMP/units/convoyplan-backup.timer"
+    echo '#!/bin/sh' > "$d/docker-image-prune.sh"
+    printf '[Service]\nExecStart="%s/docker-image-prune.sh" 168h\n' "$d" > "$TMP/units/convoyplan-image-prune.service"
+    printf '[Timer]\n' > "$TMP/units/convoyplan-image-prune.timer"
     printf '127.0.0.1\tlocalhost\n127.0.0.1\tconvoy.intern\t# ConvoyPlan (Installer)\n' > "$TMP/etc-hosts"
 }
 
@@ -163,6 +172,8 @@ check "Standard: Netz entfernt"    "$(grep -c '^docker network rm n1$' "$PROTO")
 check "Standard: keine Volumes geloescht" "$(grep -c '^docker volume rm' "$PROTO")" 0
 check "Standard: nur ConvoyPlan-Images" "$(grep '^docker rmi' "$PROTO")" "docker rmi -f i1 i2"
 check "Standard: Units weg"        "$(ls "$TMP/units" | wc -l | tr -d ' ')" 0
+check "Standard: Image-Aufraeumer abgeschaltet" \
+    "$(grep -c 'disable --now convoyplan-image-prune.timer' "$PROTO")" 1
 check "Standard: hosts-Eintrag weg" "$(grep -c convoy.intern "$TMP/etc-hosts")" 0
 check "Standard: localhost bleibt" "$(grep -c localhost "$TMP/etc-hosts")" 1
 check "Standard: .env bleibt"      "$(ja test -f "$ZIEL/.env")" ja
@@ -182,6 +193,7 @@ check "Daten loeschen: alle Volumes des Projekts, einmal" \
     "docker volume rm convoyplan_caddy_data convoyplan_gh_graph convoyplan_postgres_data"
 check "Daten loeschen: .env weg"   "$(ja test -e "$ZIEL/.env")" nein
 check "Daten loeschen: Compose-Datei weg" "$(ja test -e "$ZIEL/docker-compose.yml")" nein
+check "Daten loeschen: docker-image-prune.sh weg" "$(ja test -e "$ZIEL/docker-image-prune.sh")" nein
 check "Daten loeschen: Backups bleiben" "$(ja test -f "$ZIEL/backups/20261201-031500/database.sql.gz")" ja
 check "Daten loeschen: nur backups/ bleibt" "$(ls -A "$ZIEL")" backups
 
@@ -215,7 +227,9 @@ check "--keep-images: kein rmi" "$(grep -c '^docker rmi' "$PROTO")" 0
 # 6) Unit einer anderen Installation bleibt
 anlegen "$ZIEL"
 printf '[Service]\nExecStart="/srv/andere/updater-watchdog.sh"\n' > "$TMP/units/convoyplan-updater-watchdog.service"
+printf '[Service]\nExecStart="/srv/andere/docker-image-prune.sh" 168h\n' > "$TMP/units/convoyplan-image-prune.service"
 deinstallieren --yes --dir "$ZIEL"
+check "Fremde Unit: Image-Aufraeumer bleibt" "$(ls "$TMP/units" | grep -c image-prune)" 2
 check "Fremde Unit: bleibt" "$(ja test -f "$TMP/units/convoyplan-updater-watchdog.service")" ja
 check "Fremde Unit: nicht abgeschaltet" "$(grep -c 'disable --now convoyplan-updater-watchdog' "$PROTO")" 0
 check "Fremde Unit: eigene Backup-Unit trotzdem weg" "$(ja test -f "$TMP/units/convoyplan-backup.service")" nein
@@ -243,7 +257,7 @@ check "Projekt anderswo: Exit 1" "$?" 1
 check "Projekt anderswo: nennt das richtige Verzeichnis" "$(grep -c -- "--dir \"$ZIEL\"" "$TMP/ausgabe")" 1
 check "Projekt anderswo: keine Volumes geloescht" "$(grep -c '^docker volume rm' "$PROTO")" 0
 check "Projekt anderswo: keine Container entfernt" "$(grep -c '^docker rm' "$PROTO")" 0
-check "Projekt anderswo: Units bleiben" "$(ls "$TMP/units" | wc -l | tr -d ' ')" 4
+check "Projekt anderswo: Units bleiben" "$(ls "$TMP/units" | wc -l | tr -d ' ')" 6
 UPDATER_STACK="$ZIEL/docker-compose.yml" deinstallieren --yes --dir "$ZIEL"
 check "Projekt hier (Updater bestaetigt): Exit 0" "$?" 0
 

@@ -32,6 +32,13 @@ ursprünglichen SemVer-Nummern.
   der Bot seine Anleitung in der Gruppe binnen etwa einer Minute. Für Gruppen, die ab dieser Fassung verbunden
   werden; ältere einmal neu verbinden.
 
+### Behoben
+
+- **Die Deinstallation entfernt den Image-Aufräumer.** `uninstall.sh` ließ `convoyplan-image-prune.timer` und
+  `.service` stehen: Der Timer räumte weiter Images auf dem ganzen Docker-Host auf oder scheiterte täglich, wenn sein
+  Skript mit `--delete-data` gelöscht war. Wer schon deinstalliert hat, entfernt ihn von Hand
+  (Wiki „Installation und Setup“, „Deinstallation“).
+
 ## [2026.12.16] – 2026-12-16
 
 ### Sicherheit
