@@ -11,6 +11,7 @@ import { CONVOY, HLF, KEINE_BAUSTELLE, KONVOI, MTW, imVerband, planung, tab } fr
 //  - eine Sperrung zur Durchfahrt ist rot, eine kurz davor oder ohne Startzeit gelb;
 //  - „frei" steht nie da, wenn etwas fehlt: Ausfall, fehlende Breite, spätere
 //    Bauphase, geänderte Fahrzeuge oder Startzeit;
+//  - jede Schrift im Block hat in beiden Designs einen Kontrast von mindestens 4,5:1;
 //  - die Texte sind wörtlich dieselben wie im Marschbefehl.
 
 const PFAD = `/api/convoys/${CONVOY}/route/baustellen`;
@@ -117,6 +118,49 @@ test('Quelle nicht erreichbar: keine Entwarnung', async ({ page }) => {
 	await expect(block(page).getByRole('alert')).toContainText('gerade nicht abrufbar');
 	await expect(block(page).locator('summary')).not.toContainText('✓ frei');
 });
+
+for (const design of ['dark', 'light']) {
+	test(`lesbar und mit Pfeil in der Titelzeile (${design})`, async ({ page }) => {
+		await oeffnen(page, { [`GET /api/convoys/${CONVOY}/route`]: route(pruefung({ ausgefallen: ['A7'], eintraege: [
+			stelle(), stelle({ km: 60, art: 'sperrung', breite_m: null, spielraum_m: null, stufe: 'zeit' }), stelle({ km: 70, breite_m: 3.75, spielraum_m: 0.7, stufe: 'frei' }),
+		] })) });
+		await page.evaluate((d) => document.documentElement.setAttribute('data-theme', d), design);
+		await expect(eintraege(page)).toHaveCount(2);
+		// Farben über eine Leinwand lesen (color-mix), Hintergründe bis zum deckenden übereinanderlegen.
+		const zuSchwach = await block(page).evaluate((wurzel) => {
+			const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+			const pixel = (...farben: string[]) => {
+				ctx.clearRect(0, 0, 1, 1);
+				for (const f of farben) { ctx.fillStyle = f; ctx.fillRect(0, 0, 1, 1); }
+				return [...ctx.getImageData(0, 0, 1, 1).data];
+			};
+			const hell = (p: number[]) => {
+				const [r, g, b] = p.slice(0, 3).map((x) => (x / 255 <= 0.04045 ? x / 255 / 12.92 : ((x / 255 + 0.055) / 1.055) ** 2.4));
+				return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+			};
+			const schwach: string[] = [];
+			let geprueft = 0;
+			for (const el of wurzel.querySelectorAll<HTMLElement>('*')) {
+				const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent!.trim()).join('');
+				if (!text || !el.checkVisibility()) continue;
+				const grund: string[] = [];
+				for (let e: Element | null = el; e; e = e.parentElement) {
+					const f = getComputedStyle(e).backgroundColor;
+					grund.unshift(f);
+					if (pixel(f)[3] === 255) break;
+				}
+				const [a, b] = [hell(pixel(...grund)), hell(pixel(...grund, getComputedStyle(el).color))].sort((x, y) => y - x);
+				const k = (a + 0.05) / (b + 0.05);
+				geprueft++;
+				if (k < 4.5) schwach.push(`${k.toFixed(1)} ${el.className}: ${text.slice(0, 30)}`);
+			}
+			return geprueft > 15 ? schwach : [`nur ${geprueft} Texte geprüft`];
+		});
+		expect(zuSchwach).toEqual([]);
+		// Titel samt Pfeil in einer Zeile.
+		expect((await block(page).locator('.bs-titel').boundingBox())!.height).toBeLessThan(26);
+	});
+}
 
 test('die Texte sind dieselben wie im Backend', () => {
 	const faelle = JSON.parse(readFileSync(new URL('../../backend/tests/proben/baustellen_texte.json', import.meta.url), 'utf8'));
