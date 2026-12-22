@@ -1405,6 +1405,12 @@ Filter beim Empfänger ließe sich mit den Entwicklertools aushebeln:
   nach der Stichzeit liegt, geht nur der Parkplatz eines Halts hinaus, der
   bis jetzt begonnen hat — nie eine Position in Fahrt. Ohne Route bleibt es
   beim Raster von etwa 10 km.
+- **In Planung = noch nicht losgefahren**: keine Punkte, keine Beiträge, nur die
+  Zahl der Fahrzeuge. Nach dem Aktivieren zählt der Verlauf erst ab
+  `convoys.aktiv_seit` (Migration `0097`, gesetzt beim Wechsel aus `planning`,
+  NULL = ohne Grenze); Hof und Probefahrt gehen nie hinaus. Beides in
+  `_kandidaten`, damit Karte und Beiträge dasselbe sehen. Test:
+  `tests/test_aktionsseite_planung.py`.
 - **Ziel**: der eigene Zielpunkt des Konvois an der Seite
   (`public_tracker_convoys.destination_lat/lon`, Migration `0069`), sonst der
   letzte Wegpunkt. Er gilt auch für „angekommen" und geht nur mit

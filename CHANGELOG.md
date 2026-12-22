@@ -34,6 +34,11 @@ ursprünglichen SemVer-Nummern.
 
 ### Behoben
 
+- **Aktionsseite: Ein Konvoi in Planung macht keine „Pause" mehr.** Sendeten Fahrzeuge schon vor der Abfahrt, zeigte
+  die öffentliche Seite „Macht Pause" samt grobem Standort. Jetzt gilt der Konvoi bis zum Aktivieren als noch nicht
+  losgefahren, ohne Position, Strecke und Fotos; Punkte von davor erscheinen auch danach nicht. **Zur Abfahrt den
+  Konvoi aktivieren** — wer ihn in Planung losfahren lässt, sieht auf der Seite nichts. Schon aktive Konvois zeigen
+  ihren Verlauf wie bisher. Migration `0097`.
 - **Der Updater verschwand nach einem Update und kam nicht wieder.** Damit standen auch Sicherungen aus dem
   Portal, der tägliche Zeitplan und automatische Updates still. Zwei Fehler im Host-Watchdog: Er konnte den
   neuen Updater-Container abräumen, während Docker ihn gerade austauschte, und einen fehlenden Updater
