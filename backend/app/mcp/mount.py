@@ -58,7 +58,6 @@ from mcp.shared.auth import OAuthMetadata
 from pydantic import AnyHttpUrl
 from starlette.middleware.authentication import AuthenticationMiddleware
 from starlette.routing import Route
-from starlette.types import Send
 
 from app.config import settings
 from app.database import get_db_session
@@ -345,43 +344,6 @@ class OrgPolicyToolsMiddleware:
             return None
 
 
-class ScopeAnnouncingAuthMiddleware(RequireAuthMiddleware):
-    """Wie ``RequireAuthMiddleware``, aber mit ``scope`` in der Challenge.
-
-    Die Spec sagt, der Server **SHOULD** im ``WWW-Authenticate``-Header
-    nennen, welche Scopes er braucht — sonst muss ein Client raten oder
-    vorsichtshalber alles anfordern, was dem Prinzip der geringsten Rechte
-    zuwiderläuft. Das SDK lässt das Feld weg; hier kommt es dazu.
-
-    Die Spec verlangt außerdem alle für die Operation nötigen Scopes in
-    **einer** Challenge: inkrementell nachzufordern kostet eine
-    Autorisierungsrunde pro Scope und damit den Benutzer einen Klick zu viel.
-    """
-
-    async def _send_auth_error(
-        self, send: Send, status_code: int, error: str, description: str
-    ) -> None:
-        parts = [f'error="{error}"', f'error_description="{description}"']
-        if self.required_scopes:
-            parts.append(f'scope="{" ".join(self.required_scopes)}"')
-        if self.resource_metadata_url:
-            parts.append(f'resource_metadata="{self.resource_metadata_url}"')
-
-        body = json.dumps({"error": error, "error_description": description}).encode()
-        await send(
-            {
-                "type": "http.response.start",
-                "status": status_code,
-                "headers": [
-                    (b"content-type", b"application/json"),
-                    (b"content-length", str(len(body)).encode()),
-                    (b"www-authenticate", f"Bearer {', '.join(parts)}".encode()),
-                ],
-            }
-        )
-        await send({"type": "http.response.body", "body": body})
-
-
 class ConvoyPlanTokenVerifier(TokenVerifier):
     """Prüft ein präsentiertes Bearer-Token als MCP-Token.
 
@@ -590,7 +552,7 @@ def mount(app: FastAPI) -> None:
     resource_metadata_url = build_resource_metadata_url(auth_settings.resource_server_url)
     endpoint = AuthenticationMiddleware(
         AuthContextMiddleware(
-            ScopeAnnouncingAuthMiddleware(
+            RequireAuthMiddleware(
                 # Die Step-up-Prüfung sitzt innerhalb von RequireAuth: erst
                 # muss überhaupt ein gültiges Token vorliegen (401), dann
                 # entscheidet sie über die Breite seiner Rechte (403).
@@ -599,6 +561,12 @@ def mount(app: FastAPI) -> None:
                 ),
                 auth_settings.required_scopes or [],
                 resource_metadata_url,
+                # Die Spec sagt, der Server **SHOULD** in der Challenge nennen,
+                # welche Scopes er braucht — sonst muss ein Client raten oder
+                # vorsichtshalber alles anfordern. Ohne diese Angabe lässt das
+                # SDK das Feld bei einem 401 weg. Bewusst die Schwelle des
+                # Endpunkts, nicht die volle Liste (siehe app/mcp/scopes.py).
+                scopes_supported=auth_settings.required_scopes or [],
             )
         ),
         backend=BearerAuthBackend(

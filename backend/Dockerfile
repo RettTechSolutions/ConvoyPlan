@@ -47,7 +47,7 @@ COPY requirements.txt .
 # Trivy zu Recht meldet und die sich nicht anheben lassen: sie kommen mit der
 # pip-Fassung, und auch die neueste vendort sie ungepatcht. Was nicht im Image
 # liegt, braucht keine Ausnahme in .trivyignore.
-RUN pip install --no-cache-dir --upgrade "setuptools>=83.0.0" \
+RUN pip install --no-cache-dir --upgrade "setuptools>=84.1.0" \
     && pip install --no-cache-dir --only-binary=:all: -r requirements.txt \
     && pip uninstall -y pip \
     && ! python -c "import pip" 2>/dev/null
