@@ -15,7 +15,7 @@
 		"wiki:bilder": "playwright test -c playwright.wiki.config.ts"
 	},
 	"devDependencies": {
-		"@playwright/test": "^1.65.2",
+		"@playwright/test": "^1.66.1",
 		"@sveltejs/adapter-node": "^6.0.7",
 		"@sveltejs/kit": "^3.5.2",
 		"@sveltejs/vite-plugin-svelte": "^7.3.3",

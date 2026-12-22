@@ -21,7 +21,7 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
-## [2026.12.17] – 2026-12-21
+## [2026.12.17] – 2026-12-22
 
 ### Neu
 
@@ -36,6 +36,17 @@ ursprünglichen SemVer-Nummern.
 
 ### Behoben
 
+- **Aktionsseite: Ein Konvoi in Planung macht keine „Pause" mehr.** Sendeten Fahrzeuge schon vor der Abfahrt, zeigte
+  die öffentliche Seite „Macht Pause" samt grobem Standort. Jetzt gilt der Konvoi bis zum Aktivieren als noch nicht
+  losgefahren, ohne Position, Strecke und Fotos; Punkte von davor erscheinen auch danach nicht. **Zur Abfahrt den
+  Konvoi aktivieren** — wer ihn in Planung losfahren lässt, sieht auf der Seite nichts. Schon aktive Konvois zeigen
+  ihren Verlauf wie bisher. Migration `0097`.
+- **Der Updater verschwand nach einem Update und kam nicht wieder.** Damit standen auch Sicherungen aus dem
+  Portal, der tägliche Zeitplan und automatische Updates still. Zwei Fehler im Host-Watchdog: Er konnte den
+  neuen Updater-Container abräumen, während Docker ihn gerade austauschte, und einen fehlenden Updater
+  erkannte er nicht („unbekannter Status … missing — keine Aktion“). Beides ist behoben, und der Updater
+  wiederholt einen gescheiterten Neustart jetzt selbst. Das Watchdog-Skript auf dem Host ersetzt erst der
+  nächste Lauf des Installers (`--update`).
 - **Rastplatz-Import mit eigener Overpass-Instanz.** „Aus OpenStreetMap übernehmen“ brach ohne öffentlichen Server in
   `OVERPASS_URLS` ab, auch wenn die eigene Instanz das Land kennt. Liegt das Land ganz in der geladenen Region, fragt
   der Import jetzt die eigene Instanz; sonst nennt die Meldung den Ausweg (`--overpass-fallback`).
@@ -46,6 +57,11 @@ ursprünglichen SemVer-Nummern.
 
 ### Sicherheit
 
+- **Updater: cosign 3.1.7.** Behebt CVE-2026-116591 (DoS in `klauspost/compress`); die Ausnahme in `.trivyignore`
+  entfällt. Neu ausgenommen ist CVE-2026-97050 (DoS in Gos `encoding/json`) in cosign, Compose und Buildx: Eine Fassung
+  mit Go 1.27.5 gibt es für keines der drei, Wiedervorlage 2027-01-16.
+- **CI: CVE-2026-137940 in Pillow befristet ausgenommen.** Betroffen ist nur `ImageMath`, das ConvoyPlan nicht benutzt.
+  Pillow 13.1.0 mit dem Fix ist noch nicht erschienen, Wiedervorlage 2027-01-16.
 - Backend: `starlette` 1.11.2 (prüft beim Ausliefern die bereits geöffnete Datei), `webauthn` 3.1.0 (strengere
   Attestierung; bestehende Passkeys gelten weiter), `fastapi` 0.168.3, `uvicorn` 0.58.0, `python-multipart` 0.0.37.
 - Frontend: `maplibre-gl` 6.23.0.

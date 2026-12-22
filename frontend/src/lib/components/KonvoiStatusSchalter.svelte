@@ -50,7 +50,8 @@
 			<button class="btn btn-go" onclick={() => setzen('active')} disabled={busy}>
 				▶ {convoy.status === 'completed' ? 'Konvoi wieder aktivieren' : 'Konvoi aktivieren'}
 			</button>
-			<p class="hint">Fest eingebaute Tracker senden erst, wenn der Konvoi aktiv ist.</p>
+			<p class="hint">Fest eingebaute Tracker senden erst, wenn der Konvoi aktiv ist.
+				{#if convoy.status === 'planning'}Auf einer öffentlichen Aktionsseite gilt er bis dahin als noch nicht losgefahren.{/if}</p>
 		{/if}
 		{#if convoy.status !== 'planning'}
 			<button class="btn-zurueck" onclick={() => setzen('planning')} disabled={busy}>↩ Zurück in Planung</button>

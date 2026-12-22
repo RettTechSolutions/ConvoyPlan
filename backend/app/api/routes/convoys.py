@@ -249,6 +249,10 @@ async def update_convoy(
             convoy.abgeschlossen_at = datetime.now(timezone.utc)
         elif status_vorher == "completed":
             convoy.abgeschlossen_at = None
+        # Ab hier darf die öffentliche Aktionsseite ihn zeigen. Nicht beim
+        # Wiederaufnehmen nach dem Abschluss: das ist dieselbe Fahrt.
+        if status_vorher == "planning":
+            convoy.aktiv_seit = datetime.now(timezone.utc)
     await db.commit()
     if convoy.fahrt_aufzeichnen != fahrt_vorher or convoy.status != status_vorher:
         fahrtaufzeichnung.vergessen()

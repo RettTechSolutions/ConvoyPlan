@@ -25,6 +25,12 @@ Dazu drei Regeln, die der Server durchsetzt — nicht die Seite im Browser:
   Position den Ort. Ohne berechnete Route zeigt die Seite die Mitte eines
   Rasters von etwa zehn Kilometern. Sonst stünde der Rastplatz trotz
   Verzögerung die ganze Nacht metergenau auf der Seite.
+- **In Planung heißt: noch nicht losgefahren.** Solange ein Konvoi in Planung
+  ist, zeigt die Seite weder Position noch Strecke noch Fotos, auch wenn
+  Fahrzeuge schon senden. **Zur Abfahrt den Konvoi aktivieren** („▶ Konvoi
+  aktivieren") — sonst bleibt die Seite während der Fahrt leer. Was vor dem
+  Aktivieren aufgezeichnet wurde, etwa eine Probefahrt, erscheint auch danach
+  nicht.
 - **Nur freigegebene Felder.** Was nicht in der Tabelle oben links steht, geht
   nicht hinaus.
 

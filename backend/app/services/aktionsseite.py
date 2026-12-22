@@ -25,6 +25,10 @@ der Anwendung, die die Seite ausliefert (Convoyplan-EventTracker):
    als Schema in ``api/routes/aktionsseite.py`` und wird von
    ``tests/test_aktionsseite_felder.py`` festgehalten.
 
+Dazu: Ein Konvoi **in Planung** ist noch nicht losgefahren. Seine Fahrzeuge
+senden zum Teil schon, stehen aber auf dem Hof — hinaus geht davon nichts, auch
+nicht, nachdem er aktiv geschaltet ist (``Convoy.aktiv_seit``).
+
 Die Entscheidungen sind reine Funktionen ohne Datenbank und Uhr;
 ``nutzlast`` setzt sie mit den Daten zusammen.
 """
@@ -42,7 +46,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.config import settings
-from app.models.convoy import ConvoyVehicle
+from app.models.convoy import Convoy, ConvoyVehicle
 from app.models.public_tracker import PublicTracker, PublicTrackerPost, VehiclePositionTrail
 from app.models.route import Route
 from app.models.waypoint import Waypoint
@@ -567,7 +571,14 @@ async def _kandidaten(
     fahrzeuge = (
         await db.execute(select(ConvoyVehicle).where(ConvoyVehicle.convoy_id == convoy_id))
     ).scalars().all()
-    zeilen = (
+    status, aktiv_seit = (
+        await db.execute(select(Convoy.status, Convoy.aktiv_seit).where(Convoy.id == convoy_id))
+    ).one()
+    fruehestens = stich - VERLAUF_FENSTER
+    if aktiv_seit is not None:
+        fruehestens = max(fruehestens, aktiv_seit)
+    # In Planung ohne Punkte, aber mit den Fahrzeugen: Ihre Zahl ist öffentlich.
+    zeilen = [] if status == "planning" else (
         await db.execute(
             select(VehiclePositionTrail)
             .where(
@@ -575,7 +586,7 @@ async def _kandidaten(
                 # Bis jetzt, nicht bis zur Stichzeit: Was danach kam, sagt
                 # ``konvoi``, ob ein Halt bevorsteht.
                 VehiclePositionTrail.recorded_at <= jetzt,
-                VehiclePositionTrail.recorded_at >= stich - VERLAUF_FENSTER,
+                VehiclePositionTrail.recorded_at >= fruehestens,
             )
             .order_by(VehiclePositionTrail.recorded_at)
         )

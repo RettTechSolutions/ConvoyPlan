@@ -170,6 +170,16 @@ Digest, Pause durch Anhalten, `up -d --no-deps --force-recreate --pull never upd
 danach Vergleich der übrigen Container-IDs; Test `scripts/tests/test_updater_ersetzen.sh`, Wiki „Auto-Updater"). Eine neue Variable braucht keinen
 Eintrag beim Updater mehr.
 
+### Der Watchdog darf den Tausch des Updaters nicht stören
+
+`scripts/updater-watchdog.sh` (systemd-Timer, alle 2 min) räumt Reste `<hex>_<projekt>-updater-1` ab — aber erst
+ab `ORPHAN_MIN_AGE` (300 s): Genau so heißt der neue Container während jedes regulären Tauschs, in `Created`, bis
+der alte gestoppt ist. Jünger heißt „Tausch läuft, keine Aktion“. Am 2026-12-21 fehlte der Updater ganz (kein
+Backup, kein Zeitplan, kein Update), und der Watchdog startete ihn nicht: `docker inspect --format` gibt bei
+fehlendem Container eine Leerzeile aus **und** scheitert, `|| echo missing` ergab `\nmissing`. Der Restart-Helper
+versucht den Tausch deshalb bis zu dreimal. Das Skript auf dem Host ersetzt nur der Installer. Tests:
+`scripts/tests/test_updater_watchdog.sh`, `docker/updater/tests/test_restart_helper.sh`.
+
 ### Automatische Updates warten auf leere Sitzungen
 
 Solange Nutzer oder Demo-Nutzer aktiv sind (Aktivitäts-Registry, `activity.py`, fünf
@@ -1395,6 +1405,12 @@ Filter beim Empfänger ließe sich mit den Entwicklertools aushebeln:
   nach der Stichzeit liegt, geht nur der Parkplatz eines Halts hinaus, der
   bis jetzt begonnen hat — nie eine Position in Fahrt. Ohne Route bleibt es
   beim Raster von etwa 10 km.
+- **In Planung = noch nicht losgefahren**: keine Punkte, keine Beiträge, nur die
+  Zahl der Fahrzeuge. Nach dem Aktivieren zählt der Verlauf erst ab
+  `convoys.aktiv_seit` (Migration `0097`, gesetzt beim Wechsel aus `planning`,
+  NULL = ohne Grenze); Hof und Probefahrt gehen nie hinaus. Beides in
+  `_kandidaten`, damit Karte und Beiträge dasselbe sehen. Test:
+  `tests/test_aktionsseite_planung.py`.
 - **Ziel**: der eigene Zielpunkt des Konvois an der Seite
   (`public_tracker_convoys.destination_lat/lon`, Migration `0069`), sonst der
   letzte Wegpunkt. Er gilt auch für „angekommen" und geht nur mit
@@ -2808,7 +2824,7 @@ Was in `.github/workflows/ci.yml` blockierend läuft, ist die verbindliche Liste
   `<style>`-Block aus `src/app.html` in die Seite und setzt `__APP_VERSION__` —
   ein Test, der Geometrie misst, misst sonst gegen Farben und Schriftgrößen, die
   es in der App gar nicht gibt. Der Job läuft im **Playwright-Image**
-  (`mcr.microsoft.com/playwright:v1.65.2-noble`), weil `npx playwright install` auf
+  (`mcr.microsoft.com/playwright:v1.66.1-noble`), weil `npx playwright install` auf
   dem Runner nach dem Download beim Entpacken stehenblieb — ohne Ausgabe, ohne
   Abbruch. Dessen Marke muss zur Fassung von `@playwright/test` passen: Wer die
   Abhängigkeit hebt, hebt die Marke in `ci.yml` mit.
@@ -2817,7 +2833,7 @@ Was in `.github/workflows/ci.yml` blockierend läuft, ist die verbindliche Liste
   in `frontend/`. Bleibt der Befehl nach dem Download ohne Ausgabe stehen, liegt
   es an der Node-Fassung — dann entweder eine ältere nehmen oder die Suite im
   selben Image fahren wie die CI:
-  `docker run --rm -v "$PWD":/w -w /w/frontend mcr.microsoft.com/playwright:v1.65.2-noble
+  `docker run --rm -v "$PWD":/w -w /w/frontend mcr.microsoft.com/playwright:v1.66.1-noble
   sh -c 'npm ci && npm run test:e2e'`.
 - **Shell** — die Suiten unter `docker/updater/tests/` und für den
   GraphHopper-Entrypoint; sie tragen den Regionswechsel und laufen im Job
