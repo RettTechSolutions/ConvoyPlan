@@ -351,28 +351,17 @@ CVE-2025-47273
 # Review by: 2027-01-13.
 CVE-2026-78661
 
-# github.com/klauspost/compress/zstd: Denial of Service via crafted zstd input,
-# fixed in compress 1.20.2. Only /usr/local/bin/cosign in the updater image is
-# affected: cosign v3.1.6, the latest release as of 2026-12-14 (Go module
-# proxy), still pins compress v1.20.1. cosign only reads signature manifests
-# and layers of our own images from ghcr.io over TLS; a crafted zstd stream
-# would need a compromised registry or a broken TLS chain. Worst case is a
-# hung or failed update run (signature check fails closed), not code execution
-# (VEX: vulnerable_code_cannot_be_controlled_by_adversary).
-# Drop this entry once cosign ships compress >= 1.20.2 — bump COSIGN_VERSION
-# and both SHA256 values in docker/updater/Dockerfile.
-# Review by: 2027-01-13.
-CVE-2026-116591
-
-# Go stdlib (1.27.3, fixed in 1.27.5) and golang.org/x/net (0.62.0, fixed in
-# 0.64.0), five HIGH findings published mid-December 2026. Only the Go binaries
-# shipped in the updater image are affected: cosign 3.1.6, docker-compose 5.8.1
-# and docker-buildx 0.39.1 — each the latest release as of 2026-12-16 (Go module
-# proxy), all built before the Go fix. Nothing to upgrade to yet.
+# Go stdlib (fixed in 1.27.5) and golang.org/x/net (fixed in 0.64.0), six HIGH
+# findings published in December 2026. Only the Go binaries shipped in the
+# updater image are affected: cosign 3.1.7 (Go 1.27.3), docker-compose 5.8.1 and
+# docker-buildx 0.39.1 (both Go 1.27.4) — each the latest release as of
+# 2026-12-22 (Go module proxy). cosign 3.1.7 already ships x/net 0.64.0, but none
+# of the three is built with a fixed Go yet. Nothing to upgrade to.
 #   CVE-2026-97044  IDNA: no length limit converting Unicode hostnames (DoS)
 #   CVE-2026-97047  HTTP: a malicious backend returning very many trailers (DoS)
 #   CVE-2026-97048  mime: crafted Content-Type/Content-Disposition header (DoS)
 #   CVE-2026-97049  mime: crafted Content-Disposition field/file name (DoS)
+#   CVE-2026-97050  encoding/json: crafted input builds very many errors (DoS)
 #   CVE-2026-97053  HTTP: an HTTPS proxy in the path could observe content
 # Each needs a hostile counterpart. The updater talks only to ghcr.io (TLS),
 # the local Docker daemon over its socket and its own compose file; hostnames
@@ -388,18 +377,5 @@ CVE-2026-97044
 CVE-2026-97047
 CVE-2026-97048
 CVE-2026-97049
-CVE-2026-97053
-
-# Go stdlib encoding/json (1.27.0 up to 1.27.4, fixed in 1.27.5): Denial of
-# Service when decoding crafted JSON (CVSS 7.5, availability only). Same three
-# binaries in the updater image as above: cosign 3.1.6 (Go 1.27.3),
-# docker-compose 5.8.1 and docker-buildx 0.39.1 (both Go 1.27.4). No upgrade
-# helps yet: cosign 3.1.7 is still built with Go 1.27.3, and compose/buildx have
-# no newer release as of 2026-12-22 (Go module proxy).
-# The JSON these binaries read comes from ghcr.io over TLS, the local Docker
-# daemon and our own images. Worst case is a hung or failed update run; image
-# signatures are still checked fail-closed
-# (VEX: vulnerable_code_cannot_be_controlled_by_adversary).
-# Drop this entry together with the five above, under the same condition.
-# Review by: 2027-01-16.
 CVE-2026-97050
+CVE-2026-97053
