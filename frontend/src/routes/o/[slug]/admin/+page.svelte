@@ -1428,7 +1428,7 @@
     .tab { flex: 0 0 auto; white-space: nowrap; padding: .5rem 1rem; background: none; border: none; cursor: pointer; font-size: var(--text-sm); color: var(--text-2); border-radius: 4px 4px 0 0; margin-bottom: -1px; }
     .tab.active { color: var(--color-primary); background: var(--surface-2); font-weight: 600; border-bottom: 2px solid var(--color-primary); }
     /* Modul nicht freigeschaltet: sichtbar, aber erkennbar nicht bedienbar. */
-    .tab.inaktiv { color: var(--text-muted); opacity: .6; }
+    .tab.inaktiv { color: var(--text-muted); }
     .tab.inaktiv.active { color: var(--text-muted); border-bottom-color: var(--text-muted); }
 
     .error-bar { background: var(--color-primary-hover); color: white; padding: .4rem .75rem; border-radius: 4px; margin-bottom: 1rem; display: flex; justify-content: space-between; }

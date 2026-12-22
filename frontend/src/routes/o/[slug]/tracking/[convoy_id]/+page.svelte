@@ -1701,7 +1701,10 @@
 	/* Status tab — Meldungen */
 	.alert-row { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; padding: .5rem; border-radius: 8px; border-left: 4px solid #f1c40f; background: var(--surface-2); margin-bottom: .4rem; }
 	.alert-row.breakdown { border-left-color: #E23D28; }
-	.alert-row.ack { opacity: .55; }
+	/* Quittiert: tritt zurück, bleibt aber lesbar. */
+	.alert-row.ack { border-left-color: var(--border); background: none; }
+	.alert-row.ack .alert-icon { opacity: .55; }
+	.alert-row.ack .alert-text { color: var(--text-muted); }
 	.alert-main { display: flex; gap: .5rem; min-width: 0; }
 	.alert-icon { font-size: 1.1rem; }
 	.alert-text { display: flex; flex-direction: column; gap: .1rem; min-width: 0; font-size: var(--text-sm); }

@@ -1369,7 +1369,8 @@
 	/* Hinweisliste (Reiter „Route") */
 	.step-list { list-style: none; margin: 0; padding: 0; }
 	.step-row { display: flex; align-items: flex-start; gap: .6rem; padding: .5rem .25rem; border-bottom: 1px solid var(--border); font-size: var(--text-sm); }
-	.step-row.passed { opacity: .45; }
+	.step-row.passed .step-arrow { opacity: .55; }
+	.step-row.passed .step-text { color: var(--text-muted); }
 	.step-row.next { background: var(--surface-2); border-left: 3px solid var(--color-primary); padding-left: .4rem; }
 	.step-arrow { font-size: 1.2rem; line-height: 1.2; min-width: 1.4rem; text-align: center; flex-shrink: 0; }
 	.step-body { display: flex; flex-direction: column; min-width: 0; }
@@ -1412,7 +1413,10 @@
 	.alarm-leer { margin: .2rem 0; color: var(--text-muted); font-size: var(--text-xs); }
 	.alert-row { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; padding: .5rem; border-radius: 8px; border-left: 4px solid #f1c40f; background: var(--surface-2); margin-bottom: .4rem; }
 	.alert-row.breakdown { border-left-color: #E23D28; }
-	.alert-row.ack { opacity: .55; }
+	/* Quittiert: tritt zurück, bleibt aber lesbar. */
+	.alert-row.ack { border-left-color: var(--border); background: none; }
+	.alert-row.ack .alert-icon { opacity: .55; }
+	.alert-row.ack .alert-text { color: var(--text-muted); }
 	.alert-main { display: flex; gap: .5rem; min-width: 0; }
 	.alert-icon { font-size: 1.1rem; }
 	.alert-text { display: flex; flex-direction: column; gap: .1rem; min-width: 0; font-size: var(--text-sm); }

@@ -354,9 +354,9 @@
     margin-bottom: 12px;
     font-size: 12px;
   }
-  .panel-time { flex: 1; color: rgba(255,255,255,.35); font-size: 9px; }
+  .panel-time { flex: 1; color: rgba(255,255,255,.7); font-size: 9px; }
   .close-btn {
-    background: none; border: none; color: rgba(255,255,255,.4);
+    background: none; border: none; color: rgba(255,255,255,.7);
     cursor: pointer; font-size: .85rem; padding: 0; line-height: 1;
   }
   .close-btn:hover { color: white; }
@@ -371,7 +371,7 @@
     font-size: 9px;
     text-transform: uppercase;
     letter-spacing: .06em;
-    color: rgba(255,255,255,.4);
+    color: rgba(255,255,255,.7);
     margin-bottom: 6px;
   }
 
@@ -388,14 +388,14 @@
   .weather-main { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
   .w-ico { font-size: 22px; }
   .w-temp { font-weight: 700; font-size: 16px; }
-  .w-sub { color: rgba(255,255,255,.55); font-size: 9px; }
+  .w-sub { color: rgba(255,255,255,.7); font-size: 9px; }
   .forecast { display: flex; gap: 5px; }
   .fc-hour {
-    text-align: center; font-size: 8px; color: rgba(255,255,255,.6);
+    text-align: center; font-size: 8px; color: rgba(255,255,255,.7);
     background: rgba(255,255,255,.06); border-radius: 4px; padding: 3px 5px;
     display: flex; flex-direction: column; align-items: center; gap: 1px;
   }
-  .fc-time { color: rgba(255,255,255,.5); }
+  .fc-time { color: rgba(255,255,255,.7); }
   .fc-ico { font-size: 10px; }
   .fc-temp { font-weight: 600; }
   .fc-precip { color: #74b9ff; }
@@ -408,7 +408,7 @@
   .users-count { display: flex; align-items: center; gap: 6px; }
   .users-ico { font-size: 18px; }
   .users-num { font-weight: 700; font-size: 20px; }
-  .users-label { color: rgba(255,255,255,.45); font-size: 9px; }
+  .users-label { color: rgba(255,255,255,.7); font-size: 9px; }
 
   .closures-block {
     margin-top: 12px;
@@ -427,7 +427,7 @@
   }
   .btn-show-closures:hover { background: rgba(255,255,255,.18); color: white; }
 
-  .hint-sm { color: rgba(255,255,255,.35); font-size: 9px; margin: 4px 0 0; }
+  .hint-sm { color: rgba(255,255,255,.7); font-size: 9px; margin: 4px 0 0; }
 
   @keyframes pulse-ring {
     0% { box-shadow: 0 0 0 0 rgba(243,156,18,.6); }

@@ -510,7 +510,7 @@
 	.step-line { flex: 1; height: 2px; background: rgba(255,255,255,.12); max-width: 45px; }
 
 	h2 { margin: 0 0 .25rem; font-size: 1.15rem; }
-	.hint { color: rgba(255,255,255,.55); font-size: .85rem; margin: 0 0 1.25rem; }
+	.hint { color: rgba(255,255,255,.65); font-size: .85rem; margin: 0 0 1.25rem; }
 	.error-bar { background: rgba(194,48,32,.2); border: 1px solid #C23020; color: #ff9e93; padding: .5rem .75rem; border-radius: 6px; font-size: .85rem; margin-bottom: 1rem; }
 
 	.form-group { margin-bottom: 1rem; }
@@ -531,19 +531,19 @@
 
 	.color-group .color-row { display: flex; align-items: center; gap: .5rem; }
 	.color-input { width: 36px; height: 36px; padding: 0; border: none; border-radius: 4px; cursor: pointer; background: none; }
-	.color-hex { font-size: .82rem; color: rgba(255,255,255,.6); font-family: monospace; }
+	.color-hex { font-size: .82rem; color: rgba(255,255,255,.65); font-family: monospace; }
 
 	.advanced-colors { margin-bottom: 1rem; }
 	.advanced-colors summary { font-size: .85rem; color: rgba(255,255,255,.65); cursor: pointer; margin-bottom: .75rem; }
 	.adv-colors-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .25rem 1rem; }
 
-	.powered-by-note { font-size: .72rem; color: rgba(255,255,255,.35); text-align: center; margin: .75rem 0 0; }
+	.powered-by-note { font-size: .72rem; color: rgba(255,255,255,.65); text-align: center; margin: .75rem 0 0; }
 
 	.radio-group { display: flex; flex-direction: column; gap: .4rem; }
 	.radio-label { display: flex; align-items: center; gap: .5rem; font-size: .88rem; color: rgba(255,255,255,.8); cursor: pointer; }
 	.radio-label input[type="radio"] { accent-color: #6B7F4D; }
 
-	.field-hint { font-size: .76rem; color: rgba(255,255,255,.45); display: block; margin-top: .2rem; }
+	.field-hint { font-size: .76rem; color: rgba(255,255,255,.65); display: block; margin-top: .2rem; }
 	.field-hint.ok { color: #a8c070; }
 
 	.btn-primary { width: 100%; padding: .6rem 1rem; background: #6B7F4D; border: none; border-radius: 6px; color: white; font-size: .95rem; font-weight: 600; cursor: pointer; margin-top: .5rem; }

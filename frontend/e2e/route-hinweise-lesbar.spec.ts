@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
+import { uebergaengeAbwarten, zuSchwach } from './kontrast';
 import { CONVOY, HLF, KEINE_BAUSTELLE, KONVOI, MTW, imVerband, planung, tab } from './kontextmenue-attrappe';
 
 // Die Hinweise im Reiter „Route" sind lesbar. Vorher stand dort graue Schrift auf
@@ -59,42 +60,6 @@ const route = (ernst: boolean) => ({
 
 const BLOECKE = ['Durchfahrtshöhen', 'Gewichtsgrenzen', 'Lkw-Verbote und Zufahrtsbeschränkungen', 'Autobahn: Baustellen und Sperrungen', 'Linksabbiegen'];
 
-/** Texte unter 4,5:1. Farben über eine Leinwand gelesen (color-mix), Hintergründe bis zum deckenden übereinander. */
-function zuSchwach(page: Page) {
-	return page.locator('#sidebar').evaluate((leiste) => {
-		const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
-		const pixel = (grund: string[], schrift?: string, deckung = 1) => {
-			ctx.clearRect(0, 0, 1, 1);
-			for (const f of grund) { ctx.fillStyle = f; ctx.fillRect(0, 0, 1, 1); }
-			if (schrift) { ctx.globalAlpha = deckung; ctx.fillStyle = schrift; ctx.fillRect(0, 0, 1, 1); ctx.globalAlpha = 1; }
-			return [...ctx.getImageData(0, 0, 1, 1).data];
-		};
-		const hell = (p: number[]) => {
-			const [r, g, b] = p.slice(0, 3).map((x) => (x / 255 <= 0.04045 ? x / 255 / 12.92 : ((x / 255 + 0.055) / 1.055) ** 2.4));
-			return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-		};
-		const schwach: string[] = [];
-		let geprueft = 0;
-		for (const el of leiste.querySelectorAll<HTMLElement>('section[aria-label] *, .fuel-warning *, .th-warning *, .fuel-ok, .fuel-ok *')) {
-			const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent!.trim()).join('');
-			if (!text || !el.checkVisibility() || el.matches(':disabled')) continue;
-			const grund: string[] = [];
-			let deckung = 1;
-			for (let e: Element | null = el; e; e = e.parentElement) {
-				const stil = getComputedStyle(e);
-				deckung *= Number(stil.opacity);
-				grund.unshift(stil.backgroundColor);
-				if (pixel([stil.backgroundColor])[3] === 255) break;
-			}
-			const [a, b] = [hell(pixel(grund)), hell(pixel(grund, getComputedStyle(el).color, deckung))].sort((x, y) => y - x);
-			const k = (a + 0.05) / (b + 0.05);
-			geprueft++;
-			if (k < 4.5) schwach.push(`${k.toFixed(1)} ${el.className}: ${text.slice(0, 30)}`);
-		}
-		return { geprueft, schwach };
-	});
-}
-
 for (const design of ['dark', 'light']) {
 	for (const ernst of [true, false]) {
 		test(`${ernst ? 'mit Warnungen' : 'alles frei'}, ${design === 'dark' ? 'dunkel' : 'hell'}`, async ({ page }) => {
@@ -114,8 +79,8 @@ for (const design of ['dark', 'light']) {
 			}
 			await page.evaluate((d) => document.documentElement.setAttribute('data-theme', d), design);
 			// Übergänge (Knöpfe) auslaufen lassen, bevor Farben gelesen werden.
-			await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished)));
-			const ergebnis = await zuSchwach(page);
+			await uebergaengeAbwarten(page);
+			const ergebnis = await zuSchwach(page, '#sidebar :is(section[aria-label] *, .fuel-warning *, .th-warning *, .fuel-ok, .fuel-ok *)');
 			expect(ergebnis.schwach).toEqual([]);
 			// Die Überschrift trägt ihre Farbe, nicht die des Fließtexts (`.section p` gewann einmal).
 			if (ernst) {

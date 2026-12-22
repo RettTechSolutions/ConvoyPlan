@@ -2332,7 +2332,7 @@
 								style="font-size:.8rem"
 							/>
 							<fieldset style="border:none;padding:0;margin:0;display:flex;gap:1rem;font-size:.85rem">
-								<legend style="float:left;font-size:.85rem;margin-right:.5rem;color:#aaa">Modus:</legend>
+								<legend style="float:left;font-size:.85rem;margin-right:.5rem;color:var(--text-2)">Modus:</legend>
 								<label style="display:flex;gap:.3rem;align-items:center;cursor:pointer">
 									<input type="radio" bind:group={importMode} value="replace" /> Ersetzen
 								</label>
@@ -2853,7 +2853,7 @@
 	.befehl-modal-header { display: flex; align-items: center; gap: .75rem; padding: 1.1rem 1.5rem; background: #0F1B24; flex-shrink: 0; }
 	.befehl-modal-header h2 { margin: 0; font-size: 1.15rem; color: white; }
 	.befehl-convoy-name { flex: 1; font-size: .85rem; color: rgba(255,255,255,.65); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-	.modal-close { background: none; border: none; color: rgba(255,255,255,.55); cursor: pointer; font-size: 1.1rem; padding: .25rem; line-height: 1; }
+	.modal-close { background: none; border: none; color: rgba(255,255,255,.7); cursor: pointer; font-size: 1.1rem; padding: .25rem; line-height: 1; }
 	.modal-close:hover { color: white; }
 	.befehl-modal-body { flex: 1; overflow-y: auto; padding: 1.25rem 1.5rem 1.5rem; display: flex; flex-direction: column; gap: 1.5rem; }
 	.befehl-section { display: flex; flex-direction: column; gap: .6rem; }
@@ -2865,10 +2865,8 @@
 	.bf-label-text { display: block; }
 	.modal.befehl-modal .bf-label input, .modal.befehl-modal .bf-label select { padding: .5rem .65rem; border-radius: 5px; border: 1.5px solid #ccc; background: white; color: #111; font-size: .9rem; font-family: inherit; width: 100%; box-sizing: border-box; }
 	.modal.befehl-modal .bf-label input:focus, .modal.befehl-modal .bf-label select:focus { outline: none; border-color: var(--color-primary); box-shadow: 0 0 0 3px rgba(226,61,40,.12); }
-	.modal.befehl-modal .bf-label input::placeholder { color: #aaa; }
 	.befehl-textarea { padding: .55rem .7rem; border-radius: 5px; border: 1.5px solid #ccc; background: white; color: #111; font-size: .9rem; font-family: inherit; resize: vertical; width: 100%; box-sizing: border-box; line-height: 1.5; }
 	.befehl-textarea:focus { outline: none; border-color: var(--color-primary); box-shadow: 0 0 0 3px rgba(226,61,40,.12); }
-	.befehl-textarea::placeholder { color: #aaa; }
 	.befehl-modal-footer { display: flex; align-items: center; gap: .6rem; padding: 1rem 1.5rem; border-top: 1px solid #e5e5e5; flex-shrink: 0; background: #f8f9fa; }
 	.befehl-modal-footer .modal-btn-secondary { margin-right: auto; }
 	@media (max-width: 560px) {
@@ -3026,10 +3024,10 @@
 	.th-after { color: var(--hinweis-blass); font-size: .78rem; margin: 0 .35rem; }
 
 	.wizard { flex: 1; overflow-y: auto; padding: .75rem 1rem; display: flex; flex-direction: column; gap: .5rem; }
-	.wizard-steps { display: flex; align-items: center; gap: .3rem; font-size: .75rem; color: rgba(255,255,255,.4); margin-bottom: .25rem; }
-	.wizard-steps span.active { color: white; font-weight: 700; }
-	.wizard-steps .sep { color: rgba(255,255,255,.25); }
-	.wizard-title { margin: 0 0 .5rem; font-size: .95rem; font-weight: 600; color: white; }
+	.wizard-steps { display: flex; align-items: center; gap: .3rem; font-size: .75rem; color: var(--text-muted); margin-bottom: .25rem; }
+	.wizard-steps span.active { color: var(--text-1); font-weight: 700; }
+	.wizard-steps .sep { color: var(--text-muted); }
+	.wizard-title { margin: 0 0 .5rem; font-size: .95rem; font-weight: 600; color: var(--text-1); }
 	.btn-skip { background: none; border: none; color: var(--text-muted); font-size: .78rem; cursor: pointer; padding: .2rem 0; text-align: left; }
 	.btn-skip:hover { color: var(--text-2); }
 	.tag.ausnahme { background: #7a4d00; color: #ffe2a8; display: inline-flex; align-items: center; gap: .25rem; }
@@ -3217,9 +3215,9 @@
 	.kw-befehl-table .kw-typ.abmelden { background: #fbe6d4; color: #b35c12; }
 	.kw-befehl-table .kw-typ.convoy { background: #d8e9f7; color: #1c5d8f; }
 	.kw-befehl-table tr.kw-clickable:hover td { background: #f4f6f9; }
-	.kw-befehl-table .kw-chevron { color: #888; }
+	.kw-befehl-table .kw-chevron { color: #666; }
 	.kw-befehl-table tr.kw-detail td { color: #444; }
-	.kw-befehl-table .kw-detail-label { color: #777; }
+	.kw-befehl-table .kw-detail-label { color: #666; }
 	.kw-befehl-table .kw-zk code { background: #eef0f4; color: #222; }
 
 	/* ── Feedback-driven additions ──────────────────────────────────── */

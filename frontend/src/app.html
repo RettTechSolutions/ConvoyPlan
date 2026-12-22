@@ -45,6 +45,10 @@
 				input, select, textarea { font-size: max(16px, 1em) !important; }
 			}
 
+			/* Aus der Schriftfarbe des Feldes abgeleitet, damit Platzhalter auch in den fest
+			   weißen Dialogen lesbar bleiben (die Vorgabe des Browsers ist zu blass). */
+			::placeholder { color: color-mix(in srgb, currentColor 72%, transparent); opacity: 1; }
+
 			:root {
 				/* Typography scale */
 				--text-xs:   .72rem;
@@ -78,8 +82,10 @@
 				--sidebar-bg: #161f2e;
 				--border:     rgba(255, 255, 255, .1);
 				--text-1:     #e8edf2;
-				--text-2:     rgba(255, 255, 255, .55);
-				--text-muted: rgba(255, 255, 255, .32);
+				/* Beide müssen auf jeder Fläche oben mindestens 4,5:1 halten, auch in den
+				   Saison-Designs (e2e/graue-schrift-lesbar.spec.ts). */
+				--text-2:     rgba(255, 255, 255, .7);
+				--text-muted: rgba(255, 255, 255, .56);
 				--shadow:     none;
 
 				/* Schrift in den Hinweisblöcken der Route. Gemischt mit --text-1, damit sie auch
@@ -100,7 +106,7 @@
 				--border:     #dde1e7;
 				--text-1:     #1a2332;
 				--text-2:     #4a5568;
-				--text-muted: #9aa3b0;
+				--text-muted: #5f6977;
 				--shadow:     0 1px 3px rgba(0, 0, 0, .08);
 
 				/* Schrift in den Hinweisblöcken der Route. Gemischt mit --text-1, damit sie auch

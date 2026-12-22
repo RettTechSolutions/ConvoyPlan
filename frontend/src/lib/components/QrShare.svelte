@@ -106,7 +106,7 @@
 		box-sizing: border-box; display: flex; align-items: center; justify-content: center;
 	}
 	.qs-code img { display: block; width: var(--qs-size); height: var(--qs-size); }
-	.qs-wait, .qs-error { margin: 0; font-size: .85rem; color: #777; text-align: center; }
+	.qs-wait, .qs-error { margin: 0; font-size: .85rem; color: #666; text-align: center; }
 	.qs-error { color: #b91c1c; }
 
 	.qs-actions { display: flex; gap: .5rem; flex-wrap: wrap; justify-content: center; }

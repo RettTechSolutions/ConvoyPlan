@@ -838,7 +838,7 @@
     .meter {
         height: 6px;
         border-radius: 3px;
-        background: color-mix(in srgb, var(--text-muted) 25%, transparent);
+        background: color-mix(in srgb, var(--text-muted) 15%, transparent);
         overflow: hidden;
         margin: .15rem 0;
     }
