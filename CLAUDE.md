@@ -1061,6 +1061,10 @@ stehen zweimal: `durchfahrtsverbote.TEXTE` und `$lib/route/verbote.ts`. In der W
   aus Breite, Gewicht und Startzeit (`$lib/route/baustellen.ts`). `grenze_text`/`zeitraum_text`/`stufe_text` stehen zweimal,
   beide gegen `backend/tests/proben/baustellen_texte.json` geprüft.
 
+Schrift in den Hinweisblöcken der Route nimmt `--hinweis-*` aus `app.html` (je Design gemischt), nie `--text-muted` oder feste
+Helltöne: auf getöntem Grund lagen die bei 1,1–2,8:1. `e2e/route-hinweise-lesbar.spec.ts` misst alle Blöcke in beiden Designs
+(≥ 4,5:1); ein neuer Block kommt dort in `BLOECKE`.
+
 Fahrzeuge legt **ein** Dialog an und bearbeitet sie (`FahrzeugDialog.svelte`, Regeln `$lib/fahrzeug/formular.ts`), mit
 Vorlagen (`vorlagen.ts`, eher große Werte ihrer Klasse; Tabelle auch in `wiki/Fahrzeuge.md`). Dialoge der Planung liegen
 auf `z-index` 9100: über Schublade und Installationsbanner. Tests: `tests/test_baustellen.py`,

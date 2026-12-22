@@ -209,36 +209,36 @@
 	.dh { background: rgba(127,140,160,.12); border: 1px solid rgba(127,140,160,.4); border-radius: 6px; padding: .45rem .65rem; margin-top: .5rem; }
 	.dh-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .45rem; cursor: pointer; list-style: none; }
 	.dh-kopf::-webkit-details-marker { display: none; }
-	.dh-kopf::before { content: '▸'; font-size: .7rem; opacity: .6; transition: transform .15s; }
-	details[open] > .dh-kopf::before { transform: rotate(90deg); }
-	.dh-wert { font-size: .8rem; color: var(--text-muted); }
+	.dh-titel::before { content: '▸'; flex: none; font-size: .7rem; opacity: .8; transition: transform .15s; }
+	details[open] .dh-titel::before { transform: rotate(90deg); }
+	.dh-wert { font-size: .8rem; color: var(--hinweis-blass); }
 	.dh-befund { display: flex; flex-wrap: wrap; gap: .25rem; margin-left: auto; }
 	.dh-chip { padding: .05rem .4rem; border-radius: 3px; font-size: .72rem; white-space: nowrap; background: rgba(127,127,127,.2); }
-	.dh-chip[data-art='rot'] { background: rgba(226,61,40,.3); color: #ff9c8a; font-weight: 700; }
-	.dh-chip[data-art='gelb'] { background: rgba(241,196,15,.22); color: #e0b928; }
-	.dh-chip[data-art='gruen'] { background: rgba(111,191,142,.18); color: #6fbf8e; }
+	.dh-chip[data-art='rot'] { background: rgba(226,61,40,.3); color: var(--hinweis-rot); font-weight: 700; }
+	.dh-chip[data-art='gelb'] { background: rgba(241,196,15,.22); color: var(--hinweis-gelb); }
+	.dh-chip[data-art='gruen'] { background: rgba(111,191,142,.18); color: var(--hinweis-gruen); }
 	.dh-inhalt { display: flex; flex-direction: column; gap: .3rem; margin-top: .4rem; }
 	.dh.eng { background: rgba(226,61,40,.15); border-color: rgba(226,61,40,.5); }
 	.dh p { margin: 0; }
-	.dh-titel { font-weight: 700; font-size: .88rem; }
+	.dh-titel { display: flex; align-items: baseline; gap: .25rem; font-weight: 700; font-size: .88rem; }
 	.dh-text { font-size: .83rem; }
-	.dh-ohne, .dh-fehlt { color: var(--text-muted); }
-	.dh-ok { color: #6fbf8e; }
+	.dh-ohne, .dh-fehlt { color: var(--hinweis-blass); }
+	.dh-ok { color: var(--hinweis-gruen); }
 	.dh-liste { list-style: none; padding: 0; margin: .1rem 0 0; display: flex; flex-direction: column; gap: .25rem; }
 	.dh-eintrag { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .5rem; padding: .3rem .4rem; background: rgba(127,127,127,.1); border-radius: 4px; font-size: .82rem; }
-	.dh-km { min-width: 4.2rem; color: var(--text-muted); }
+	.dh-km { min-width: 4.2rem; color: var(--hinweis-blass); }
 	.dh-hoehe { font-weight: 700; }
-	.dh-abschnitt { color: var(--text-muted); }
+	.dh-abschnitt { color: var(--hinweis-blass); }
 	.dh-stufe { margin-left: auto; padding: .05rem .35rem; border-radius: 3px; font-size: .75rem; background: rgba(127,127,127,.2); }
-	[data-stufe='eng'] .dh-stufe { background: rgba(226,61,40,.3); color: #ff9c8a; font-weight: 700; }
-	[data-stufe='knapp'] .dh-stufe { background: rgba(241,196,15,.22); color: #e0b928; }
-	.dh-mehr { align-self: flex-start; background: none; border: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font-size: .8rem; opacity: .8; }
+	[data-stufe='eng'] .dh-stufe { background: rgba(226,61,40,.3); color: var(--hinweis-rot); font-weight: 700; }
+	[data-stufe='knapp'] .dh-stufe { background: rgba(241,196,15,.22); color: var(--hinweis-gelb); }
+	.dh-mehr { align-self: flex-start; background: none; border: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font-size: .8rem; }
 	.dh-bruecken { display: flex; flex-direction: column; gap: .25rem; border-top: 1px solid rgba(127,127,127,.25); padding-top: .4rem; margin-top: .1rem; }
 	.dh-untertitel { font-weight: 600; font-size: .83rem; }
 	.dh-art { font-weight: 600; }
-	.dh-name { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-	.dh-osm { margin-left: auto; font-size: .75rem; color: inherit; opacity: .8; }
-	.dh-hinweis { font-size: .75rem; font-style: italic; color: var(--text-muted); }
+	.dh-name { color: var(--hinweis-blass); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+	.dh-osm { margin-left: auto; font-size: .75rem; color: inherit; }
+	.dh-hinweis { font-size: .75rem; font-style: italic; color: var(--hinweis-blass); }
 	.dh-zeigen { background: none; border: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
 	.dh-zeigen:hover, .dh-zeigen:focus-visible { text-decoration-style: solid; }
 </style>

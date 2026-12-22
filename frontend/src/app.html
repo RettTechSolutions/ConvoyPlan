@@ -81,6 +81,15 @@
 				--text-2:     rgba(255, 255, 255, .55);
 				--text-muted: rgba(255, 255, 255, .32);
 				--shadow:     none;
+
+				/* Schrift in den Hinweisblöcken der Route. Gemischt mit --text-1, damit sie auch
+				   auf getöntem Grund in beiden Designs lesbar bleibt (e2e/route-hinweise-lesbar.spec.ts). */
+				--hinweis-blass: color-mix(in srgb, var(--text-1) 80%, transparent);
+				--hinweis-rot:   color-mix(in srgb, #e23d28 40%, var(--text-1));
+				--hinweis-gelb:  color-mix(in srgb, #d9a900 36%, var(--text-1));
+				--hinweis-gruen: color-mix(in srgb, #3fa56a 45%, var(--text-1));
+				--hinweis-blau:  color-mix(in srgb, #3498db 45%, var(--text-1));
+				--hinweis-lila:  color-mix(in srgb, #9b59b6 40%, var(--text-1));
 			}
 
 			[data-theme="light"] {
@@ -93,6 +102,15 @@
 				--text-2:     #4a5568;
 				--text-muted: #9aa3b0;
 				--shadow:     0 1px 3px rgba(0, 0, 0, .08);
+
+				/* Schrift in den Hinweisblöcken der Route. Gemischt mit --text-1, damit sie auch
+				   auf getöntem Grund in beiden Designs lesbar bleibt (e2e/route-hinweise-lesbar.spec.ts). */
+				--hinweis-blass: color-mix(in srgb, var(--text-1) 80%, transparent);
+				--hinweis-rot:   color-mix(in srgb, #e23d28 40%, var(--text-1));
+				--hinweis-gelb:  color-mix(in srgb, #d9a900 36%, var(--text-1));
+				--hinweis-gruen: color-mix(in srgb, #3fa56a 45%, var(--text-1));
+				--hinweis-blau:  color-mix(in srgb, #3498db 45%, var(--text-1));
+				--hinweis-lila:  color-mix(in srgb, #9b59b6 40%, var(--text-1));
 			}
 		</style>
 		%sveltekit.head%

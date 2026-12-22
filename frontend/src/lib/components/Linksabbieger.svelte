@@ -122,27 +122,27 @@
 	.la.gesperrt { background: rgba(226,61,40,.15); border-color: rgba(226,61,40,.5); }
 	.la-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .45rem; cursor: pointer; list-style: none; }
 	.la-kopf::-webkit-details-marker { display: none; }
-	.la-kopf::before { content: '▸'; font-size: .7rem; opacity: .6; transition: transform .15s; }
-	details[open] > .la-kopf::before { transform: rotate(90deg); }
+	.la-titel::before { content: '▸'; flex: none; font-size: .7rem; opacity: .8; transition: transform .15s; }
+	details[open] .la-titel::before { transform: rotate(90deg); }
 	.la-befund { display: flex; flex-wrap: wrap; gap: .25rem; margin-left: auto; }
 	.la-chip { padding: .05rem .4rem; border-radius: 3px; font-size: .72rem; white-space: nowrap; background: rgba(127,127,127,.2); }
-	.la-chip[data-art='rot'] { background: rgba(226,61,40,.3); color: #ff9c8a; font-weight: 700; }
-	.la-chip[data-art='gelb'] { background: rgba(241,196,15,.22); color: #e0b928; }
-	.la-chip[data-art='gruen'] { background: rgba(111,191,142,.18); color: #6fbf8e; }
+	.la-chip[data-art='rot'] { background: rgba(226,61,40,.3); color: var(--hinweis-rot); font-weight: 700; }
+	.la-chip[data-art='gelb'] { background: rgba(241,196,15,.22); color: var(--hinweis-gelb); }
+	.la-chip[data-art='gruen'] { background: rgba(111,191,142,.18); color: var(--hinweis-gruen); }
 	.la-inhalt { display: flex; flex-direction: column; gap: .3rem; margin-top: .4rem; }
 	.la p { margin: 0; }
-	.la-titel { font-weight: 700; font-size: .88rem; }
+	.la-titel { display: flex; align-items: baseline; gap: .25rem; font-weight: 700; font-size: .88rem; }
 	.la-text { font-size: .83rem; }
-	.la-blass { color: var(--text-muted); }
-	.la-ok { color: #6fbf8e; }
+	.la-blass { color: var(--hinweis-blass); }
+	.la-ok { color: var(--hinweis-gruen); }
 	.la-unterschied { font-weight: 700; }
 	.la-liste { list-style: none; padding: 0; margin: .1rem 0 0; display: flex; flex-direction: column; gap: .25rem; }
 	.la-eintrag { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .5rem; padding: .3rem .4rem; background: rgba(127,127,127,.1); border-radius: 4px; font-size: .82rem; }
-	.la-km { min-width: 4.2rem; color: var(--text-muted); }
+	.la-km { min-width: 4.2rem; color: var(--hinweis-blass); }
 	.la-art { font-weight: 700; }
 	.la-knopf { margin-left: auto; }
-	.la-stufe { margin-left: auto; padding: .05rem .35rem; border-radius: 3px; font-size: .75rem; background: rgba(226,61,40,.3); color: #ff9c8a; }
-	.la-hinweis { font-size: .75rem; font-style: italic; color: var(--text-muted); }
+	.la-stufe { margin-left: auto; padding: .05rem .35rem; border-radius: 3px; font-size: .75rem; background: rgba(226,61,40,.3); color: var(--hinweis-rot); }
+	.la-hinweis { font-size: .75rem; font-style: italic; color: var(--hinweis-blass); }
 	.la-zeigen { background: none; border: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
 	.la-zeigen:hover, .la-zeigen:focus-visible { text-decoration-style: solid; }
 </style>
