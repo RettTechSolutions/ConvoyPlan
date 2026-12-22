@@ -8,7 +8,7 @@ export const uebergaengeAbwarten = (page: Page) =>
  * Sichtbare Texte (und Platzhalter) unter 4,5:1. Farben über eine Leinwand gelesen (`color-mix`),
  * Hintergründe bis zum deckenden übereinander, `opacity` der Vorfahren eingerechnet. Gesperrte
  * Bedienelemente zählen nicht. `ohneKnoepfe`: weiße oder graue Schrift auf farbigem Grund (gefüllte
- * Knöpfe, deren Fläche die Markenfarbe ist) zählt nicht.
+ * Knöpfe, deren Fläche die Markenfarbe ist) zählt nicht; auf Grün zählt sie, das ist nie die Markenfarbe.
  */
 export function zuSchwach(page: Page, auswahl: string, ohneKnoepfe = false) {
 	return page.evaluate(({ auswahl, ohneKnoepfe }) => {
@@ -24,6 +24,7 @@ export function zuSchwach(page: Page, auswahl: string, ohneKnoepfe = false) {
 			return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 		};
 		const bunt = (p: number[]) => Math.max(...p.slice(0, 3)) - Math.min(...p.slice(0, 3));
+		const gruen = (p: number[]) => p[1] - Math.max(p[0], p[2]) > 40;
 		const schwach: string[] = [];
 		let geprueft = 0;
 		for (const el of document.querySelectorAll<HTMLElement>(auswahl)) {
@@ -42,7 +43,7 @@ export function zuSchwach(page: Page, auswahl: string, ohneKnoepfe = false) {
 			}
 			const unten = pixel(grund);
 			const oben = pixel(grund, farbe, deckung);
-			if (ohneKnoepfe && bunt(pixel(['#000', farbe])) <= 40 && bunt(unten) > 70) continue;
+			if (ohneKnoepfe && bunt(pixel(['#000', farbe])) <= 40 && bunt(unten) > 70 && !gruen(unten)) continue;
 			const [a, b] = [hell(unten), hell(oben)].sort((x, y) => y - x);
 			const k = (a + 0.05) / (b + 0.05);
 			geprueft++;

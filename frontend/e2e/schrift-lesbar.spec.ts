@@ -6,7 +6,7 @@ import { uebergaengeAbwarten, zuSchwach } from './kontrast';
 // Schrift ist in beiden Designs lesbar: in jedem Reiter von Planung, Org-Admin, Admin und
 // Tracking hat graue und farbige Schrift (Hinweise, Status, Abzeichen, Fehler, Links)
 // mindestens 4,5:1. Vorher lagen Grau bei 2,2 und die hellen Töne im hellen Design unter 2.
-// Weiße Schrift auf gefüllten Knöpfen prüft dieser Test nicht.
+// Weiße Schrift zählt auf grünen Flächen mit, auf gefüllten Knöpfen in Markenfarbe nicht.
 
 const HUELLE = 'http://localhost:4174';
 const CONVOY = '11111111-1111-1111-1111-111111111111';
@@ -121,9 +121,17 @@ test('Farbvariablen halten auf jeder Fläche, getönt und in jeder Saison', asyn
 						if (rgb) text.style.background = `rgba(${rgb},.25)`;
 					}
 				}
+				// Grüne Knöpfe und Banner, die Zweitzeile der Banner steht auf 90 % Deckkraft.
+				for (const flaeche of ['gruen-flaeche', 'gruen-flaeche-hover']) {
+					const grund = probe.appendChild(document.createElement('div'));
+					grund.style.background = `var(--${flaeche})`;
+					const text = grund.appendChild(document.createElement('span'));
+					text.textContent = `${design} ${saison} weiß auf ${flaeche}`;
+					text.style.cssText = 'color: #fff; opacity: .9';
+				}
 			}, { design, saison });
 			const e = await zuSchwach(page, '#probe span');
-			expect(e.geprueft).toBe(20);
+			expect(e.geprueft).toBe(22);
 			schwach.push(...e.schwach);
 		}
 	}
