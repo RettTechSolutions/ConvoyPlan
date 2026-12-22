@@ -1399,7 +1399,7 @@
 
 	/* Route-point announcement banner (Leitstellenwechsel / Wegpunkt) */
 	.point-banner { display: flex; align-items: center; gap: .6rem; max-width: min(640px, calc(100% - 1.5rem)); padding: .6rem .8rem; border-radius: 12px; background: #3498db; color: #fff; box-shadow: 0 4px 16px rgba(0,0,0,.4); animation: banner-in .25s ease; }
-	.point-banner.done { background: #27ae60; }
+	.point-banner.done { background: var(--gruen-flaeche); }
 	/* Funkstille: dieselbe Farbe wie in der Konvoi-Ansicht */
 	.stille-banner { display: flex; align-items: center; gap: .6rem; max-width: min(640px, calc(100% - 1.5rem)); padding: .6rem .8rem; border-radius: 12px; background: #8e44ad; color: #fff; box-shadow: 0 4px 16px rgba(0,0,0,.4); animation: banner-in .25s ease; }
 	.stille-banner .pb-btn { background: rgba(255,255,255,.25); }

@@ -2936,7 +2936,7 @@
 	.inline-form { display: flex; flex-direction: column; gap: .35rem; margin-bottom: .5rem; }
 	.inline-form input { padding: .35rem .4rem; border-radius: 4px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1); font-size: var(--text-sm); }
 	.inline-form input::placeholder { color: var(--text-muted); }
-	.inline-form button { padding: .35rem; background: #27ae60; color: white; border: none; border-radius: 4px; cursor: pointer; }
+	.inline-form button { padding: .35rem; background: var(--gruen-flaeche); color: white; border: none; border-radius: 4px; cursor: pointer; }
 
 	.sub-convoy-item { padding: .3rem .4rem; background: var(--surface-1); border-radius: 4px; margin-bottom: .25rem; font-size: var(--text-sm); cursor: pointer; }
 	.sub-convoy-item:hover { background: var(--surface-2); }
@@ -3237,7 +3237,7 @@
 	.demo-restrict-note { font-size: var(--text-sm); color: var(--text-2); background: var(--surface-2); border-radius: 6px; padding: .75rem; line-height: 1.5; }
 	.demo-restrict-note a { color: var(--hinweis-blau); font-weight: 600; text-decoration: none; display: inline-block; margin-top: .35rem; }
 	.demo-restrict-note a:hover { text-decoration: underline; }
-	.ev-tag { background: #16a34a; color: #fff; }
+	.ev-tag { background: var(--gruen-flaeche); color: #fff; }
 	/* Sollstärke-Tabelle in der Planung */
 	.soll-tabelle { width: 100%; border-collapse: collapse; font-size: .8rem; }
 	.soll-tabelle th { text-align: center; font-weight: 600; color: var(--text-muted); padding: .2rem; }

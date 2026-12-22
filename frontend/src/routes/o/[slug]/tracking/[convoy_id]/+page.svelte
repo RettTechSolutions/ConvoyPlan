@@ -1734,8 +1734,8 @@
 	.map-controls { position: absolute; right: .75rem; bottom: calc(.75rem + env(safe-area-inset-bottom, 0px)); z-index: 10; display: flex; flex-direction: column; align-items: flex-end; gap: .5rem; max-width: calc(100% - 1.5rem); }
 	.map-ctrl-btn { display: flex; align-items: center; gap: .4rem; background: var(--color-primary); color: white; border: none; padding: .55rem .9rem; border-radius: 22px; font-size: var(--text-sm); font-weight: 600; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.35); white-space: nowrap; }
 	.map-ctrl-btn:hover { background: var(--color-primary-hover); }
-	.map-ctrl-btn.active { background: #27ae60; }
-	.map-ctrl-btn.active:hover { background: #229954; }
+	.map-ctrl-btn.active { background: var(--gruen-flaeche); }
+	.map-ctrl-btn.active:hover { background: var(--gruen-flaeche-hover); }
 
 	/* In-app alert banner (map overlay) */
 	.alert-banner { position: absolute; top: .75rem; left: 50%; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: .6rem; max-width: min(640px, calc(100% - 1.5rem)); padding: .6rem .8rem; border-radius: 12px; background: #f1c40f; color: #1a1a1a; box-shadow: 0 4px 16px rgba(0,0,0,.4); animation: alert-in .25s ease; }
@@ -1755,7 +1755,7 @@
 
 	/* Route-point announcement banner (Leitstellenwechsel / Wegpunkt) */
 	.point-banner { position: absolute; top: .75rem; left: 50%; transform: translateX(-50%); z-index: 18; display: flex; align-items: center; gap: .6rem; max-width: min(640px, calc(100% - 1.5rem)); padding: .6rem .8rem; border-radius: 12px; background: #3498db; color: #fff; box-shadow: 0 4px 16px rgba(0,0,0,.4); animation: alert-in .25s ease; }
-	.point-banner.done { background: #27ae60; }
+	.point-banner.done { background: var(--gruen-flaeche); }
 	.point-banner.with-net { top: calc(.75rem + 3.6rem); }
 
 	/* Next-upcoming-point pill */
@@ -1767,7 +1767,7 @@
 	/* Connectivity banner (offline / back-online) */
 	.net-banner { position: absolute; top: .75rem; left: 50%; transform: translateX(-50%); z-index: 19; display: flex; align-items: center; gap: .55rem; max-width: min(560px, calc(100% - 1.5rem)); padding: .55rem .8rem; border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.4); animation: alert-in .25s ease; }
 	.net-banner.offline { background: #4a5568; color: #fff; }
-	.net-banner.online { background: #27ae60; color: #fff; }
+	.net-banner.online { background: var(--gruen-flaeche); color: #fff; }
 	.nb-icon { font-size: 1.2rem; flex-shrink: 0; }
 	.net-banner.offline .nb-icon { animation: pulse 1.5s infinite; }
 	.nb-text { display: flex; flex-direction: column; line-height: 1.3; min-width: 0; }

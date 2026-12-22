@@ -69,8 +69,8 @@
 	.pill.fertig { color: var(--text-muted); }
 	.btn { width: 100%; padding: .5rem 1rem; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: var(--text-sm); }
 	.btn:disabled { opacity: .5; cursor: not-allowed; }
-	.btn-go { background: #27ae60; color: white; border: none; }
-	.btn-go:hover:not(:disabled) { background: #219150; }
+	.btn-go { background: var(--gruen-flaeche); color: white; border: none; }
+	.btn-go:hover:not(:disabled) { background: var(--gruen-flaeche-hover); }
 	.btn-stop { background: rgba(226, 61, 40, .3); border: 1px solid var(--color-primary); color: var(--text-1); }
 	.btn-zurueck { align-self: flex-start; padding: .2rem 0; background: none; border: none; color: var(--text-muted); font-size: var(--text-xs); cursor: pointer; text-decoration: underline; }
 	.btn-zurueck:hover:not(:disabled) { color: var(--text-1); }
