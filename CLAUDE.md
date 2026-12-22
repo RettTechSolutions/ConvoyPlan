@@ -170,6 +170,16 @@ Digest, Pause durch Anhalten, `up -d --no-deps --force-recreate --pull never upd
 danach Vergleich der übrigen Container-IDs; Test `scripts/tests/test_updater_ersetzen.sh`, Wiki „Auto-Updater"). Eine neue Variable braucht keinen
 Eintrag beim Updater mehr.
 
+### Der Watchdog darf den Tausch des Updaters nicht stören
+
+`scripts/updater-watchdog.sh` (systemd-Timer, alle 2 min) räumt Reste `<hex>_<projekt>-updater-1` ab — aber erst
+ab `ORPHAN_MIN_AGE` (300 s): Genau so heißt der neue Container während jedes regulären Tauschs, in `Created`, bis
+der alte gestoppt ist. Jünger heißt „Tausch läuft, keine Aktion“. Am 2026-12-21 fehlte der Updater ganz (kein
+Backup, kein Zeitplan, kein Update), und der Watchdog startete ihn nicht: `docker inspect --format` gibt bei
+fehlendem Container eine Leerzeile aus **und** scheitert, `|| echo missing` ergab `\nmissing`. Der Restart-Helper
+versucht den Tausch deshalb bis zu dreimal. Das Skript auf dem Host ersetzt nur der Installer. Tests:
+`scripts/tests/test_updater_watchdog.sh`, `docker/updater/tests/test_restart_helper.sh`.
+
 ### Automatische Updates warten auf leere Sitzungen
 
 Solange Nutzer oder Demo-Nutzer aktiv sind (Aktivitäts-Registry, `activity.py`, fünf
