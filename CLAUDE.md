@@ -1037,10 +1037,10 @@ stehen zweimal: `durchfahrtsverbote.TEXTE` und `$lib/route/verbote.ts`. In der W
 `durchfahrtsverbote` (`marschbefehl_vorlage.kontext`, `LISTEN`, Beispiel), mit denselben Einträgen wie im PDF
 (`hinweispflichtig`).
 
-**Autobahnbaustellen: Breite und Gewicht** (`services/baustellen.py` rein, `POST …/route/baustellen`,
+**Autobahn: Baustellen und Sperrungen** (`services/baustellen.py` rein, `POST …/route/baustellen`,
 `routes.baustellen`, `vehicles.width_cm`, Migration `0098`, `Baustellen.svelte`; Spec
 `docs/superpowers/specs/2026-12-22-autobahnbaustellen-design.md`): Breite, Gewicht und Zeitraum stehen nur im
-**Meldungstext** der Autobahn-API. Nur Warnung, kein Umfahren. Fünf Dinge:
+**Meldungstext** der Autobahn-API. Nur Warnung, kein Umfahren. Sechs Dinge:
 
 - **`width_cm` ist die Breite mit Spiegeln** (Zeichen 264), nicht die aus dem Fahrzeugschein. Verglichen wird mit dem
   breitesten und schwersten Fahrzeug (`verbandsgrenzen`-Regel).
@@ -1048,13 +1048,17 @@ stehen zweimal: `durchfahrtsverbote.TEXTE` und `$lib/route/verbote.ts`. In der W
   Median 0 m, Gegenfahrbahn ab rund 9 m); an 1769 echten Meldungen: alle in Fahrtrichtung gefunden, keine in
   Gegenrichtung. Wer an `ABSTAND_M` oder der Abtastung dreht, prüft beides neu. Punktmeldungen (CLOSURE) haben keine
   Richtung → `pruefen`, nie rot.
+- **Sperrungen** (`display_type` `CLOSURE`, `CLOSURE_ENTRY_EXIT`, Feld `art`) haben eine engere Lageregel
+  (`SPERRUNG_ABSTAND_M`, `RAMPE_*`): Die Linie einer Rampe liegt oft teils auf der Fahrbahn; mit der Baustellenregel
+  galten 46 von 168 auch dem Vorbeifahrenden, jetzt eine, und die ist gelb. Rot nur, wenn die geplante Durchfahrt
+  selbst in die Sperrung fällt, sonst `zeit`. `isBlocked` ist in der API immer `false`, nicht darauf bauen.
 - **Unlesbar ist nicht frei.** Eine unverstandene Zeile macht den ganzen Zeitraum `zeit_unklar`, die Stelle steht dann
   vorsorglich da. Spätere Bauphasen (`folgephasen`) und nicht abrufbare Autobahnen (`ausgefallen`) werden genannt;
   fallen alle Dienste aus, 502 und das alte Ergebnis bleibt. `None` heißt nicht geprüft.
 - **Zeiten sind Ortszeit ohne Zone**, wie `convoys.start_time`. Die Durchfahrt rechnet geplante Halte mit
   (`_durchfahrtszeit`).
 - **Geprüft wird von selbst** nach der Berechnung und beim Öffnen nach `ALT_NACH_MS`; „veraltet" rechnet das Frontend
-  aus Breite, Gewicht und Startzeit (`$lib/route/baustellen.ts`). `grenze_text`/`zeitraum_text` stehen zweimal,
+  aus Breite, Gewicht und Startzeit (`$lib/route/baustellen.ts`). `grenze_text`/`zeitraum_text`/`stufe_text` stehen zweimal,
   beide gegen `backend/tests/proben/baustellen_texte.json` geprüft.
 
 Fahrzeuge legt **ein** Dialog an und bearbeitet sie (`FahrzeugDialog.svelte`, Regeln `$lib/fahrzeug/formular.ts`), mit

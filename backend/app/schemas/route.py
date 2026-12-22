@@ -215,6 +215,8 @@ class BaustelleEntry(BaseModel):
     lon: float
     laenge_m: int
     linie: list[list[float]] | None = None
+    # baustelle: mit Breite/Gewicht; alles andere ist gesperrt.
+    art: Literal["baustelle", "sperrung", "auffahrt", "abfahrt", "rampe"] = "baustelle"
     titel: str
     # Zulässige Breite und Gewicht aus dem Meldungstext; None = nicht genannt.
     breite_m: float | None = None
@@ -222,7 +224,8 @@ class BaustelleEntry(BaseModel):
     spielraum_m: float | None = None
     reserve_t: float | None = None
     # "pruefen": überschritten, aber die Meldung sagt nicht, welche Fahrtrichtung.
-    stufe: Literal["gesperrt", "pruefen", "knapp", "unbekannt", "frei"]
+    # "zeit": Sperrung nahe der Durchfahrt, oder ohne Startzeit.
+    stufe: Literal["gesperrt", "zeit", "pruefen", "knapp", "unbekannt", "frei"]
     # Der Zeitraum ließ sich nicht lesen; die Stelle steht dann vorsorglich da.
     zeit_unklar: bool = False
     # Ortszeit ohne Zone, wie der Zeitplan.

@@ -7,8 +7,31 @@ import type { BaustelleEntry, BaustellenPruefung } from '$lib/api';
 
 const de = (x: number, stellen: number) => x.toFixed(stellen).replace('.', ',');
 
-/** „max. 3,00 m breit, 3,5 t" */
-export function grenzeText(e: Pick<BaustelleEntry, 'breite_m' | 'gewicht_t'>): string {
+const ART_TEXT: Partial<Record<NonNullable<BaustelleEntry['art']>, string>> = {
+	sperrung: 'Autobahn gesperrt',
+	auffahrt: 'Auffahrt gesperrt',
+	abfahrt: 'Abfahrt gesperrt',
+	rampe: 'Rampe gesperrt',
+};
+export const istSperrung = (e: Pick<BaustelleEntry, 'art'>) => !!e.art && e.art !== 'baustelle';
+
+const STUFE: Record<BaustelleEntry['stufe'], string> = {
+	gesperrt: 'passt nicht durch',
+	zeit: 'Zeitraum prüfen',
+	pruefen: 'prüfen – Fahrtrichtung unklar',
+	knapp: 'knapp',
+	unbekannt: 'Fahrzeugmaß fehlt',
+	frei: '',
+};
+export function stufeText(e: Pick<BaustelleEntry, 'art' | 'stufe'>): string {
+	if (istSperrung(e) && e.stufe === 'gesperrt') return 'gesperrt zur Durchfahrt';
+	if (istSperrung(e) && e.stufe === 'pruefen') return 'prüfen – Meldung unklar';
+	return STUFE[e.stufe];
+}
+
+/** „max. 3,00 m breit, 3,5 t" bzw. „Abfahrt gesperrt" */
+export function grenzeText(e: Pick<BaustelleEntry, 'art' | 'breite_m' | 'gewicht_t'>): string {
+	if (istSperrung(e)) return ART_TEXT[e.art!] ?? 'gesperrt';
 	const teile = [
 		e.breite_m != null ? `${de(e.breite_m, 2)} m breit` : '',
 		e.gewicht_t != null ? `${de(e.gewicht_t, 1)} t` : '',

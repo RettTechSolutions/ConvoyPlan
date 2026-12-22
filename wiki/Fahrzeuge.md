@@ -36,7 +36,7 @@ Eine Vorlage füllt Höhe, Breite, Länge, Gewicht und Achslast. Alles bleibt ä
 |------|-------------|
 | **Höhe** | Fahrzeughöhe in cm — die Route meidet Unterführungen unter dem höchsten Fahrzeug im Verband (siehe [Durchfahrtshöhen](Konvoi-Planung#durchfahrtshöhen)) |
 | **Länge** | Fahrzeuglänge in cm |
-| **Breite mit Spiegeln** | Tatsächliche Breite in cm, mit ausgeklappten Spiegeln. Der Fahrzeugschein nennt die Breite *ohne* Spiegel (bei Lkw meist 255 cm, mit Spiegeln rund 300 cm). ConvoyPlan warnt damit vor engen [Autobahnbaustellen](Konvoi-Planung#autobahnbaustellen) |
+| **Breite mit Spiegeln** | Tatsächliche Breite in cm, mit ausgeklappten Spiegeln. Der Fahrzeugschein nennt die Breite *ohne* Spiegel (bei Lkw meist 255 cm, mit Spiegeln rund 300 cm). ConvoyPlan warnt damit vor engen [Autobahnbaustellen](Konvoi-Planung#autobahn-baustellen-und-sperrungen) |
 | **Gewicht** | Gesamtgewicht in kg — die Route meidet Gewichtsgrenzen unter dem schwersten Fahrzeug im Verband (siehe [Gewichtsgrenzen](Konvoi-Planung#gewichtsgrenzen)); das zulässige Gesamtgewicht ist die sichere Angabe |
 | **Größte Achslast** | Last der am stärksten belasteten Achse in kg (Fahrzeugschein: zulässige Achslast, der größte Wert) — die Route meidet Achslastgrenzen (Zeichen 263) unter der größten Achslast im Verband |
 

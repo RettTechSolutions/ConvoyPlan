@@ -260,10 +260,11 @@ def hinweis_rows(route: Any) -> list[Row]:
         )))
     for e in baustellen_svc.hinweispflichtig(getattr(route, "baustellen", None)):
         teile = [baustellen_svc.zeitraum_text(e), route_steps_svc.abschnitt_text(e.get("laenge_m")),
-                 baustellen_svc.STUFE_TEXT.get(e.get("stufe", ""), "")]
+                 baustellen_svc.stufe_text(e)]
+        offen = (e.get("art") or "baustelle") == "baustelle"
         out.append((_m_von(e), Row(
-            0, "⚒", f"Baustelle {baustellen_svc.grenze_text(e)}", _m_von(e) / 1000, 0.0, "hinweis",
-            " · ".join(t for t in teile if t), "warnung" if e.get("stufe") in ("gesperrt", "pruefen") else "",
+            0, "⚒" if offen else "⊘", f"{'Baustelle ' if offen else ''}{baustellen_svc.grenze_text(e)}", _m_von(e) / 1000, 0.0, "hinweis",
+            " · ".join(t for t in teile if t), "warnung" if e.get("stufe") in ("gesperrt", "pruefen", "zeit") else "",
         )))
     for b in ((getattr(route, "bruecken", None) or {}).get("eintraege") or []):
         if b.get("schnellstrasse"):

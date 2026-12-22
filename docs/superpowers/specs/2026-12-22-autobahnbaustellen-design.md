@@ -1,4 +1,4 @@
-# Autobahnbaustellen gegen die Fahrzeugbreite prüfen
+# Autobahn: Baustellen gegen die Fahrzeugbreite, Sperrungen gegen die Durchfahrt prüfen
 
 Stand: 2026-12-22
 
@@ -28,7 +28,19 @@ oder weniger.
 
 Nicht gemessen: die Ausschnitte lagen nicht in Bayern.
 
+## Sperrungen
+
+Die Meldungen vom 2026-12-22 enthalten 23 gesperrte Fahrbahnen und 168 gesperrte Auf- und Abfahrten, alle Zeiträume lesbar.
+
+- **Rampen brauchen eine eigene Lageregel.** Als „Route" dienten die Linien der Baustellen auf durchgehenden
+  Fahrbahnen: Mit der Baustellenregel trafen 46 der 168 Rampen auch das reine Vorbeifahren. Mit 6 m Abstand und
+  mindestens 80 % befahrener Rampe (Rest höchstens 40 m) bleibt eine. Sie ist als Rampe gemeldet, aber als Fahrbahn
+  beschrieben, und wird deshalb gelb angezeigt. Auf der eigenen Linie werden alle 191 gefunden.
+- **Rot nur zur Durchfahrt selbst.** Die meisten Vollsperrungen gelten nachts. Eine Stunde davor bis drei Stunden danach
+  sowie ohne Startzeit heißt es „Zeitraum prüfen".
+
 ## Nicht enthalten
 
-- Vollsperrungen auf der Route gegen die Durchfahrtszeit. Daten liegen vor, wäre die naheliegende Fortsetzung.
+- Automatische Umfahrung einer Sperrung.
+
 - Bundes- und Landesstraßen. Brauchbar ist bisher nur SEVAS (Nordrhein-Westfalen), als eigenes Vorhaben.

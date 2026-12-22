@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { grenzeText, zeitraumText } from '../src/lib/route/baustellen';
+import { grenzeText, stufeText, zeitraumText } from '../src/lib/route/baustellen';
 import { CONVOY, HLF, KEINE_BAUSTELLE, KONVOI, MTW, imVerband, planung, tab } from './kontextmenue-attrappe';
 
 // Breite und Gewicht an Autobahnbaustellen in der Planung (Backend:
@@ -8,6 +8,7 @@ import { CONVOY, HLF, KEINE_BAUSTELLE, KONVOI, MTW, imVerband, planung, tab } fr
 //  - geprüft wird von selbst nach dem Öffnen einer ungeprüften Route, eine frische
 //    Prüfung wird nicht wiederholt;
 //  - eine zu enge Baustelle steht rot und offen da, mit Zeitraum, und färbt den Reiter;
+//  - eine Sperrung zur Durchfahrt ist rot, eine kurz davor oder ohne Startzeit gelb;
 //  - „frei" steht nie da, wenn etwas fehlt: Ausfall, fehlende Breite, spätere
 //    Bauphase, geänderte Fahrzeuge oder Startzeit;
 //  - die Texte sind wörtlich dieselben wie im Marschbefehl.
@@ -32,9 +33,9 @@ const route = (baustellen: unknown) => ({
 const BREIT = { ...HLF, width_cm: 305, weight_kg: 16000 };
 const VERBAND = { ...KONVOI, convoy_vehicles: [imVerband(BREIT, 0)] };
 
-const block = (page: Page) => page.getByRole('region', { name: 'Autobahnbaustellen' });
+const block = (page: Page) => page.getByRole('region', { name: 'Autobahn: Baustellen und Sperrungen' });
 const eintraege = (page: Page) =>
-	block(page).getByRole('list', { name: 'Autobahnbaustellen an der Route' }).getByRole('listitem');
+	block(page).getByRole('list', { name: 'Baustellen und Sperrungen an der Route' }).getByRole('listitem');
 
 async function oeffnen(page: Page, extra: Record<string, unknown>, konvoi: unknown = VERBAND) {
 	const aufrufe = await planung(page, {
@@ -61,6 +62,23 @@ test('eine ungeprüfte Route wird beim Öffnen geprüft, eine zu enge Baustelle 
 
 	await block(page).getByRole('button', { name: '1 weitere mit genug Platz zeigen' }).click();
 	await expect(eintraege(page)).toHaveCount(2);
+});
+
+test('gesperrte Abfahrt zur Durchfahrt rot, nächtliche Vollsperrung gelb', async ({ page }) => {
+	const sperre = { breite_m: null, spielraum_m: null, gilt_von: '2027-01-02T20:00:00', gilt_bis: '2027-01-03T05:00:00' };
+	await oeffnen(page, { [`GET /api/convoys/${CONVOY}/route`]: route(pruefung({ eintraege: [
+		stelle({ ...sperre, art: 'abfahrt', titel: 'A1 Grunderneuerung · AS Sereetz' }),
+		stelle({ ...sperre, km: 60, art: 'sperrung', stufe: 'zeit' }),
+	] })) });
+	await expect(block(page).locator('summary')).toContainText('1 gesperrt');
+	await expect(block(page).locator('summary')).toContainText('1 prüfen');
+	await expect(block(page).locator('summary')).not.toContainText('zu eng');
+	await expect(eintraege(page).first()).toContainText('Abfahrt gesperrt');
+	await expect(eintraege(page).first()).toContainText('gesperrt zur Durchfahrt');
+	await expect(eintraege(page).nth(1)).toContainText('Autobahn gesperrt');
+	await expect(eintraege(page).nth(1)).toContainText('Zeitraum prüfen');
+	await expect(block(page)).toContainText('auf eine andere Straße ziehen');
+	await expect(tab(page, 'Route').getByRole('status')).toHaveText('2');
 });
 
 test('eine frische Prüfung wird nicht wiederholt, der Knopf prüft neu', async ({ page }) => {
@@ -102,5 +120,5 @@ test('Quelle nicht erreichbar: keine Entwarnung', async ({ page }) => {
 
 test('die Texte sind dieselben wie im Backend', () => {
 	const faelle = JSON.parse(readFileSync(new URL('../../backend/tests/proben/baustellen_texte.json', import.meta.url), 'utf8'));
-	for (const f of faelle) expect([grenzeText(f), zeitraumText(f)]).toEqual([f.grenze, f.zeitraum]);
+	for (const f of faelle) expect([grenzeText(f), zeitraumText(f), stufeText(f)]).toEqual([f.grenze, f.zeitraum, f.stufe_text]);
 });

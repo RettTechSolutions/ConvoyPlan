@@ -373,13 +373,15 @@ export interface BaustelleEntry {
 	lon: number;
 	laenge_m: number;
 	linie?: number[][] | null;
+	/** baustelle: mit Breite/Gewicht; alles andere ist gesperrt. Fehlt nur in alten Ergebnissen. */
+	art?: 'baustelle' | 'sperrung' | 'auffahrt' | 'abfahrt' | 'rampe';
 	titel: string;
 	breite_m: number | null;
 	gewicht_t: number | null;
 	spielraum_m: number | null;
 	reserve_t: number | null;
-	/** pruefen: überschritten, aber die Meldung nennt keine Fahrtrichtung. */
-	stufe: 'gesperrt' | 'pruefen' | 'knapp' | 'unbekannt' | 'frei';
+	/** pruefen: Meldung nicht eindeutig; zeit: Sperrung nahe der Durchfahrt oder ohne Startzeit. */
+	stufe: 'gesperrt' | 'zeit' | 'pruefen' | 'knapp' | 'unbekannt' | 'frei';
 	zeit_unklar: boolean;
 	/** Ortszeit ohne Zone. */
 	gilt_von: string | null;

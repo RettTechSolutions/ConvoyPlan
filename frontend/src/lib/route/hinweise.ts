@@ -10,8 +10,8 @@
  * und jede Höhen-, Gewichts- oder Verbotsstelle, die nicht `frei` ist. `kritisch`
  * färbt die Marke rot: fehlender Tankstopp, enge Durchfahrt, überschrittene Grenze,
  * ein Lkw-Verbot oder eine Zufahrtsbeschränkung, durch die die Route führt.
- * Eine Autobahnbaustelle zählt, wenn sie nicht `frei` ist, und färbt rot, wenn der
- * Verband nicht hindurchpasst.
+ * Eine Autobahnbaustelle oder -sperrung zählt, wenn sie nicht `frei` ist, und färbt rot,
+ * wenn der Verband nicht hindurchpasst bzw. zur Durchfahrt gesperrt ist.
  * Ein Linksabbieger über Gegenverkehr zählt mit, färbt aber nie rot — er ist
  * ein Hinweis, keine Sperre, auch wenn er sich nicht umfahren ließ.
  */

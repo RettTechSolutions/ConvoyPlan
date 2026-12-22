@@ -34,7 +34,7 @@ Die FwDV sagt dazu: *„Es ist nicht immer zu jedem Punkt etwas anzuordnen. Die 
 | Beleuchtung | **Beleuchtung** | Abblendlicht auch am Tag; Katastrophenschutz: blaues Blinklicht ohne Einsatzhorn |
 | Marschüberwachung und Verkehrssicherung | **Marschüberwachung …** | |
 | Marschpausen a) Technische Halte, b) Raste | – | Halte der Route: Technische Halte sowie Tank- und Wartungshalte unter a), alle übrigen Halte unter b) |
-| Besondere Einzelheiten je nach Lage | **Besondere Einzelheiten** | dazu Beflaggung, Durchlaufpunkte, Fahrzeuge im Verband (Höhe, Gewicht), Durchfahrtshöhen, Gewichtsgrenzen, Lkw-Verbote und Zufahrtsbeschränkungen sowie enge Autobahnbaustellen mit Stand der Prüfung (siehe [Konvoi planen](Konvoi-Planung#durchfahrtshöhen)) |
+| Besondere Einzelheiten je nach Lage | **Besondere Einzelheiten** | dazu Beflaggung, Durchlaufpunkte, Fahrzeuge im Verband (Höhe, Gewicht), Durchfahrtshöhen, Gewichtsgrenzen, Lkw-Verbote und Zufahrtsbeschränkungen sowie enge Autobahnbaustellen und Sperrungen mit Stand der Prüfung (siehe [Konvoi planen](Konvoi-Planung#durchfahrtshöhen)) |
 | **4. Versorgung:** Verpflegung | **Verpflegung** | |
 | Betriebsstoff | **Betriebsstoff** | „Alle Fahrzeuge haben sich grundsätzlich vollgetankt am Ablaufpunkt einzufinden.“ |
 | Instandsetzungsdienst | **Instandsetzungsdienst** | |

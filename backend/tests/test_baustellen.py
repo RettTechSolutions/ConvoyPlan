@@ -1,4 +1,4 @@
-"""Breite und Gewicht an Autobahnbaustellen, gegen den Verband geprüft.
+"""Autobahnbaustellen und Sperrungen, gegen den Verband geprüft.
 
 Erst die Regeln (Text lesen, Fahrtrichtung, Zeitraum, Stufe) ohne Netz und
 Datenbank, dann durch die App: die Prüfung wird an der Route gespeichert, eine
@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString, Point
@@ -203,6 +204,79 @@ def test_meldung_ohne_werte_und_kaputte_geometrie_stoeren_nicht():
 def test_texte(fall):
     """Dieselben Fälle prüft `frontend/e2e/autobahnbaustellen.spec.ts`: die Texte stehen zweimal."""
     assert (b.grenze_text(fall), b.zeitraum_text(fall)) == (fall["grenze"], fall["zeitraum"])
+    assert b.stufe_text(fall).lower() == fall["stufe_text"].lower()
+
+
+# ── Sperrungen ───────────────────────────────────────────────────────────────
+
+NACHT = ["Die Baustelle ist zu folgenden Zeiträumen gültig:", "15.01.27 07:00 bis zum 15.01.27 12:00 Uhr.",
+         "(Ende der Gesamtmaßnahme: 15.01.27)", ""]
+# Verlässt die Route bei km ~7,2 nach Süden; die ersten 300 m liegen auf der Fahrbahn.
+RAMPE = [[10.1, 50.0], [10.1042, 50.0], [10.106, 49.9996], [10.1075, 49.999], [10.108, 49.998]]
+UEBER_RAMPE = ROUTE[:51] + RAMPE[1:] + [[10.108, 49.99]]
+
+
+def _sperrung(coords, *zeilen, typ="CLOSURE_ENTRY_EXIT", zeit=NACHT):
+    f = _meldung(coords, [*zeit, *zeilen], "closure", "A1 Grunderneuerung")
+    f["properties"] |= {"display_type": typ, "subtitle": " Lübeck -> Fehmarn"}
+    return f
+
+
+ABFAHRT = "Von A1: Lübeck -> Fehmarn, zwischen AS Ratekau und AS Sereetz nach Abfahrt von der A1: AS Sereetz"
+
+
+def test_vollsperrung_in_fahrtrichtung_ist_rot():
+    zeile = "A1: Lübeck -> Fehmarn, zwischen AS Ratekau und AS Pansdorf"
+    r = _pruefen(_sperrung(AUF, zeile, typ="CLOSURE"), _sperrung(AUF[::-1], zeile, typ="CLOSURE"))
+    (e,) = r["eintraege"]
+    assert (e["art"], e["stufe"], e["titel"]) == ("sperrung", "gesperrt", "A1 Grunderneuerung · Lübeck → Fehmarn")
+    assert e["breite_m"] is None and e["gilt_von"] == "2027-01-15T07:00:00"
+
+
+def test_gesperrte_abfahrt_trifft_nur_wer_sie_befaehrt():
+    """Mit der Regel für Baustellen galten 46 von 168 echten Rampen auch dem Vorbeifahrenden."""
+    assert b._Strecke(ROUTE).treffer(np.array(RAMPE)) is not None
+    assert _pruefen(_sperrung(RAMPE, ABFAHRT))["eintraege"] == []
+    (e,) = _pruefen(_sperrung(RAMPE, ABFAHRT), coords=UEBER_RAMPE)["eintraege"]
+    assert (e["art"], e["stufe"]) == ("abfahrt", "gesperrt")
+
+
+def test_rampe_neben_der_fahrbahn_zaehlt_nicht():
+    parallel = [[x, y - 0.0001] for x, y in ROUTE[50:54]]  # 11 m daneben, gleiche Richtung
+    assert _pruefen(_sperrung(parallel, "Abfahrt von der A1: AS Sereetz"))["eintraege"] == []
+
+
+@pytest.mark.parametrize("zeit, start, stufe", [
+    ("15.01.27 07:00 bis zum 15.01.27 12:00 Uhr.", START, "gesperrt"),
+    # Endet kurz vor bzw. beginnt kurz nach der Durchfahrt: gelb, nicht rot.
+    ("15.01.27 02:00 bis zum 15.01.27 07:30 Uhr.", START, "zeit"),
+    ("15.01.27 10:00 bis zum 15.01.27 12:00 Uhr.", START, "zeit"),
+    ("15.01.27 22:00 bis zum 16.01.27 05:00 Uhr.", START, None),
+    ("nach Absprache", START, "zeit"),
+    # Ohne Startzeit weiß niemand, ob die Nacht gemeint ist.
+    ("15.01.27 07:00 bis zum 15.01.27 12:00 Uhr.", None, "zeit"),
+])
+def test_rot_nur_zur_durchfahrt_selbst(zeit, start, stufe):
+    r = _pruefen(_sperrung(AUF, typ="CLOSURE", zeit=[NACHT[0], zeit, ""]), start=start)
+    assert [e["stufe"] for e in r["eintraege"]] == ([stufe] if stufe else [])
+
+
+@pytest.mark.parametrize("zeile, erwartet", [
+    ("Auffahrt auf die A1: AS Osnabrück-Nord (aus Richtung Hasetal)", ("auffahrt", True)),
+    ("Von Auffahrt auf die A1: AS Groß Ippener nach A1: Bremen -> Osnabrück", ("auffahrt", True)),
+    ("Abfahrt von der A1: AS Sereetz (aus Richtung Bad Schwartau)", ("abfahrt", True)),
+    (ABFAHRT, ("abfahrt", True)),
+    ("Zufahrtsstraße B1", ("rampe", True)),
+    # Als Rampe geführt, als Fahrbahn beschrieben.
+    ("A100: Wilmersdorf -> Wedding, zwischen 0.3 km hinter AS Halenseestraße und 0.4 km vor AD Funkturm", ("rampe", False)),
+])
+def test_art_der_rampe(zeile, erwartet):
+    assert b.art(_sperrung(AUF, zeile)["properties"]) == erwartet
+
+
+def test_uneindeutige_rampe_ist_gelb():
+    (e,) = _pruefen(_sperrung(AUF[:2], "A100: Wilmersdorf -> Wedding, zwischen A und B"))["eintraege"]
+    assert e["stufe"] == "pruefen" and b.stufe_text(e) == "prüfen – Meldung unklar"
 
 
 # ── Ausfall der Quelle ───────────────────────────────────────────────────────
@@ -287,7 +361,7 @@ def test_ungeprueft_druckt_nichts_geprueft_ohne_fund_schon(gedruckt):
     _drucken(None)
     assert not any("Baustelle" in t for t in gedruckt)
     _drucken({**PRUEFUNG, "eintraege": []})
-    assert any("Keine Baustelle mit Breiten- oder Gewichtsangabe" in t for t in gedruckt)
+    assert any("Keine Sperrung und keine Baustelle mit Breiten- oder Gewichtsangabe" in t for t in gedruckt)
 
 
 def test_roadbook_und_vorlage():
@@ -300,6 +374,16 @@ def test_roadbook_und_vorlage():
         "hinweis": "PASST NICHT DURCH", "stand": "22.12.2026 14:05",
     }]
     assert vorlage._baustellen(SimpleNamespace(baustellen=None)) == []
+
+
+def test_sperrung_im_ausdruck(gedruckt):
+    sperre = {"km": 5.0, "m": 5000, "laenge_m": 400, "art": "abfahrt", "stufe": "gesperrt",
+              "gilt_von": "2027-01-02T20:00:00", "gilt_bis": "2027-01-03T05:00:00"}
+    pruefung = {**PRUEFUNG, "eintraege": [sperre]}
+    _drucken(pruefung)
+    assert "Abfahrt gesperrt" in gedruckt and any("GESPERRT ZUR DURCHFAHRT" in t for t in gedruckt)
+    (zeile,) = roadbook_svc.hinweis_rows(SimpleNamespace(baustellen=pruefung))
+    assert (zeile.symbol, zeile.text, zeile.stufe) == ("⊘", "Abfahrt gesperrt", "warnung")
 
 
 def test_das_symbol_steht_in_der_schrift():

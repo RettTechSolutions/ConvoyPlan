@@ -1,17 +1,23 @@
-"""Breite und Gewicht an Autobahnbaustellen, gegen den Verband geprüft.
+"""Autobahnbaustellen und Sperrungen auf der Route, gegen den Verband geprüft.
 
 Die Autobahn-API (``services/autobahn.py``) nennt an fast jeder Baustelle eine
 „Maximale Durchfahrtsbreite" und an einigen ein zulässiges Gesamtgewicht — als
 Text in ``description``. Hier wird daraus eine Liste entlang der Route: was liegt
 auf der Strecke, in Fahrtrichtung, zur geplanten Durchfahrtszeit, und passt der
-Verband durch. Gewarnt wird, **umgeplant wird nicht**: Baustellen wechseln, und
+Verband durch. Dazu gesperrte Fahrbahnen, Auf- und Abfahrten (``display_type``
+``CLOSURE``/``CLOSURE_ENTRY_EXIT``). Gewarnt wird, **umgeplant wird nicht**: Baustellen wechseln, und
 die Route soll nicht unbemerkt umspringen.
 
-Reine Rechnung ohne Netz und Datenbank. Vier Regeln:
+Reine Rechnung ohne Netz und Datenbank. Sechs Regeln:
 
 - **Fahrtrichtung.** Die Meldungen liegen auf OSM-Geometrie (Stichprobe
   2026-12-22: Median 0,0 m, 99 % unter 6 m), die Gegenfahrbahn ab ~9 m. Der
   Abstand allein trennt sie nicht, erst der Winkel (``_RICHTUNG_COS``).
+- **Eine gesperrte Rampe trifft nur, wer sie befährt.** Ihre Linie läuft oft ein Stück
+  auf oder dicht neben der Fahrbahn; mit der Regel für Baustellen hätten 46 von 168
+  Rampen auch dem gegolten, der vorbeifährt. Deshalb ``RAMPE_*``: eng und fast ganz.
+- **Rot ist eine Sperrung nur zur geplanten Durchfahrt selbst.** Kurz davor oder
+  danach und ohne Startzeit heißt sie ``zeit`` — die meisten gelten nur nachts.
 - **Was sich nicht lesen lässt, ist „unbekannt", nicht „frei"** — das gilt für
   Zeiträume ebenso wie für Werte. Tage, an denen eine Baustelle *nicht* gilt,
   werden bewusst nicht abgezogen: lieber eine Warnung zu viel.
@@ -43,6 +49,12 @@ _RICHTUNG_COS = 0.5
 MINDEST_M = 150.0
 _MINDESTANTEIL_KURZ = 0.6
 _ABTASTUNG_M = 25.0
+# Sperrungen: enger, weil Rampen 9–16 m neben der Fahrbahn laufen.
+SPERRUNG_ABSTAND_M = 6.0
+# So viel einer Rampe muss die Route befahren; der Rest höchstens so lang.
+RAMPE_ANTEIL = 0.8
+RAMPE_REST_M = 40.0
+_RAMPE_ABTASTUNG_M = 10.0
 _MAX_PUNKTE = 400
 # Sperrungen nach Gewicht sind in der API ein Punkt neben dem Bauwerk, ohne Richtung.
 PUNKT_ABSTAND_M = 60.0
@@ -53,13 +65,21 @@ KNAPP_M = 0.10
 VOR = timedelta(hours=1)
 NACH = timedelta(hours=3)
 
-STUFEN = ("gesperrt", "pruefen", "knapp", "unbekannt", "frei")
+STUFEN = ("gesperrt", "zeit", "pruefen", "knapp", "unbekannt", "frei")
 STUFE_TEXT = {
     "gesperrt": "PASST NICHT DURCH",
+    "zeit": "Zeitraum prüfen",
     "pruefen": "prüfen – Fahrtrichtung unklar",
     "knapp": "knapp",
     "unbekannt": "Fahrzeugmaß fehlt",
     "frei": "",
+}
+
+ART_TEXT = {
+    "sperrung": "Autobahn gesperrt",
+    "auffahrt": "Auffahrt gesperrt",
+    "abfahrt": "Abfahrt gesperrt",
+    "rampe": "Rampe gesperrt",
 }
 
 _DATUM = r"(\d{2})\.(\d{2})\.(\d{2,4})"
@@ -74,6 +94,7 @@ _NICHT_AN = "Die Baustelle gilt nicht an folgenden Tagen"
 _BREITE = re.compile(r"Maximale Durchfahrtsbreite:\s*(\d+(?:[.,]\d+)?)\s*m\b", re.I)
 _GEWICHT = re.compile(r"zulässiges Gesamtgewicht:\s*(\d+(?:[.,]\d+)?)\s*t\b", re.I)
 _SPERRE = re.compile(rf"Gewichtsbeschränkung max\.\s*(\d+(?:[.,]\d+)?)\s*t(?:\s+bis\s+{_DATUM})?", re.I)
+_FAHRBAHN = re.compile(r"^A\d+: .+ -> ")
 _TAGE = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 _MAX_TAGE = 800
 
@@ -175,6 +196,25 @@ def werte(beschreibung: Any) -> tuple[float | None, float | None]:
             round(_zahl(gewicht.group(1)), 1) if gewicht else None)
 
 
+def art(props: dict) -> tuple[str, bool]:
+    """``(Art, eindeutig)``: ``baustelle``, ``sperrung``, ``auffahrt``, ``abfahrt``, ``rampe``.
+
+    Nicht eindeutig ist eine Meldung, die als Rampe geführt, aber als Stück der
+    Fahrbahn beschrieben ist („A100: Wilmersdorf -> Wedding, zwischen …").
+    """
+    if props.get("display_type") == "CLOSURE":
+        return "sperrung", True
+    if props.get("display_type") != "CLOSURE_ENTRY_EXIT":
+        return "baustelle", True
+    zeilen = _zeilen(props.get("description"))
+    for z in zeilen:
+        if z.startswith(("Auffahrt", "Von Auffahrt")):
+            return "auffahrt", True
+        if z.startswith("Abfahrt") or z.startswith("Von ") and "nach Abfahrt" in z:
+            return "abfahrt", True
+    return "rampe", not any(_FAHRBAHN.match(z) for z in zeilen)
+
+
 # ── Lage auf der Route ───────────────────────────────────────────────────────
 
 
@@ -198,9 +238,14 @@ class _Strecke:
         )
         return punkte * faktor, a[nah] * faktor, b[nah] * faktor, nah
 
-    def treffer(self, linie: np.ndarray) -> tuple[float, float] | None:
-        """Meter von/bis, auf denen die Route dieser Linie in ihrer Richtung folgt."""
-        p, a, b, nah = self._lokal(linie, ABSTAND_M)
+    def treffer(
+        self, linie: np.ndarray, abstand_m: float = ABSTAND_M, rampe: bool = False,
+    ) -> tuple[float, float] | None:
+        """Meter von/bis, auf denen die Route dieser Linie in ihrer Richtung folgt.
+
+        ``rampe``: nur, wenn die Route sie fast ganz befährt (``RAMPE_*``).
+        """
+        p, a, b, nah = self._lokal(linie, abstand_m)
         if not len(nah):
             return None
         d = np.diff(p, axis=0)
@@ -211,7 +256,7 @@ class _Strecke:
             return None
         # Gleich lange Stücke über die ganze Linie: ein Rest am Ende fehlte sonst
         # im Anteil, und 45-m-Baustellen fielen durch.
-        anzahl = min(_MAX_PUNKTE, max(1, round(gesamt / _ABTASTUNG_M)))
+        anzahl = min(_MAX_PUNKTE, max(1, round(gesamt / (_RAMPE_ABTASTUNG_M if rampe else _ABTASTUNG_M))))
         stueck = gesamt / anzahl
         proben = (np.arange(anzahl) + 0.5) * stueck
         ende = np.cumsum(laenge)
@@ -228,9 +273,12 @@ class _Strecke:
         abstand[(richtung @ einheit.T) < _RICHTUNG_COS] = np.inf
         bestes = abstand.argmin(axis=1)
         zeile = np.arange(len(punkte))
-        passt = abstand[zeile, bestes] <= ABSTAND_M
+        passt = abstand[zeile, bestes] <= abstand_m
         auf_m = passt.sum() * stueck
-        if auf_m < min(MINDEST_M, _MINDESTANTEIL_KURZ * gesamt):
+        if rampe:
+            if auf_m < RAMPE_ANTEIL * gesamt or gesamt - auf_m > RAMPE_REST_M:
+                return None
+        elif auf_m < min(MINDEST_M, _MINDESTANTEIL_KURZ * gesamt):
             return None
         k = bestes[passt]
         anteil = t[zeile[passt], k] / np.maximum(seg_l[k], 1e-9)
@@ -306,6 +354,13 @@ def _gilt(zeiten: list[Zeitraum] | None, von: datetime, bis: datetime | None) ->
     return a.isoformat() if a else None, b.isoformat() if b else None
 
 
+def _titel(props: dict, gesperrt: bool) -> str:
+    """Bei Sperrungen mit Richtung bzw. Anschlussstelle, die nur im Untertitel steht."""
+    teile = [props.get("title"), props.get("subtitle") if gesperrt else None]
+    text = " · ".join(str(t).strip() for t in teile if t and str(t).strip())
+    return (text or "Baustelle").replace("->", "→")[:200]
+
+
 def pruefen(
     coords: list,
     meldungen: Iterable[dict],
@@ -333,8 +388,10 @@ def pruefen(
         service = props.get("service")
         if service not in ("roadworks", "closure"):
             continue
-        breite, gewicht = werte(props.get("description"))
-        if breite is None and gewicht is None:
+        was, eindeutig = art(props)
+        gesperrt = was != "baustelle"
+        breite, gewicht = (None, None) if gesperrt else werte(props.get("description"))
+        if not gesperrt and breite is None and gewicht is None:
             continue
         roh = geom.get("coordinates") or []
         try:
@@ -352,8 +409,9 @@ def pruefen(
         if punktfoermig:
             m = strecke.naechster(punkte[0])
             lage = None if m is None else (m, m)
+            eindeutig = False
         else:
-            lage = strecke.treffer(punkte)
+            lage = strecke.treffer(punkte, SPERRUNG_ABSTAND_M if gesperrt else ABSTAND_M, was in ("auffahrt", "abfahrt", "rampe"))
         if lage is None:
             continue
         von_m, bis_m = lage
@@ -367,7 +425,14 @@ def pruefen(
         if z == "folgephase":
             folge += 1
             continue
-        s, spielraum, reserve = stufe(breite, gewicht, breite_m, gewicht_t, punktfoermig)
+        if gesperrt:
+            spielraum = reserve = None
+            if durchfahrt is None or zeiten is None or not _ueberschneidet(zeiten, durchfahrt(von_m), durchfahrt(bis_m)):
+                s = "zeit"
+            else:
+                s = "gesperrt" if eindeutig else "pruefen"
+        else:
+            s, spielraum, reserve = stufe(breite, gewicht, breite_m, gewicht_t, punktfoermig)
         i, j = strecke.index(von_m), strecke.index(bis_m)
         gilt_von, gilt_bis = _gilt(zeiten, fenster_von, fenster_bis)
         eintraege.append({
@@ -377,7 +442,8 @@ def pruefen(
             "lon": float(strecke.grad[i][0]),
             "laenge_m": round(bis_m - von_m),
             "linie": route_steps_svc.abschnitt(coords, i, j) if j > i else None,
-            "titel": str(props.get("title") or "Baustelle").strip()[:160],
+            "art": was,
+            "titel": _titel(props, gesperrt),
             "breite_m": breite,
             "gewicht_t": gewicht,
             "spielraum_m": spielraum,
@@ -404,13 +470,25 @@ def _de(x: float, stellen: int) -> str:
 
 
 def grenze_text(e: dict) -> str:
-    """„max. 3,00 m breit, 3,5 t" — steht genauso in ``$lib/route/baustellen.ts``."""
+    """„max. 3,00 m breit, 3,5 t" bzw. „Abfahrt gesperrt" — steht genauso in ``$lib/route/baustellen.ts``."""
+    if e.get("art") in ART_TEXT:
+        return ART_TEXT[e["art"]]
     teile = []
     if e.get("breite_m") is not None:
         teile.append(f"{_de(e['breite_m'], 2)} m breit")
     if e.get("gewicht_t") is not None:
         teile.append(f"{_de(e['gewicht_t'], 1)} t")
     return "max. " + ", ".join(teile) if teile else ""
+
+
+def stufe_text(e: dict) -> str:
+    """Ebenfalls in ``$lib/route/baustellen.ts``, dort klein geschrieben."""
+    if e.get("art") in ART_TEXT:
+        if e.get("stufe") == "gesperrt":
+            return "GESPERRT ZUR DURCHFAHRT"
+        if e.get("stufe") == "pruefen":
+            return "prüfen – Meldung unklar"
+    return STUFE_TEXT.get(e.get("stufe") or "", "")
 
 
 def _termin(iso: str | None) -> datetime | None:

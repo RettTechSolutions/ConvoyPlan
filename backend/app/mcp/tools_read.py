@@ -728,7 +728,8 @@ def register(mcp) -> None:
                 # noch nicht gesucht (geschieht in der Planungsansicht).
                 "bruecken_ohne_hoehe": route.bruecken,
                 # Breite und Gewicht an Autobahnbaustellen zur geplanten Durchfahrt;
-                # stufe gesperrt/pruefen/knapp/unbekannt/frei, Stand geprueft_at.
+                # dazu gesperrte Fahrbahnen, Auf- und Abfahrten (art). stufe
+                # gesperrt/zeit/pruefen/knapp/unbekannt/frei, Stand geprueft_at.
                 # None: noch nicht geprüft (geschieht in der Planungsansicht).
                 "autobahnbaustellen": route.baustellen,
                 # Gewichtsgrenzen aus OSM (Brücken, Lkw-Verbote); stufe

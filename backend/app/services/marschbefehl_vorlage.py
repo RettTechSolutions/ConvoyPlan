@@ -237,9 +237,9 @@ LISTEN: tuple[Liste, ...] = (
         Feld("text", "z. B. „Linksabbiegen über Gegenverkehr auf B 17“"),
         Feld("hinweis", "„ließ sich nicht umfahren“, wenn die Stelle gemieden werden sollte, sonst leer"),
     )),
-    Liste("baustellen", "Autobahnbaustellen, an denen es für den Verband eng oder unklar ist", (
+    Liste("baustellen", "Autobahnbaustellen, an denen es für den Verband eng oder unklar ist, und gesperrte Fahrbahnen, Auf- und Abfahrten", (
         Feld("km", "Kilometer"),
-        Feld("grenze", "z. B. „max. 3,00 m breit, 3,5 t“"),
+        Feld("grenze", "z. B. „max. 3,00 m breit, 3,5 t“ oder „Abfahrt gesperrt“"),
         Feld("zeitraum", "z. B. „22.12.26 11:00 – 14:30“"),
         Feld("laenge", "Länge des Abschnitts ab 200 m, z. B. „auf 1,4 km“, sonst leer"),
         Feld("hinweis", "z. B. „PASST NICHT DURCH“, „knapp“, „Fahrzeugmaß fehlt“"),
@@ -324,7 +324,7 @@ def _baustellen(route: Any) -> list[dict]:
             "grenze": baustellen_svc.grenze_text(e),
             "zeitraum": baustellen_svc.zeitraum_text(e),
             "laenge": route_steps_svc.abschnitt_text(e.get("laenge_m")),
-            "hinweis": baustellen_svc.STUFE_TEXT.get(e.get("stufe") or "", ""),
+            "hinweis": baustellen_svc.stufe_text(e),
             "stand": baustellen_svc.stand_text(pruefung),
         }
         for e in baustellen_svc.hinweispflichtig(pruefung)
@@ -921,7 +921,7 @@ def beispielvorlage() -> bytes:
     steuer("{%p endif %}")
 
     steuer("{%p if baustellen %}")
-    doc.add_heading("Autobahnbaustellen", level=2)
+    doc.add_heading("Autobahn: Baustellen und Sperrungen", level=2)
     absatz("Stand der Meldungen je Zeile. Vor dem Abmarsch neu prüfen; maßgeblich ist die Beschilderung vor Ort.")
     tabelle([("km", "km"), ("Grenze", "grenze"), ("Zeitraum", "zeitraum"), ("Länge", "laenge"),
              ("Hinweis", "hinweis"), ("Stand", "stand")], "baustellen", "b")

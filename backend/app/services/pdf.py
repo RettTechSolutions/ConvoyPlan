@@ -450,7 +450,7 @@ def _baustellen(pdf: _PDF, pruefung: dict | None, total_w: float) -> None:
     """
     if pruefung is None:
         return
-    _subsection(pdf, "Autobahnbaustellen")
+    _subsection(pdf, "Autobahn: Baustellen und Sperrungen")
     breite, gewicht = pruefung.get("breite_m"), pruefung.get("gewicht_t")
     ohne = pruefung.get("ohne_breite") or 0
     text = (
@@ -475,7 +475,7 @@ def _baustellen(pdf: _PDF, pruefung: dict | None, total_w: float) -> None:
             pdf.set_fill_color(245, 246, 250) if fill else pdf.set_fill_color(255, 255, 255)
             hinweis = ", ".join(t for t in (
                 route_steps_svc.abschnitt_text(e.get("laenge_m")),
-                baustellen_svc.STUFE_TEXT.get(e.get("stufe", ""), ""),
+                baustellen_svc.stufe_text(e),
             ) if t)
             hoehe = 6 * (len(pdf.multi_cell(cols[3][0], 6, hinweis, dry_run=True, output="LINES")) or 1)
             if pdf.will_page_break(hoehe):
@@ -488,18 +488,18 @@ def _baustellen(pdf: _PDF, pruefung: dict | None, total_w: float) -> None:
     zeilen = []
     rest = len(pruefung.get("eintraege") or []) - len(zeigen)
     if not zeigen and not rest:
-        zeilen.append("Keine Baustelle mit Breiten- oder Gewichtsangabe auf den Autobahnen der Strecke bekannt.")
+        zeilen.append("Keine Sperrung und keine Baustelle mit Breiten- oder Gewichtsangabe auf den Autobahnen der Strecke bekannt.")
     elif rest:
         zeilen.append(f"{rest} {'weitere ' if zeigen else ''}Baustelle{'n' if rest != 1 else ''} mit ausreichender Breite.")
     if folge := pruefung.get("folgephasen"):
-        zeilen.append(f"{folge} Baustelle{'n' if folge != 1 else ''} mit späterer Bauphase, deren Werte noch nicht bekannt sind.")
+        zeilen.append(f"{folge} Baustelle{'n' if folge != 1 else ''} mit späterer Bauphase, deren Einschränkungen noch nicht bekannt sind.")
     if fehlt := pruefung.get("ausgefallen"):
         zeilen.append(f"Nicht abrufbar und deshalb ungeprüft: {', '.join(fehlt)}.")
     if not pruefung.get("abmarsch"):
-        zeilen.append("Ohne Startzeit geprüft: genannt ist jede laufende oder angekündigte Baustelle.")
+        zeilen.append("Ohne Startzeit geprüft: genannt ist jede laufende oder angekündigte Baustelle und Sperrung.")
     zeilen.append(
         f"Quelle: Autobahn GmbH, Stand {baustellen_svc.stand_text(pruefung)}. Nur Bundesautobahnen; kurzfristige "
-        "Baustellen werden oft erst wenige Tage vorher gemeldet – vor dem Abmarsch neu prüfen. "
+        "Baustellen und Sperrungen werden oft erst wenige Tage vorher gemeldet – vor dem Abmarsch neu prüfen. "
         "Maßgeblich ist die Beschilderung vor Ort."
     )
     pdf.set_font("DV", "", 7.5)

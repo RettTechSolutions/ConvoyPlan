@@ -1,13 +1,13 @@
 <script lang="ts">
 	/**
-	 * Breite und Gewicht an Autobahnbaustellen (Backend: `services/baustellen.py`).
+	 * Breite und Gewicht an Autobahnbaustellen, dazu gesperrte Fahrbahnen und Rampen (Backend: `services/baustellen.py`).
 	 * Geprüft wird nach der Berechnung und auf Knopfdruck, gegen das breiteste und
 	 * schwerste Fahrzeug und die geplante Durchfahrtszeit. Nur eine Warnung — die
 	 * Route bleibt, wie sie ist. Aufbau wie `GewichtsGrenzen.svelte`.
 	 */
 	import { abschnittLinie, abschnittText } from '$lib/route/abschnitt';
-	import { grenzeText, zeitraumText } from '$lib/route/baustellen';
-	import type { BaustelleEntry, BaustellenPruefung } from '$lib/api';
+	import { grenzeText, istSperrung, stufeText, zeitraumText } from '$lib/route/baustellen';
+	import type { BaustellenPruefung } from '$lib/api';
 
 	let {
 		pruefung,
@@ -25,20 +25,14 @@
 		onZeigen?: (lat: number, lon: number, linie?: number[][]) => void;
 	} = $props();
 
-	const STUFE: Record<BaustelleEntry['stufe'], string> = {
-		gesperrt: 'passt nicht durch',
-		pruefen: 'prüfen – Fahrtrichtung unklar',
-		knapp: 'knapp',
-		unbekannt: 'Fahrzeugmaß fehlt',
-		frei: '',
-	};
-
 	let alleZeigen = $state(false);
 	const liste = $derived(pruefung?.eintraege ?? []);
 	const auffaellig = $derived(liste.filter((e) => e.stufe !== 'frei'));
 	const frei = $derived(liste.length - auffaellig.length);
 	const sichtbar = $derived(alleZeigen ? liste : auffaellig);
 	const gesperrt = $derived(liste.filter((e) => e.stufe === 'gesperrt').length);
+	/** Davon gesperrte Fahrbahnen und Rampen; der Rest ist zu eng oder zu schwer. */
+	const dicht = $derived(liste.filter((e) => e.stufe === 'gesperrt' && istSperrung(e)).length);
 
 	const befund = $derived.by(() => {
 		const b: { text: string; art: 'rot' | 'gelb' | 'gruen' | 'grau' }[] = [];
@@ -48,7 +42,8 @@
 			return b;
 		}
 		const zu = auffaellig.length - gesperrt;
-		if (gesperrt) b.push({ text: `${gesperrt} zu eng`, art: 'rot' });
+		if (dicht) b.push({ text: `${dicht} gesperrt`, art: 'rot' });
+		if (gesperrt - dicht) b.push({ text: `${gesperrt - dicht} zu eng`, art: 'rot' });
 		if (zu) b.push({ text: `${zu} prüfen`, art: 'gelb' });
 		if (veraltet) b.push({ text: 'veraltet', art: 'gelb' });
 		if (pruefung.ausgefallen.length) b.push({ text: 'unvollständig', art: 'gelb' });
@@ -66,10 +61,10 @@
 </script>
 
 {#if pruefung || onPruefen}
-	<section class="bs" class:gesperrt={gesperrt > 0} aria-label="Autobahnbaustellen">
+	<section class="bs" class:gesperrt={gesperrt > 0} aria-label="Autobahn: Baustellen und Sperrungen">
 		<details bind:open={offen}>
 			<summary class="bs-kopf">
-				<span class="bs-titel">🚧 Autobahnbaustellen</span>
+				<span class="bs-titel">🚧 Autobahn: Baustellen und Sperrungen</span>
 				<span class="bs-befund">{#each befund as b}<span class="bs-chip" data-art={b.art}>{b.text}</span>{/each}</span>
 			</summary>
 			<div class="bs-inhalt">
@@ -88,10 +83,10 @@
 						{/if}
 					</p>
 					{#if liste.length === 0}
-						<p class="bs-text bs-ok">Keine Baustelle mit Breiten- oder Gewichtsangabe auf den Autobahnen der Strecke bekannt.</p>
+						<p class="bs-text bs-ok">Keine Sperrung und keine Baustelle mit Breiten- oder Gewichtsangabe auf den Autobahnen der Strecke bekannt.</p>
 					{:else}
 						{#if sichtbar.length}
-							<ul class="bs-liste" aria-label="Autobahnbaustellen an der Route">
+							<ul class="bs-liste" aria-label="Baustellen und Sperrungen an der Route">
 								{#each sichtbar as e}
 									{@const km = `km ${e.km.toFixed(1).replace('.', ',')}`}
 									<li class="bs-eintrag" data-stufe={e.stufe}>
@@ -101,7 +96,7 @@
 										<span class="bs-grenze">{grenzeText(e)}</span>
 										{#if abschnittText(e.laenge_m)}<span class="bs-blass">{abschnittText(e.laenge_m)}</span>{/if}
 										{#if e.spielraum_m != null}<span class="bs-blass">{cm(e.spielraum_m)}</span>{/if}
-										{#if STUFE[e.stufe]}<span class="bs-stufe">{STUFE[e.stufe]}</span>{/if}
+										{#if stufeText(e)}<span class="bs-stufe">{stufeText(e)}</span>{/if}
 										<span class="bs-zeile bs-blass">{e.titel}{zeitraumText(e) ? ` · ${zeitraumText(e)}` : ''}</span>
 									</li>
 								{/each}
@@ -113,21 +108,24 @@
 							</button>
 						{/if}
 					{/if}
+					{#if gesperrt}
+						<p class="bs-text">Die Route weicht nicht von selbst aus: auf der Karte auf eine andere Straße ziehen oder die Startzeit ändern.</p>
+					{/if}
 					{#if pruefung.folgephasen}
-						<p class="bs-text bs-warn">{pruefung.folgephasen === 1 ? '1 Baustelle wechselt' : `${pruefung.folgephasen} Baustellen wechseln`} bis zur Durchfahrt in eine spätere Bauphase, deren Breite noch nicht bekannt ist.</p>
+						<p class="bs-text bs-warn">{pruefung.folgephasen === 1 ? '1 Baustelle wechselt' : `${pruefung.folgephasen} Baustellen wechseln`} bis zur Durchfahrt in eine spätere Bauphase, deren Einschränkungen noch nicht bekannt sind.</p>
 					{/if}
 					{#if pruefung.ausgefallen.length}
 						<p class="bs-text bs-warn">Nicht abrufbar und deshalb ungeprüft: {pruefung.ausgefallen.join(', ')}.</p>
 					{/if}
 					{#if !pruefung.abmarsch}
-						<p class="bs-text bs-blass">Ohne Startzeit steht hier jede laufende oder angekündigte Baustelle.</p>
+						<p class="bs-text bs-blass">Ohne Startzeit steht hier jede laufende oder angekündigte Baustelle und Sperrung.</p>
 					{/if}
 				{/if}
 				{#if onPruefen}
 					<button type="button" class="bs-knopf" disabled={suche === 'laeuft'} onclick={onPruefen}>{suche === 'laeuft' ? 'Wird geprüft …' : pruefung ? 'Neu prüfen' : 'Jetzt prüfen'}</button>
 				{/if}
 				<p class="bs-hinweis">
-					{#if pruefung}Autobahn GmbH, Stand {stand}.{' '}{/if}Nur Bundesautobahnen. Kurzfristige Baustellen werden oft erst
+					{#if pruefung}Autobahn GmbH, Stand {stand}.{' '}{/if}Nur Bundesautobahnen. Kurzfristige Baustellen und Sperrungen werden oft erst
 					wenige Tage vorher gemeldet – vor dem Abmarsch neu prüfen. Maßgeblich ist die Beschilderung vor Ort.
 				</p>
 			</div>
