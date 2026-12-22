@@ -451,7 +451,7 @@
         padding: .1rem .4rem;
         cursor: pointer;
     }
-    .table-toggle:hover { color: var(--color-primary); border-color: var(--color-primary); }
+    .table-toggle:hover { color: var(--marke-schrift); border-color: var(--color-primary); }
 
     .legend { display: flex; flex-wrap: wrap; gap: .75rem; margin-bottom: .2rem; }
     .legend-item {

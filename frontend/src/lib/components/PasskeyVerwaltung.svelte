@@ -158,7 +158,7 @@
 		border-radius: 6px;
 		font-size: var(--text-sm);
 	}
-	.fehler { background: rgba(226, 61, 40, .12); color: var(--color-primary); }
+	.fehler { background: rgba(226, 61, 40, .12); color: var(--hinweis-rot); }
 	.erfolg { background: rgba(34, 160, 90, .12); color: var(--text-1); }
 	.liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .4rem; }
 	.liste li {
@@ -207,5 +207,5 @@
 		flex-shrink: 0;
 	}
 	.knopf.klein:hover:not(:disabled) { background: var(--surface-1); color: var(--text-1); }
-	.knopf.gefahr { color: var(--color-primary); border-color: var(--color-primary); }
+	.knopf.gefahr { color: var(--hinweis-rot); border-color: var(--color-primary); }
 </style>

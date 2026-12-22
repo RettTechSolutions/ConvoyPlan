@@ -454,7 +454,7 @@
 	.art { text-align: left; display: flex; flex-direction: column; gap: .15rem; padding: .5rem; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-1); color: var(--text-1); cursor: pointer; }
 	.art span { color: var(--text-muted); font-size: var(--text-xs); }
 	.art:disabled { opacity: .6; cursor: default; }
-	.art .grund { color: var(--color-primary); }
+	.art .grund { color: var(--hinweis-rot); }
 	.gruppe h4 { margin: .4rem 0 .25rem; font-size: var(--text-xs); color: var(--text-2); font-weight: 600; }
 	.art.gewaehlt, .btn-small.gewaehlt { border-color: var(--color-primary); }
 	.felder, .schluessel { display: flex; flex-direction: column; gap: .4rem; }
@@ -464,8 +464,8 @@
 	.btn-small { padding: .2rem .5rem; font-size: var(--text-xs); border-radius: 3px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-2); cursor: pointer; }
 	.btn-small:disabled { opacity: .5; cursor: default; }
 	.hint { color: var(--text-muted); margin: .15rem 0; }
-	.warn { color: var(--color-primary); }
-	.fehler { color: var(--color-primary); margin: .15rem 0; }
+	.warn { color: var(--hinweis-rot); }
+	.fehler { color: var(--hinweis-rot); margin: .15rem 0; }
 	p { margin: .15rem 0; }
 	code { background: var(--surface-1); padding: .1rem .3rem; border-radius: 3px; font-size: var(--text-xs); font-family: monospace; color: var(--text-1); word-break: break-all; user-select: all; }
 </style>

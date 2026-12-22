@@ -89,8 +89,8 @@
 		color: var(--text-2, rgba(255, 255, 255, 0.55));
 		text-decoration: none;
 	}
-	nav a:hover { color: var(--color-primary, #e23d28); }
-	nav a[aria-current='page'] { color: var(--color-primary, #e23d28); font-weight: 600; }
+	nav a:hover { color: var(--marke-schrift); }
+	nav a[aria-current='page'] { color: var(--marke-schrift); font-weight: 600; }
 
 	main { line-height: 1.65; font-size: var(--text-base, 0.92rem); }
 	main :global(h2) {
@@ -103,7 +103,7 @@
 	main :global(p) { margin: 0 0 0.9rem; }
 	main :global(ul) { margin: 0 0 1rem; padding-left: 1.2rem; }
 	main :global(li) { margin-bottom: 0.3rem; }
-	main :global(a) { color: var(--color-primary, #e23d28); }
+	main :global(a) { color: var(--marke-schrift); }
 	main :global(code) {
 		background: var(--surface-2, #1e2d3d);
 		padding: 0.1rem 0.3rem;

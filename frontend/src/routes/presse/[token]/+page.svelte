@@ -113,7 +113,7 @@
 	header { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: .5rem; }
 	h1 { margin: 0; font-size: 1.25rem; overflow-wrap: anywhere; }
 	.wartend { color: var(--text-muted); white-space: nowrap; }
-	.auffaellig { color: #b26a00; font-weight: 700; }
+	.auffaellig { color: var(--hinweis-gelb); font-weight: 700; }
 	.hinweise { margin: .75rem 0; padding: .5rem .75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); font-size: var(--text-sm); }
 	.hinweise summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
 	.hinweise ul { margin: .25rem 0; padding-left: 1.2rem; }

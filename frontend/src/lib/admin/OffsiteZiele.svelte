@@ -369,11 +369,11 @@
 	.btn-small { padding: .2rem .5rem; font-size: var(--text-xs); border-radius: 3px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); cursor: pointer; }
 	.btn-small:disabled { opacity: .5; cursor: default; }
 	.hint { color: var(--text-muted); font-size: var(--text-sm); }
-	.warn { color: var(--color-primary); }
-	.fehler { color: var(--color-primary); font-size: var(--text-sm); }
+	.warn { color: var(--hinweis-rot); }
+	.fehler { color: var(--hinweis-rot); font-size: var(--text-sm); }
 	code { background: var(--surface-2); padding: .1rem .3rem; border-radius: 3px; font-size: var(--text-xs); font-family: monospace; color: var(--text-1); }
 	.badge { display: inline-block; padding: .15rem .5rem; border-radius: 3px; font-size: var(--text-xs); font-weight: 600; }
-	.badge-ok { background: rgba(60,160,80,.15); color: #4caf68; border: 1px solid rgba(60,160,80,.3); }
-	.badge-warn { background: rgba(180,60,40,.15); color: var(--color-primary); border: 1px solid rgba(180,60,40,.3); }
-	.badge-update { background: rgba(210,120,30,.2); color: #e8a050; border: 1px solid rgba(210,120,30,.4); }
+	.badge-ok { background: rgba(60,160,80,.15); color: var(--hinweis-gruen); border: 1px solid rgba(60,160,80,.3); }
+	.badge-warn { background: rgba(180,60,40,.15); color: var(--hinweis-rot); border: 1px solid rgba(180,60,40,.3); }
+	.badge-update { background: rgba(210,120,30,.2); color: var(--hinweis-gelb); border: 1px solid rgba(210,120,30,.4); }
 </style>

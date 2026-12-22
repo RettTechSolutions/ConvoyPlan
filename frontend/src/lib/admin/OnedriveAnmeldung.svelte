@@ -140,7 +140,7 @@
 	.knoepfe { display: flex; gap: .5rem; }
 	.btn-small { padding: .2rem .5rem; font-size: var(--text-xs); border-radius: 3px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-2); cursor: pointer; }
 	.hint { color: var(--text-muted); margin: .15rem 0; }
-	.fehler { color: var(--color-primary); margin: .15rem 0; }
+	.fehler { color: var(--hinweis-rot); margin: .15rem 0; }
 	p { margin: .15rem 0; }
 	code { background: var(--surface-1); border-radius: 3px; font-family: monospace; color: var(--text-1); }
 </style>

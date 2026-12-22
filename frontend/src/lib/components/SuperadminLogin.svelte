@@ -305,7 +305,7 @@
 		line-height: 1.4;
 	}
 	.error {
-		color: var(--color-primary);
+		color: var(--hinweis-rot);
 		font-size: var(--text-sm);
 		margin-bottom: .5rem;
 	}

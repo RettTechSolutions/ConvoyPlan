@@ -124,7 +124,7 @@
         padding: 0 0 .1rem;
         border: none;
         background: none;
-        color: var(--color-primary);
+        color: var(--marke-schrift);
         font-size: 1.5rem;
         line-height: 1;
         font-weight: 600;

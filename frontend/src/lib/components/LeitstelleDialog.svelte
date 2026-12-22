@@ -237,9 +237,9 @@
     input::placeholder { color: var(--text-muted); }
     input:focus { outline: none; border-color: var(--color-primary); }
     input.fehlt { border-color: #f59e0b; }
-    .pflicht { color: var(--color-primary); }
+    .pflicht { color: var(--hinweis-rot); }
     .feldhilfe { font-size: .72rem; font-weight: 400; color: var(--text-muted); }
-    .feldfehler { margin: 0; font-size: .75rem; color: #f59e0b; font-weight: 400; }
+    .feldfehler { margin: 0; font-size: .75rem; color: var(--hinweis-gelb); font-weight: 400; }
 
     fieldset { border: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: .4rem; min-width: 0; }
     legend { padding: 0; margin-bottom: .4rem; font-size: var(--text-sm); font-weight: 600; color: var(--text-2); display: flex; gap: .5rem; align-items: baseline; flex-wrap: wrap; }
@@ -252,7 +252,7 @@
     .rg-schnellwahl { font-family: inherit; }
 
     .btn-small { padding: .35rem .6rem; font-size: .8rem; border-radius: 6px; cursor: pointer; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1); }
-    .btn-small.danger { color: #f87171; }
+    .btn-small.danger { color: var(--hinweis-rot); }
     .import-row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; font-weight: 400; }
     .file-label { cursor: pointer; flex-direction: row; font-weight: 400; }
 

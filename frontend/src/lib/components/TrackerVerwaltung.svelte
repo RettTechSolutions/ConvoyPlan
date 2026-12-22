@@ -788,11 +788,11 @@
 	.hint { color: var(--text-muted); font-size: var(--text-sm); margin: .25rem 0; }
 	.error-bar { background: var(--color-primary-hover); color: white; padding: .4rem .75rem; border-radius: 4px; margin-bottom: 1rem; display: flex; justify-content: space-between; }
 	.error-bar button { background: none; border: none; color: white; cursor: pointer; }
-	.success-bar { background: rgba(107,127,77,.15); border: 1px solid rgba(107,127,77,.4); color: #a8c070; padding: .4rem .75rem; border-radius: 4px; margin-bottom: 1rem; font-size: var(--text-sm); }
+	.success-bar { background: rgba(107,127,77,.15); border: 1px solid rgba(107,127,77,.4); color: var(--hinweis-gruen); padding: .4rem .75rem; border-radius: 4px; margin-bottom: 1rem; font-size: var(--text-sm); }
 	.btn-small { padding: .2rem .5rem; font-size: var(--text-xs); border-radius: 3px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); cursor: pointer; }
 	.btn-small:hover { background: var(--surface-1); }
 	.btn-small:disabled { opacity: .5; cursor: not-allowed; }
-	.btn-small.danger { border-color: var(--color-primary); color: var(--color-primary); }
+	.btn-small.danger { border-color: var(--color-primary); color: var(--hinweis-rot); }
 	.btn-small.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
 	.btn-primary { padding: .5rem 1rem; background: var(--color-primary); color: white; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: var(--text-sm); }
 	.btn-primary:disabled { opacity: .5; cursor: not-allowed; }
@@ -819,14 +819,14 @@
 	.wlan-zeile { display: flex; gap: .4rem; flex-wrap: wrap; width: 100%; max-width: var(--admin-field, 34rem); }
 	.wlan-zeile input { flex: 1 1 9rem; min-width: 0; padding: .35rem .5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text-1); font-size: var(--text-sm); }
 	.usb summary { cursor: pointer; font-size: var(--text-sm); color: var(--text-2); margin: .25rem 0; }
-	.usb-fehler { color: var(--color-primary); font-size: var(--text-sm); margin: .5rem 0 0; }
+	.usb-fehler { color: var(--hinweis-rot); font-size: var(--text-sm); margin: .5rem 0 0; }
 	.warnung { background: rgba(212,160,23,.12); border: 1px solid rgba(212,160,23,.45); color: var(--text-1); padding: .4rem .6rem; border-radius: 4px; font-size: var(--text-sm); }
 	.code { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: .6rem .75rem; font-size: 1.6rem; letter-spacing: .15em; font-weight: 700; color: var(--text-1); user-select: all; margin: .5rem 0 0; }
 
 	.marke { margin-left: .5rem; font-size: var(--text-xs); padding: .1rem .45rem; border-radius: 999px; background: #2e7d32; color: #fff; font-weight: 600; }
 	.marke.aus { background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border); }
 	.marke.warn { background: #d4a017; color: #1a1a1a; }
-	.angebot { color: #1f6f8b; font-weight: 600; }
-	.akku-lange { color: #b26a00; font-weight: 600; }
-	.wurzeln-alt { color: #b26a00; }
+	.angebot { color: var(--hinweis-blau); font-weight: 600; }
+	.akku-lange { color: var(--hinweis-gelb); font-weight: 600; }
+	.wurzeln-alt { color: var(--hinweis-gelb); }
 </style>

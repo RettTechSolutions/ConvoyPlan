@@ -165,11 +165,11 @@
 	.bs-feld input { width: 100%; padding: .3rem; text-align: center; font-variant-numeric: tabular-nums; }
 	.bs-marken { display: flex; gap: .3rem; margin-bottom: .5rem; }
 	.bs-marke { flex: 1; padding: .25rem 0; background: none; border: 1px solid var(--border); border-radius: 4px; color: inherit; cursor: pointer; font-size: .8rem; }
-	.bs-marke.aktiv { border-color: var(--color-primary); color: var(--color-primary); }
+	.bs-marke.aktiv { border-color: var(--color-primary); color: var(--marke-schrift); }
 	.btn-primary { width: 100%; padding: .5rem 1rem; background: var(--color-primary); color: white; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: var(--text-sm); }
 	.btn-primary:disabled { opacity: .5; cursor: not-allowed; }
 	.btn-primary:hover:not(:disabled) { background: var(--color-primary-hover); }
 	.hint { font-size: var(--text-xs); color: var(--text-muted); font-style: italic; margin: .35rem 0 0; line-height: 1.4; }
-	.hint.hint-active { color: #f1c40f; font-style: normal; }
-	.hint.hint-fehler { color: #e74c3c; font-style: normal; }
+	.hint.hint-active { color: var(--hinweis-gelb); font-style: normal; }
+	.hint.hint-fehler { color: var(--hinweis-rot); font-style: normal; }
 </style>

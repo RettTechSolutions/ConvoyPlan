@@ -175,11 +175,11 @@
 	.knoepfe { display: flex; gap: .4rem; flex-wrap: wrap; }
 	.error-bar { background: var(--color-primary-hover); color: white; padding: .4rem .75rem; border-radius: 4px; margin-bottom: 1rem; display: flex; justify-content: space-between; gap: .5rem; }
 	.error-bar button { background: none; border: none; color: white; cursor: pointer; }
-	.success-bar { background: rgba(107,127,77,.15); border: 1px solid rgba(107,127,77,.4); color: #a8c070; padding: .4rem .75rem; border-radius: 4px; margin-bottom: 1rem; font-size: var(--text-sm); }
+	.success-bar { background: rgba(107,127,77,.15); border: 1px solid rgba(107,127,77,.4); color: var(--hinweis-gruen); padding: .4rem .75rem; border-radius: 4px; margin-bottom: 1rem; font-size: var(--text-sm); }
 	.btn-small { padding: .2rem .5rem; font-size: var(--text-xs); border-radius: 3px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); cursor: pointer; }
 	.btn-small:hover { background: var(--surface-1); }
 	.btn-small:disabled { opacity: .5; cursor: not-allowed; }
-	.btn-small.danger { border-color: var(--color-primary); color: var(--color-primary); }
+	.btn-small.danger { border-color: var(--color-primary); color: var(--hinweis-rot); }
 	.btn-small.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
 	code { font-size: var(--text-xs); background: var(--surface-2); padding: .05rem .3rem; border-radius: 3px; }
 	.felder { margin-top: 1rem; }

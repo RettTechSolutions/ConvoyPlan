@@ -340,7 +340,7 @@
 
 <style>
 	.hint { color: var(--text-muted); font-size: var(--text-sm); margin: .25rem 0; }
-	.fehler { color: var(--color-primary); font-size: var(--text-sm); }
+	.fehler { color: var(--hinweis-rot); font-size: var(--text-sm); }
 	.btn-small { padding: .2rem .5rem; font-size: var(--text-xs); border-radius: 3px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); cursor: pointer; }
 	.filter-zeile { display: flex; flex-wrap: wrap; gap: .5rem; }
 	.filter { display: inline-flex; align-items: center; gap: .4rem; font-size: var(--text-sm); color: var(--text-2); }
@@ -362,8 +362,8 @@
 	.kopf, .text { margin: 0; overflow-wrap: anywhere; }
 	.quelle { margin-left: .25rem; font-size: var(--text-xs); padding: .05rem .4rem; border-radius: 4px; border: 1px solid var(--border); color: var(--text-muted, inherit); }
 	.status { margin-left: .25rem; font-size: var(--text-xs); padding: .05rem .4rem; border-radius: 999px; border: 1px solid var(--border); }
-	.status.wartet { border-color: #d4a017; color: #b26a00; }
-	.status.freigegeben { border-color: #2e7d32; color: #2e7d32; }
+	.status.wartet { border-color: #d4a017; color: var(--hinweis-gelb); }
+	.status.freigegeben { border-color: #2e7d32; color: var(--hinweis-gruen); }
 	.text-form { display: flex; flex-direction: column; gap: .3rem; }
 	.text-form input { padding: .3rem .5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text-1); font: inherit; width: fit-content; }
 	.text-form textarea { padding: .4rem .5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text-1); font: inherit; }

@@ -91,7 +91,7 @@
 	th, td { padding: .5rem; border-bottom: 1px solid var(--border); text-align: left; }
 	th { color: var(--text-muted); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .04em; }
 	td:not(:first-child), th:not(:first-child) { white-space: nowrap; font-variant-numeric: tabular-nums; }
-	.error { color: var(--color-primary); font-size: var(--text-sm); }
+	.error { color: var(--hinweis-rot); font-size: var(--text-sm); }
 
 	@media (max-width: 700px) {
 		.share-app {

@@ -137,5 +137,5 @@
 	code { background: var(--surface-1); padding: .1rem .3rem; border-radius: 3px; font-size: var(--text-xs); font-family: monospace; color: var(--text-1); }
 	.hint { color: var(--text-muted); }
 	ul.hint { padding-left: 1.2rem; margin: .25rem 0; }
-	.warn, .fehler { color: var(--color-primary); }
+	.warn, .fehler { color: var(--hinweis-rot); }
 </style>

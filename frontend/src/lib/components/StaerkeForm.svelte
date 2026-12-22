@@ -114,5 +114,5 @@
 	.btn-primary:disabled { opacity: .5; cursor: not-allowed; }
 	.btn-primary:hover:not(:disabled) { background: var(--color-primary-hover); }
 	.hint { font-size: var(--text-xs); color: var(--text-muted); font-style: italic; margin: .35rem 0 0; line-height: 1.4; }
-	.hint.hint-active { color: #f1c40f; font-style: normal; }
+	.hint.hint-active { color: var(--hinweis-gelb); font-style: normal; }
 </style>

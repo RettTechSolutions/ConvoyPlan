@@ -97,12 +97,12 @@
         margin: 0 0 1.25rem;
     }
     .error {
-        color: var(--color-primary);
+        color: var(--hinweis-rot);
         font-size: var(--text-base);
         margin: 0 0 1.25rem;
     }
     .back-link {
-        color: var(--color-primary);
+        color: var(--marke-schrift);
         font-weight: 600;
         text-decoration: none;
     }

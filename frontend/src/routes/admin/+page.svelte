@@ -3639,7 +3639,7 @@
                                             <div class="hint">keine inhaltliche Änderung</div>
                                         {/if}
                                         {#if ls.basis_geaendert}
-                                            <div class="hint" style="color:#f59e0b">⚠ globale seit dem Vorschlag geändert — Freigabe überschreibt das</div>
+                                            <div class="hint" style="color:var(--hinweis-gelb)">⚠ globale seit dem Vorschlag geändert — Freigabe überschreibt das</div>
                                         {/if}
                                     {:else}
                                         Neue Leitstelle
@@ -4903,7 +4903,7 @@
                 Nicht nötig: Das Repository ist öffentlich, Updates funktionieren ohne Token.
                 Ohne Token erlaubt GitHub 60 API-Anfragen pro Stunde und IP-Adresse — das reicht für eine Instanz.
                 Erst wenn mehrere Instanzen oder andere Werkzeuge hinter derselben IP GitHub abfragen, hilft ein Token
-                (5000/Stunde): einen <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener" style="color:var(--color-primary)">fine-grained Token</a>
+                (5000/Stunde): einen <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener" style="color:var(--marke-schrift)">fine-grained Token</a>
                 mit „Public repositories (read-only)" und <strong>ohne</strong> weitere Berechtigungen.
                 Keinen klassischen Token mit <code>repo</code> oder <code>public_repo</code> — beide erlauben Schreibzugriff.
             </p>
@@ -4947,9 +4947,9 @@
                 Optional. Ohne Key ist die Verkehrslage aus; sobald ein Key hinterlegt ist,
                 lässt sich die Echtzeit-Verkehrslage (grün→rot) entlang der Route einblenden –
                 im gesamten DACH-Raum. Kostenlose Kontingente:
-                <a href="https://platform.here.com/" target="_blank" rel="noopener" style="color:var(--color-primary)">HERE</a>
+                <a href="https://platform.here.com/" target="_blank" rel="noopener" style="color:var(--marke-schrift)">HERE</a>
                 (250k Anfragen/Monat) oder
-                <a href="https://developer.tomtom.com/" target="_blank" rel="noopener" style="color:var(--color-primary)">TomTom</a>.
+                <a href="https://developer.tomtom.com/" target="_blank" rel="noopener" style="color:var(--marke-schrift)">TomTom</a>.
                 Hinweis: Die Anzeige dieser Daten auf der OSM-Karte kann lizenzpflichtig sein –
                 bitte die Nutzungsbedingungen des Anbieters prüfen.
             </p>
@@ -5557,11 +5557,11 @@
         font-size: var(--text-sm);
         cursor: pointer;
     }
-    .logout-btn:hover { background: var(--surface-1); border-color: var(--color-primary); color: var(--color-primary); }
+    .logout-btn:hover { background: var(--surface-1); border-color: var(--color-primary); color: var(--marke-schrift); }
 
     /* Die Leiste selbst (Scrollen, Überlauf) steht in TabLeiste.svelte. */
     .tab { flex: 0 0 auto; white-space: nowrap; padding: .5rem 1rem; background: none; border: none; cursor: pointer; font-size: var(--text-sm); color: var(--text-2); border-radius: 4px 4px 0 0; margin-bottom: -1px; }
-    .tab.active { color: var(--color-primary); background: var(--surface-2); font-weight: 600; border-bottom: 2px solid var(--color-primary); }
+    .tab.active { color: var(--marke-schrift); background: var(--surface-2); font-weight: 600; border-bottom: 2px solid var(--color-primary); }
 
     .error-bar { background: var(--color-primary-hover); color: white; padding: .4rem .75rem; border-radius: 4px; margin-bottom: 1rem; display: flex; justify-content: space-between; }
     .warn-bar { background: rgba(200,140,20,.12); border: 1px solid rgba(200,140,20,.45); color: var(--text, inherit); padding: .6rem .75rem; border-radius: 4px; line-height: 1.5; }
@@ -5605,7 +5605,7 @@
     .user-table tr.inactive td { color: var(--text-muted); }
     .user-table tr.group-divider-row td {
         padding: .6rem .5rem .35rem;
-        color: #d97706;
+        color: var(--hinweis-gelb);
         font-size: var(--text-xs);
         text-transform: uppercase;
         letter-spacing: .04em;
@@ -5617,9 +5617,9 @@
     .user-table tr.demo-row td:first-child { border-left: 2px solid color-mix(in srgb, #d97706 50%, transparent); }
     .orgs-cell { display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; min-height: 1.4rem; }
     .tag { display: inline-block; padding: .1rem .35rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 3px; font-size: var(--text-xs); color: var(--text-2); }
-    .mfa-on { display: inline-block; padding: .1rem .4rem; background: rgba(39,174,96,.18); color: #2c9c4e; border: 1px solid rgba(39,174,96,.35); border-radius: 3px; font-size: var(--text-xs); font-weight: 600; }
+    .mfa-on { display: inline-block; padding: .1rem .4rem; background: rgba(39,174,96,.18); color: var(--hinweis-gruen); border: 1px solid rgba(39,174,96,.25); border-radius: 3px; font-size: var(--text-xs); font-weight: 600; }
     .toggle-btn { padding: .2rem .5rem; border-radius: 3px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); font-size: var(--text-xs); cursor: pointer; }
-    .toggle-btn.on { background: rgba(107,127,77,.3); border-color: #6B7F4D; color: #a8c070; }
+    .toggle-btn.on { background: rgba(107,127,77,.3); border-color: #6B7F4D; color: var(--hinweis-gruen); }
     .actions-cell { white-space: nowrap; }
     .actions-cell > div { display: flex; gap: .3rem; }
     .generated-pw-box { display: flex; align-items: center; gap: .3rem; margin-top: .3rem; padding: .3rem .4rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; flex-wrap: nowrap; }
@@ -5633,13 +5633,13 @@
 
     .btn-small { padding: .2rem .5rem; font-size: var(--text-xs); border-radius: 3px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); cursor: pointer; }
     .btn-small:hover { background: var(--surface-1); }
-    .btn-small.danger { border-color: var(--color-primary); color: var(--color-primary); }
+    .btn-small.danger { border-color: var(--color-primary); color: var(--hinweis-rot); }
     .btn-small.active { background: #e74c3c; color: white; border-color: #e74c3c; }
     .btn-small.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
     .btn-primary { padding: .5rem 1rem; background: var(--color-primary); color: white; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: var(--text-sm); }
     .btn-primary:disabled { opacity: .5; cursor: not-allowed; }
     .btn-primary:hover:not(:disabled) { background: var(--color-primary-hover); }
-    .btn-danger-small { padding: .2rem .6rem; font-size: var(--text-xs); border-radius: 3px; border: 1px solid #e74c3c; background: transparent; color: #e74c3c; cursor: pointer; }
+    .btn-danger-small { padding: .2rem .6rem; font-size: var(--text-xs); border-radius: 3px; border: 1px solid #e74c3c; background: transparent; color: var(--hinweis-rot); cursor: pointer; }
     .btn-danger-small:hover:not(:disabled) { background: #e74c3c; color: white; }
     .btn-danger-small:disabled { opacity: .5; cursor: not-allowed; }
 
@@ -5678,7 +5678,7 @@
     .bf-label input[type="text"] { padding: .5rem .75rem; border: 1px solid var(--border); border-radius: 6px; font-size: var(--text-base); width: 100%; max-width: var(--admin-field, 34rem); box-sizing: border-box; background: var(--surface-2); color: var(--text-1); }
     .bf-label input[type="text"]:focus { outline: none; border-color: var(--color-primary); }
     .bf-sublabel { font-size: var(--text-xs); color: var(--text-muted); margin-bottom: .25rem; display: block; }
-    .success-bar { background: rgba(107,127,77,.15); border: 1px solid rgba(107,127,77,.4); color: #a8c070; padding: .4rem .75rem; border-radius: 4px; margin-bottom: 1rem; font-size: var(--text-sm); }
+    .success-bar { background: rgba(107,127,77,.15); border: 1px solid rgba(107,127,77,.4); color: var(--hinweis-gruen); padding: .4rem .75rem; border-radius: 4px; margin-bottom: 1rem; font-size: var(--text-sm); }
     .logo-row { display: flex; gap: 1.5rem; flex-wrap: wrap; }
     .logo-slot { display: flex; flex-direction: column; gap: .3rem; }
     .logo-thumb { max-height: 52px; max-width: 160px; border: 1px solid var(--border); border-radius: 4px; }
@@ -5730,7 +5730,7 @@
     /* Nur für Zahlen, die im Normalbetrieb 0 sind — sonst wäre das Hervorheben
        Dauerzustand und damit wertlos. */
     .kpi-attention { border-color: rgba(180,60,40,.45); }
-    .kpi-attention .kpi-value { color: var(--color-primary); }
+    .kpi-attention .kpi-value { color: var(--hinweis-rot); }
 
     /* Status in der Kopfzeile: klebt am Titel, Knöpfe bleiben rechts. */
     .kopf-status { margin-right: auto; }
@@ -5757,8 +5757,8 @@
     .m-titel { flex: 1; min-width: 0; font-size: var(--text-sm); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .m-meta { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; font-size: var(--text-xs); color: var(--text-muted); }
     .prio { padding: .05rem .35rem; border-radius: 3px; border: 1px solid var(--border); font-weight: 600; }
-    .prio-hoch { color: #d97706; border-color: rgba(217,119,6,.45); }
-    .prio-kritisch { color: var(--color-primary); border-color: rgba(180,60,40,.5); }
+    .prio-hoch { color: var(--hinweis-gelb); border-color: rgba(217,119,6,.45); }
+    .prio-kritisch { color: var(--hinweis-rot); border-color: rgba(180,60,40,.5); }
     .meldungs-detail { border: 1px solid var(--border); border-radius: 8px; padding: .9rem; background: var(--surface-2); }
     .d-kopf { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; }
     .d-kopf h3 { margin: 0 0 .5rem; font-size: var(--text-base); line-height: 1.35; overflow-wrap: anywhere; }
@@ -5784,12 +5784,12 @@
     .d-antwort { margin-bottom: .1rem; }
     .d-antwort span { color: var(--text-1); }
     .d-benachrichtigung { margin: .3rem 0 0; font-size: var(--text-xs); color: var(--text-muted); }
-    .d-ungespeichert { margin: .3rem 0 0; font-size: var(--text-xs); color: var(--color-primary); font-weight: 600; }
+    .d-ungespeichert { margin: .3rem 0 0; font-size: var(--text-xs); color: var(--hinweis-rot); font-weight: 600; }
     .d-antwort + .d-benachrichtigung + .d-aktionen,
     .d-antwort + .d-ungespeichert + .d-benachrichtigung + .d-aktionen { margin-bottom: 1rem; }
-    .badge-ok { background: rgba(107,127,77,.2); color: #a8c070; border: 1px solid rgba(107,127,77,.4); }
-    .badge-update { background: rgba(210,120,30,.2); color: #e8a050; border: 1px solid rgba(210,120,30,.4); }
-    .badge-warn { background: rgba(180,60,40,.15); color: var(--color-primary); border: 1px solid rgba(180,60,40,.3); }
+    .badge-ok { background: rgba(107,127,77,.2); color: var(--hinweis-gruen); border: 1px solid rgba(107,127,77,.4); }
+    .badge-update { background: rgba(210,120,30,.2); color: var(--hinweis-gelb); border: 1px solid rgba(210,120,30,.4); }
+    .badge-warn { background: rgba(180,60,40,.15); color: var(--hinweis-rot); border: 1px solid rgba(180,60,40,.3); }
     /* „verwaist" ist ein Ordnungshinweis, keine Warnung — gedämpft statt rot. */
     .badge-muted { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); }
     .module-cell { white-space: normal; }
@@ -5831,7 +5831,7 @@
     .smtp-label input, .smtp-label select { padding: .4rem .6rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text-1); font-size: var(--text-sm); }
     .smtp-pw-row { display: flex; gap: .3rem; }
     .smtp-pw-row input { flex: 1; }
-    .success-btn { background: rgba(107,127,77,.2) !important; color: #a8c070 !important; border-color: rgba(107,127,77,.4) !important; }
+    .success-btn { background: rgba(107,127,77,.2) !important; color: var(--hinweis-gruen) !important; border-color: rgba(107,127,77,.4) !important; }
     @keyframes spin { to { transform: rotate(360deg); } }
 
     .license-status-row { display: flex; align-items: center; margin-bottom: .25rem; }

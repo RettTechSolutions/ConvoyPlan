@@ -41,6 +41,6 @@
 	}
 	.ist { font-weight: 600; }
 	.offen .ist { color: var(--text-muted, #95a5a6); font-weight: 500; }
-	.abweichung .ist { color: #f1c40f; }
+	.abweichung .ist { color: var(--hinweis-gelb); }
 	.soll { font-size: .75em; color: var(--text-muted, #95a5a6); }
 </style>

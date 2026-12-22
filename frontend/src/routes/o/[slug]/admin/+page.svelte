@@ -1426,7 +1426,7 @@
     .land-liste { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0; }
     .land-chip { display: inline-block; padding: .2rem .6rem; border-radius: 999px; border: 1px solid var(--color-primary); background: var(--surface-2); font-size: var(--text-sm); }
     .tab { flex: 0 0 auto; white-space: nowrap; padding: .5rem 1rem; background: none; border: none; cursor: pointer; font-size: var(--text-sm); color: var(--text-2); border-radius: 4px 4px 0 0; margin-bottom: -1px; }
-    .tab.active { color: var(--color-primary); background: var(--surface-2); font-weight: 600; border-bottom: 2px solid var(--color-primary); }
+    .tab.active { color: var(--marke-schrift); background: var(--surface-2); font-weight: 600; border-bottom: 2px solid var(--color-primary); }
     /* Modul nicht freigeschaltet: sichtbar, aber erkennbar nicht bedienbar. */
     .tab.inaktiv { color: var(--text-muted); }
     .tab.inaktiv.active { color: var(--text-muted); border-bottom-color: var(--text-muted); }
@@ -1448,7 +1448,7 @@
     .fahrt-frist input { width: 7rem; padding: .35rem .5rem; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); color: var(--text-1); }
     .btn-small { padding: .2rem .5rem; font-size: var(--text-xs); border-radius: 3px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); cursor: pointer; }
     .btn-small:hover { background: var(--surface-1); }
-    .btn-small.danger { border-color: var(--color-primary); color: var(--color-primary); }
+    .btn-small.danger { border-color: var(--color-primary); color: var(--hinweis-rot); }
     .btn-small.active { background: #e74c3c; color: white; border-color: #e74c3c; }
     .btn-small.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
     .btn-primary { padding: .5rem 1rem; background: var(--color-primary); color: white; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: var(--text-sm); }
@@ -1469,7 +1469,7 @@
     .bf-label input[type="text"] { padding: .5rem .75rem; border: 1px solid var(--border); border-radius: 6px; font-size: var(--text-base); width: 100%; max-width: var(--admin-field, 34rem); box-sizing: border-box; background: var(--surface-2); color: var(--text-1); }
     .bf-label input[type="text"]:focus { outline: none; border-color: var(--color-primary); }
     .bf-sublabel { font-size: var(--text-xs); color: var(--text-muted); margin-bottom: .25rem; display: block; }
-    .success-bar { background: rgba(107,127,77,.15); border: 1px solid rgba(107,127,77,.4); color: #a8c070; padding: .4rem .75rem; border-radius: 4px; margin-bottom: 1rem; font-size: var(--text-sm); }
+    .success-bar { background: rgba(107,127,77,.15); border: 1px solid rgba(107,127,77,.4); color: var(--hinweis-gruen); padding: .4rem .75rem; border-radius: 4px; margin-bottom: 1rem; font-size: var(--text-sm); }
     .logo-row { display: flex; gap: 1.5rem; flex-wrap: wrap; }
     .logo-slot { display: flex; flex-direction: column; gap: .3rem; }
     .logo-thumb { max-height: 52px; max-width: 160px; border: 1px solid var(--border); border-radius: 4px; }
@@ -1510,8 +1510,8 @@
     .ki-option em { color: var(--text-muted); font-style: normal; font-size: var(--text-xs); }
     .ki-warnung { background: rgba(243,156,18,.12); border: 1px solid rgba(243,156,18,.35); border-radius: 4px; padding: .5rem .75rem; font-size: var(--text-sm); color: var(--text-2); margin-bottom: 1rem; }
     .badge { display: inline-block; padding: .15rem .55rem; border-radius: 10px; font-size: var(--text-xs); font-weight: 600; }
-    .badge-ok { background: rgba(39,174,96,.15); color: #27ae60; }
-    .badge-warn { background: rgba(243,156,18,.15); color: #e67e22; }
+    .badge-ok { background: rgba(39,174,96,.15); color: var(--hinweis-gruen); }
+    .badge-warn { background: rgba(243,156,18,.15); color: var(--hinweis-gelb); }
     .mfa-code-row { display: flex; gap: .5rem; align-items: center; }
     .mfa-input { width: 90px; padding: .35rem .5rem; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); color: var(--text-1); font-size: var(--text-base); letter-spacing: .15em; text-align: center; font-family: monospace; }
     .mfa-input:focus { outline: none; border-color: var(--color-primary); }

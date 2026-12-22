@@ -381,8 +381,8 @@
   .svc-val { font-weight: 600; font-size: 10px; }
   .svc-val.ok { color: #2ecc71; }
   .svc-val.warn { color: #f39c12; }
-  .svc-val.err { color: var(--color-primary); }
-  .svc-val.unknown { color: #6b7177; }
+  .svc-val.err { color: #ff9e93; }
+  .svc-val.unknown { color: #9aa5b1; }
 
   .weather-block { margin-bottom: 10px; }
   .weather-main { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }

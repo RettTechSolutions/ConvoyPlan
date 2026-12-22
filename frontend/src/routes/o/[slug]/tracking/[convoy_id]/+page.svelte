@@ -38,7 +38,7 @@
 	import { funkstille, zuletztGehoert, type Gehoert } from '$lib/tracking/funkstille';
 	import {
 		STATUS_LABELS, STATUS_COLORS, STATUS_ICONS, HALT_LEVEL_LABELS, BREAKDOWN_LEVEL_LABELS,
-		statusColor, statusLabel, levelLabel, type HaltLevel, type BreakdownLevel,
+		statusColor, statusSchrift, statusLabel, levelLabel, type HaltLevel, type BreakdownLevel,
 	} from '$lib/tracking/status';
 	import { routeCoords, estimateDelay, haversine } from '$lib/tracking/eta';
 	import { prefetchRouteTiles } from '$lib/tracking/tileCache';
@@ -1214,7 +1214,7 @@
 										onclick={() => (staerkeOffenFuer = offen ? null : cv.vehicle.id)}
 									>✎</button>
 								{/if}
-								<span class="status-chip" style="color:{statusColor(st)};border-color:{statusColor(st)}">
+								<span class="status-chip" style="color:{statusSchrift(st)};border-color:{statusColor(st)}">
 									{statusLabel(st)}{#if levelLabel(st, lvl)} · {levelLabel(st, lvl)}{/if}
 								</span>
 							</div>
@@ -1629,7 +1629,7 @@
 	.btn-stop { width: 100%; padding: .5rem 1rem; background: rgba(226,61,40,.3); border: 1px solid var(--color-primary); color: var(--text-1); border-radius: 6px; font-weight: 600; cursor: pointer; font-size: var(--text-sm); }
 
 	.hint { font-size: var(--text-xs); color: var(--text-muted); font-style: italic; margin: 0; line-height: 1.4; }
-	.hint.hint-active { color: #f1c40f; font-style: normal; }
+	.hint.hint-active { color: var(--hinweis-gelb); font-style: normal; }
 
 	/* Tabs */
 	.tabs { display: flex; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--border); padding: .25rem .5rem; gap: .25rem; flex-shrink: 0; }
@@ -1642,7 +1642,7 @@
 	.tab-content { flex: 1; overflow-y: auto; padding: .75rem 1rem; }
 	.section { margin-bottom: 1rem; }
 	.section-title { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); margin-bottom: .5rem; display: flex; align-items: center; justify-content: space-between; }
-	.link-btn { background: none; border: none; color: var(--color-primary); font-size: var(--text-xs); cursor: pointer; padding: 0 .15rem; }
+	.link-btn { background: none; border: none; color: var(--marke-schrift); font-size: var(--text-xs); cursor: pointer; padding: 0 .15rem; }
 	.link-btn.dim { color: var(--text-muted); }
 
 	/* Vehicle rows */
@@ -1666,19 +1666,19 @@
 	/* Stärke nachtragen: unauffällig, bis man sie braucht — die Liste ist
 	   zuerst eine Lage und erst danach ein Formular. */
 	.staerke-edit { background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 0 .15rem; font-size: .8rem; line-height: 1; border-radius: 4px; }
-	.staerke-edit:hover, .staerke-edit.offen { color: var(--color-primary); background: var(--bg-hover, rgba(255,255,255,.06)); }
+	.staerke-edit:hover, .staerke-edit.offen { color: var(--marke-schrift); background: var(--bg-hover, rgba(255,255,255,.06)); }
 	.staerke-panel { padding: 0 0 .5rem; border-bottom: 1px solid var(--border); }
 	.veh-left { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .3rem; flex: 1 1 auto; min-width: 0; }
 	.status-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 	.vname { font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.tag { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: .05rem .3rem; background: var(--surface-2); border-radius: 3px; font-size: var(--text-xs); flex-shrink: 0; color: var(--text-2); }
-	.live-badge { background: #27ae60; color: white; border-radius: 3px; padding: .05rem .3rem; font-size: var(--text-xs); font-weight: 700; flex-shrink: 0; animation: pulse 1.5s infinite; }
+	.live-badge { background: #1b7a43; color: white; border-radius: 3px; padding: .05rem .3rem; font-size: var(--text-xs); font-weight: 700; flex-shrink: 0; animation: live 1.5s infinite; }
 	.live-badge.tracker { background: #1f6f8b; animation: none; }
 	.status-chip { font-size: var(--text-xs); font-weight: 600; padding: .15rem .4rem; border: 1.5px solid; border-radius: 999px; white-space: nowrap; flex-shrink: 0; }
 
 	/* Quittung der Führung für den eigenen Alarm */
-	.alarm-quittung { margin: 0 0 .6rem; font-size: .85rem; color: #27ae60; }
-	.alarm-quittung.offen { color: #e67e22; }
+	.alarm-quittung { margin: 0 0 .6rem; font-size: .85rem; color: var(--hinweis-gruen); }
+	.alarm-quittung.offen { color: var(--hinweis-gelb); }
 
 	/* Status tab — Mein Status */
 	.status-grid { display: flex; flex-wrap: wrap; gap: .5rem; }
@@ -1718,12 +1718,12 @@
 	.schedule-table th, .schedule-table td { padding: .5rem; text-align: left; border-bottom: 1px solid var(--border); }
 	.schedule-table th { color: var(--text-muted); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .04em; }
 	.delay-banner { padding: .5rem .75rem; border-radius: 8px; font-size: var(--text-sm); font-weight: 600; margin-bottom: .6rem; }
-	.delay-banner.late { background: rgba(226,61,40,.18); color: #E23D28; }
-	.delay-banner.early { background: rgba(52,152,219,.18); color: #3498db; }
-	.delay-banner.ontime { background: rgba(39,174,96,.18); color: #27ae60; }
-	.eta.late { color: #E23D28; }
-	.eta.early { color: #3498db; }
-	.eta.ontime { color: #27ae60; }
+	.delay-banner.late { background: rgba(226,61,40,.18); color: var(--hinweis-rot); }
+	.delay-banner.early { background: rgba(52,152,219,.18); color: var(--hinweis-blau); }
+	.delay-banner.ontime { background: rgba(39,174,96,.18); color: var(--hinweis-gruen); }
+	.eta.late { color: var(--hinweis-rot); }
+	.eta.early { color: var(--hinweis-blau); }
+	.eta.ontime { color: var(--hinweis-gruen); }
 
 	/* Map */
 	.map-area { flex: 1; position: relative; }
@@ -1780,6 +1780,8 @@
 	.topbar { display: none; }
 	.sidebar-backdrop { display: none; }
 
+	/* Nur die Fläche pulsiert, die Schrift bleibt durchgehend lesbar. */
+	@keyframes live { 50% { background: #14532d; } }
 	@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
 
 	/* Phone & landscape: slide-out sidebar + topbar.

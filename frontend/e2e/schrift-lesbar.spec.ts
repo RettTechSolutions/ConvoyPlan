@@ -3,10 +3,10 @@ import { blockExternal, fahrzeug, konvoiFahrzeug, mockOrgPortal, mockTrack, posi
 import { GRUNDLAGE, adminBereich, mockApi, orgAdmin, planung } from './kontextmenue-attrappe';
 import { uebergaengeAbwarten, zuSchwach } from './kontrast';
 
-// Graue Schrift (Hinweise, Zeitangaben, Spaltenköpfe) ist in beiden Designs lesbar. Vorher
-// lag `--text-muted` bei 2,2–2,9:1. Die Zusage: in jedem Reiter von Planung, Org-Admin,
-// Admin und Tracking hat graue Schrift auf neutralem Grund mindestens 4,5:1. Farbige Schrift
-// (Status, Abzeichen) prüft dieser Test nicht.
+// Schrift ist in beiden Designs lesbar: in jedem Reiter von Planung, Org-Admin, Admin und
+// Tracking hat graue und farbige Schrift (Hinweise, Status, Abzeichen, Fehler, Links)
+// mindestens 4,5:1. Vorher lagen Grau bei 2,2 und die hellen Töne im hellen Design unter 2.
+// Weiße Schrift auf gefüllten Knöpfen prüft dieser Test nicht.
 
 const HUELLE = 'http://localhost:4174';
 const CONVOY = '11111111-1111-1111-1111-111111111111';
@@ -95,3 +95,37 @@ for (const design of ['dark', 'light']) {
 		});
 	});
 }
+
+// Viele farbige Texte stehen nur in einem Zustand da (Fehler, Erfolg, Verspätung), den der
+// Rundgang oben nicht herstellt. Alle nehmen diese Variablen; sie halten auf jeder Fläche.
+test('Farbvariablen halten auf jeder Fläche, getönt und in jeder Saison', async ({ page }) => {
+	await blockExternal(page);
+	await page.goto('/handbuecher', { waitUntil: 'networkidle' });
+	const schwach: string[] = [];
+	for (const design of ['dark', 'light']) {
+		for (const saison of ['', 'halloween', 'advent', 'winter', 'fasching', 'ostern']) {
+			await page.evaluate(({ design, saison }) => {
+				const html = document.documentElement;
+				html.setAttribute('data-theme', design);
+				if (saison) html.setAttribute('data-saison', saison); else html.removeAttribute('data-saison');
+				document.getElementById('probe')?.remove();
+				const probe = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'probe' }));
+				const toene = { rot: '226,61,40', gelb: '210,120,30', gruen: '39,174,96', blau: '52,152,219' };
+				for (const flaeche of ['bg', 'surface-1', 'surface-2', 'sidebar-bg']) {
+					for (const [name, rgb] of [...Object.entries(toene), ['marke', '']]) {
+						const grund = probe.appendChild(document.createElement('div'));
+						grund.style.background = `var(--${flaeche})`;
+						const text = grund.appendChild(document.createElement('span'));
+						text.textContent = `${design} ${saison} ${name} auf ${flaeche}`;
+						text.style.color = `var(--${name === 'marke' ? 'marke-schrift' : `hinweis-${name}`})`;
+						if (rgb) text.style.background = `rgba(${rgb},.25)`;
+					}
+				}
+			}, { design, saison });
+			const e = await zuSchwach(page, '#probe span');
+			expect(e.geprueft).toBe(20);
+			schwach.push(...e.schwach);
+		}
+	}
+	expect(schwach).toEqual([]);
+});

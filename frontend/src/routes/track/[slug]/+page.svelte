@@ -22,7 +22,7 @@
 	} from '$lib/api';
 	import {
 		STATUS_LABELS, STATUS_COLORS, STATUS_ICONS, HALT_LEVEL_LABELS, BREAKDOWN_LEVEL_LABELS,
-		statusColor, statusLabel,
+		statusColor, statusSchrift, statusLabel,
 	} from '$lib/tracking/status';
 	import { distanceAlongRoute, routeCoords } from '$lib/tracking/eta';
 	import { prefetchRouteTiles } from '$lib/tracking/tileCache';
@@ -1103,7 +1103,7 @@
 								<div class="veh-right">
 									<StaerkeBadge fahrzeugId={v.id} felder={staerkeVon(v)} />
 									<BetriebsstoffBadge fahrzeugId={v.id} lage={betriebsstoffVon(v)} />
-									<span class="status-label" style="color:{STATUS_COLORS[statusOf(v)] ?? '#95a5a6'}">
+									<span class="status-label" style="color:{statusSchrift(statusOf(v))}">
 										{STATUS_LABELS[statusOf(v)] ?? statusOf(v)}
 									</span>
 								</div>
@@ -1289,7 +1289,7 @@
 	.gate { padding: .75rem 1rem; }
 	.gate form { display: flex; flex-direction: column; gap: .5rem; margin-top: .75rem; }
 	.gate input { padding: .55rem .7rem; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1); font-size: var(--text-sm); }
-	.error-text { color: var(--color-primary); font-size: var(--text-sm); margin-top: .5rem; }
+	.error-text { color: var(--hinweis-rot); font-size: var(--text-sm); margin-top: .5rem; }
 	.link-error { background: var(--color-primary-hover); color: #fff; padding: .4rem .75rem; font-size: var(--text-xs); flex-shrink: 0; word-break: break-word; }
 
 	.btn-primary { width: 100%; padding: .5rem 1rem; background: var(--color-primary); color: white; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: var(--text-sm); }
@@ -1301,7 +1301,7 @@
 	.driver-block { padding: .75rem 1rem; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: .5rem; flex-shrink: 0; }
 	.driver-block select { width: 100%; padding: .5rem; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1); font-size: var(--text-sm); }
 	.driver-block select:disabled { opacity: .6; }
-	.hint.hint-active { color: #f1c40f; font-style: normal; }
+	.hint.hint-active { color: var(--hinweis-gelb); font-style: normal; }
 	.status-grid { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .25rem; }
 	.status-btn { flex: 1 1 calc(33% - .5rem); display: flex; flex-direction: column; align-items: center; gap: .25rem; padding: .55rem .4rem; background: var(--surface-2); color: var(--text-1); border: 2px solid var(--border); border-radius: 8px; cursor: pointer; font-size: var(--text-xs); font-weight: 600; text-align: center; }
 	.status-btn.wide { flex-basis: 100%; flex-direction: row; justify-content: center; font-size: var(--text-sm); }
@@ -1320,7 +1320,7 @@
 	.map-hint-bar { position: absolute; top: 1rem; left: 50%; transform: translateX(-50%); z-index: 10; background: rgba(15,27,36,.9); color: white; padding: .5rem 1.2rem; border-radius: 20px; font-size: var(--text-sm); pointer-events: none; white-space: nowrap; }
 
 	.hint { font-size: var(--text-xs); color: var(--text-muted); font-style: italic; margin: 0; line-height: 1.4; }
-	.hint.hint-warn { color: #f1c40f; font-style: normal; }
+	.hint.hint-warn { color: var(--hinweis-gelb); font-style: normal; }
 
 	/* Weitergabe des Links (beide Rollen) */
 	.share-block {
@@ -1362,7 +1362,7 @@
 	.status-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 	.vname { font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.tag { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: .05rem .3rem; background: var(--surface-2); border-radius: 3px; font-size: var(--text-xs); flex-shrink: 0; color: var(--text-2); }
-	.live-badge { background: #27ae60; color: white; border-radius: 3px; padding: .05rem .3rem; font-size: var(--text-xs); font-weight: 700; flex-shrink: 0; animation: pulse 1.5s infinite; }
+	.live-badge { background: #1b7a43; color: white; border-radius: 3px; padding: .05rem .3rem; font-size: var(--text-xs); font-weight: 700; flex-shrink: 0; animation: live 1.5s infinite; }
 	.status-label { font-size: var(--text-xs); font-weight: 600; white-space: nowrap; flex-shrink: 0; }
 
 	/* Schedule table */
@@ -1423,7 +1423,7 @@
 	.alert-kind { color: var(--text-2); font-size: var(--text-xs); }
 	.alert-note { font-style: italic; color: var(--text-2); font-size: var(--text-xs); }
 	.alert-time { color: var(--text-muted); font-size: var(--text-xs); }
-	.alert-row .link-btn { flex-shrink: 0; background: none; border: none; color: var(--color-primary); cursor: pointer; font-size: var(--text-xs); padding: .2rem; }
+	.alert-row .link-btn { flex-shrink: 0; background: none; border: none; color: var(--marke-schrift); cursor: pointer; font-size: var(--text-xs); padding: .2rem; }
 	.stille-banner .pb-btn.dim { background: transparent; }
 	.pb-icon { font-size: 1.3rem; flex-shrink: 0; }
 	.pb-text { font-size: var(--text-sm); min-width: 0; line-height: 1.3; }
@@ -1446,6 +1446,8 @@
 	.topbar { display: none; }
 	.sidebar-backdrop { display: none; }
 
+	/* Nur die Fläche pulsiert, die Schrift bleibt durchgehend lesbar. */
+	@keyframes live { 50% { background: #14532d; } }
 	@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
 
 	@media (max-width: 700px) {
@@ -1478,6 +1480,6 @@
 		.map-controls { bottom: calc(4rem + env(safe-area-inset-bottom, 0px)); }
 	}
 	/* Quittung der Führung für den eigenen Alarm */
-	.alarm-quittung { margin: .4rem 0; font-size: .85rem; color: #27ae60; }
-	.alarm-quittung.offen { color: #e67e22; }
+	.alarm-quittung { margin: .4rem 0; font-size: .85rem; color: var(--hinweis-gruen); }
+	.alarm-quittung.offen { color: var(--hinweis-gelb); }
 </style>

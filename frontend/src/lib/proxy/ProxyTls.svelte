@@ -213,10 +213,10 @@
 	}
 	.ok {
 		margin: 0;
-		color: #a8c070;
+		color: var(--hinweis-gruen);
 	}
 	.fehler {
 		margin: 0;
-		color: var(--color-primary-hover);
+		color: var(--hinweis-rot);
 	}
 </style>

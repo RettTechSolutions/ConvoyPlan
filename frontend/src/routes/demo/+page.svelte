@@ -262,9 +262,9 @@
         color: var(--text-2);
         text-align: left;
     }
-    .privacy a { color: var(--color-primary); }
+    .privacy a { color: var(--marke-schrift); }
     .error {
-        color: var(--color-primary);
+        color: var(--hinweis-rot);
         font-size: var(--text-base);
         margin: 0 0 1rem;
     }
@@ -275,7 +275,7 @@
         margin: -.5rem 0 1rem;
     }
     .back-link {
-        color: var(--color-primary);
+        color: var(--marke-schrift);
         font-weight: 600;
         text-decoration: none;
     }

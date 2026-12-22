@@ -2348,13 +2348,13 @@
 								{importing ? 'Importiere…' : '⬆ Importieren'}
 							</button>
 							{#if importResult}
-								<p role="status" aria-live="polite" style="font-size:.8rem;color:#2e7d32;margin:0">
+								<p role="status" aria-live="polite" style="font-size:.8rem;color:var(--hinweis-gruen);margin:0">
 									{importResult.waypoints_imported} Wegpunkt{importResult.waypoints_imported !== 1 ? 'e' : ''} importiert
 									{importResult.route_stored ? '· Route auf Karte geladen' : ''}
 								</p>
 							{/if}
 							{#if importError}
-								<p role="alert" aria-live="assertive" style="font-size:.8rem;color:#f44336;margin:0">{importError}</p>
+								<p role="alert" aria-live="assertive" style="font-size:.8rem;color:var(--hinweis-rot);margin:0">{importError}</p>
 							{/if}
 						</div>
 					</div>
@@ -2886,7 +2886,7 @@
 	.btn-export { display: block; padding: .45rem .75rem; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); border-radius: 4px; font-size: var(--text-sm); text-decoration: none; cursor: pointer; text-align: left; }
 	.btn-export.active { background: rgba(226,61,40,.3); border-color: var(--color-primary); }
 	.btn-export:disabled { opacity: .5; cursor: not-allowed; }
-	.btn-export.danger { color: #f44336; }
+	.btn-export.danger { color: var(--hinweis-rot); }
 	.fahrt-zeile { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
 	.fahrt-schalter { display: flex; align-items: center; gap: .35rem; font-size: var(--text-sm); cursor: pointer; }
 
@@ -2946,11 +2946,11 @@
 	.plan-kurz { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .35rem; }
 	.plan-details > summary { cursor: pointer; font-size: var(--text-xs); color: var(--text-muted); margin: .15rem 0; }
 	.plan-details[open] > summary { margin-bottom: .3rem; }
-	.tag-pill { display: inline-block; background: rgba(52,152,219,.3); border: 1px solid var(--color-accent); border-radius: 12px; padding: .1rem .5rem; font-size: .72rem; color: #74b9ff; }
+	.tag-pill { display: inline-block; background: rgba(52,152,219,.25); border: 1px solid var(--color-accent); border-radius: 12px; padding: .1rem .5rem; font-size: .72rem; color: var(--hinweis-blau); }
 
 	.error-bar { background: var(--color-primary-hover); color: white; padding: .4rem .75rem; font-size: .8rem; margin: 0; display: flex; justify-content: space-between; align-items: flex-start; gap: .5rem; flex-shrink: 0; word-break: break-word; }
 	.error-bar button { background: none; border: none; color: white; cursor: pointer; font-size: 1rem; flex-shrink: 0; line-height: 1; padding: 0; }
-	.success-bar { background: rgba(39,174,96,.25); color: #a9dfbf; padding: .4rem .75rem; font-size: .8rem; margin: 0 0 .5rem 0; border-radius: 4px; }
+	.success-bar { background: rgba(39,174,96,.25); color: var(--hinweis-gruen); padding: .4rem .75rem; font-size: .8rem; margin: 0 0 .5rem 0; border-radius: 4px; }
 
 	.map-area { flex: 1; position: relative; }
 	/* Desktop defaults — these elements exist in DOM but are hidden */
@@ -2980,15 +2980,15 @@
 	.convoy-vehicle-row { flex-direction: row; gap: .4rem; }
 	.veh-left { display: flex; align-items: center; gap: .35rem; flex: 1; min-width: 0; }
 	.veh-pos { font-size: var(--text-xs); color: var(--text-muted); flex-shrink: 0; }
-	.tag.sonder { background: rgba(52,152,219,.4); color: #aed6f1; }
+	.tag.sonder { background: rgba(52,152,219,.25); color: var(--hinweis-blau); }
 
 	.sf-select { width: 100%; padding: .25rem .35rem; border-radius: 3px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); font-size: var(--text-xs); }
 
 	.detail-text { font-size: var(--text-sm); color: var(--text-2); margin: .25rem 0 0; white-space: pre-wrap; }
 	details summary { cursor: pointer; font-size: var(--text-sm); color: var(--text-2); }
 
-	.tag.fuel-tag { background: rgba(39,174,96,.35); color: #a9dfbf; }
-	.tag.fuel-tag-default { background: rgba(180,150,30,.25); color: #d4b96a; }
+	.tag.fuel-tag { background: rgba(39,174,96,.25); color: var(--hinweis-gruen); }
+	.tag.fuel-tag-default { background: rgba(180,150,30,.25); color: var(--hinweis-gelb); }
 
 	.fuel-warning { background: rgba(226,61,40,.15); border: 1px solid rgba(226,61,40,.5); border-radius: 6px; padding: .65rem; margin-top: .5rem; display: flex; flex-direction: column; gap: .3rem; }
 	.fuel-warning p { margin: 0; font-size: .83rem; }
@@ -3193,9 +3193,9 @@
 
 	.kw-section { margin-top: .75rem; }
 	.kw-table td code { background: var(--surface-2); color: var(--text-1); padding: .1rem .3rem; border-radius: 3px; font-size: .8rem; }
-	.kw-typ { display: inline-block; padding: .05rem .35rem; border-radius: 3px; font-size: var(--text-xs); background: rgba(39,174,96,.35); color: #a9dfbf; }
-	.kw-typ.abmelden { background: rgba(230,126,34,.35); color: #f0c9a6; }
-	.kw-typ.convoy { background: rgba(52,152,219,.35); color: #aed6f1; }
+	.kw-typ { display: inline-block; padding: .05rem .35rem; border-radius: 3px; font-size: var(--text-xs); background: rgba(39,174,96,.25); color: var(--hinweis-gruen); }
+	.kw-typ.abmelden { background: rgba(230,126,34,.25); color: var(--hinweis-gelb); }
+	.kw-typ.convoy { background: rgba(52,152,219,.25); color: var(--hinweis-blau); }
 	tr.kw-clickable { cursor: pointer; }
 	tr.kw-clickable:hover td { background: var(--surface-2); }
 	.kw-chevron { display: inline-block; margin-left: .35rem; color: var(--text-muted); font-size: .75rem; transition: transform .15s ease; }
@@ -3211,8 +3211,8 @@
 	.kw-befehl-table th, .kw-befehl-table td { padding: .35rem .55rem; border: 1px solid #ddd; text-align: left; color: #222; }
 	.kw-befehl-table th { background: #eef0f4; color: #555; font-weight: 600; }
 	.kw-befehl-table td code { background: #eef0f4; color: #222; padding: .1rem .3rem; border-radius: 3px; }
-	.kw-befehl-table .kw-typ { font-size: .72rem; background: #d9efe3; color: #1e7e4f; }
-	.kw-befehl-table .kw-typ.abmelden { background: #fbe6d4; color: #b35c12; }
+	.kw-befehl-table .kw-typ { font-size: .72rem; background: #d9efe3; color: #17653f; }
+	.kw-befehl-table .kw-typ.abmelden { background: #fbe6d4; color: #94460a; }
 	.kw-befehl-table .kw-typ.convoy { background: #d8e9f7; color: #1c5d8f; }
 	.kw-befehl-table tr.kw-clickable:hover td { background: #f4f6f9; }
 	.kw-befehl-table .kw-chevron { color: #666; }
@@ -3232,10 +3232,10 @@
 	.address-entry-body { padding-top: .4rem; }
 	/* Fixe Farben: das Modal ist immer hell, Theme-Variablen (Dark Mode) wären hier unsichtbar. */
 	.befehl-hint { font-size: .82rem; color: #666; margin: 0; }
-	.req-mark { color: #E23D28; font-weight: 700; }
+	.req-mark { color: #c23020; font-weight: 700; }
 	.field-invalid { border-color: #E23D28 !important; outline: 1px solid #E23D28; }
 	.demo-restrict-note { font-size: var(--text-sm); color: var(--text-2); background: var(--surface-2); border-radius: 6px; padding: .75rem; line-height: 1.5; }
-	.demo-restrict-note a { color: var(--accent, #3498db); font-weight: 600; text-decoration: none; display: inline-block; margin-top: .35rem; }
+	.demo-restrict-note a { color: var(--hinweis-blau); font-weight: 600; text-decoration: none; display: inline-block; margin-top: .35rem; }
 	.demo-restrict-note a:hover { text-decoration: underline; }
 	.ev-tag { background: #16a34a; color: #fff; }
 	/* Sollstärke-Tabelle in der Planung */

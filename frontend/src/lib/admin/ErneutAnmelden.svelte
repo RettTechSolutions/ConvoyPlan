@@ -87,5 +87,5 @@
 	.btn-small { padding: .2rem .5rem; font-size: var(--text-xs); border-radius: 3px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-2); cursor: pointer; }
 	.btn-small:disabled { opacity: .5; cursor: default; }
 	.hint { color: var(--text-muted); }
-	.fehler { color: var(--color-primary); }
+	.fehler { color: var(--hinweis-rot); }
 </style>

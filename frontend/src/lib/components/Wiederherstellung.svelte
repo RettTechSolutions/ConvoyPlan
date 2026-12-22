@@ -262,7 +262,7 @@
 	.leise { color: var(--text-muted); font-size: var(--text-xs); }
 	.error-bar { background: var(--color-primary-hover); color: white; padding: .4rem .75rem; border-radius: 4px; margin-bottom: 1rem; display: flex; justify-content: space-between; gap: .5rem; }
 	.error-bar button { background: none; border: none; color: white; cursor: pointer; }
-	.success-bar { background: rgba(107,127,77,.15); border: 1px solid rgba(107,127,77,.4); color: #a8c070; padding: .4rem .75rem; border-radius: 4px; margin: .75rem 0; font-size: var(--text-sm); }
+	.success-bar { background: rgba(107,127,77,.15); border: 1px solid rgba(107,127,77,.4); color: var(--hinweis-gruen); padding: .4rem .75rem; border-radius: 4px; margin: .75rem 0; font-size: var(--text-sm); }
 	.ergebnis ul { margin: .4rem 0 0; padding-left: 1.2rem; }
 	.btn-small { padding: .2rem .5rem; font-size: var(--text-xs); border-radius: 3px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); cursor: pointer; }
 	.btn-small:hover { background: var(--surface-1); }

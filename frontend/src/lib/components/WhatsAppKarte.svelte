@@ -205,7 +205,7 @@
 	.ampel.rot { background: var(--color-primary); }
 	.warnung { background: rgba(212,160,23,.12); border: 1px solid rgba(212,160,23,.45); color: var(--text-1); padding: .4rem .6rem; border-radius: 4px; font-size: var(--text-sm); margin: .4rem 0; }
 	.warnung.klein { display: inline-block; margin: 0 .4rem; }
-	.fehler { color: var(--color-primary); font-size: var(--text-sm); margin: .25rem 0; }
+	.fehler { color: var(--hinweis-rot); font-size: var(--text-sm); margin: .25rem 0; }
 	.anleitung { font-size: var(--text-sm); color: var(--text-1); margin: .25rem 0 .5rem; padding-left: 1.2rem; }
 	.werte { font-size: var(--text-sm); color: var(--text-1); margin: .25rem 0; }
 	.werte dt { font-weight: 600; margin-top: .4rem; color: var(--text-2); }
@@ -215,7 +215,7 @@
 	.zugang input { padding: .5rem .75rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text-1); font-size: var(--text-sm); font-weight: 400; font-family: monospace; }
 	code { font-size: var(--text-xs); }
 	.btn-small { padding: .2rem .5rem; font-size: var(--text-xs); border-radius: 3px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); cursor: pointer; }
-	.btn-small.danger { border-color: var(--color-primary); color: var(--color-primary); }
+	.btn-small.danger { border-color: var(--color-primary); color: var(--hinweis-rot); }
 	.btn-primary { padding: .5rem 1rem; background: var(--color-primary); color: white; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: var(--text-sm); }
 	.btn-primary:disabled { opacity: .5; cursor: not-allowed; }
 	.btn-secondary { padding: .5rem 1rem; background: transparent; color: var(--text-2); border: 1px solid var(--border); border-radius: 6px; font-weight: 600; cursor: pointer; font-size: var(--text-sm); }
