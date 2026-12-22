@@ -66,7 +66,7 @@
 	.label { font-size: var(--text-xs); color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
 	.pill { font-size: var(--text-xs); font-weight: 600; padding: .1rem .5rem; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); }
 	.pill.aktiv { background: rgba(46, 204, 113, .18); border-color: #2ecc71; color: var(--text-1); }
-	.pill.fertig { opacity: .75; }
+	.pill.fertig { color: var(--text-muted); }
 	.btn { width: 100%; padding: .5rem 1rem; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: var(--text-sm); }
 	.btn:disabled { opacity: .5; cursor: not-allowed; }
 	.btn-go { background: #27ae60; color: white; border: none; }

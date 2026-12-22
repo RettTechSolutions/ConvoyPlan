@@ -1065,6 +1065,12 @@ Schrift in den Hinweisblöcken der Route nimmt `--hinweis-*` aus `app.html` (je 
 Helltöne: auf getöntem Grund lagen die bei 1,1–2,8:1. `e2e/route-hinweise-lesbar.spec.ts` misst alle Blöcke in beiden Designs
 (≥ 4,5:1); ein neuer Block kommt dort in `BLOECKE`.
 
+Graue Schrift sonst nimmt `--text-2` oder `--text-muted`; beide halten auf jeder Fläche beider Designs 4,5:1, auch in den
+Saison-Designs. Nicht zusätzlich per `opacity` abblenden (quittiert, vorbei, gesperrt → `--text-muted`) und keine festen
+Weiß- oder Grauwerte auf Flächen, die mit dem Design wechseln: Die Adressfelder der Planung waren im hellen Design weiß auf
+weiß. Platzhalter kommen aus `::placeholder` in `app.html`. `e2e/graue-schrift-lesbar.spec.ts` misst jeden Reiter (Messung
+in `e2e/kontrast.ts`), farbige Schrift nicht.
+
 Fahrzeuge legt **ein** Dialog an und bearbeitet sie (`FahrzeugDialog.svelte`, Regeln `$lib/fahrzeug/formular.ts`), mit
 Vorlagen (`vorlagen.ts`, eher große Werte ihrer Klasse; Tabelle auch in `wiki/Fahrzeuge.md`). Dialoge der Planung liegen
 auf `z-index` 9100: über Schublade und Installationsbanner. Tests: `tests/test_baustellen.py`,

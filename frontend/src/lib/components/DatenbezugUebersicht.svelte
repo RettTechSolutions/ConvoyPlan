@@ -139,7 +139,7 @@
     h4 { margin: .8rem 0 .35rem; font-size: var(--text-sm); color: var(--text-1); }
     .tabelle { overflow-x: auto; }
     .klein { font-size: var(--text-xs); color: var(--text-muted); }
-    tr.gesperrt td { opacity: .6; }
+    tr.gesperrt td { color: var(--text-muted); }
     .marke { font-size: var(--text-xs); padding: .1rem .4rem; border-radius: 4px; background: rgba(239, 68, 68, .14); border: 1px solid rgba(239, 68, 68, .5); }
     .liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .35rem; }
     .liste li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap;

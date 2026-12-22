@@ -422,7 +422,7 @@
         --series-1: #2a78d6;
         --series-2: #eb6834;
         --series-3: #1baf7a;
-        --grid-ink: color-mix(in srgb, var(--text-muted) 40%, transparent);
+        --grid-ink: color-mix(in srgb, var(--text-muted) 23%, transparent);
         background: var(--surface-2);
         border: 1px solid var(--border);
         border-radius: 8px;

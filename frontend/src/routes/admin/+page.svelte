@@ -5600,9 +5600,9 @@
     .sort-th { all: unset; cursor: pointer; display: inline-flex; gap: .3rem; align-items: center; color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; }
     .sort-th:hover, .sort-th.active { color: var(--text-1); }
     .sort-th:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: 3px; }
-    .sort-arrow { opacity: .5; font-size: .85em; }
+    .sort-arrow { opacity: .85; font-size: .85em; }
     .sort-th.active .sort-arrow { opacity: 1; }
-    .user-table tr.inactive td { opacity: .45; }
+    .user-table tr.inactive td { color: var(--text-muted); }
     .user-table tr.group-divider-row td {
         padding: .6rem .5rem .35rem;
         color: #d97706;

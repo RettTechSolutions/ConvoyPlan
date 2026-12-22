@@ -321,7 +321,7 @@
 		background: #0F1B24; border-radius: 10px 10px 0 0; flex-shrink: 0;
 	}
 	header h2 { margin: 0; font-size: 1.1rem; color: white; flex: 1; }
-	.sl-close { background: none; border: none; color: rgba(255, 255, 255, .55); cursor: pointer; font-size: 1.1rem; }
+	.sl-close { background: none; border: none; color: rgba(255, 255, 255, .7); cursor: pointer; font-size: 1.1rem; }
 	.sl-close:hover { color: white; }
 
 	.sl-body { padding: 1.25rem; overflow-y: auto; display: flex; flex-direction: column; gap: 1.25rem; }
@@ -365,7 +365,7 @@
 	.sl-list table { width: 100%; border-collapse: collapse; font-size: .85rem; }
 	.sl-list th, .sl-list td { padding: .4rem .5rem; border-bottom: 1px solid #eee; text-align: left; }
 	.sl-list th { color: #666; font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
-	.sl-list tr.revoked { color: #999; text-decoration: line-through; }
+	.sl-list tr.revoked { color: #6b6b6b; text-decoration: line-through; }
 	.sl-list code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .88rem; }
 
 	.sl-actions { display: flex; gap: .35rem; justify-content: flex-end; }
@@ -375,6 +375,6 @@
 	.sl-qr-body .sl-copy-row, .sl-qr-body .sl-warn { width: 100%; }
 	.sl-qr-body .sl-warn { margin: 0; text-align: left; }
 
-	.sl-muted { color: #777; font-size: .88rem; }
+	.sl-muted { color: #666; font-size: .88rem; }
 	.sl-error { color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: .5rem .75rem; font-size: .85rem; margin: 0; }
 </style>

@@ -52,7 +52,7 @@
 		gap: 0.6rem;
 		margin-top: 1.5rem;
 		font-size: var(--text-sm, 0.8125rem);
-		color: var(--text-muted, #888);
+		color: var(--text-muted);
 	}
 	.legal-footer a {
 		color: inherit;
@@ -60,7 +60,7 @@
 		transition: color 0.15s;
 	}
 	.legal-footer a:hover {
-		color: var(--text, #222);
+		color: var(--text-1);
 		text-decoration: underline;
 	}
 	.legal-footer span {

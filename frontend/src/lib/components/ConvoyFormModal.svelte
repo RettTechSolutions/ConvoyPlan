@@ -165,7 +165,7 @@
 	.modal-close {
 		background: none;
 		border: none;
-		color: #888;
+		color: #666;
 		cursor: pointer;
 		font-size: 1.1rem;
 		line-height: 1;

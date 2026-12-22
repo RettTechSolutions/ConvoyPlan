@@ -211,8 +211,8 @@
 		bottom: .25rem;
 		right: .5rem;
 		font-size: .65rem;
-		color: var(--color-text-muted, #7f8c8d);
-		opacity: 0.55;
+		/* Farbe der Marke, mit --text-1 gemischt: in beiden Designs lesbar. */
+		color: color-mix(in srgb, var(--color-text-muted, #7f8c8d) 45%, var(--text-1));
 		pointer-events: none;
 		z-index: 1;
 		user-select: none;

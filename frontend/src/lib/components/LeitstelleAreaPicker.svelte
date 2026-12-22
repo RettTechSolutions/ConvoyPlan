@@ -523,8 +523,8 @@
         padding: .45rem .65rem; border-radius: 6px; font-size: .8rem;
         background: rgba(245, 158, 11, .15); border: 1px solid rgba(245, 158, 11, .55); color: var(--text-1);
     }
-    .poly-hint { margin: 0; font-size: .72rem; font-weight: 400; color: var(--text-1); opacity: .65; }
-    .poly-hint.err { color: #e74c3c; opacity: 1; }
+    .poly-hint { margin: 0; font-size: .72rem; font-weight: 400; color: var(--text-muted); }
+    .poly-hint.err { color: #e74c3c; }
     .poly-legende { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
     .swatch { display: inline-block; width: .9rem; height: .6rem; background: rgba(156, 163, 175, .35); border: 1px dashed #6b7280; }
     .swatch.rot { background: rgba(231, 76, 60, .3); border: 1px solid #e74c3c; }
