@@ -74,7 +74,7 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | PDF | Marschbefehl als PDF | ✅ |
 | Roadbook | Übersichtskarte und alle Navigationsanweisungen mit Kilometrierung und Planzeiten als PDF zum Ausdrucken | ✅ |
 | GPX / JSON | Export und Import für Navigation, Dokumentation und Weiterverarbeitung | ✅ |
-| Aktionsseite | Konvois öffentlich zeigen, mindestens eine Stunde verzögert und an Halten versetzt; Fotos, Videos und Links von unterwegs per Telegram oder WhatsApp ([Details](Aktionsseite)) | ✅ |
+| Aktionsseite | Konvois öffentlich zeigen, mindestens eine Stunde verzögert und an Halten versetzt, erst ab dem Aktivieren des Konvois; Fotos, Videos und Links von unterwegs per Telegram oder WhatsApp ([Details](Aktionsseite)) | ✅ |
 | Presse-Link | Die Pressestelle gibt Beiträge im Browser frei — ohne Konto und ohne Telegram; Hinweis per Mail ohne den Link selbst ([Details](Presse-Link)) | ✅ |
 | PWA | Installierbare Web-App mit Tile-Caching | ✅ |
 | Native Wrapper | Capacitor-Konfiguration für Android und iOS | ✅ |
@@ -103,7 +103,7 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | Weitere Namen | Instanz zusätzlich unter IP, `.local`-Namen oder zweiter Domain erreichbar (`ADDITIONAL_HOSTS`, `--additional-hosts`) | ✅ |
 | Kopie außer Haus | Jede fertige Sicherung verschlüsselt (rclone crypt) an ein oder mehrere Ziele — 29 Vorlagen, u. a. S3 (mit Object Lock unlöschbar für die Sperrfrist), Backblaze B2, Google Cloud Storage, Azure Blob, Google Drive, Dropbox, OneDrive (auch ohne Firmenkonto per Token), Box, pCloud, MEGA, WebDAV, SFTP, SMB und FTP. Angelegt, pausiert und geändert im Portal oder mit `scripts/offsite-einrichten.sh` am Server; Änderungen an Zugangsdaten verlangen erneutes Anmelden, greifen erst nach 24 h und gehen per Mail an alle Superadmins ([Details](Installation-und-Setup#kopie-außer-haus)) | ✅ |
 | Deinstallation | `uninstall.sh` / `uninstall.ps1` räumen ab, was der Installer anlegt; Daten und Backups bleiben ohne ausdrückliche Option | ✅ |
-| Host-Watchdog | systemd-Timer räumt verwaiste Updater-Container auf und startet abgestürzte Updater neu | ✅ |
+| Host-Watchdog | systemd-Timer räumt verwaiste Updater-Container auf und startet einen fehlenden oder beendeten Updater neu | ✅ |
 | Image-Aufräumer | systemd-Timer entfernt täglich ungenutzte Docker-Images, die älter als 7 Tage sind | ✅ |
 | Systemübersicht | Admin-Reiter mit Hardware-, Container-, Platten- und Portalnutzungskennzahlen sowie offenen Live-Verbindungen, live und im Verlauf; jede Stichprobe trägt die Kennung des Servers (`NODE_ID`) | ✅ |
 | System-API-Keys | Nicht ablaufende, nur lesende API-Keys für eigenes Monitoring (Admin → API-Keys, Geltungsbereich *System*) | ✅ |

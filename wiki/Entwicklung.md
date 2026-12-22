@@ -82,7 +82,7 @@ ConvoyPlan/
 │   ├── install.ps1           # Windows-Installer
 │   ├── backup.sh             # PostgreSQL-Dump + Volumes + Prüfsummen + Retention
 │   ├── restore.sh            # Wiederherstellung aus Backup
-│   ├── updater-watchdog.sh   # Räumt verwaiste Updater-Container auf
+│   ├── updater-watchdog.sh   # Räumt verwaiste Updater-Container auf, startet einen fehlenden Updater
 │   ├── docker-image-prune.sh # Räumt ungenutzte Docker-Images auf (täglicher Timer)
 │   ├── deploy.sh             # Einmalige Server-Migration / Notfall-Deploy
 │   └── install-hooks.sh      # Installiert .hooks/ in .git/hooks/

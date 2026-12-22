@@ -148,6 +148,11 @@ Sie gilt für jeden Weg der Freigabe, auch für Telegram.
 **Ich sehe keine Karten.** Seid ihr in der Gruppe des Konvois? Die Karten
 kommen dort, nicht im Privatchat mit dem Bot.
 
+**Freigegeben, aber auf der Seite ist nichts zu sehen.** Erst muss die
+Verzögerung der Seite um sein, bei einer Rast auch die Weiterfahrt. Steht der
+Konvoi in ConvoyPlan noch auf *In Planung*, zeigt die Seite gar keine Beiträge:
+Die Organisation muss ihn zur Abfahrt [aktivieren](Konvoi-Planung#konvoi-aktivieren-und-abschließen).
+
 **Der Bot sagt „Freigeben darf nur die Presse“.** Ihr seid für diese
 Aktionsseite noch nicht eingetragen, oder der Eintrag wurde entfernt. Neuen
 Link oder Code bei der Organisation holen und wie oben eintragen.

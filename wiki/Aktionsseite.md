@@ -14,7 +14,7 @@ mitfiebern, aber niemand wissen soll, wo die beladenen Lkw gerade stehen.
 | gefahrene und verbleibende Kilometer | der interne Konvoiname |
 | Ziel als Text, auf Wunsch als grober Punkt | die geplante Route und die Wegpunkte |
 
-Dazu drei Regeln, die der Server durchsetzt — nicht die Seite im Browser:
+Dazu vier Regeln, die der Server durchsetzt — nicht die Seite im Browser:
 
 - **Verzögert.** Alles ist mindestens eine Stunde alt (einstellbar bis sechs
   Stunden, empfohlen zwei). Die Seite sagt das offen dazu.
@@ -30,7 +30,9 @@ Dazu drei Regeln, die der Server durchsetzt — nicht die Seite im Browser:
   Fahrzeuge schon senden. **Zur Abfahrt den Konvoi aktivieren** („▶ Konvoi
   aktivieren") — sonst bleibt die Seite während der Fahrt leer. Was vor dem
   Aktivieren aufgezeichnet wurde, etwa eine Probefahrt, erscheint auch danach
-  nicht.
+  nicht. **Unterwegs nicht „↩ Zurück in Planung" wählen:** Das nimmt Position,
+  Strecke und Fotos von der Seite, und nach dem erneuten Aktivieren beginnt die
+  Strecke von vorn. Abschließen und wieder aktivieren behält sie.
 - **Nur freigegebene Felder.** Was nicht in der Tabelle oben links steht, geht
   nicht hinaus.
 
@@ -62,6 +64,8 @@ umstellen — sonst bleibt die öffentliche Seite leer.
 
 ## Im Betrieb
 
+- **Zur Abfahrt: „▶ Konvoi aktivieren"** ([wo der Knopf steht](Konvoi-Planung#konvoi-aktivieren-und-abschließen)).
+  Vorher bleibt der Konvoi auf der Seite „noch nicht los".
 - **Vorschau** zeigt genau das, was gerade hinausgeht, mit derselben Verzögerung.
 - **Token erneuern** macht das alte sofort ungültig; der EventTracker zeigt die
   Seite erst wieder, wenn dort das neue eingetragen ist.

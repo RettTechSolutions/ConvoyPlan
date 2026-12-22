@@ -134,6 +134,11 @@ Ihr seid die letzte Stelle vor der Öffentlichkeit, und ihr wart nicht dabei.
 
 ## Kurz gefragt
 
+**Freigegeben, aber auf der Seite ist nichts zu sehen.** Erst muss die
+Verzögerung der Seite um sein, bei einer Rast auch die Weiterfahrt. Steht der
+Konvoi in ConvoyPlan noch auf *In Planung*, zeigt die Seite gar keine Beiträge:
+Die Organisation muss ihn zur Abfahrt [aktivieren](Konvoi-Planung#konvoi-aktivieren-und-abschließen).
+
 **„Dieser Link gilt nicht mehr.“** Er wurde gesperrt oder ist abgelaufen. Einen
 neuen gibt es beim Org-Admin.
 

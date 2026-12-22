@@ -66,7 +66,8 @@ Gespräch in der Gruppe. Damit macht der Bot nichts.
   der Zeit war — **nicht** aus den GPS-Daten im Foto. Die werden beim Eingang
   entfernt, ebenso Gerät und Aufnahmezeit. Das Bild wird neu gespeichert.
 - **Zeit**: Es zählt, wann ihr es geschickt habt. Fotos von einer Rast oder
-  Übernachtung erscheinen erst, wenn ihr dort wieder weg seid.
+  Übernachtung erscheinen erst, wenn ihr dort wieder weg seid. Vor der Abfahrt,
+  solange der Konvoi noch in Planung ist, erscheint nichts.
 - **Euer Name** steht nicht auf der Seite. Die Presse sieht intern, von wem ein
   Beitrag kam, damit sie nachfragen kann — sofern eure Organisation das nicht
   abgeschaltet hat.
