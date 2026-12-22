@@ -183,7 +183,8 @@ def verbandsgrenzen(fahrzeuge: Iterable[Any]) -> dict[str, float]:
     """Höhe, Gewicht und Achslast, mit denen gesperrt wird: das jeweils größte im Verband.
 
     ``max_height_m`` aus ``height_cm``, ``max_weight_t`` aus ``weight_kg``,
-    ``max_axle_load_t`` aus ``axle_load_kg``. Ein Schlüssel fehlt, wenn kein
+    ``max_axle_load_t`` aus ``axle_load_kg``. Die Breite steht bewusst nicht hier:
+    nach ihr sperrt der Graph nicht, sie prüft ``services/baustellen.py``. Ein Schlüssel fehlt, wenn kein
     Fahrzeug die Angabe hat — dann wird danach nicht gesperrt.
     """
     liste = list(fahrzeuge)

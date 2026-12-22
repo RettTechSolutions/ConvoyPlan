@@ -168,6 +168,7 @@ def _vehicle(vehicle: Vehicle) -> dict:
         "kennzeichen": vehicle.license_plate,
         "rolle_im_konvoi": vehicle.convoy_role,
         "hoehe_cm": vehicle.height_cm,
+        "breite_mit_spiegeln_cm": vehicle.width_cm,
         "laenge_cm": vehicle.length_cm,
         "gewicht_kg": vehicle.weight_kg,
         "achslast_kg": vehicle.axle_load_kg,
@@ -726,6 +727,10 @@ def register(mcp) -> None:
                 # Brücken über der Route ohne Höhenangabe in OSM; None:
                 # noch nicht gesucht (geschieht in der Planungsansicht).
                 "bruecken_ohne_hoehe": route.bruecken,
+                # Breite und Gewicht an Autobahnbaustellen zur geplanten Durchfahrt;
+                # stufe gesperrt/pruefen/knapp/unbekannt/frei, Stand geprueft_at.
+                # None: noch nicht geprüft (geschieht in der Planungsansicht).
+                "autobahnbaustellen": route.baustellen,
                 # Gewichtsgrenzen aus OSM (Brücken, Lkw-Verbote); stufe
                 # ueberschritten/knapp/frei/unbekannt. None: nicht ermittelt.
                 "gewichtsgrenzen": route.gewichtsgrenzen,

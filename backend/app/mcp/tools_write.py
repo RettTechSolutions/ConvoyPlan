@@ -282,6 +282,7 @@ def register(mcp) -> None:
         funkrufname: str | None = None,
         kennzeichen: str | None = None,
         hoehe_cm: int | None = None,
+        breite_cm: int | None = None,
         laenge_cm: int | None = None,
         gewicht_kg: int | None = None,
         achslast_kg: int | None = None,
@@ -300,6 +301,8 @@ def register(mcp) -> None:
             funkrufname: Funkrufname, z. B. „Florian München 1/11/1".
             kennzeichen: Amtliches Kennzeichen.
             hoehe_cm: Fahrzeughöhe in Zentimetern (für Durchfahrten).
+            breite_cm: Tatsächliche Breite mit Spiegeln in Zentimetern, nicht die aus
+                dem Fahrzeugschein (für Baustellen auf der Autobahn, Zeichen 264).
             laenge_cm: Fahrzeuglänge in Zentimetern (für die Kolonnenlänge).
             gewicht_kg: Zulässiges Gesamtgewicht in Kilogramm.
             achslast_kg: Größte Achslast einer einzelnen Achse in Kilogramm
@@ -315,7 +318,7 @@ def register(mcp) -> None:
             ctx.require(SCOPE_WRITE)
             data = VehicleCreate(
                 name=name, callsign=funkrufname, license_plate=kennzeichen,
-                height_cm=hoehe_cm, length_cm=laenge_cm, weight_kg=gewicht_kg,
+                height_cm=hoehe_cm, width_cm=breite_cm, length_cm=laenge_cm, weight_kg=gewicht_kg,
                 axle_load_kg=achslast_kg,
                 propulsion=antrieb,
                 staerke_soll_fuehrer=regelbesatzung_fuehrer,
@@ -345,6 +348,7 @@ def register(mcp) -> None:
         funkrufname: str | None = None,
         kennzeichen: str | None = None,
         hoehe_cm: int | None = None,
+        breite_cm: int | None = None,
         laenge_cm: int | None = None,
         gewicht_kg: int | None = None,
         achslast_kg: int | None = None,
@@ -360,6 +364,8 @@ def register(mcp) -> None:
             funkrufname: Neuer Funkrufname.
             kennzeichen: Neues Kennzeichen.
             hoehe_cm: Fahrzeughöhe in Zentimetern.
+            breite_cm: Tatsächliche Breite mit Spiegeln in Zentimetern, nicht die aus
+                dem Fahrzeugschein (für Baustellen auf der Autobahn, Zeichen 264).
             laenge_cm: Fahrzeuglänge in Zentimetern.
             gewicht_kg: Zulässiges Gesamtgewicht in Kilogramm.
             achslast_kg: Größte Achslast einer einzelnen Achse in Kilogramm
@@ -374,7 +380,7 @@ def register(mcp) -> None:
             ctx.require(SCOPE_WRITE)
             felder = {
                 "name": name, "callsign": funkrufname, "license_plate": kennzeichen,
-                "height_cm": hoehe_cm, "length_cm": laenge_cm, "weight_kg": gewicht_kg,
+                "height_cm": hoehe_cm, "width_cm": breite_cm, "length_cm": laenge_cm, "weight_kg": gewicht_kg,
                 "axle_load_kg": achslast_kg,
                 "staerke_soll_fuehrer": regelbesatzung_fuehrer,
                 "staerke_soll_unterfuehrer": regelbesatzung_unterfuehrer,

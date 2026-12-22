@@ -48,7 +48,7 @@ test('Fahrzeuge: Marschfolge offen, Pool und Sollstärke zu', async ({ page }) =
 	expect(farbe).not.toBe('rgb(255, 255, 255)');
 });
 
-test('„+ Neu" klappt den Fahrzeugpool auf, damit das Formular zu sehen ist', async ({ page }) => {
+test('„+ Neu" öffnet den Dialog und lässt die Karte, wie sie ist', async ({ page }) => {
 	await schublade(page);
 	await tab(page, 'Fahrzeuge').click();
 	const pool = titel(page, /^Meine Fahrzeuge/);
@@ -56,14 +56,20 @@ test('„+ Neu" klappt den Fahrzeugpool auf, damit das Formular zu sehen ist', a
 
 	const karte = page.locator('.section', { has: pool });
 	await karte.getByRole('button', { name: '+ Neu' }).click();
-	await expect(pool).toHaveAttribute('aria-expanded', 'true');
-	await expect(page.getByPlaceholder('Name *')).toBeVisible();
+	const dialog = page.getByRole('dialog', { name: 'Neues Fahrzeug' });
+	await expect(dialog.getByLabel('Name *')).toBeVisible();
+	await expect(dialog.getByRole('button', { name: 'Speichern' })).toBeInViewport({ ratio: 1 });
+	await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+	await expect(dialog).toHaveCount(0);
+	await expect(pool).toHaveAttribute('aria-expanded', 'false');
+});
 
-	// Schließen über denselben Knopf lässt die Karte, wie sie ist.
-	await pool.tap();
-	await expect(pool).toHaveAttribute('aria-expanded', 'false');
-	await karte.getByRole('button', { name: '+ Neu' }).click();
-	await expect(pool).toHaveAttribute('aria-expanded', 'false');
+test('„Neuer Marschverband" liegt über der Schublade, nicht dahinter', async ({ page }) => {
+	await schublade(page);
+	await page.getByRole('button', { name: '+ Neu' }).first().click();
+	const dialog = page.getByRole('dialog', { name: 'Neuer Marschverband' });
+	await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+	await expect(dialog).toHaveCount(0);
 });
 
 test('Konto: drei Themen als Liste', async ({ page }) => {

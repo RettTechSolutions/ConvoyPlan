@@ -73,7 +73,7 @@ export const eintrag = (page: Page, name: string) => menue(page).getByRole('menu
 
 export function fahrzeug(id: string, name: string, callsign: string | null, order_index: number) {
 	return {
-		id, name, callsign, license_plate: null, height_cm: null, weight_kg: null, length_cm: null,
+		id, name, callsign, license_plate: null, height_cm: null, width_cm: null as number | null, weight_kg: null as number | null, length_cm: null,
 		convoy_role: null, axle_load_kg: null, propulsion: 'combustion',
 		tank_capacity_l: null, fuel_consumption_l100km: null, current_fuel_l: null,
 		battery_capacity_kwh: null, consumption_kwh_100km: null, current_charge_kwh: null,
@@ -118,6 +118,11 @@ export const KONVOI = {
 	ablaufführer: null, versorgung: null, funkgruppe: null, anlagen: null,
 };
 
+export const KEINE_BAUSTELLE = {
+	geprueft_at: '2026-12-22T13:05:00Z', breite_m: null, gewicht_t: null, ohne_breite: 3, abmarsch: null,
+	eintraege: [], folgephasen: 0, ausgefallen: [],
+};
+
 /** `extra` ersetzt oder ergänzt Antworten, etwa eine gespeicherte Route. */
 export async function planung(page: Page, extra: Record<string, Antwort> = {}): Promise<Aufruf[]> {
 	const aufrufe = await mockApi(page, {
@@ -127,6 +132,8 @@ export async function planung(page: Page, extra: Record<string, Antwort> = {}): 
 		[`GET /api/convoys/${CONVOY}`]: KONVOI,
 		[`GET /api/convoys/${CONVOY}/route`]: null,
 		'GET /api/organizations/': [],
+		// Läuft nach jeder Berechnung und beim Öffnen einer ungeprüften Route von selbst.
+		[`POST /api/convoys/${CONVOY}/route/baustellen`]: KEINE_BAUSTELLE,
 		...extra,
 	});
 	// Das Tutorial für Erstbesucher legt sich sonst über alles.

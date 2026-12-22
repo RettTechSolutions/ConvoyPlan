@@ -5,6 +5,7 @@ from typing import Any
 from fpdf import FPDF
 
 from app.services import durchfahrtshoehe as hoehe_svc
+from app.services import baustellen as baustellen_svc
 from app.services import durchfahrtsverbote as verbote_svc
 from app.services import linksabbieger as linksabbieger_svc
 from app.services import gewichtsgrenzen as gewicht_svc
@@ -441,6 +442,73 @@ def _linksabbieger(pdf: _PDF, eintraege: list[dict] | None, total_w: float) -> N
     pdf.ln(2)
 
 
+def _baustellen(pdf: _PDF, pruefung: dict | None, total_w: float) -> None:
+    """Breite und Gewicht an Autobahnbaustellen (services/baustellen.py), mit Stand.
+
+    Der Befehl liegt gedruckt im Fahrzeug, die Baustellen wechseln — deshalb
+    steht immer da, von wann die Daten sind und wogegen geprüft wurde.
+    """
+    if pruefung is None:
+        return
+    _subsection(pdf, "Autobahnbaustellen")
+    breite, gewicht = pruefung.get("breite_m"), pruefung.get("gewicht_t")
+    ohne = pruefung.get("ohne_breite") or 0
+    text = (
+        f"  • Breitestes Fahrzeug (mit Spiegeln): {breite:.2f} m".replace(".", ",") if breite
+        else "  • Keine Fahrzeugbreite erfasst"
+    )
+    if breite and ohne:
+        text += f" ({ohne} Fahrzeug{'e' if ohne != 1 else ''} ohne Breitenangabe)"
+    if gewicht:
+        text += f"\n  • Schwerstes Fahrzeug: {gewicht:.1f} t".replace(".", ",")
+    pdf.set_font("DV", "", 9)
+    pdf.multi_cell(0, 5, text, new_x="LMARGIN", new_y="NEXT")
+
+    zeigen = baustellen_svc.hinweispflichtig(pruefung)
+    if zeigen:
+        cols = [(20, "km"), (45, "Grenze"), (50, "Zeitraum"), (0, "Hinweis")]
+        cols[-1] = (total_w - sum(c[0] for c in cols[:-1]), "Hinweis")
+        _table_header(pdf, cols)
+        pdf.set_font("DV", "", 8)
+        fill = False
+        for e in zeigen:
+            pdf.set_fill_color(245, 246, 250) if fill else pdf.set_fill_color(255, 255, 255)
+            hinweis = ", ".join(t for t in (
+                route_steps_svc.abschnitt_text(e.get("laenge_m")),
+                baustellen_svc.STUFE_TEXT.get(e.get("stufe", ""), ""),
+            ) if t)
+            hoehe = 6 * (len(pdf.multi_cell(cols[3][0], 6, hinweis, dry_run=True, output="LINES")) or 1)
+            if pdf.will_page_break(hoehe):
+                pdf.add_page()
+            pdf.cell(cols[0][0], hoehe, f"{e.get('km', 0):.1f} km".replace(".", ","), border=1, fill=fill)
+            pdf.cell(cols[1][0], hoehe, baustellen_svc.grenze_text(e), border=1, fill=fill)
+            pdf.cell(cols[2][0], hoehe, baustellen_svc.zeitraum_text(e), border=1, fill=fill)
+            pdf.multi_cell(cols[3][0], 6, hinweis, border=1, fill=fill, new_x="LMARGIN", new_y="NEXT")
+            fill = not fill
+    zeilen = []
+    rest = len(pruefung.get("eintraege") or []) - len(zeigen)
+    if not zeigen and not rest:
+        zeilen.append("Keine Baustelle mit Breiten- oder Gewichtsangabe auf den Autobahnen der Strecke bekannt.")
+    elif rest:
+        zeilen.append(f"{rest} {'weitere ' if zeigen else ''}Baustelle{'n' if rest != 1 else ''} mit ausreichender Breite.")
+    if folge := pruefung.get("folgephasen"):
+        zeilen.append(f"{folge} Baustelle{'n' if folge != 1 else ''} mit späterer Bauphase, deren Werte noch nicht bekannt sind.")
+    if fehlt := pruefung.get("ausgefallen"):
+        zeilen.append(f"Nicht abrufbar und deshalb ungeprüft: {', '.join(fehlt)}.")
+    if not pruefung.get("abmarsch"):
+        zeilen.append("Ohne Startzeit geprüft: genannt ist jede laufende oder angekündigte Baustelle.")
+    zeilen.append(
+        f"Quelle: Autobahn GmbH, Stand {baustellen_svc.stand_text(pruefung)}. Nur Bundesautobahnen; kurzfristige "
+        "Baustellen werden oft erst wenige Tage vorher gemeldet – vor dem Abmarsch neu prüfen. "
+        "Maßgeblich ist die Beschilderung vor Ort."
+    )
+    pdf.set_font("DV", "", 7.5)
+    pdf.set_text_color(80, 80, 80)
+    pdf.multi_cell(0, 4, "\n".join(zeilen), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_text_color(0, 0, 0)
+    pdf.ln(2)
+
+
 def _build_marschweg(waypoints: list[dict]) -> str:
     """Build 'von X über Y, Z nach W' route description from waypoints."""
     names = [w["name"] for w in waypoints if w.get("name")]
@@ -818,6 +886,8 @@ def generate_marschbefehl(
     if verbote is not None:
         _durchfahrtsverbote(pdf, verbote, params.get("max_weight_t"), total_w)
     _linksabbieger(pdf, getattr(route, "linksabbieger", None), total_w)
+    # Autobahnbaustellen — None: nicht geprüft, dann nichts.
+    _baustellen(pdf, getattr(route, "baustellen", None), total_w)
 
     # ── 4. Versorgung ─────────────────────────────────────────────────────────
     _section(pdf, "4", "Versorgung")

@@ -34,7 +34,7 @@ Die FwDV sagt dazu: *„Es ist nicht immer zu jedem Punkt etwas anzuordnen. Die 
 | Beleuchtung | **Beleuchtung** | Abblendlicht auch am Tag; Katastrophenschutz: blaues Blinklicht ohne Einsatzhorn |
 | Marschüberwachung und Verkehrssicherung | **Marschüberwachung …** | |
 | Marschpausen a) Technische Halte, b) Raste | – | Halte der Route: Technische Halte sowie Tank- und Wartungshalte unter a), alle übrigen Halte unter b) |
-| Besondere Einzelheiten je nach Lage | **Besondere Einzelheiten** | dazu Beflaggung, Durchlaufpunkte, Fahrzeuge im Verband (Höhe, Gewicht), Durchfahrtshöhen, Gewichtsgrenzen sowie Lkw-Verbote und Zufahrtsbeschränkungen (siehe [Konvoi planen](Konvoi-Planung#durchfahrtshöhen)) |
+| Besondere Einzelheiten je nach Lage | **Besondere Einzelheiten** | dazu Beflaggung, Durchlaufpunkte, Fahrzeuge im Verband (Höhe, Gewicht), Durchfahrtshöhen, Gewichtsgrenzen, Lkw-Verbote und Zufahrtsbeschränkungen sowie enge Autobahnbaustellen mit Stand der Prüfung (siehe [Konvoi planen](Konvoi-Planung#durchfahrtshöhen)) |
 | **4. Versorgung:** Verpflegung | **Verpflegung** | |
 | Betriebsstoff | **Betriebsstoff** | „Alle Fahrzeuge haben sich grundsätzlich vollgetankt am Ablaufpunkt einzufinden.“ |
 | Instandsetzungsdienst | **Instandsetzungsdienst** | |
@@ -89,7 +89,7 @@ Die Gruppen der Felder:
 
 - **`konvoi`**: Name, befehlende Stelle, Datum/Uhrzeit, Lage, Auftrag, Marschziel, Marschweg, Marschstrecke, Marschform, Ablaufpunkt/-zeit/-führer, Geschwindigkeiten, Abstände, Versorgung, Funkgruppe, Anlagen, Zahl der Fahrzeuge, höchstes und schwerstes Fahrzeug; dazu alle Punkte der FwDV 100, Anlage 4 (Abgangsort, -datum, -zeit, Raum, Karte, Eigene Lage, Kräfte, Marschentfernung, Marschführer/in, Führer/innen der Einzelgruppen, Schließende/r, Marschabstand, Durchschnittsgeschwindigkeit, Beleuchtung, Marschüberwachung, Besondere Einzelheiten, Verpflegung, Betriebsstoff, Instandsetzungsdienst, Ärztliche Versorgung, Sonstige Verbindungen, Platz der Führungskraft, Verteiler, Unterschrift Name und Dienststellung). `marschstrecke` und `marschentfernung` sind derselbe Wert; ältere Vorlagen funktionieren weiter.
 - **`organisation`**, **`erstellt`**: Name der Organisation, Datum und Uhrzeit des Exports
-- **Listen** (für Tabellen): `fahrzeuge`, `wegpunkte`, `durchlaufpunkte`, `marschpausen`, `technische_halte`, `raste`, `kanalwechsel`, `durchfahrtshoehen`, `gewichtsgrenzen`, `durchfahrtsverbote`, `linksabbieger`
+- **Listen** (für Tabellen): `fahrzeuge`, `wegpunkte`, `durchlaufpunkte`, `marschpausen`, `technische_halte`, `raste`, `kanalwechsel`, `durchfahrtshoehen`, `gewichtsgrenzen`, `durchfahrtsverbote`, `linksabbieger`, `baustellen`
 
 Die vollständige Liste mit allen Unterfeldern steht in der Feldübersicht der Beispielvorlage und im Org-Admin unter **Verfügbare Platzhalter**.
 

@@ -20,6 +20,7 @@ from typing import Any, Iterable
 
 from fpdf.fonts import FontFace
 
+from app.services import baustellen as baustellen_svc
 from app.services import durchfahrtsverbote as verbote_svc
 from app.services import linksabbieger as linksabbieger_svc
 from app.services import route_steps as route_steps_svc
@@ -256,6 +257,13 @@ def hinweis_rows(route: Any) -> list[Row]:
             teile.append("ließ sich nicht umfahren")
         out.append((_m_von(e), Row(
             0, "↰", linksabbieger_svc.text(e), _m_von(e) / 1000, 0.0, "hinweis", " · ".join(teile), "warnung",
+        )))
+    for e in baustellen_svc.hinweispflichtig(getattr(route, "baustellen", None)):
+        teile = [baustellen_svc.zeitraum_text(e), route_steps_svc.abschnitt_text(e.get("laenge_m")),
+                 baustellen_svc.STUFE_TEXT.get(e.get("stufe", ""), "")]
+        out.append((_m_von(e), Row(
+            0, "⚒", f"Baustelle {baustellen_svc.grenze_text(e)}", _m_von(e) / 1000, 0.0, "hinweis",
+            " · ".join(t for t in teile if t), "warnung" if e.get("stufe") in ("gesperrt", "pruefen") else "",
         )))
     for b in ((getattr(route, "bruecken", None) or {}).get("eintraege") or []):
         if b.get("schnellstrasse"):

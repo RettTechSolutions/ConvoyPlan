@@ -206,6 +206,46 @@ class BrueckenPruefung(BaseModel):
     eintraege: list[BrueckeEntry] = []
 
 
+class BaustelleEntry(BaseModel):
+    """Autobahnbaustelle auf der Strecke (services/baustellen.py)."""
+
+    km: float
+    m: int
+    lat: float
+    lon: float
+    laenge_m: int
+    linie: list[list[float]] | None = None
+    titel: str
+    # Zulässige Breite und Gewicht aus dem Meldungstext; None = nicht genannt.
+    breite_m: float | None = None
+    gewicht_t: float | None = None
+    spielraum_m: float | None = None
+    reserve_t: float | None = None
+    # "pruefen": überschritten, aber die Meldung sagt nicht, welche Fahrtrichtung.
+    stufe: Literal["gesperrt", "pruefen", "knapp", "unbekannt", "frei"]
+    # Der Zeitraum ließ sich nicht lesen; die Stelle steht dann vorsorglich da.
+    zeit_unklar: bool = False
+    # Ortszeit ohne Zone, wie der Zeitplan.
+    gilt_von: datetime | None = None
+    gilt_bis: datetime | None = None
+
+
+class BaustellenPruefung(BaseModel):
+    # Wann die Meldungen von der Autobahn GmbH geholt wurden.
+    geprueft_at: datetime
+    # Womit verglichen wurde: das breiteste und schwerste Fahrzeug, der Abmarsch.
+    # Weicht das vom heutigen Stand ab, gehört neu geprüft.
+    breite_m: float | None = None
+    gewicht_t: float | None = None
+    ohne_breite: int = 0
+    abmarsch: datetime | None = None
+    eintraege: list[BaustelleEntry] = []
+    # Laufende Baumaßnahmen, deren spätere Bauphase noch keine Werte nennt.
+    folgephasen: int = 0
+    # Autobahnen, deren Meldungen nicht abrufbar waren.
+    ausgefallen: list[str] = []
+
+
 class RouteResponse(BaseModel):
     id: uuid.UUID
     convoy_id: uuid.UUID
@@ -220,6 +260,8 @@ class RouteResponse(BaseModel):
     durchfahrtshoehen: list[DurchfahrtshoeheEntry] | None = None
     # None = noch nicht gesucht (POST …/route/bruecken)
     bruecken: BrueckenPruefung | None = None
+    # None = noch nicht geprüft (POST …/route/baustellen)
+    baustellen: BaustellenPruefung | None = None
     # None = nicht ermittelt, [] = keine bekannte Gewichtsgrenze.
     gewichtsgrenzen: list[GewichtsgrenzeEntry] | None = None
     # None = nicht ermittelt, [] = kein bekanntes Lkw-Verbot, keine Zufahrtsbeschränkung.

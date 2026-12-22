@@ -4,8 +4,10 @@ import logging
 import re
 import uuid
 from urllib.parse import quote
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, File, Query, UploadFile
 from fastapi.responses import PlainTextResponse, Response
@@ -29,7 +31,9 @@ from app.models.route import Route
 from app.models.user import User
 from app.models.waypoint import Waypoint
 from app.schemas.rastplatz import RastplatzDaten
-from app.schemas.route import BrueckenPruefung, RouteResponse
+from app.schemas.route import BaustellenPruefung, BrueckenPruefung, RouteResponse
+from app.services import autobahn as autobahn_svc
+from app.services import baustellen as baustellen_svc
 from app.services import bruecken as bruecken_svc
 from app.services import durchfahrtshoehe as hoehe_svc
 from app.services import geometry as geo_svc
@@ -54,6 +58,7 @@ from app.services import halte_vorschlag
 from app.services import overpass as overpass_svc
 from app.services import overpass_lokal
 from app.services import importer as importer_svc
+from app.services import route_steps as route_steps_svc
 from app.services import waypoint_order
 
 logger = logging.getLogger(__name__)
@@ -692,6 +697,7 @@ async def get_route(
         kanalwechsel=route.kanalwechsel or [],
         durchfahrtshoehen=route.durchfahrtshoehen,
         bruecken=route.bruecken,
+        baustellen=route.baustellen,
         gewichtsgrenzen=route.gewichtsgrenzen,
         durchfahrtsverbote=route.durchfahrtsverbote,
         linksabbieger=route.linksabbieger,
@@ -942,6 +948,7 @@ async def calculate_route(
         route.faehren = faehren
         # Gesucht wurde an der alten Linie.
         route.bruecken = None
+        route.baustellen = None
     else:
         route = Route(
             convoy_id=convoy_id,
@@ -1055,6 +1062,7 @@ async def calculate_route(
         "kanalwechsel": kanalwechsel,
         "durchfahrtshoehen": durchfahrtshoehen,
         "bruecken": None,
+        "baustellen": None,
         "gewichtsgrenzen": gewichtsgrenzen,
         "durchfahrtsverbote": durchfahrtsverbote,
         "linksabbieger": route.linksabbieger,
@@ -1175,6 +1183,88 @@ async def bruecken_pruefen(
     }
     await db.commit()
     return route.bruecken
+
+
+def _durchfahrtszeit(convoy: Convoy, route: Route, coords: list) -> Callable[[float], datetime] | None:
+    """Wann die Spitze bei Meter *m* der Linie ist: Fahrzeit bis dort plus die Halte davor."""
+    abmarsch, _ = _stored_route_times(convoy, route)
+    if abmarsch is None or not route.distance_m:
+        return None
+    faehren = route.faehren or []
+    achse = faehre_svc.Zeitachse(
+        route.distance_m, max(0.0, (route.duration_s or 0) - faehre_svc.dauer_gesamt_s(faehren)), faehren,
+    )
+    linie_m = route_steps_svc.cumulative_m(coords)[-1]
+    faktor = route.distance_m / linie_m if linie_m else 1.0
+    halte = [w for w in sorted(convoy.waypoints, key=lambda w: w.order_index) if _waypoint_latlon(w)]
+    staende = waypoint_order.cumulative_along_route(coords, [_waypoint_latlon(w) for w in halte]) if halte else []
+    pausen = [(stand, w.hold_duration_min or 0) for stand, w in zip(staende, halte)]
+
+    def zeit(m: float) -> datetime:
+        weg = m * faktor
+        return abmarsch + timedelta(
+            seconds=achse.reisezeit(weg), minutes=sum(p for stand, p in pausen if stand <= weg)
+        )
+
+    return zeit
+
+
+@router.post("/{convoy_id}/route/baustellen", response_model=BaustellenPruefung)
+async def baustellen_pruefen(
+    convoy_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Breite und Gewicht an Autobahnbaustellen gegen den Verband prüfen.
+
+    Eigener Aufruf nach der Berechnung wie bei den Brücken, und wiederholbar:
+    Baustellen wechseln, auch wenn die Route bleibt. Gespeichert an der Route,
+    damit Marschbefehl, Roadbook und MCP denselben Stand haben.
+    """
+    convoy = await _load_convoy(convoy_id, current_user, db, require="write")
+    route = (await db.execute(select(Route).where(Route.convoy_id == convoy_id))).scalar_one_or_none()
+    line = geo_svc.linestring_to_geojson(route.geometry) if route is not None and route.geometry is not None else None
+    coords = (line or {}).get("coordinates", [])
+    if route is None or len(coords) < 2:
+        raise HTTPException(status_code=404, detail="No route calculated yet")
+
+    fahrzeuge = [cv.vehicle for cv in convoy.convoy_vehicles]
+    breiten = [v.width_cm for v in fahrzeuge if v.width_cm]
+    breite_m = max(breiten) / 100 if breiten else None
+    gewicht_t = routing_svc.verbandsgrenzen(fahrzeuge).get("max_weight_t")
+    abmarsch, _ = _stored_route_times(convoy, route)
+    durchfahrt = _durchfahrtszeit(convoy, route, coords)
+
+    # Der Abruf dauert; die Sitzung hält dabei keine Transaktion offen.
+    await db.commit()
+    try:
+        meldungen, stand, ausgefallen = await autobahn_svc.baustellen_stand()
+    except Exception as exc:
+        logger.warning("Roadworks lookup failed for convoy %s: %s", convoy_id, exc)
+        raise HTTPException(status_code=502, detail="Baustellendaten der Autobahn GmbH nicht verfügbar")
+    befund = await asyncio.to_thread(
+        baustellen_svc.pruefen, coords, meldungen,
+        breite_m=breite_m, gewicht_t=gewicht_t, durchfahrt=durchfahrt,
+        jetzt=datetime.now(ZoneInfo("Europe/Berlin")).replace(tzinfo=None),
+    )
+
+    # Wurde inzwischen neu berechnet, gehört das Ergebnis zur alten Linie.
+    await db.refresh(route)
+    aktuell = geo_svc.linestring_to_geojson(route.geometry) if route.geometry is not None else None
+    if (aktuell or {}).get("coordinates") != coords:
+        raise HTTPException(status_code=409, detail="Route wurde inzwischen neu berechnet")
+
+    route.baustellen = {
+        "geprueft_at": stand.isoformat(),
+        "breite_m": breite_m,
+        "gewicht_t": gewicht_t,
+        "ohne_breite": len(fahrzeuge) - len(breiten),
+        "abmarsch": abmarsch.isoformat() if abmarsch else None,
+        "ausgefallen": ausgefallen,
+        **befund,
+    }
+    await db.commit()
+    return route.baustellen
 
 
 @router.get("/{convoy_id}/export/gpx")

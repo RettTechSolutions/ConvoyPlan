@@ -11,6 +11,8 @@ class VehicleCreate(BaseModel):
     callsign: str | None = None
     license_plate: str | None = None
     height_cm: int | None = Field(default=None, ge=0, le=1000)
+    # Mit Spiegeln (Zeichen 264), für Baustellen auf der Autobahn.
+    width_cm: int | None = Field(default=None, ge=0, le=500)
     weight_kg: int | None = Field(default=None, ge=0, le=100_000)
     # Größte Achslast eines einzelnen Achse, für Achslastgrenzen (Zeichen 263).
     axle_load_kg: int | None = Field(default=None, ge=0, le=20_000)
@@ -51,6 +53,7 @@ class VehicleResponse(BaseModel):
     callsign: str | None
     license_plate: str | None
     height_cm: int | None
+    width_cm: int | None = None
     weight_kg: int | None
     axle_load_kg: int | None = None
     length_cm: int | None

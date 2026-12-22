@@ -29,6 +29,9 @@ class Route(Base):
     # Brücken ohne bekannte Höhe (services/bruecken.py), gesucht nach der
     # Berechnung: {"geprueft_at": …, "eintraege": […]}. None = nicht gesucht.
     bruecken: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # Breite und Gewicht an Autobahnbaustellen (services/baustellen.py), geprüft nach
+    # der Berechnung wie die Brücken. None = nicht geprüft.
+    baustellen: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # Meterbereiche [von, bis] auf Autobahn/Kraftfahrstraße, für die Suche.
     schnellstrassen: Mapped[list | None] = mapped_column(JSON, nullable=True)
     # Gewichtsgrenzen entlang der Route (services/gewichtsgrenzen.py). None =

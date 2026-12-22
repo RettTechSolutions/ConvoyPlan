@@ -2,8 +2,25 @@
 
 ## Fahrzeug anlegen
 
-1. Navigiere zu **Fahrzeuge** in der Seitenleiste → **Neues Fahrzeug**
-2. Fülle die Fahrzeugdaten aus:
+1. Tab **Fahrzeuge** in der Planung → **+ Neu**
+2. Optional eine **Vorlage** antippen: Pkw, Mini-Bus, 7,5 t, 16 t oder 40 t
+3. Namen eintragen, Werte prüfen, **Speichern**
+
+Zum Bearbeiten öffnet ✏️ denselben Dialog.
+
+### Vorlagen
+
+Eine Vorlage füllt Höhe, Breite, Länge, Gewicht und Achslast. Alles bleibt änderbar.
+
+| Vorlage | Höhe | Breite mit Spiegeln | Länge | Gewicht | Achslast |
+|---|---|---|---|---|---|
+| Pkw | 170 cm | 210 cm | 490 cm | 2.500 kg | 1.400 kg |
+| Mini-Bus | 280 cm | 245 cm | 600 cm | 3.500 kg | 2.250 kg |
+| 7,5 t | 340 cm | 290 cm | 850 cm | 7.500 kg | 5.600 kg |
+| 16 t | 360 cm | 300 cm | 950 cm | 16.000 kg | 11.500 kg |
+| 40 t | 400 cm | 300 cm | 1.875 cm | 40.000 kg | 11.500 kg |
+
+> **Das sind Richtwerte, keine Daten deines Fahrzeugs.** Aufbauten, Dachgepäck und Blaulicht machen schnell 20 cm aus. Höhe und Breite nachmessen, Gewicht und Achslast aus dem Fahrzeugschein übernehmen.
 
 ### Stammdaten
 
@@ -19,7 +36,7 @@
 |------|-------------|
 | **Höhe** | Fahrzeughöhe in cm — die Route meidet Unterführungen unter dem höchsten Fahrzeug im Verband (siehe [Durchfahrtshöhen](Konvoi-Planung#durchfahrtshöhen)) |
 | **Länge** | Fahrzeuglänge in cm |
-| **Breite** | Fahrzeugbreite in cm |
+| **Breite mit Spiegeln** | Tatsächliche Breite in cm, mit ausgeklappten Spiegeln. Der Fahrzeugschein nennt die Breite *ohne* Spiegel (bei Lkw meist 255 cm, mit Spiegeln rund 300 cm). ConvoyPlan warnt damit vor engen [Autobahnbaustellen](Konvoi-Planung#autobahnbaustellen) |
 | **Gewicht** | Gesamtgewicht in kg — die Route meidet Gewichtsgrenzen unter dem schwersten Fahrzeug im Verband (siehe [Gewichtsgrenzen](Konvoi-Planung#gewichtsgrenzen)); das zulässige Gesamtgewicht ist die sichere Angabe |
 | **Größte Achslast** | Last der am stärksten belasteten Achse in kg (Fahrzeugschein: zulässige Achslast, der größte Wert) — die Route meidet Achslastgrenzen (Zeichen 263) unter der größten Achslast im Verband |
 

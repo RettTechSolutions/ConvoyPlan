@@ -1037,6 +1037,31 @@ stehen zweimal: `durchfahrtsverbote.TEXTE` und `$lib/route/verbote.ts`. In der W
 `durchfahrtsverbote` (`marschbefehl_vorlage.kontext`, `LISTEN`, Beispiel), mit denselben Einträgen wie im PDF
 (`hinweispflichtig`).
 
+**Autobahnbaustellen: Breite und Gewicht** (`services/baustellen.py` rein, `POST …/route/baustellen`,
+`routes.baustellen`, `vehicles.width_cm`, Migration `0098`, `Baustellen.svelte`; Spec
+`docs/superpowers/specs/2026-12-22-autobahnbaustellen-design.md`): Breite, Gewicht und Zeitraum stehen nur im
+**Meldungstext** der Autobahn-API. Nur Warnung, kein Umfahren. Fünf Dinge:
+
+- **`width_cm` ist die Breite mit Spiegeln** (Zeichen 264), nicht die aus dem Fahrzeugschein. Verglichen wird mit dem
+  breitesten und schwersten Fahrzeug (`verbandsgrenzen`-Regel).
+- **Die Richtung entscheidet Winkel *und* Abstand.** Die Meldungen liegen auf OSM-Geometrie (gleiche Fahrbahn im
+  Median 0 m, Gegenfahrbahn ab rund 9 m); an 1769 echten Meldungen: alle in Fahrtrichtung gefunden, keine in
+  Gegenrichtung. Wer an `ABSTAND_M` oder der Abtastung dreht, prüft beides neu. Punktmeldungen (CLOSURE) haben keine
+  Richtung → `pruefen`, nie rot.
+- **Unlesbar ist nicht frei.** Eine unverstandene Zeile macht den ganzen Zeitraum `zeit_unklar`, die Stelle steht dann
+  vorsorglich da. Spätere Bauphasen (`folgephasen`) und nicht abrufbare Autobahnen (`ausgefallen`) werden genannt;
+  fallen alle Dienste aus, 502 und das alte Ergebnis bleibt. `None` heißt nicht geprüft.
+- **Zeiten sind Ortszeit ohne Zone**, wie `convoys.start_time`. Die Durchfahrt rechnet geplante Halte mit
+  (`_durchfahrtszeit`).
+- **Geprüft wird von selbst** nach der Berechnung und beim Öffnen nach `ALT_NACH_MS`; „veraltet" rechnet das Frontend
+  aus Breite, Gewicht und Startzeit (`$lib/route/baustellen.ts`). `grenze_text`/`zeitraum_text` stehen zweimal,
+  beide gegen `backend/tests/proben/baustellen_texte.json` geprüft.
+
+Fahrzeuge legt **ein** Dialog an und bearbeitet sie (`FahrzeugDialog.svelte`, Regeln `$lib/fahrzeug/formular.ts`), mit
+Vorlagen (`vorlagen.ts`, eher große Werte ihrer Klasse; Tabelle auch in `wiki/Fahrzeuge.md`). Dialoge der Planung liegen
+auf `z-index` 9100: über Schublade und Installationsbanner. Tests: `tests/test_baustellen.py`,
+`frontend/e2e/autobahnbaustellen.spec.ts`, `fahrzeug-dialog.spec.ts`, `planung-am-telefon.spec.ts`.
+
 **Linksabbiegen über Gegenverkehr** (`services/linksabbieger.py`, `routes.linksabbieger` und
 `convoys.gemiedene_kreuzungen`, Migration `0095`, `Linksabbieger.svelte`; Spec
 `docs/superpowers/specs/2026-12-15-linksabbieger-design.md`): Gemeldet an der Römerkesselstraße → B 17, die Route
