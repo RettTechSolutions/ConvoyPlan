@@ -46,6 +46,7 @@ from jinja2 import StrictUndefined, TemplateError, UndefinedError
 from jinja2.sandbox import ImmutableSandboxedEnvironment, SecurityError
 
 from app.services import durchfahrtshoehe as hoehe_svc
+from app.services import baustellen as baustellen_svc
 from app.services import durchfahrtsverbote as verbote_svc
 from app.services import linksabbieger as linksabbieger_svc
 from app.services import gewichtsgrenzen as gewicht_svc
@@ -236,6 +237,14 @@ LISTEN: tuple[Liste, ...] = (
         Feld("text", "z. B. „Linksabbiegen über Gegenverkehr auf B 17“"),
         Feld("hinweis", "„ließ sich nicht umfahren“, wenn die Stelle gemieden werden sollte, sonst leer"),
     )),
+    Liste("baustellen", "Autobahnbaustellen, an denen es für den Verband eng oder unklar ist, und gesperrte Fahrbahnen, Auf- und Abfahrten", (
+        Feld("km", "Kilometer"),
+        Feld("grenze", "z. B. „max. 3,00 m breit, 3,5 t“ oder „Abfahrt gesperrt“"),
+        Feld("zeitraum", "z. B. „22.12.26 11:00 – 14:30“"),
+        Feld("laenge", "Länge des Abschnitts ab 200 m, z. B. „auf 1,4 km“, sonst leer"),
+        Feld("hinweis", "z. B. „PASST NICHT DURCH“, „knapp“, „Fahrzeugmaß fehlt“"),
+        Feld("stand", "Wann die Meldungen abgerufen wurden, z. B. „22.12.2026 14:05“"),
+    )),
 )
 
 GRUPPEN: tuple[tuple[str, str, tuple[Feld, ...]], ...] = (
@@ -303,6 +312,22 @@ def _linksabbieger(route: Any) -> list[dict]:
             "hinweis": "ließ sich nicht umfahren" if e.get("stufe") == "nicht_umfahrbar" else "",
         }
         for e in getattr(route, "linksabbieger", None) or []
+    ]
+
+
+def _baustellen(route: Any) -> list[dict]:
+    """Aus der Route gelesen wie im PDF (pdf._baustellen)."""
+    pruefung = getattr(route, "baustellen", None)
+    return [
+        {
+            "km": _km(e.get("km")),
+            "grenze": baustellen_svc.grenze_text(e),
+            "zeitraum": baustellen_svc.zeitraum_text(e),
+            "laenge": route_steps_svc.abschnitt_text(e.get("laenge_m")),
+            "hinweis": baustellen_svc.stufe_text(e),
+            "stand": baustellen_svc.stand_text(pruefung),
+        }
+        for e in baustellen_svc.hinweispflichtig(pruefung)
     ]
 
 
@@ -505,6 +530,7 @@ def kontext(
         "gewichtsgrenzen": gewichte,
         "durchfahrtsverbote": verbote,
         "linksabbieger": _linksabbieger(route),
+        "baustellen": _baustellen(route),
     }
 
 
@@ -543,6 +569,11 @@ def beispiel_kontext() -> dict:
             {"km": 409.8, "m": 409_800, "lat": 50.55, "lon": 7.06, "strasse": "B 266",
              "von_strasse": "L 83", "stufe": "offen"},
         ],
+        baustellen={
+            "geprueft_at": "2026-11-06T13:05:00+00:00", "breite_m": 3.0, "gewicht_t": 16.0,
+            "eintraege": [{"km": 212.4, "m": 212_400, "laenge_m": 3200, "breite_m": 3.0, "gewicht_t": None,
+                           "stufe": "knapp", "gilt_von": "2026-10-10T00:00:00", "gilt_bis": "2027-08-28T00:00:00"}],
+        },
     )
     waypoints = [
         {"name": "Feuerwache Musterstadt", "type": "waypoint", "planned_arrival": "2026-11-07T06:45:00"},
@@ -887,6 +918,13 @@ def beispielvorlage() -> bytes:
     doc.add_heading("Linksabbiegen über Gegenverkehr", level=2)
     absatz("Hier biegt der Verband von einer Nebenstraße links auf eine Bundes- oder Kraftfahrstraße ein.")
     tabelle([("km", "km"), ("Stelle", "text"), ("Hinweis", "hinweis")], "linksabbieger", "la")
+    steuer("{%p endif %}")
+
+    steuer("{%p if baustellen %}")
+    doc.add_heading("Autobahn: Baustellen und Sperrungen", level=2)
+    absatz("Stand der Meldungen je Zeile. Vor dem Abmarsch neu prüfen; maßgeblich ist die Beschilderung vor Ort.")
+    tabelle([("km", "km"), ("Grenze", "grenze"), ("Zeitraum", "zeitraum"), ("Länge", "laenge"),
+             ("Hinweis", "hinweis"), ("Stand", "stand")], "baustellen", "b")
     steuer("{%p endif %}")
 
     doc.add_heading("4. Versorgung", level=1)

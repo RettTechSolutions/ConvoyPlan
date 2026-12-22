@@ -455,7 +455,7 @@ Alle Endpunkte außer `mode` erfordern die Superadmin-Rolle. Aktivieren, Abholen
 | `callsign` | string | Funkrufname |
 | `plate` | string | Kennzeichen |
 | `length_m` | float | Fahrzeuglänge in Metern |
-| `width_m` | float | Fahrzeugbreite in Metern |
+| `width_cm` | int | Fahrzeugbreite mit Spiegeln in Zentimetern |
 | `weight_kg` | float | Gewicht in Kilogramm |
 | `fuel_type` | string | Kraftstoffart |
 | `fuel_capacity_l` | float | Tankvolumen in Litern |

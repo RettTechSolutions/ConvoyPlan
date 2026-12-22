@@ -24,7 +24,7 @@
 		convoysApi, vehiclesApi, orgsApi, overpassApi, trafficApi, authApi, kartengebietApi, fahrtApi,
 		type Convoy, type Vehicle, type Organization, type FahrtAntwort,
 		type FuelAnalysis, type FuelStation, type Waypoint, type RoadPreference,
-		type KanalwechselEntry, type ConvoyVehicleItem, type ZufahrtDiagnose, type ZufahrtPunkt, type DurchfahrtshoeheEntry, type RouteResult, type BrueckenPruefung, type GewichtsgrenzeEntry, type DurchfahrtsverbotEntry, type LinksabbiegerEntry, type KreuzungPunkt, type FaehreEntry,
+		type KanalwechselEntry, type ConvoyVehicleItem, type ZufahrtDiagnose, type ZufahrtPunkt, type DurchfahrtshoeheEntry, type RouteResult, type BrueckenPruefung, type BaustellenPruefung, type GewichtsgrenzeEntry, type DurchfahrtsverbotEntry, type LinksabbiegerEntry, type KreuzungPunkt, type FaehreEntry,
 	} from '$lib/api';
 	import { MAX_JE_ROLLE, formatStaerke, gesamt, sollAus } from '$lib/tracking/staerke';
 	import { loadPlanungsUmriss } from '$lib/map/region';
@@ -45,6 +45,9 @@
 	import KonvoiStatusSchalter from '$lib/components/KonvoiStatusSchalter.svelte';
 	import GewichtsGrenzen from '$lib/components/GewichtsGrenzen.svelte';
 	import DurchfahrtsVerbote from '$lib/components/DurchfahrtsVerbote.svelte';
+	import Baustellen from '$lib/components/Baustellen.svelte';
+	import FahrzeugDialog from '$lib/components/FahrzeugDialog.svelte';
+	import { ALT_NACH_MS, istVeraltet, verbandsmasse } from '$lib/route/baustellen';
 	import Linksabbieger from '$lib/components/Linksabbieger.svelte';
 	import { unterschiedText } from '$lib/route/linksabbieger';
 	import RouteHinweisMarke from '$lib/components/RouteHinweisMarke.svelte';
@@ -67,7 +70,7 @@
 	// Route ohne Verbindung: welcher Punkt, welche Sperre (Backend `routing.diagnose`).
 	let routeDiagnose = $state<ZufahrtDiagnose | null>(null);
 	let diagnoseArbeitet = $state(false);
-	let route = $state<{ distance_m: number | null; duration_s: number | null; fuel_analysis: FuelAnalysis | null; kanalwechsel: KanalwechselEntry[]; durchfahrtshoehen: DurchfahrtshoeheEntry[] | null; bruecken: BrueckenPruefung | null; fahrzeughoehe_m: number | null; gewichtsgrenzen: GewichtsgrenzeEntry[] | null; durchfahrtsverbote: DurchfahrtsverbotEntry[] | null; linksabbieger?: LinksabbiegerEntry[] | null; faehren?: FaehreEntry[] | null; fahrzeuggewicht_t: number | null; achslast_t: number | null; planned_departure?: string | null; planned_arrival?: string | null } | null>(null);
+	let route = $state<{ distance_m: number | null; duration_s: number | null; fuel_analysis: FuelAnalysis | null; kanalwechsel: KanalwechselEntry[]; durchfahrtshoehen: DurchfahrtshoeheEntry[] | null; bruecken: BrueckenPruefung | null; baustellen?: BaustellenPruefung | null; fahrzeughoehe_m: number | null; gewichtsgrenzen: GewichtsgrenzeEntry[] | null; durchfahrtsverbote: DurchfahrtsverbotEntry[] | null; linksabbieger?: LinksabbiegerEntry[] | null; faehren?: FaehreEntry[] | null; fahrzeuggewicht_t: number | null; achslast_t: number | null; planned_departure?: string | null; planned_arrival?: string | null } | null>(null);
 	let fuelStations = $state<FuelStation[]>([]);
 	let showFuelStations = $state(false);
 	let fuelStationsLoading = $state(false);
@@ -129,19 +132,14 @@
 	let importing = $state(false);
 
 	// Forms
-	let showVehicleForm = $state(false);
+	/** Offener Fahrzeugdialog; `fahrzeug: null` legt neu an. */
+	let fahrzeugDialog = $state<{ fahrzeug: Vehicle | null } | null>(null);
 	let showConvoyForm = $state(false);
 	let showEditConvoyForm = $state(false);
 	let editConvoy = $state({ name:'', organization:'', organization_id:'', start_time:'', speed_urban_kmh:40, speed_rural_kmh:65, road_preference:'standard' as RoadPreference, spacing_urban_m:15, spacing_rural_m:50, spacing_motorway_m:100 });
 	let showBefehlModal = $state(false);
 	let showShareLinkModal = $state(false);
 	let showSubConvoyForm = $state(false);
-	function emptyVehicleForm() {
-		return { name:'', callsign:'', license_plate:'', height_cm:'', weight_kg:'', axle_load_kg:'', length_cm:'', convoy_role:'', propulsion:'combustion', tank_capacity_l:'', fuel_consumption_l100km:'', current_fuel_l:'', battery_capacity_kwh:'', consumption_kwh_100km:'', current_charge_kwh:'', staerke_soll_fuehrer:'', staerke_soll_unterfuehrer:'', staerke_soll_mannschaften:'' };
-	}
-	let newVehicle = $state(emptyVehicleForm());
-	let editingVehicleId = $state<string | null>(null);
-	let editVehicleForm = $state(emptyVehicleForm());
 	let newConvoy = $state(defaultConvoyForm());
 	let newWpForm = $state({ name:'', type:'waypoint', hold_duration_min:0, halt_purpose:'' });
 	let pendingWpClick = $state(false);
@@ -277,6 +275,8 @@
 
 	async function loadStoredRoute(convoyId: string) {
 		brueckenSucheZuruecksetzen();
+		baustellenLauf++;
+		baustellenSuche = 'idle';
 		try {
 			linksUnterschied = '';
 			const r = await convoysApi.getRoute(convoyId);
@@ -290,6 +290,7 @@
 				kanalwechsel: r.kanalwechsel ?? [],
 				durchfahrtshoehen: r.durchfahrtshoehen ?? null,
 				bruecken: r.bruecken ?? null,
+				baustellen: r.baustellen ?? null,
 				fahrzeughoehe_m: fahrzeughoehe(r),
 				gewichtsgrenzen: r.gewichtsgrenzen ?? null,
 				durchfahrtsverbote: r.durchfahrtsverbote ?? null,
@@ -304,6 +305,9 @@
 			// Gesucht wird einmal je Linie; eine Route von vor Stufe 1 hat keine
 			// bekannten Höhen zum Abgleich und bleibt ungesucht.
 			if (r.bruecken == null && r.durchfahrtshoehen != null) void sucheBruecken(convoyId);
+			// Baustellen wechseln, auch wenn die Route bleibt: beim Öffnen auffrischen.
+			const alt = !r.baustellen || Date.now() - Date.parse(r.baustellen.geprueft_at) > ALT_NACH_MS;
+			if (alt && get(activeConvoy)?.status !== 'completed') void pruefeBaustellen(convoyId);
 		} catch { /* no stored route yet */ }
 	}
 
@@ -438,140 +442,20 @@
 	}
 
 	// ── Vehicles ─────────────────────────────────────────────────────
-	let vehicleFormError = $state('');
-	let addToConvoyOnCreate = $state(true);
-
-	/**
-	 * Die Regelbesatzung, wie sie gerade im Fahrzeugformular steht — oder
-	 * `null`, solange kein Feld ausgefüllt ist. Dieselbe Unterscheidung wie
-	 * hinten: leer heißt „nicht angegeben", 0/0/0 heißt „niemand".
-	 *
-	 * Die Felder des Formulars stehen als Zeichenkette da, kommen aber aus
-	 * `<input type="number">` als Zahl zurück — die Umrechnung muss deshalb
-	 * beides vertragen.
-	 */
-	function regelbesatzungAusForm(form: ReturnType<typeof emptyVehicleForm>) {
-		const zahl = (wert: string | number | null | undefined) => {
-			if (wert === '' || wert == null) return null;
-			const n = Number(wert);
-			return Number.isFinite(n) ? n : null;
-		};
-		return sollAus({
-			staerke_soll_fuehrer: zahl(form.staerke_soll_fuehrer),
-			staerke_soll_unterfuehrer: zahl(form.staerke_soll_unterfuehrer),
-			staerke_soll_mannschaften: zahl(form.staerke_soll_mannschaften),
-		});
-	}
-
-	// Validate the realistic ranges the backend also enforces, but with a clear
-	// German message instead of a raw 422. Height especially had no lower bound
-	// and accepted nonsense values silently.
-	function validateVehicleForm(form: ReturnType<typeof emptyVehicleForm>): string | null {
-		const checks: [string, string, number, number, string][] = [
-			['height_cm', 'Fahrzeughöhe', 100, 450, 'cm'],
-			['weight_kg', 'Gewicht', 100, 100000, 'kg'],
-			['axle_load_kg', 'Größte Achslast', 1000, 20000, 'kg'],
-			['length_cm', 'Länge', 100, 3000, 'cm'],
-			// Dieselben Grenzen wie hinten (`staerke.MAX_JE_ROLLE`) — sonst nähme
-			// das Formular an, was der Endpunkt mit 422 zurückwiese.
-			['staerke_soll_fuehrer', 'Führer der Regelbesatzung', 0, MAX_JE_ROLLE, 'Personen'],
-			['staerke_soll_unterfuehrer', 'Unterführer der Regelbesatzung', 0, MAX_JE_ROLLE, 'Personen'],
-			['staerke_soll_mannschaften', 'Mannschaften der Regelbesatzung', 0, MAX_JE_ROLLE, 'Personen'],
-		];
-		for (const [key, label, min, max, unit] of checks) {
-			const raw = (form as Record<string, string>)[key];
-			if (raw === '' || raw == null) continue;
-			const n = Number(raw);
-			if (Number.isNaN(n) || n < min || n > max) {
-				return `${label} muss zwischen ${min} und ${max} ${unit} liegen.`;
-			}
+	/** Speichern aus dem Dialog; ein Fehler geht an ihn zurück, die Eingabe bleibt. */
+	async function fahrzeugSpeichern(daten: Record<string, unknown>, inMarschfolge: boolean) {
+		const alt = fahrzeugDialog?.fahrzeug;
+		if (alt) {
+			const neu = await vehiclesApi.update(alt.id, daten as never);
+			allVehicles = allVehicles.map((v) => (v.id === alt.id ? neu : v));
+		} else {
+			const neu = await vehiclesApi.create(daten as never);
+			allVehicles = [...allVehicles, neu];
+			if (inMarschfolge && selected && !assignedIds.has(neu.id)) await addVehicleToConvoy(neu.id);
 		}
-		return null;
-	}
-
-	async function createVehicle() {
-		vehicleFormError = '';
-		const validationError = validateVehicleForm(newVehicle);
-		if (validationError) { vehicleFormError = validationError; return; }
-		try {
-			const v = await vehiclesApi.create(vehiclePayload(newVehicle) as never);
-			allVehicles = [...allVehicles, v];
-			dndVehicles = [...allVehicles];
-			// Optionally drop the new vehicle straight into the active convoy's
-			// march order — a convenience requested in the feedback.
-			if (addToConvoyOnCreate && selected && !assignedIds.has(v.id)) {
-				await addVehicleToConvoy(v.id);
-			}
-			newVehicle = emptyVehicleForm();
-			showVehicleForm = false;
-			error = '';
-		} catch (e: unknown) { vehicleFormError = e instanceof Error ? e.message : 'Fahrzeug konnte nicht erstellt werden'; }
-	}
-
-	// Build the API payload from a form, converting numeric strings and clearing
-	// the energy fields that don't apply to the chosen propulsion type.
-	function vehiclePayload(form: ReturnType<typeof emptyVehicleForm>) {
-		const num = (s: string) => (s !== '' && s != null ? Number(s) : null);
-		const electric = form.propulsion === 'electric';
-		return {
-			name: form.name,
-			callsign: form.callsign,
-			license_plate: form.license_plate,
-			height_cm: num(form.height_cm),
-			weight_kg: num(form.weight_kg),
-			axle_load_kg: num(form.axle_load_kg),
-			length_cm: num(form.length_cm),
-			convoy_role: form.convoy_role,
-			propulsion: form.propulsion,
-			tank_capacity_l: electric ? null : num(form.tank_capacity_l),
-			fuel_consumption_l100km: electric ? null : num(form.fuel_consumption_l100km),
-			current_fuel_l: electric ? null : num(form.current_fuel_l),
-			battery_capacity_kwh: electric ? num(form.battery_capacity_kwh) : null,
-			consumption_kwh_100km: electric ? num(form.consumption_kwh_100km) : null,
-			current_charge_kwh: electric ? num(form.current_charge_kwh) : null,
-			staerke_soll_fuehrer: num(form.staerke_soll_fuehrer),
-			staerke_soll_unterfuehrer: num(form.staerke_soll_unterfuehrer),
-			staerke_soll_mannschaften: num(form.staerke_soll_mannschaften),
-		};
-	}
-
-	function startEditVehicle(v: Vehicle) {
-		vehicleFormError = '';
-		editingVehicleId = v.id;
-		editVehicleForm = {
-			name: v.name,
-			callsign: v.callsign ?? '',
-			license_plate: v.license_plate ?? '',
-			height_cm: v.height_cm != null ? String(v.height_cm) : '',
-			weight_kg: v.weight_kg != null ? String(v.weight_kg) : '',
-			axle_load_kg: v.axle_load_kg != null ? String(v.axle_load_kg) : '',
-			length_cm: v.length_cm != null ? String(v.length_cm) : '',
-			convoy_role: v.convoy_role ?? '',
-			propulsion: v.propulsion ?? 'combustion',
-			tank_capacity_l: v.tank_capacity_l != null ? String(v.tank_capacity_l) : '',
-			fuel_consumption_l100km: v.fuel_consumption_l100km != null ? String(v.fuel_consumption_l100km) : '',
-			current_fuel_l: v.current_fuel_l != null ? String(v.current_fuel_l) : '',
-			battery_capacity_kwh: v.battery_capacity_kwh != null ? String(v.battery_capacity_kwh) : '',
-			consumption_kwh_100km: v.consumption_kwh_100km != null ? String(v.consumption_kwh_100km) : '',
-			current_charge_kwh: v.current_charge_kwh != null ? String(v.current_charge_kwh) : '',
-			staerke_soll_fuehrer: v.staerke_soll_fuehrer != null ? String(v.staerke_soll_fuehrer) : '',
-			staerke_soll_unterfuehrer: v.staerke_soll_unterfuehrer != null ? String(v.staerke_soll_unterfuehrer) : '',
-			staerke_soll_mannschaften: v.staerke_soll_mannschaften != null ? String(v.staerke_soll_mannschaften) : '',
-		};
-	}
-
-	async function saveEditVehicle() {
-		if (!editingVehicleId) return;
-		vehicleFormError = '';
-		const validationError = validateVehicleForm(editVehicleForm);
-		if (validationError) { vehicleFormError = validationError; return; }
-		try {
-			const updated = await vehiclesApi.update(editingVehicleId, vehiclePayload(editVehicleForm) as never);
-			allVehicles = allVehicles.map(v => v.id === editingVehicleId ? updated : v);
-			dndVehicles = [...allVehicles];
-			editingVehicleId = null;
-			error = '';
-		} catch (e: unknown) { vehicleFormError = e instanceof Error ? e.message : 'Fahrzeug konnte nicht gespeichert werden'; }
+		dndVehicles = [...allVehicles];
+		fahrzeugDialog = null;
+		error = '';
 	}
 
 	let vehicleSonderfunktion = $state<Record<string, string>>({});
@@ -783,7 +667,7 @@
 		const imVerband = assignedIds.has(v.id);
 		return [
 			{ titel: v.callsign ? `${v.name} · ${v.callsign}` : v.name },
-			{ label: 'Bearbeiten', icon: '✏️', aktion: () => { zeigeImTab('fahrzeuge'); startEditVehicle(v); } },
+			{ label: 'Bearbeiten', icon: '✏️', aktion: () => (fahrzeugDialog = { fahrzeug: v }) },
 			selected && !imVerband && { label: `Zu „${selected.name}" hinzufügen`, icon: '+', aktion: () => addVehicleToConvoy(v.id) },
 			selected && imVerband && { label: 'Aus dem Verband nehmen', icon: '–', aktion: () => removeVehicleFromConvoy(v.id) },
 			TRENNER,
@@ -802,7 +686,7 @@
 				hoch: 'Eine Position vor', runter: 'Eine Position zurück', anfang: 'An die Spitze', ende: 'Ans Ende',
 			}),
 			TRENNER,
-			fz && { label: 'Fahrzeug bearbeiten', icon: '✏️', aktion: () => startEditVehicle(fz) },
+			fz && { label: 'Fahrzeug bearbeiten', icon: '✏️', aktion: () => (fahrzeugDialog = { fahrzeug: fz }) },
 			kopieren('Funkrufname kopieren', cv.vehicle.callsign),
 			TRENNER,
 			{ label: 'Aus dem Verband nehmen', icon: '–', gefahr: true, aktion: () => removeVehicleFromConvoy(cv.vehicle.id) },
@@ -1037,7 +921,7 @@
 		try {
 			const r = await convoysApi.calculateRoute(selected.id);
 			routeGeojson = r.geojson;
-			route = { distance_m: r.distance_m, duration_s: r.duration_s, fuel_analysis: r.fuel_analysis, kanalwechsel: r.kanalwechsel ?? [], durchfahrtshoehen: r.durchfahrtshoehen ?? null, bruecken: null, fahrzeughoehe_m: fahrzeughoehe(r), gewichtsgrenzen: r.gewichtsgrenzen ?? null, durchfahrtsverbote: r.durchfahrtsverbote ?? null, linksabbieger: r.linksabbieger ?? null, faehren: r.faehren ?? null, fahrzeuggewicht_t: fahrzeuggewicht(r), achslast_t: achslast(r), planned_departure: r.planned_departure ?? null, planned_arrival: r.planned_arrival ?? null };
+			route = { distance_m: r.distance_m, duration_s: r.duration_s, fuel_analysis: r.fuel_analysis, kanalwechsel: r.kanalwechsel ?? [], durchfahrtshoehen: r.durchfahrtshoehen ?? null, bruecken: null, baustellen: null, fahrzeughoehe_m: fahrzeughoehe(r), gewichtsgrenzen: r.gewichtsgrenzen ?? null, durchfahrtsverbote: r.durchfahrtsverbote ?? null, linksabbieger: r.linksabbieger ?? null, faehren: r.faehren ?? null, fahrzeuggewicht_t: fahrzeuggewicht(r), achslast_t: achslast(r), planned_departure: r.planned_departure ?? null, planned_arrival: r.planned_arrival ?? null };
 			fuelStations = [];
 			showFuelStations = false;
 			activeRoute.set(r);
@@ -1055,6 +939,7 @@
 			void loadClosuresInBackground();
 			void loadFlowInBackground();
 			void sucheBruecken(selected.id);
+			void pruefeBaustellen(selected.id);
 			return true;
 		} catch (e: unknown) {
 			const diagnose = e instanceof ApiError ? (e.data?.diagnose as ZufahrtDiagnose | undefined) : undefined;
@@ -1233,6 +1118,30 @@
 			if (lauf !== brueckenLauf) return;
 			brueckenSuche = 'fehler';
 			brueckenSucheFehler = e instanceof ApiError && e.status === 503 && e.detail ? e.detail : null;
+		}
+	}
+
+	// ── Autobahnbaustellen (services/baustellen.py) ──────────────────
+	let baustellenSuche = $state<'idle' | 'laeuft' | 'fehler'>('idle');
+	let baustellenLauf = 0;
+	/** Heutige Fahrzeuge und Startzeit gegen die, mit denen geprüft wurde. */
+	const baustellenVeraltet = $derived.by(() => {
+		if (!route?.baustellen || !selected) return false;
+		// Ein eben bearbeitetes Fahrzeug steht im Pool, der Verband hält noch die alte Fassung.
+		const fahrzeuge = selected.convoy_vehicles.map((cv) => allVehicles.find((v) => v.id === cv.vehicle.id) ?? cv.vehicle);
+		return istVeraltet(route.baustellen, verbandsmasse(fahrzeuge), selected.start_time);
+	});
+	async function pruefeBaustellen(convoyId: string) {
+		if (!darfBrueckenSuchen) return;
+		const lauf = ++baustellenLauf;
+		baustellenSuche = 'laeuft';
+		try {
+			const ergebnis = await convoysApi.checkRoadworks(convoyId);
+			if (lauf !== baustellenLauf) return;
+			if (get(activeConvoy)?.id === convoyId && route) route = { ...route, baustellen: ergebnis };
+			baustellenSuche = 'idle';
+		} catch {
+			if (lauf === baustellenLauf) baustellenSuche = 'fehler';
 		}
 	}
 
@@ -2028,6 +1937,13 @@
 								fahrzeuggewichtT={route.fahrzeuggewicht_t}
 								onZeigen={zeigeStelle}
 							/>
+							<Baustellen
+								pruefung={route.baustellen}
+								suche={baustellenSuche}
+								veraltet={baustellenVeraltet}
+								onPruefen={darfBrueckenSuchen ? () => selected && pruefeBaustellen(selected.id) : undefined}
+								onZeigen={zeigeStelle}
+							/>
 							<Linksabbieger
 								eintraege={route.linksabbieger}
 								gemieden={selected?.gemiedene_kreuzungen ?? []}
@@ -2046,47 +1962,8 @@
 					<div class="section" use:klappbar={{ id: 'plan-fahrzeuge', offen: !selected?.convoy_vehicles.length }}>
 						<div class="section-header" data-tour="vehicles">
 							<strong>Meine Fahrzeuge ({allVehicles.length})</strong>
-							<!-- Das Formular erscheint in dieser Karte: zugeklappt bliebe es unsichtbar. -->
-							<button class="btn-small" data-klapp-oeffnen={showVehicleForm ? undefined : ''} onclick={() => (showVehicleForm = !showVehicleForm)}>+ Neu</button>
+							<button class="btn-small" onclick={() => (fahrzeugDialog = { fahrzeug: null })}>+ Neu</button>
 						</div>
-						{#if showVehicleForm}
-							<form class="inline-form" onsubmit={(e) => { e.preventDefault(); createVehicle(); }}>
-								{#if vehicleFormError}<p class="error-bar">{vehicleFormError}</p>{/if}
-								<input placeholder="Name *" bind:value={newVehicle.name} required />
-								<input placeholder="Funkrufname" bind:value={newVehicle.callsign} />
-								<input placeholder="Kennzeichen" bind:value={newVehicle.license_plate} />
-								<input placeholder="Höhe in cm (z.B. 320)" type="number" min="100" max="450" bind:value={newVehicle.height_cm} />
-								<input placeholder="Gewicht (kg)" type="number" min="100" max="100000" bind:value={newVehicle.weight_kg} />
-								<input placeholder="Größte Achslast (kg)" aria-label="Größte Achslast (kg)" type="number" min="1000" max="20000" bind:value={newVehicle.axle_load_kg} />
-								<input placeholder="Länge (cm)" type="number" min="100" max="3000" bind:value={newVehicle.length_cm} />
-								<input placeholder="Funktion im Konvoi" bind:value={newVehicle.convoy_role} />
-								<hr style="border-color:rgba(255,255,255,.15);margin:.2rem 0" />
-								<label class="field-label">Antriebsart
-									<select bind:value={newVehicle.propulsion}>
-										<option value="combustion">⛽ Verbrenner</option>
-										<option value="electric">🔋 Elektro</option>
-									</select>
-								</label>
-								{#if newVehicle.propulsion === 'electric'}
-									<input placeholder="Akkukapazität (kWh)" type="number" step="0.1" min="0" bind:value={newVehicle.battery_capacity_kwh} />
-									<input placeholder="Verbrauch (kWh/100 km)" type="number" step="0.1" min="0" bind:value={newVehicle.consumption_kwh_100km} />
-									<input placeholder="Aktueller Ladestand (kWh)" type="number" step="0.1" min="0" bind:value={newVehicle.current_charge_kwh} />
-								{:else}
-									<input placeholder="Tankvolumen (Liter)" type="number" step="0.1" min="0" bind:value={newVehicle.tank_capacity_l} />
-									<input placeholder="Verbrauch (l/100 km)" type="number" step="0.1" min="0" bind:value={newVehicle.fuel_consumption_l100km} />
-									<input placeholder="Aktueller Füllstand (Liter)" type="number" step="0.1" min="0" bind:value={newVehicle.current_fuel_l} />
-								{/if}
-								<hr style="border-color:rgba(255,255,255,.15);margin:.2rem 0" />
-								{@render regelbesatzungFelder(newVehicle, 'neu')}
-								{#if selected}
-									<label class="checkbox-row">
-										<input type="checkbox" bind:checked={addToConvoyOnCreate} />
-										Direkt zur Marschfolge von „{selected.name}" hinzufügen
-									</label>
-								{/if}
-								<button type="submit">Speichern</button>
-							</form>
-						{/if}
 						<ul
 							class="vehicle-list"
 							use:dndzone={{ items: dndVehicles, flipDurationMs: 200, type: 'my-vehicles' }}
@@ -2095,74 +1972,38 @@
 						>
 							{#each dndVehicles as v (v.id)}
 								{@const besatzung = sollAus(v)}
-								<li class="vehicle-item" style="flex-direction:column;align-items:stretch;gap:.3rem" use:kontextmenue={() => editingVehicleId === v.id ? [] : fahrzeugEintraege(v)}>
-									{#if editingVehicleId === v.id}
-										<form class="inline-form" onsubmit={(e) => { e.preventDefault(); saveEditVehicle(); }}>
-											{#if vehicleFormError}<p class="error-bar">{vehicleFormError}</p>{/if}
-											<input placeholder="Name *" bind:value={editVehicleForm.name} required />
-											<input placeholder="Funkrufname" bind:value={editVehicleForm.callsign} />
-											<input placeholder="Kennzeichen" bind:value={editVehicleForm.license_plate} />
-											<input placeholder="Höhe in cm (z.B. 320)" type="number" min="100" max="450" bind:value={editVehicleForm.height_cm} />
-											<input placeholder="Gewicht (kg)" type="number" bind:value={editVehicleForm.weight_kg} />
-											<input placeholder="Größte Achslast (kg)" aria-label="Größte Achslast (kg)" type="number" min="1000" max="20000" bind:value={editVehicleForm.axle_load_kg} />
-											<input placeholder="Länge (cm)" type="number" bind:value={editVehicleForm.length_cm} />
-											<input placeholder="Funktion im Konvoi" bind:value={editVehicleForm.convoy_role} />
-											<hr style="border-color:rgba(255,255,255,.15);margin:.2rem 0" />
-											<label class="field-label">Antriebsart
-												<select bind:value={editVehicleForm.propulsion}>
-													<option value="combustion">⛽ Verbrenner</option>
-													<option value="electric">🔋 Elektro</option>
-												</select>
-											</label>
-											{#if editVehicleForm.propulsion === 'electric'}
-												<input placeholder="Akkukapazität (kWh)" type="number" step="0.1" min="0" bind:value={editVehicleForm.battery_capacity_kwh} />
-												<input placeholder="Verbrauch (kWh/100 km)" type="number" step="0.1" min="0" bind:value={editVehicleForm.consumption_kwh_100km} />
-												<input placeholder="Aktueller Ladestand (kWh)" type="number" step="0.1" min="0" bind:value={editVehicleForm.current_charge_kwh} />
-											{:else}
-												<input placeholder="Tankvolumen (Liter)" type="number" step="0.1" min="0" bind:value={editVehicleForm.tank_capacity_l} />
-												<input placeholder="Verbrauch (l/100 km)" type="number" step="0.1" min="0" bind:value={editVehicleForm.fuel_consumption_l100km} />
-												<input placeholder="Aktueller Füllstand (Liter)" type="number" step="0.1" min="0" bind:value={editVehicleForm.current_fuel_l} />
+								<li class="vehicle-item" style="flex-direction:column;align-items:stretch;gap:.3rem" use:kontextmenue={() => fahrzeugEintraege(v)}>
+									<div style="display:flex;justify-content:space-between;align-items:center">
+										<div>
+											<strong>{v.name}</strong>
+											{#if v.callsign}<span class="tag">{v.callsign}</span>{/if}
+											{#if v.license_plate}<span class="tag">{v.license_plate}</span>{/if}
+											{#if v.propulsion === 'electric'}<span class="tag ev-tag" title="Elektrofahrzeug">🔋 E</span>{/if}
+											{#if besatzung}<span class="tag" title="Regelbesatzung (Führer/Unterführer/Mannschaften)">👥 {formatStaerke(besatzung)}</span>{/if}
+											{#if v.range_km != null}
+												<span class="tag" class:fuel-tag={!v.range_uses_defaults} class:fuel-tag-default={v.range_uses_defaults} title={v.range_uses_defaults ? (v.propulsion === 'electric' ? 'Reichweite basiert auf Standardwerten (20 kWh/100km, 60 kWh)' : 'Reichweite basiert auf Standardwerten (7,5 l/100km, 70 l)') : ''}>{v.propulsion === 'electric' ? '🔌' : '⛽'} {v.range_uses_defaults ? '~' : ''}{v.range_km} km</span>
 											{/if}
-											<hr style="border-color:rgba(255,255,255,.15);margin:.2rem 0" />
-											{@render regelbesatzungFelder(editVehicleForm, 'bearbeiten')}
-											<div style="display:flex;gap:.4rem">
-												<button type="submit" style="flex:1">Speichern</button>
-												<button type="button" class="btn-small danger" onclick={() => editingVehicleId = null}>Abbrechen</button>
-											</div>
-										</form>
-									{:else}
-										<div style="display:flex;justify-content:space-between;align-items:center">
-											<div>
-												<strong>{v.name}</strong>
-												{#if v.callsign}<span class="tag">{v.callsign}</span>{/if}
-												{#if v.license_plate}<span class="tag">{v.license_plate}</span>{/if}
-												{#if v.propulsion === 'electric'}<span class="tag ev-tag" title="Elektrofahrzeug">🔋 E</span>{/if}
-												{#if besatzung}<span class="tag" title="Regelbesatzung (Führer/Unterführer/Mannschaften)">👥 {formatStaerke(besatzung)}</span>{/if}
-												{#if v.range_km != null}
-													<span class="tag" class:fuel-tag={!v.range_uses_defaults} class:fuel-tag-default={v.range_uses_defaults} title={v.range_uses_defaults ? (v.propulsion === 'electric' ? 'Reichweite basiert auf Standardwerten (20 kWh/100km, 60 kWh)' : 'Reichweite basiert auf Standardwerten (7,5 l/100km, 70 l)') : ''}>{v.propulsion === 'electric' ? '🔌' : '⛽'} {v.range_uses_defaults ? '~' : ''}{v.range_km} km</span>
-												{/if}
-											</div>
-											<div style="display:flex;gap:.3rem;align-items:center">
-												<button class="btn-small" title="Bearbeiten" onclick={() => startEditVehicle(v)}>✏️</button>
-												<button class="btn-small danger" title="Löschen" onclick={() => deleteVehicle(v.id)}>🗑</button>
-												{#if selected}
-													{#if assignedIds.has(v.id)}
-														<button class="btn-small danger" onclick={() => removeVehicleFromConvoy(v.id)}>–</button>
-													{:else}
-														<button class="btn-small" onclick={() => addVehicleToConvoy(v.id)}>+</button>
-													{/if}
-												{/if}
-											</div>
 										</div>
-										{#if selected && !assignedIds.has(v.id)}
-											<select class="sf-select" bind:value={vehicleSonderfunktion[v.id]}>
-												<option value="">Sonderfunktion…</option>
-												<option value="spitzenführer">Spitzenführer</option>
-												<option value="schließender">Schließender (Ablaufführer)</option>
-												<option value="sanitaet">Sanitätsdienstliche Absicherung</option>
-												<option value="führungsfahrzeug">Führungsfahrzeug</option>
-											</select>
-										{/if}
+										<div style="display:flex;gap:.3rem;align-items:center">
+											<button class="btn-small" title="Bearbeiten" onclick={() => (fahrzeugDialog = { fahrzeug: v })}>✏️</button>
+											<button class="btn-small danger" title="Löschen" onclick={() => deleteVehicle(v.id)}>🗑</button>
+											{#if selected}
+												{#if assignedIds.has(v.id)}
+													<button class="btn-small danger" onclick={() => removeVehicleFromConvoy(v.id)}>–</button>
+												{:else}
+													<button class="btn-small" onclick={() => addVehicleToConvoy(v.id)}>+</button>
+												{/if}
+											{/if}
+										</div>
+									</div>
+									{#if selected && !assignedIds.has(v.id)}
+										<select class="sf-select" bind:value={vehicleSonderfunktion[v.id]}>
+											<option value="">Sonderfunktion…</option>
+											<option value="spitzenführer">Spitzenführer</option>
+											<option value="schließender">Schließender (Ablaufführer)</option>
+											<option value="sanitaet">Sanitätsdienstliche Absicherung</option>
+											<option value="führungsfahrzeug">Führungsfahrzeug</option>
+										</select>
 									{/if}
 								</li>
 							{/each}
@@ -2673,28 +2514,15 @@
   driften sonst auseinander, und was hier eingetragen wird, steht später als
   Sollstärke im Marschbefehl.
 -->
-{#snippet regelbesatzungFelder(form: ReturnType<typeof emptyVehicleForm>, kennung: string)}
-	{@const besatzung = regelbesatzungAusForm(form)}
-	<div class="field-label" style="margin-bottom:.1rem">Regelbesatzung (Führer/Unterführer/Mannschaften)</div>
-	<div class="besatzung-felder" data-testid="regelbesatzung-{kennung}">
-		<label>F
-			<input type="number" min="0" max={MAX_JE_ROLLE} aria-label="Führer der Regelbesatzung" bind:value={form.staerke_soll_fuehrer} />
-		</label>
-		<label>U
-			<input type="number" min="0" max={MAX_JE_ROLLE} aria-label="Unterführer der Regelbesatzung" bind:value={form.staerke_soll_unterfuehrer} />
-		</label>
-		<label>M
-			<input type="number" min="0" max={MAX_JE_ROLLE} aria-label="Mannschaften der Regelbesatzung" bind:value={form.staerke_soll_mannschaften} />
-		</label>
-		<span class="besatzung-summe" aria-label="Gesamtstärke">{besatzung ? gesamt(besatzung) : '–'}</span>
-	</div>
-	<p class="hint">
-		Gilt dauerhaft für dieses Fahrzeug und wird beim Hinzufügen zu einem Konvoi
-		als Sollstärke übernommen — dort ist sie für den einzelnen Marsch noch änderbar.
-		Leer heißt „nicht angegeben“; ein geleertes Feld löscht eine frühere Angabe.
-		„0/0/0“ ist dagegen eine Aussage: das Fahrzeug fährt unbesetzt.
-	</p>
-{/snippet}
+<!-- ── Modal: Fahrzeug anlegen/bearbeiten ─────────────────────────── -->
+{#if fahrzeugDialog}
+	<FahrzeugDialog
+		fahrzeug={fahrzeugDialog.fahrzeug}
+		konvoiName={selected?.name ?? null}
+		onSpeichern={fahrzeugSpeichern}
+		onClose={() => (fahrzeugDialog = null)}
+	/>
+{/if}
 
 <!-- ── Modal: Marschbefehl ausfüllen ──────────────────────────────── -->
 {#if showBefehlModal}
@@ -3077,7 +2905,7 @@
 
 	.tag { display: inline-block; padding: .1rem .3rem; background: var(--surface-2); border-radius: 3px; font-size: var(--text-xs); margin-left: .2rem; }
 	.tag.orange { background: rgba(230,126,34,.4); }
-	.tag.veraltet { background: rgba(241,196,15,.25); color: #e0b928; }
+	.tag.veraltet { background: rgba(241,196,15,.25); color: var(--hinweis-gelb); }
 
 	.wp-list { list-style: none; padding: 0; margin: 0; }
 	.wp-item { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; padding: .35rem 0; border-bottom: 1px solid var(--border); font-size: var(--text-sm); cursor: grab; }
@@ -3108,7 +2936,7 @@
 	.schedule-table tr.schedule-endpoint td { font-weight: 600; color: var(--text-1); background: var(--surface-1); }
 
 	.inline-form { display: flex; flex-direction: column; gap: .35rem; margin-bottom: .5rem; }
-	.inline-form input, .inline-form select { padding: .35rem .4rem; border-radius: 4px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1); font-size: var(--text-sm); }
+	.inline-form input { padding: .35rem .4rem; border-radius: 4px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1); font-size: var(--text-sm); }
 	.inline-form input::placeholder { color: var(--text-muted); }
 	.inline-form button { padding: .35rem; background: #27ae60; color: white; border: none; border-radius: 4px; cursor: pointer; }
 
@@ -3149,7 +2977,7 @@
 	   `100dvh` statt `vh`: iOS Safari misst `vh` gegen die Anzeigefläche mit
 	   eingefahrener Adressleiste, ein Dialog über die volle Höhe endet also
 	   hinter der Leiste. `vh` bleibt als Rückfall. */
-	.modal-backdrop { position: fixed; inset: 0; height: 100vh; height: 100dvh; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; z-index: 100; }
+	.modal-backdrop { position: fixed; inset: 0; height: 100vh; height: 100dvh; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; z-index: 9100; }
 
 	.convoy-vehicle-row { flex-direction: row; gap: .4rem; }
 	.veh-left { display: flex; align-items: center; gap: .35rem; flex: 1; min-width: 0; }
@@ -3166,18 +2994,20 @@
 
 	.fuel-warning { background: rgba(226,61,40,.15); border: 1px solid rgba(226,61,40,.5); border-radius: 6px; padding: .65rem; margin-top: .5rem; display: flex; flex-direction: column; gap: .3rem; }
 	.fuel-warning p { margin: 0; font-size: .83rem; }
-	.fuel-rec-title { font-weight: 700; font-size: .88rem; color: #f0a070; }
-	.fuel-detail { color: rgba(255,255,255,.85); }
-	.fuel-defaults-note { color: rgba(255,255,255,.55); font-size: .78rem; font-style: italic; border-top: 1px solid rgba(255,255,255,.1); padding-top: .3rem; margin-top: .1rem; }
+	.fuel-warning p.hint { color: var(--hinweis-blass); }
+	/* `p.` davor: sonst gewinnt `.section p` weiter oben, und die Farben greifen nicht. */
+	p.fuel-rec-title { font-weight: 700; font-size: .88rem; color: var(--hinweis-rot); }
+	p.fuel-detail { color: var(--text-1); }
+	p.fuel-defaults-note { color: var(--hinweis-blass); font-size: .78rem; font-style: italic; border-top: 1px solid rgba(127,127,127,.25); padding-top: .3rem; margin-top: .1rem; }
 	.fuel-actions { margin-top: .2rem; }
 	.btn-fuel-search { width: 100%; padding: .4rem; background: #e67e22; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: .82rem; font-weight: 600; }
 	.btn-fuel-search:disabled { opacity: .5; cursor: not-allowed; }
-	.fuel-defaults-inline { color: rgba(255,255,255,.45); font-size: .78rem; }
+	.fuel-defaults-inline { color: var(--hinweis-blass); font-size: .78rem; }
 
 	.fuel-station-list { list-style: none; padding: 0; margin: .4rem 0 0; display: flex; flex-direction: column; gap: .3rem; }
-	.fuel-station-item { display: flex; justify-content: space-between; align-items: flex-start; gap: .4rem; padding: .35rem; background: rgba(255,255,255,.07); border-radius: 4px; font-size: .8rem; }
+	.fuel-station-item { display: flex; justify-content: space-between; align-items: flex-start; gap: .4rem; padding: .35rem; background: rgba(127,127,127,.1); border-radius: 4px; font-size: .8rem; }
 
-	.fuel-ok { font-size: .8rem; color: #a9dfbf; margin: .3rem 0 0; }
+	p.fuel-ok { font-size: .8rem; color: var(--hinweis-gruen); margin: .3rem 0 0; }
 
 	.th-warning { background: rgba(52,152,219,.12); border: 1px solid rgba(52,152,219,.4); border-radius: 6px; padding: .65rem; margin-top: .5rem; display: flex; flex-direction: column; gap: .3rem; }
 	/* Gelb wie „knapp": nichts ist falsch, aber es ist zu tun. */
@@ -3185,15 +3015,15 @@
 	.th-warning.neu-verteilen .btn-small { align-self: flex-start; }
 	.faehre-zeigen { background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
 	.th-warning p { margin: 0; font-size: .83rem; }
-	.th-title { font-weight: 700; font-size: .88rem; color: #7fbde8; }
-	.th-detail { color: rgba(255,255,255,.8); }
+	p.th-title { font-weight: 700; font-size: .88rem; color: var(--hinweis-blau); }
+	p.th-detail { color: var(--text-1); }
 	.th-list { list-style: none; padding: 0; margin: .2rem 0 0; display: flex; flex-direction: column; gap: .3rem; }
 	.th-rast { list-style: none; padding: 0; }
-	.th-item { display: flex; justify-content: space-between; align-items: center; gap: .4rem; padding: .35rem; background: rgba(255,255,255,.06); border-radius: 4px; font-size: .82rem; }
-	.tag.th-tag { background: rgba(52,152,219,.25); color: #7fbde8; }
-	.tag.th-rest-tag { background: rgba(155,89,182,.25); color: #c39bd3; }
-	.tag.th-break-tag { background: rgba(241,196,15,.22); color: #f4d35e; }
-	.th-after { color: rgba(255,255,255,.55); font-size: .78rem; margin: 0 .35rem; }
+	.th-item { display: flex; justify-content: space-between; align-items: center; gap: .4rem; padding: .35rem; background: rgba(127,127,127,.1); border-radius: 4px; font-size: .82rem; }
+	.tag.th-tag { background: rgba(52,152,219,.25); color: var(--hinweis-blau); }
+	.tag.th-rest-tag { background: rgba(155,89,182,.25); color: var(--hinweis-lila); }
+	.tag.th-break-tag { background: rgba(241,196,15,.22); color: var(--hinweis-gelb); }
+	.th-after { color: var(--hinweis-blass); font-size: .78rem; margin: 0 .35rem; }
 
 	.wizard { flex: 1; overflow-y: auto; padding: .75rem 1rem; display: flex; flex-direction: column; gap: .5rem; }
 	.wizard-steps { display: flex; align-items: center; gap: .3rem; font-size: .75rem; color: rgba(255,255,255,.4); margin-bottom: .25rem; }
@@ -3397,8 +3227,6 @@
 	.input-unit { display: flex; align-items: center; gap: .35rem; }
 	.input-unit input { flex: 1; min-width: 0; }
 	.input-unit .unit { font-size: var(--text-xs); color: var(--text-muted); white-space: nowrap; }
-	.checkbox-row { display: flex; align-items: center; gap: .45rem; font-size: var(--text-sm); color: var(--text-2); cursor: pointer; }
-	.checkbox-row input { width: auto; flex: 0 0 auto; }
 	.drag-handle { cursor: grab; color: var(--text-muted); font-size: 1rem; line-height: 1; flex-shrink: 0; user-select: none; }
 	.wp-address-search { margin-top: .35rem; }
 	.address-entry { margin: .4rem 0; font-size: var(--text-sm); }
@@ -3422,8 +3250,4 @@
 	.soll-tabelle input { width: 3rem; padding: .2rem; text-align: center; font-variant-numeric: tabular-nums; border: 1px solid var(--border); border-radius: 3px; background: var(--surface-2); color: var(--text-1); }
 	.soll-gesamt { text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
 	/* Regelbesatzung im Fahrzeugformular */
-	.besatzung-felder { display: flex; align-items: center; gap: .4rem; }
-	.besatzung-felder label { display: flex; align-items: center; gap: .25rem; font-size: var(--text-xs); color: var(--text-muted); }
-	.besatzung-felder input { width: 3rem; padding: .25rem; text-align: center; font-variant-numeric: tabular-nums; }
-	.besatzung-summe { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
 </style>

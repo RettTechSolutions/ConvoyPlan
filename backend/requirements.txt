@@ -32,6 +32,8 @@ pydantic-settings==2.16.4
 # regressions of 51.0.0 (key/token decoding) — Fernet backs services/crypto.py.
 cryptography==51.0.1
 shapely==2.2.0
+# Kam schon mit shapely; gepinnt, weil services/baustellen.py es direkt benutzt.
+numpy==2.5.5
 python-multipart==0.0.37
 bcrypt==5.1.0
 httpx==0.29.0

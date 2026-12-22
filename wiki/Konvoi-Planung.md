@@ -240,6 +240,34 @@ Gemieden heißt: Gibt es einen anderen Weg, nimmt die Route ihn — auch wenn er
 
 Nach dem Update auf diese Version baut jede Installation ihren Routing-Graphen einmal neu (die Lkw-Verbote müssen hinein); bis dahin wird ohne sie geroutet, und der Block erscheint erst mit dem neuen Graphen. Bestehende Routen behalten ihren Stand — **neu berechnen**, damit sie die Verbote meiden.
 
+## Autobahn: Baustellen und Sperrungen
+
+Baustellen engen die Fahrstreifen oft auf 3 m oder weniger ein. ConvoyPlan prüft nach jeder Routenberechnung die Meldungen der Autobahn GmbH gegen das **breiteste** und das **schwerste** Fahrzeug im Verband (Tab **Route**, Block **Autobahn: Baustellen und Sperrungen**). Voraussetzung ist die *Breite mit Spiegeln* am [Fahrzeug](Fahrzeuge).
+
+| Anzeige | Bedeutung |
+|---|---|
+| **passt nicht durch** (rot) | Fahrzeug breiter oder schwerer als erlaubt |
+| **prüfen – Fahrtrichtung unklar** | überschritten, aber die Meldung nennt keine Richtung |
+| **knapp** | weniger als 10 cm Spielraum |
+| **Fahrzeugmaß fehlt** | keine Breite bzw. kein Gewicht erfasst |
+
+Dazu kommen **gesperrte Fahrbahnen, Auffahrten und Abfahrten**. Eine gesperrte Rampe steht nur da, wenn deine Route sie befährt, nicht beim Vorbeifahren.
+
+| Anzeige | Bedeutung |
+|---|---|
+| **gesperrt zur Durchfahrt** (rot) | zur geplanten Durchfahrtszeit gesperrt |
+| **Zeitraum prüfen** | Sperrung bis 1 Stunde vor oder 3 Stunden nach der Durchfahrt, oder der Konvoi hat keine Startzeit. Viele Sperrungen gelten nur nachts. |
+| **prüfen – Meldung unklar** | die Meldung sagt nicht eindeutig, was gesperrt ist |
+
+Zum Ausweichen die Route [auf eine andere Straße ziehen](#route-auf-eine-andere-straße-ziehen) oder die Startzeit ändern und **Neu prüfen**.
+
+- Geprüft werden nur Baustellen **auf deiner Strecke und in deiner Fahrtrichtung**, die zur geplanten Durchfahrt gelten (mit etwas Zeit davor und danach). Ohne Startzeit steht jede laufende und angekündigte Baustelle und Sperrung da.
+- Wechselt eine Baustelle bis dahin in eine spätere Bauphase, sind deren Einschränkungen noch nicht bekannt. Das steht als eigener Hinweis da.
+- **Neu prüfen** holt den aktuellen Stand, ohne die Route neu zu berechnen. Ändern sich Fahrzeuge oder Startzeit, meldet der Block „veraltet".
+- Die Stellen stehen mit ihrem Stand auch im Marschbefehl (unter 3., „Besondere Einzelheiten"; in der Word-Vorlage als Liste `baustellen`) und im Roadbook (Symbol ⚒, Sperrungen ⊘).
+
+> **Nur eine Warnung, und nur für Bundesautobahnen.** Die Route weicht nicht von selbst aus. Für Bundes- und Landesstraßen gibt es keine bundesweiten Daten. Kurzfristige Baustellen und Sperrungen werden oft erst wenige Tage vorher gemeldet: kurz vor dem Abmarsch neu prüfen. Maßgeblich ist die Beschilderung vor Ort.
+
 ## Keine Route gefunden: Punkt nicht erreichbar
 
 Gesperrte Straßen umfährt die Routenberechnung von selbst. „Keine Route gefunden" heißt deshalb: zu mindestens einem Punkt gibt es **überhaupt keinen** erlaubten Weg — typisch ist ein Wegpunkt auf einem Schulgelände oder in einer Altstadt, deren Zufahrten alle eine Gewichtsgrenze ohne „Anlieger frei", ein Lkw-Verbot oder eine zu niedrige Brücke haben.

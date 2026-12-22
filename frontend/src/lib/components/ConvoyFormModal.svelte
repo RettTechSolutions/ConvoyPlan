@@ -134,7 +134,9 @@
 		justify-content: center;
 		padding: 1rem;
 		padding-bottom: calc(1rem + env(safe-area-inset-bottom));
-		z-index: 100;
+		/* Über Schublade und Installationsbanner, siehe FahrzeugDialog.svelte: am
+		   Telefon öffnete sich der Dialog sonst hinter der Schublade. */
+		z-index: 9100;
 	}
 
 	.modal {

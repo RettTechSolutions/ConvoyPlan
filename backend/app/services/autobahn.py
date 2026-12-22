@@ -31,7 +31,7 @@ _CACHE_TTL_S = 300
 # Nebenläufige Requests gegen die API begrenzen (106 Autobahnen × 3 Dienste).
 _MAX_CONCURRENCY = 16
 
-_cache: dict = {"features": None, "fetched_at": 0.0}
+_cache: dict = {"features": None, "fetched_at": 0.0, "stand": None, "ausgefallen": []}
 _cache_lock = asyncio.Lock()
 _last_check: dict = {"status": "unknown", "latency_ms": None, "checked_at": None}
 
@@ -50,15 +50,22 @@ async def _list_roads(client: httpx.AsyncClient) -> list[str]:
 
 
 async def _fetch_service(
-    client: httpx.AsyncClient, road: str, service: str, sem: asyncio.Semaphore
+    client: httpx.AsyncClient, road: str, service: str, sem: asyncio.Semaphore,
+    ausgefallen: list[tuple[str, str]] | None = None,
 ) -> list[dict]:
-    """Rohe Items eines Dienstes für eine Autobahn holen (Fehler → leere Liste)."""
+    """Rohe Items eines Dienstes für eine Autobahn holen (Fehler → leere Liste).
+
+    Der Ausfall landet in ``ausgefallen``: „keine Baustelle" und „nicht
+    abrufbar" sähen sonst gleich aus.
+    """
     async with sem:
         try:
             resp = await client.get(f"{AUTOBAHN_BASE}/{road.strip()}/services/{service}")
             resp.raise_for_status()
             data = resp.json()
         except Exception:
+            if ausgefallen is not None:
+                ausgefallen.append((road.strip(), service))
             return []
     # Antwort-Key entspricht dem Dienstnamen ({"roadworks": [...]}); zur
     # Sicherheit auf die erste Liste im Objekt zurückfallen.
@@ -139,17 +146,20 @@ def _feature_points(feature: dict, max_pts: int = 12) -> list[tuple[float, float
 # ── Cache ─────────────────────────────────────────────────────────────
 
 
-async def _fetch_all_features() -> list[dict]:
+async def _fetch_all_features(ausgefallen: list[tuple[str, str]] | None = None) -> list[dict]:
     """Kompletten bundesweiten Datensatz einsammeln und zu Features wandeln."""
+    ausgefallen = [] if ausgefallen is None else ausgefallen
     sem = asyncio.Semaphore(_MAX_CONCURRENCY)
     async with httpx.AsyncClient(timeout=20.0, headers=_HEADERS) as client:
         roads = await _list_roads(client)
         tasks = [
-            _fetch_service(client, road, svc, sem)
+            _fetch_service(client, road, svc, sem, ausgefallen)
             for road in roads
             for svc in SERVICES
         ]
         results = await asyncio.gather(*tasks)
+    if tasks and len(ausgefallen) == len(tasks):
+        raise RuntimeError("Autobahn-API: kein Dienst abrufbar")
 
     features: list[dict] = []
     seen: set[str] = set()
@@ -188,8 +198,11 @@ async def _get_national_features() -> list[dict]:
 
         t0 = time.monotonic()
         try:
-            features = await _fetch_all_features()
+            ausgefallen: list[tuple[str, str]] = []
+            features = await _fetch_all_features(ausgefallen)
             _cache["features"] = features
+            _cache["ausgefallen"] = ausgefallen
+            _cache["stand"] = datetime.now(timezone.utc)
             _cache["fetched_at"] = time.monotonic()
             _last_check = {
                 "status": "ok",
@@ -260,6 +273,17 @@ def _near_route(
             if _haversine_m(p_lat, p_lon, r_lat, r_lon) <= corridor_m:
                 return True
     return False
+
+
+async def baustellen_stand() -> tuple[list[dict], datetime, list[str]]:
+    """Alle Meldungen, wann sie geholt wurden, und die Autobahnen, die dabei fehlten.
+
+    Für die Prüfung von Breite und Gewicht (services/baustellen.py). Der Stand ist
+    der des Abrufs, nicht der Anfrage: bei einem Ausfall liefert der Cache Älteres.
+    """
+    features = await _get_national_features()
+    fehlend = {road for road, service in _cache["ausgefallen"] if service in ("roadworks", "closure")}
+    return features, _cache["stand"] or datetime.now(timezone.utc), sorted(fehlend)
 
 
 async def probe() -> dict:

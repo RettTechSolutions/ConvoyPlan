@@ -15,6 +15,6 @@
 {/if}
 
 <style>
-	.marke { display: inline-block; min-width: 1.1rem; margin-left: .3rem; padding: 0 .3rem; border-radius: 9px; font-size: .68rem; font-weight: 700; line-height: 1.1rem; text-align: center; background: rgba(241,196,15,.25); color: #e0b928; }
+	.marke { display: inline-block; min-width: 1.1rem; margin-left: .3rem; padding: 0 .3rem; border-radius: 9px; font-size: .68rem; font-weight: 700; line-height: 1.1rem; text-align: center; background: rgba(241,196,15,.25); color: var(--hinweis-gelb); }
 	.marke.kritisch { background: rgba(226,61,40,.85); color: #fff; }
 </style>

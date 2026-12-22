@@ -14,6 +14,9 @@ class Vehicle(Base):
     callsign: Mapped[str | None] = mapped_column(String(50))
     license_plate: Mapped[str | None] = mapped_column(String(20))
     height_cm: Mapped[int | None] = mapped_column(Integer)
+    # Tatsächliche Breite **mit Spiegeln** (so misst Zeichen 264), nicht die aus
+    # dem Fahrzeugschein — geprüft an Autobahnbaustellen (services/baustellen.py).
+    width_cm: Mapped[int | None] = mapped_column(Integer)
     weight_kg: Mapped[int | None] = mapped_column(Integer)
     # Größte Achslast (Zeichen 263) — gesperrt wird mit der größten im Verband.
     axle_load_kg: Mapped[int | None] = mapped_column(Integer)

@@ -16,6 +16,8 @@ export interface Vehicle {
 	height_cm: number | null; weight_kg: number | null; length_cm: number | null; convoy_role: string | null;
 	/** Größte Achslast einer Achse (kg), für Achslastgrenzen (Zeichen 263). */
 	axle_load_kg?: number | null;
+	/** Tatsächliche Breite mit Spiegeln (Zeichen 264), nicht die aus dem Fahrzeugschein. */
+	width_cm?: number | null;
 	propulsion: Propulsion;
 	tank_capacity_l: number | null; fuel_consumption_l100km: number | null; current_fuel_l: number | null;
 	battery_capacity_kwh: number | null; consumption_kwh_100km: number | null; current_charge_kwh: number | null;
@@ -363,6 +365,41 @@ export interface BrueckenPruefung {
 	eintraege: BrueckeEntry[];
 }
 
+/** Autobahnbaustelle auf der Strecke, gegen den Verband geprüft (Backend: services/baustellen.py). */
+export interface BaustelleEntry {
+	km: number;
+	m: number;
+	lat: number;
+	lon: number;
+	laenge_m: number;
+	linie?: number[][] | null;
+	/** baustelle: mit Breite/Gewicht; alles andere ist gesperrt. Fehlt nur in alten Ergebnissen. */
+	art?: 'baustelle' | 'sperrung' | 'auffahrt' | 'abfahrt' | 'rampe';
+	titel: string;
+	breite_m: number | null;
+	gewicht_t: number | null;
+	spielraum_m: number | null;
+	reserve_t: number | null;
+	/** pruefen: Meldung nicht eindeutig; zeit: Sperrung nahe der Durchfahrt oder ohne Startzeit. */
+	stufe: 'gesperrt' | 'zeit' | 'pruefen' | 'knapp' | 'unbekannt' | 'frei';
+	zeit_unklar: boolean;
+	/** Ortszeit ohne Zone. */
+	gilt_von: string | null;
+	gilt_bis: string | null;
+}
+
+export interface BaustellenPruefung {
+	/** Abruf der Meldungen, nicht der Klick. */
+	geprueft_at: string;
+	breite_m: number | null;
+	gewicht_t: number | null;
+	ohne_breite: number;
+	abmarsch: string | null;
+	eintraege: BaustelleEntry[];
+	folgephasen: number;
+	ausgefallen: string[];
+}
+
 export interface RouteResult {
 	id: string; convoy_id: string; distance_m: number | null; duration_s: number | null;
 	routing_params: Record<string, unknown> | null; geojson: Geometry | null;
@@ -372,6 +409,8 @@ export interface RouteResult {
 	durchfahrtshoehen?: DurchfahrtshoeheEntry[] | null;
 	/** null: noch nicht gesucht (`convoysApi.findBridges`). */
 	bruecken?: BrueckenPruefung | null;
+	/** null: noch nicht geprüft (`convoysApi.checkRoadworks`). */
+	baustellen?: BaustellenPruefung | null;
 	/** null: nicht ermittelt (alte Route, Import, Graph ohne max_weight); []: keine bekannte Grenze. */
 	gewichtsgrenzen?: GewichtsgrenzeEntry[] | null;
 	/** null: nicht ermittelt (alte Route, Import, Graph ohne hgv/road_access); []: nichts auf der Strecke. */
@@ -646,6 +685,9 @@ export const convoysApi = {
 		api.post<{ entfernt: number; hinzugefuegt: number }>(`/api/convoys/${id}/halte/neu-verteilen`, {}),
 	findBridges: (id: string) =>
 		api.post<BrueckenPruefung>(`/api/convoys/${id}/route/bruecken`, {}),
+	/** Breite und Gewicht an Autobahnbaustellen gegen den Verband prüfen. */
+	checkRoadworks: (id: string) =>
+		api.post<BaustellenPruefung>(`/api/convoys/${id}/route/baustellen`, {}),
 	findFuelStations: (id: string, lat: number, lon: number, radiusM = 3000) =>
 		api.get<FuelStation[]>(`/api/convoys/${id}/fuel-stations?lat=${lat}&lon=${lon}&radius_m=${radiusM}`),
 	listSubConvoys: (id: string) => api.get<Convoy[]>(`/api/convoys/${id}/sub-convoys`),

@@ -107,25 +107,25 @@
 	.dv.betroffen { background: rgba(226,61,40,.15); border-color: rgba(226,61,40,.5); }
 	.dv-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .45rem; cursor: pointer; list-style: none; }
 	.dv-kopf::-webkit-details-marker { display: none; }
-	.dv-kopf::before { content: '▸'; font-size: .7rem; opacity: .6; transition: transform .15s; }
-	details[open] > .dv-kopf::before { transform: rotate(90deg); }
+	.dv-titel::before { content: '▸'; flex: none; font-size: .7rem; opacity: .8; transition: transform .15s; }
+	details[open] .dv-titel::before { transform: rotate(90deg); }
 	.dv-befund { display: flex; flex-wrap: wrap; gap: .25rem; margin-left: auto; }
 	.dv-chip { padding: .05rem .4rem; border-radius: 3px; font-size: .72rem; white-space: nowrap; background: rgba(127,127,127,.2); }
-	.dv-chip[data-art='rot'] { background: rgba(226,61,40,.3); color: #ff9c8a; font-weight: 700; }
-	.dv-chip[data-art='gelb'] { background: rgba(241,196,15,.22); color: #e0b928; }
-	.dv-chip[data-art='gruen'] { background: rgba(111,191,142,.18); color: #6fbf8e; }
+	.dv-chip[data-art='rot'] { background: rgba(226,61,40,.3); color: var(--hinweis-rot); font-weight: 700; }
+	.dv-chip[data-art='gelb'] { background: rgba(241,196,15,.22); color: var(--hinweis-gelb); }
+	.dv-chip[data-art='gruen'] { background: rgba(111,191,142,.18); color: var(--hinweis-gruen); }
 	.dv-inhalt { display: flex; flex-direction: column; gap: .3rem; margin-top: .4rem; }
 	.dv p { margin: 0; }
-	.dv-titel { font-weight: 700; font-size: .88rem; }
+	.dv-titel { display: flex; align-items: baseline; gap: .25rem; font-weight: 700; font-size: .88rem; }
 	.dv-text { font-size: .83rem; }
-	.dv-blass { color: var(--text-muted); }
-	.dv-ok { color: #6fbf8e; }
+	.dv-blass { color: var(--hinweis-blass); }
+	.dv-ok { color: var(--hinweis-gruen); }
 	.dv-liste { list-style: none; padding: 0; margin: .1rem 0 0; display: flex; flex-direction: column; gap: .25rem; }
 	.dv-eintrag { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .5rem; padding: .3rem .4rem; background: rgba(127,127,127,.1); border-radius: 4px; font-size: .82rem; }
-	.dv-km { min-width: 4.2rem; color: var(--text-muted); }
+	.dv-km { min-width: 4.2rem; color: var(--hinweis-blass); }
 	.dv-art { font-weight: 700; }
-	.dv-stufe { margin-left: auto; padding: .05rem .35rem; border-radius: 3px; font-size: .75rem; background: rgba(241,196,15,.22); color: #e0b928; }
-	.dv-hinweis { font-size: .75rem; font-style: italic; color: var(--text-muted); }
+	.dv-stufe { margin-left: auto; padding: .05rem .35rem; border-radius: 3px; font-size: .75rem; background: rgba(241,196,15,.22); color: var(--hinweis-gelb); }
+	.dv-hinweis { font-size: .75rem; font-style: italic; color: var(--hinweis-blass); }
 	.dv-zeigen { background: none; border: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
 	.dv-zeigen:hover, .dv-zeigen:focus-visible { text-decoration-style: solid; }
 </style>

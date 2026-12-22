@@ -63,16 +63,16 @@
 </div>
 
 <style>
-    .rast { margin: .1rem 0 .35rem 1rem; padding: .35rem .5rem; border-left: 2px solid rgba(255,255,255,.18); }
-    .quelle { margin: .25rem 0 0; font-size: .68rem; color: rgba(255,255,255,.5); }
+    .rast { margin: .1rem 0 .35rem 1rem; padding: .35rem .5rem; border-left: 2px solid rgba(127,127,127,.35); }
+    .quelle { margin: .25rem 0 0; font-size: .68rem; color: var(--hinweis-blass); }
     .quelle a { color: inherit; }
-    .kopf { margin: 0 0 .25rem; font-size: .76rem; color: rgba(255,255,255,.65); }
+    .kopf { margin: 0 0 .25rem; font-size: .76rem; color: var(--hinweis-blass); }
     ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .3rem; }
     li { display: flex; justify-content: space-between; align-items: center; gap: .4rem; font-size: .78rem; }
     .text { display: flex; flex-wrap: wrap; gap: .15rem .45rem; align-items: baseline; min-width: 0; }
-    .art, .lage, .richtung, .versorgung, .hinweis { color: rgba(255,255,255,.6); }
-    .plaetze { color: rgba(255,255,255,.8); }
-    .plaetze.knapp { color: #f4d35e; }
+    .art, .lage, .richtung, .versorgung, .hinweis { color: var(--hinweis-blass); }
+    .plaetze { color: var(--text-1); }
+    .plaetze.knapp { color: var(--hinweis-gelb); }
     .btn-small { flex-shrink: 0; padding: .2rem .5rem; font-size: .75rem; border-radius: 5px; cursor: pointer;
         border: 1px solid var(--border, rgba(255,255,255,.2)); background: var(--surface-2, rgba(255,255,255,.08)); color: inherit; }
 </style>
