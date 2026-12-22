@@ -389,3 +389,17 @@ CVE-2026-97047
 CVE-2026-97048
 CVE-2026-97049
 CVE-2026-97053
+
+# Go stdlib encoding/json (1.27.0 up to 1.27.4, fixed in 1.27.5): Denial of
+# Service when decoding crafted JSON (CVSS 7.5, availability only). Same three
+# binaries in the updater image as above: cosign 3.1.6 (Go 1.27.3),
+# docker-compose 5.8.1 and docker-buildx 0.39.1 (both Go 1.27.4). No upgrade
+# helps yet: cosign 3.1.7 is still built with Go 1.27.3, and compose/buildx have
+# no newer release as of 2026-12-22 (Go module proxy).
+# The JSON these binaries read comes from ghcr.io over TLS, the local Docker
+# daemon and our own images. Worst case is a hung or failed update run; image
+# signatures are still checked fail-closed
+# (VEX: vulnerable_code_cannot_be_controlled_by_adversary).
+# Drop this entry together with the five above, under the same condition.
+# Review by: 2027-01-16.
+CVE-2026-97050

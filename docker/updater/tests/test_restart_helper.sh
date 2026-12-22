@@ -59,6 +59,20 @@ case "$ZEILE" in
     *) fail "--force-recreate fehlt: $ZEILE" ;;
 esac
 
+# Scheitert der Tausch (der Host-Watchdog raeumte 2026-12-21 den neuen Container
+# mitten darin ab), versucht der Helper es erneut — sonst gibt es keinen Updater mehr.
+# Das sh -c des Helpers laeuft hier wirklich, `docker` scheitert beim ersten Mal.
+mkdir -p "$TMP/bin"
+printf '#!/bin/sh\necho x >> "%s/versuche"\n[ "$(wc -l < "%s/versuche")" -ge 2 ]\n' "$TMP" "$TMP" > "$TMP/bin/docker"
+printf '#!/bin/sh\n:\n' > "$TMP/bin/sleep"
+chmod +x "$TMP/bin/docker" "$TMP/bin/sleep"
+docker() { local a; for a in "$@"; do :; done; printf '%s' "$a" > "$TMP/helper.sh"; }
+( cd "$TMP" && _spawn_restart_helper )
+PATH="$TMP/bin:$PATH" sh "$TMP/helper.sh"
+VERSUCHE="$(wc -l < "$TMP/versuche" | tr -d ' ')"
+if [ "$VERSUCHE" = 2 ]; then ok "gescheiterter Tausch wird wiederholt, nach Erfolg ist Schluss"
+else fail "Versuche nach einem Fehlschlag: $VERSUCHE statt 2"; fi
+
 # Zweiter Schutz: Kein Dienst ausser dem Updater wird genannt.
 for dienst in backend db frontend caddy graphhopper retention medien dockerproxy; do
     case " $ZEILE " in
