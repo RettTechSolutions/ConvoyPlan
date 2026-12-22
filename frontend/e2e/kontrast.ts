@@ -7,10 +7,11 @@ export const uebergaengeAbwarten = (page: Page) =>
 /**
  * Sichtbare Texte (und Platzhalter) unter 4,5:1. Farben über eine Leinwand gelesen (`color-mix`),
  * Hintergründe bis zum deckenden übereinander, `opacity` der Vorfahren eingerechnet. Gesperrte
- * Bedienelemente zählen nicht. `nurGrau`: nur graue Schrift auf neutralem Grund, keine Farben.
+ * Bedienelemente zählen nicht. `ohneKnoepfe`: weiße oder graue Schrift auf farbigem Grund (gefüllte
+ * Knöpfe, deren Fläche die Markenfarbe ist) zählt nicht.
  */
-export function zuSchwach(page: Page, auswahl: string, nurGrau = false) {
-	return page.evaluate(({ auswahl, nurGrau }) => {
+export function zuSchwach(page: Page, auswahl: string, ohneKnoepfe = false) {
+	return page.evaluate(({ auswahl, ohneKnoepfe }) => {
 		const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
 		const pixel = (grund: string[], schrift?: string, deckung = 1) => {
 			ctx.clearRect(0, 0, 1, 1);
@@ -41,12 +42,12 @@ export function zuSchwach(page: Page, auswahl: string, nurGrau = false) {
 			}
 			const unten = pixel(grund);
 			const oben = pixel(grund, farbe, deckung);
-			if (nurGrau && (bunt(pixel(['#000', farbe])) > 40 || bunt(unten) > 70)) continue;
+			if (ohneKnoepfe && bunt(pixel(['#000', farbe])) <= 40 && bunt(unten) > 70) continue;
 			const [a, b] = [hell(unten), hell(oben)].sort((x, y) => y - x);
 			const k = (a + 0.05) / (b + 0.05);
 			geprueft++;
 			if (k < 4.5) schwach.push(`${k.toFixed(1)} ${el.tagName.toLowerCase()}.${el.className}: ${text.slice(0, 40)}`);
 		}
 		return { geprueft, schwach: [...new Set(schwach)] };
-	}, { auswahl, nurGrau });
+	}, { auswahl, ohneKnoepfe });
 }

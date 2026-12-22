@@ -787,7 +787,7 @@
         font-size: var(--text-xs);
         cursor: pointer;
     }
-    .btn-small:hover:not(:disabled) { color: var(--color-primary); border-color: var(--color-primary); }
+    .btn-small:hover:not(:disabled) { color: var(--marke-schrift); border-color: var(--color-primary); }
     .btn-small:disabled { opacity: .5; cursor: not-allowed; }
     .month-select {
         padding: .25rem .4rem;
@@ -859,8 +859,8 @@
         border: 1px solid;
     }
     .badge.lvl-good { color: var(--lvl-good); border-color: color-mix(in srgb, var(--lvl-good) 45%, transparent); background: color-mix(in srgb, var(--lvl-good) 12%, transparent); }
-    .badge.lvl-warning { color: #a06f00; border-color: color-mix(in srgb, var(--lvl-warning) 55%, transparent); background: color-mix(in srgb, var(--lvl-warning) 16%, transparent); }
-    .badge.lvl-serious { color: #b0522a; border-color: color-mix(in srgb, var(--lvl-serious) 55%, transparent); background: color-mix(in srgb, var(--lvl-serious) 16%, transparent); }
+    .badge.lvl-warning { color: var(--hinweis-gelb); border-color: color-mix(in srgb, var(--lvl-warning) 55%, transparent); background: color-mix(in srgb, var(--lvl-warning) 16%, transparent); }
+    .badge.lvl-serious { color: var(--hinweis-rot); border-color: color-mix(in srgb, var(--lvl-serious) 55%, transparent); background: color-mix(in srgb, var(--lvl-serious) 16%, transparent); }
     .badge.lvl-critical { color: var(--lvl-critical); border-color: color-mix(in srgb, var(--lvl-critical) 45%, transparent); background: color-mix(in srgb, var(--lvl-critical) 12%, transparent); }
     :global([data-theme='dark']) .badge.lvl-warning { color: var(--lvl-warning); }
     :global([data-theme='dark']) .badge.lvl-serious { color: var(--lvl-serious); }
@@ -898,7 +898,7 @@
     }
     .range-btn.active {
         border-color: var(--color-primary);
-        color: var(--color-primary);
+        color: var(--marke-schrift);
         font-weight: 600;
     }
     .range-btn:disabled { opacity: .6; cursor: progress; }

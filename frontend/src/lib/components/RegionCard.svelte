@@ -995,9 +995,9 @@
 
     .kopf-status { margin-right: auto; }
     .badge { display: inline-block; padding: .15rem .5rem; border-radius: 3px; font-size: var(--text-xs); font-weight: 600; }
-    .badge-ok { background: rgba(107,127,77,.2); color: #a8c070; border: 1px solid rgba(107,127,77,.4); }
-    .badge-update { background: rgba(210,120,30,.2); color: #e8a050; border: 1px solid rgba(210,120,30,.4); }
-    .badge-warn { background: rgba(180,60,40,.15); color: var(--color-primary); border: 1px solid rgba(180,60,40,.3); }
+    .badge-ok { background: rgba(107,127,77,.2); color: var(--hinweis-gruen); border: 1px solid rgba(107,127,77,.4); }
+    .badge-update { background: rgba(210,120,30,.2); color: var(--hinweis-gelb); border: 1px solid rgba(210,120,30,.4); }
+    .badge-warn { background: rgba(180,60,40,.15); color: var(--hinweis-rot); border: 1px solid rgba(180,60,40,.3); }
     /* Abgebrochen ist weder gut noch schlecht — grau, damit es nicht wie ein
        Fehlschlag aussieht und nicht wie ein Erfolg. */
     .graph-build { margin-bottom: 1rem; padding: .6rem .75rem; border: 1px solid rgba(210,120,30,.35); border-radius: 6px; background: rgba(210,120,30,.06); }

@@ -176,7 +176,7 @@
 
 <style>
 	.hint { color: var(--text-muted); font-size: var(--text-sm); margin: .25rem 0; }
-	.fehler { color: var(--color-primary); font-size: var(--text-sm); }
+	.fehler { color: var(--hinweis-rot); font-size: var(--text-sm); }
 	.liste { list-style: none; margin: .25rem 0; padding: 0; }
 	.liste li { display: flex; align-items: center; gap: .5rem; padding: .25rem 0; flex-wrap: wrap; border-top: 1px solid var(--border); }
 	.liste li:first-child { border-top: none; }

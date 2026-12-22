@@ -142,7 +142,7 @@
     .text { color: var(--text-1); line-height: 1.5; margin: 0 0 .75rem; }
     .hinweis { color: var(--text-2); font-size: var(--text-sm); line-height: 1.4; margin: 0 0 1rem; }
     .hinweis a { color: var(--text-1); }
-    .fehler { color: var(--color-primary); font-size: var(--text-sm); line-height: 1.4; }
+    .fehler { color: var(--hinweis-rot); font-size: var(--text-sm); line-height: 1.4; }
     .knopf {
         width: 100%;
         padding: .6rem;

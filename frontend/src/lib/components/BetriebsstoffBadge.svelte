@@ -41,5 +41,5 @@
 		font-size: .8em;
 		color: var(--text-muted, #95a5a6);
 	}
-	.knapp { color: #f1c40f; font-weight: 600; }
+	.knapp { color: var(--hinweis-gelb); font-weight: 600; }
 </style>

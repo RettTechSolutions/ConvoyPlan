@@ -384,18 +384,18 @@
 	.section-header { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: space-between; align-items: center; margin-bottom: .75rem; font-size: var(--text-sm); font-weight: 500; color: var(--text-1); }
 	.btn-small { padding: .2rem .5rem; font-size: var(--text-xs); border-radius: 3px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); cursor: pointer; }
 	.btn-small:disabled { opacity: .5; cursor: default; }
-	.badge-update { background: rgba(210,120,30,.2); color: #e8a050; border: 1px solid rgba(210,120,30,.4); }
-	.badge-warn { background: rgba(180,60,40,.15); color: var(--color-primary); border: 1px solid rgba(180,60,40,.3); }
+	.badge-update { background: rgba(210,120,30,.2); color: var(--hinweis-gelb); border: 1px solid rgba(210,120,30,.4); }
+	.badge-warn { background: rgba(180,60,40,.15); color: var(--hinweis-rot); border: 1px solid rgba(180,60,40,.3); }
 	code { background: var(--surface-2); padding: .1rem .3rem; border-radius: 3px; font-size: var(--text-xs); font-family: monospace; color: var(--text-1); }
 	.hint { color: var(--text-muted); font-size: var(--text-sm); }
-	.warn { color: var(--color-primary); }
-	.fehler { color: var(--color-primary); font-size: var(--text-sm); }
+	.warn { color: var(--hinweis-rot); }
+	.fehler { color: var(--hinweis-rot); font-size: var(--text-sm); }
 	table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); margin: .5rem 0; }
 	td { padding: .2rem .5rem .2rem 0; }
 	.neutral { color: var(--text-muted); }
 	.offsite { border-top: 1px solid var(--border); margin-top: .75rem; padding-top: .75rem; }
 	.offsite-kopf { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; font-size: var(--text-sm); font-weight: 500; color: var(--text-1); }
-	.badge-ok { background: rgba(60,160,80,.15); color: #4caf68; border: 1px solid rgba(60,160,80,.3); }
+	.badge-ok { background: rgba(60,160,80,.15); color: var(--hinweis-gruen); border: 1px solid rgba(60,160,80,.3); }
 	.env-hinweis { margin-top: .75rem; }
 	.badge { display: inline-block; padding: .15rem .5rem; border-radius: 3px; font-size: var(--text-xs); font-weight: 600; }
 	.kopf-status { margin-right: auto; }

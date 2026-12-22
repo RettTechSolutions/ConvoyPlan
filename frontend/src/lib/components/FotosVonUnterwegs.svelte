@@ -305,7 +305,7 @@
 	.liste li:first-child { border-top: none; }
 	.hint { color: var(--text-muted); font-size: var(--text-sm); margin: .25rem 0; }
 	.gesperrt { font-style: italic; }
-	.fehler { color: var(--color-primary); font-size: var(--text-sm); }
+	.fehler { color: var(--hinweis-rot); font-size: var(--text-sm); }
 	.wa-link { display: flex; gap: .75rem; align-items: flex-start; flex-wrap: wrap; width: 100%; }
 	.code-zeile { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
 	.code { font-size: var(--text-sm); padding: .1rem .4rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; user-select: all; }
@@ -313,5 +313,5 @@
 	.btn-small { padding: .2rem .5rem; font-size: var(--text-xs); border-radius: 3px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); cursor: pointer; }
 	.btn-small:disabled { opacity: .5; cursor: not-allowed; }
 	.zaehler { color: var(--text-muted); font-size: var(--text-sm); }
-	.auffaellig { color: #b26a00; font-weight: 700; }
+	.auffaellig { color: var(--hinweis-gelb); font-weight: 700; }
 </style>

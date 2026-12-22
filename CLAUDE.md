@@ -1068,8 +1068,13 @@ Helltöne: auf getöntem Grund lagen die bei 1,1–2,8:1. `e2e/route-hinweise-le
 Graue Schrift sonst nimmt `--text-2` oder `--text-muted`; beide halten auf jeder Fläche beider Designs 4,5:1, auch in den
 Saison-Designs. Nicht zusätzlich per `opacity` abblenden (quittiert, vorbei, gesperrt → `--text-muted`) und keine festen
 Weiß- oder Grauwerte auf Flächen, die mit dem Design wechseln: Die Adressfelder der Planung waren im hellen Design weiß auf
-weiß. Platzhalter kommen aus `::placeholder` in `app.html`. `e2e/graue-schrift-lesbar.spec.ts` misst jeden Reiter (Messung
-in `e2e/kontrast.ts`), farbige Schrift nicht.
+weiß. Platzhalter kommen aus `::placeholder` in `app.html`. `e2e/schrift-lesbar.spec.ts` misst jeden Reiter (Messung
+in `e2e/kontrast.ts`), graue wie farbige Schrift; nur weiße Schrift auf gefüllten Knöpfen nicht.
+
+Farbige Schrift (Status, Abzeichen, Fehler, Erfolg) nimmt auf Flächen, die mit dem Design wechseln, `--hinweis-rot|gelb|gruen|blau|lila`,
+getönter Grund höchstens 25 % — keine festen Hexwerte. Links und aktive Reiter nehmen `--marke-schrift`, nie `--color-primary` als
+Schrift; Fehler nie die Markenfarbe (bei blauem Branding waren sie blau). Fahrzeugstatus als Text: `statusSchrift()`, als Fläche
+`statusColor()`. Feste Farben nur auf festem Grund (weiße Dialoge, `InfoPill`, Ersteinrichtung).
 
 Fahrzeuge legt **ein** Dialog an und bearbeitet sie (`FahrzeugDialog.svelte`, Regeln `$lib/fahrzeug/formular.ts`), mit
 Vorlagen (`vorlagen.ts`, eher große Werte ihrer Klasse; Tabelle auch in `wiki/Fahrzeuge.md`). Dialoge der Planung liegen

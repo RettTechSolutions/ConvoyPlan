@@ -112,6 +112,6 @@
 		min-width: 0;
 		overflow-wrap: anywhere;
 	}
-	.app-version .update-hint { color: #f59e0b; font-weight: 600; text-decoration: none; }
+	.app-version .update-hint { color: var(--hinweis-gelb); font-weight: 600; text-decoration: none; }
 	.app-version .update-hint:hover { text-decoration: underline; }
 </style>

@@ -220,7 +220,7 @@
 
 	.powered-by .update-hint {
 		pointer-events: auto;
-		color: #f59e0b;
+		color: var(--hinweis-gelb);
 		font-weight: 600;
 		text-decoration: none;
 	}

@@ -30,7 +30,7 @@
     .email-hinweis {
         margin: -.5rem 0 .85rem;
         font-size: var(--text-sm);
-        color: var(--color-primary);
+        color: var(--hinweis-rot);
         text-align: left;
     }
     .email-hinweis p { margin: 0; }

@@ -16,5 +16,5 @@
 {/if}
 
 <style>
-	.vermerk { display: inline-block; padding: .05rem .35rem; border-radius: 4px; font-size: .7rem; font-weight: 600; background: rgba(52,152,219,.25); color: #7fbde8; white-space: nowrap; }
+	.vermerk { display: inline-block; padding: .05rem .35rem; border-radius: 4px; font-size: .7rem; font-weight: 600; background: rgba(52,152,219,.25); color: var(--hinweis-blau); white-space: nowrap; }
 </style>

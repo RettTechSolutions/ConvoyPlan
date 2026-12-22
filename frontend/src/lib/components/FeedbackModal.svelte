@@ -443,7 +443,7 @@
 	}
 	.art button.aktiv {
 		border-color: var(--color-primary);
-		color: var(--color-primary);
+		color: var(--marke-schrift);
 		background: var(--surface-1);
 		font-weight: 600;
 	}
@@ -511,7 +511,7 @@
 	.link {
 		background: none;
 		border: none;
-		color: var(--color-primary);
+		color: var(--marke-schrift);
 		cursor: pointer;
 		font-size: var(--text-xs);
 		padding: 0;
@@ -556,7 +556,7 @@
 	}
 	.fehler {
 		margin: 0;
-		color: var(--color-primary);
+		color: var(--hinweis-rot);
 		font-size: var(--text-sm);
 	}
 	.fuss {

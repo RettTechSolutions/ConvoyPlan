@@ -76,5 +76,5 @@
 	.btn-zurueck:hover:not(:disabled) { color: var(--text-1); }
 	.btn-zurueck:disabled { opacity: .5; cursor: not-allowed; }
 	.hint { font-size: var(--text-xs); color: var(--text-muted); margin: 0; line-height: 1.4; }
-	.fehler { font-size: var(--text-xs); color: var(--color-primary); margin: 0; }
+	.fehler { font-size: var(--text-xs); color: var(--hinweis-rot); margin: 0; }
 </style>

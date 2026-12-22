@@ -975,9 +975,9 @@
 	/* Die Blase hängt maplibre an den Kartencontainer, außerhalb dieser Komponente. */
 	.map :global(.fz-blase) { font: 13px/1.45 system-ui, sans-serif; color: #1f2d3a; }
 	.map :global(.fz-blase strong) { display: block; margin-bottom: .15rem; padding-right: 1rem; }
-	.map :global(.fz-blase .warnung) { color: #b9770e; font-weight: 600; }
+	.map :global(.fz-blase .warnung) { color: #8a5a00; font-weight: 600; }
 	.map :global(.wp-blase) { font: 13px/1.45 system-ui, sans-serif; color: #1f2d3a; }
 	.map :global(.wp-blase strong) { display: block; margin-bottom: .15rem; padding-right: 1rem; }
-	.map :global(.wp-blase .leise) { color: #6b7a89; font-size: 12px; }
+	.map :global(.wp-blase .leise) { color: #5f6977; font-size: 12px; }
 	.map :global(.wp-blase .hinweis) { color: #1f6fa8; font-weight: 600; }
 </style>

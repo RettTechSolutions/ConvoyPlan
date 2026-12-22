@@ -186,7 +186,7 @@
 	}
 	.badge.an {
 		background: rgba(107, 127, 77, 0.2);
-		color: #a8c070;
+		color: var(--hinweis-gruen);
 		border: 1px solid rgba(107, 127, 77, 0.4);
 	}
 	.badge.aus {
@@ -211,7 +211,7 @@
 		overflow-wrap: anywhere;
 	}
 	.warn {
-		color: var(--color-primary);
+		color: var(--hinweis-rot);
 	}
 	.hinweis {
 		color: var(--text-muted);
@@ -245,11 +245,11 @@
 		cursor: pointer;
 	}
 	.ok {
-		color: #a8c070;
+		color: var(--hinweis-gruen);
 		font-size: var(--text-xs);
 	}
 	.fehler {
-		color: var(--color-primary);
+		color: var(--hinweis-rot);
 		margin: 0;
 	}
 	.nutzlast summary {

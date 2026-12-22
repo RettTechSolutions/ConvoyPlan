@@ -233,7 +233,7 @@
 		background: var(--surface-2, rgba(0,0,0,.06));
 		padding: .1rem .35rem; border-radius: 4px; font-size: .85em;
 	}
-	.cl-body :global(a) { color: var(--color-primary, #E23D28); }
+	.cl-body :global(a) { color: var(--marke-schrift); }
 	.cl-footer {
 		display: flex; justify-content: space-between; align-items: center;
 		gap: 1rem; padding: .85rem 1.25rem;

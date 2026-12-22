@@ -84,7 +84,7 @@
 	.akku .pol { fill: currentColor; }
 	.akku .fuellung { fill: currentColor; }
 	.akku .blitz { fill: #f1c40f; stroke: var(--surface-1, #fff); stroke-width: .6; }
-	.akku.niedrig { color: #e74c3c; }
+	.akku.niedrig { color: var(--hinweis-rot); }
 	.stoerung { font-size: var(--text-xs, .72rem); font-weight: 700; color: #fff; padding: .05rem .35rem; border-radius: 3px; }
 	.stoerung.unterbrochen { background: #c0392b; }
 	.stoerung.gps { background: #d35400; }

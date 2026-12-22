@@ -217,7 +217,7 @@
 
 	.error {
 		margin: -0.25rem 0 0;
-		color: #f87171;
+		color: var(--hinweis-rot);
 		font-size: 0.82rem;
 	}
 

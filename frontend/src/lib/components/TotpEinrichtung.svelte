@@ -182,7 +182,7 @@
 	}
 	.marke.ok { background: rgba(34, 160, 90, .15); }
 	.fehler, .erfolg { margin: 0; padding: .45rem .6rem; border-radius: 6px; font-size: var(--text-sm); }
-	.fehler { background: rgba(226, 61, 40, .12); color: var(--color-primary); }
+	.fehler { background: rgba(226, 61, 40, .12); color: var(--hinweis-rot); }
 	.erfolg { background: rgba(34, 160, 90, .12); color: var(--text-1); }
 	.qr { display: block; margin: 0 auto; background: #fff; padding: .5rem; border-radius: 6px; max-width: 200px; }
 	.geheimnis {
@@ -222,5 +222,5 @@
 	.knopf:hover:not(:disabled) { background: var(--color-primary-hover); }
 	.knopf:disabled { opacity: .6; cursor: not-allowed; }
 	.knopf.klein { background: transparent; color: var(--text-2); border: 1px solid var(--border); font-weight: 400; }
-	.knopf.gefahr { background: transparent; color: var(--color-primary); border: 1px solid var(--color-primary); }
+	.knopf.gefahr { background: transparent; color: var(--hinweis-rot); border: 1px solid var(--color-primary); }
 </style>

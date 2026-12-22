@@ -241,7 +241,7 @@
     .section-header.sh-inline { justify-content: flex-start; gap: .75rem; }
     .hint { color: var(--text-muted); font-size: var(--text-sm); }
     .badge { display: inline-block; padding: .15rem .5rem; border-radius: 3px; font-size: var(--text-xs); font-weight: 600; }
-    .et-badge-custom { background: rgba(210,120,30,.2); color: #e8a050; border: 1px solid rgba(210,120,30,.4); }
+    .et-badge-custom { background: rgba(210,120,30,.2); color: var(--hinweis-gelb); border: 1px solid rgba(210,120,30,.4); }
     .et-badge-default { background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border); }
     .error-bar {
         background: var(--color-primary-hover);
@@ -256,7 +256,7 @@
     .success-bar {
         background: rgba(107,127,77,.15);
         border: 1px solid rgba(107,127,77,.4);
-        color: #a8c070;
+        color: var(--hinweis-gruen);
         padding: .4rem .75rem;
         border-radius: 4px;
         margin-bottom: 1rem;
@@ -321,7 +321,7 @@
         border: none;
         cursor: pointer;
         font-size: var(--text-sm);
-        color: var(--color-primary);
+        color: var(--marke-schrift);
         padding: 0;
         font-weight: 500;
     }

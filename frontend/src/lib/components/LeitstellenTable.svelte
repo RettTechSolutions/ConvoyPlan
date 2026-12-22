@@ -224,6 +224,6 @@
     .zentral-marke { display: inline-block; margin-left: .35rem; padding: 0 .35rem; border-radius: 8px; font-size: .68rem;
         border: 1px solid var(--border); color: var(--text-muted); vertical-align: middle; }
     .basis-hinweis { font-size: var(--text-xs); color: var(--text-muted); margin-top: .15rem; }
-    .basis-veraltet { color: #f59e0b; }
+    .basis-veraltet { color: var(--hinweis-gelb); }
     .reject-note { font-size: var(--text-xs); color: var(--text-muted); margin-top: .15rem; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

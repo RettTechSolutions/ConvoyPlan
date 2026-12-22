@@ -106,7 +106,7 @@
         font-size: var(--text-xs);
         letter-spacing: .08em;
         text-transform: uppercase;
-        color: var(--color-primary);
+        color: var(--marke-schrift);
         font-weight: 700;
     }
     h1 { margin: .25rem 0 .5rem; font-size: 1.9rem; }
@@ -128,7 +128,7 @@
     .symbol { font-size: 1.8rem; line-height: 1; width: 2.4rem; text-align: center; }
     .text { min-width: 0; }
     h2 { margin: 0; font-size: var(--text-base, 1rem); }
-    .fuer { margin: .15rem 0 0; font-size: var(--text-sm); color: var(--color-primary); font-weight: 600; }
+    .fuer { margin: .15rem 0 0; font-size: var(--text-sm); color: var(--marke-schrift); font-weight: 600; }
     .beschreibung { margin: .35rem 0 0; font-size: var(--text-sm); color: var(--text-2); line-height: 1.45; }
     .meta { margin: .35rem 0 0; font-size: var(--text-xs); color: var(--text-muted); }
     .oeffnen {

@@ -273,7 +273,7 @@
     button:hover:not(:disabled) { background: var(--color-primary-hover); }
     button:disabled { opacity: 0.6; cursor: not-allowed; }
     .error {
-        color: var(--color-primary);
+        color: var(--hinweis-rot);
         font-size: var(--text-sm);
         margin-bottom: .5rem;
     }
@@ -294,7 +294,7 @@
         width: 100%;
         padding: .6rem;
         background: transparent;
-        color: var(--color-primary);
+        color: var(--marke-schrift);
         border: 1.5px solid var(--color-primary);
         border-radius: 6px;
         font-size: var(--text-base);
@@ -431,7 +431,7 @@
         margin-bottom: .75rem;
         font-size: var(--text-sm);
     }
-    .foot-nav a, .agent-hint a { color: var(--color-primary); text-decoration: none; }
+    .foot-nav a, .agent-hint a { color: var(--marke-schrift); text-decoration: none; }
     .foot-nav a:hover, .agent-hint a:hover { text-decoration: underline; }
     .agent-hint {
         margin: 0;

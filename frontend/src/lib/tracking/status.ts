@@ -51,6 +51,11 @@ export const BREAKDOWN_LEVEL_LABELS: Record<BreakdownLevel, string> = {
 	limited: 'Eingeschränkt – in Sicherheit fahren',
 };
 
+/** Statusfarbe als Schrift: mit --text-1 gemischt, in beiden Designs lesbar. Für Flächen und Marker `statusColor`. */
+export function statusSchrift(status: string | null | undefined): string {
+	return `color-mix(in srgb, ${statusColor(status)} 45%, var(--text-1))`;
+}
+
 export function statusColor(status: string | null | undefined): string {
 	return STATUS_COLORS[status ?? 'planned'] ?? '#95a5a6';
 }

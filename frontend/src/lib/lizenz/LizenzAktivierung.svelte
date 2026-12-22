@@ -231,7 +231,7 @@
 		border-color: rgba(180, 60, 40, 0.5);
 	}
 	.grund {
-		color: var(--color-primary);
+		color: var(--hinweis-rot);
 		flex-basis: 100%;
 	}
 	.felder {
@@ -284,7 +284,7 @@
 		margin: 0;
 	}
 	.fehler {
-		color: var(--color-primary);
+		color: var(--hinweis-rot);
 		margin: 0;
 	}
 	@media (max-width: 600px) {

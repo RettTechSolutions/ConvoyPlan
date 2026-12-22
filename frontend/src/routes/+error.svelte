@@ -63,7 +63,7 @@
 	.code { margin: 0; font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .08em; color: var(--text-muted); }
 	h1 { margin: .35rem 0 .75rem; font-size: 1.25rem; }
 	.text { margin: 0 0 1.5rem; font-size: var(--text-sm); color: var(--text-2); line-height: 1.5; }
-	.weiter { color: var(--color-primary); font-weight: 600; text-decoration: none; }
+	.weiter { color: var(--marke-schrift); font-weight: 600; text-decoration: none; }
 	.weiter:hover { text-decoration: underline; }
 	@media (max-width: 420px) { .karte { padding: 1.75rem 1.25rem; } }
 </style>

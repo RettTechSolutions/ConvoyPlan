@@ -359,7 +359,7 @@
 	.sl-result-info label { font-size: .75rem; font-weight: 600; color: #555; text-transform: uppercase; letter-spacing: .05em; margin-top: .25rem; }
 	.sl-hint { font-weight: 400; text-transform: none; letter-spacing: 0; color: #b45309; }
 	.sl-copy-row { display: flex; gap: .4rem; }
-	.sl-copy-hint { color: #16a34a; font-size: .8rem; margin: .25rem 0 0; }
+	.sl-copy-hint { color: #15803d; font-size: .8rem; margin: .25rem 0 0; }
 
 	.sl-list { overflow-x: auto; }
 	.sl-list table { width: 100%; border-collapse: collapse; font-size: .85rem; }

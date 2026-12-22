@@ -177,7 +177,7 @@
 		cursor: default;
 	}
 	button.gefahr {
-		color: #e74c3c;
+		color: var(--hinweis-rot);
 	}
 	.icon {
 		width: 1.2rem;
