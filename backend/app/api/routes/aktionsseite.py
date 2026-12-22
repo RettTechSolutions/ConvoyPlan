@@ -54,6 +54,9 @@ DELETED = "org.aktionsseite.deleted"
 TOKEN_ROTATED = "org.aktionsseite.token_rotated"
 
 THEMES = ("neutral", "weihnachten")
+# Zusatz zur Telegram-Begrüßung. Mit der Anleitung zusammen bleibt die
+# angeheftete Nachricht so deutlich unter Telegrams 4096 Zeichen.
+WILLKOMMEN_MAX = 1000
 _NICHT_GEFUNDEN = "Nicht gefunden"
 
 
@@ -330,6 +333,8 @@ class AktionsseiteDaten(BaseModel):
     )
     show_destination: bool = False
     show_sender: bool = True
+    # Zusatz zur Begrüßung und zur angehefteten Anleitung in Telegram (nur intern).
+    welcome_note: str | None = Field(default=None, max_length=WILLKOMMEN_MAX)
     valid_until: datetime | None = None
     enabled: bool = True
     convoys: list[KonvoiEintrag] = Field(default_factory=list, max_length=10)
@@ -340,6 +345,12 @@ class AktionsseiteDaten(BaseModel):
         if v not in THEMES:
             raise ValueError(f"Unbekanntes Thema (erlaubt: {', '.join(THEMES)})")
         return v
+
+    @field_validator("welcome_note")
+    @classmethod
+    def _zusatz(cls, v: str | None) -> str | None:
+        # Leer heißt: kein Zusatz — sonst hängte der Bot eine Leerzeile an.
+        return (v or "").strip() or None
 
     @field_validator("convoys")
     @classmethod
@@ -363,6 +374,7 @@ class AktionsseiteZeile(BaseModel):
     delay_minutes: int
     show_destination: bool
     show_sender: bool
+    welcome_note: str | None
     valid_until: datetime | None
     enabled: bool
     active: bool
@@ -412,6 +424,7 @@ async def _zeile(db: AsyncSession, request: Request, t: PublicTracker) -> dict:
         "delay_minutes": t.delay_minutes,
         "show_destination": t.show_destination,
         "show_sender": t.show_sender,
+        "welcome_note": t.welcome_note,
         "valid_until": t.valid_until,
         "enabled": t.enabled,
         "active": aktionsseite.ist_aktiv(t, datetime.now(timezone.utc)),
@@ -476,6 +489,7 @@ def _felder_setzen(t: PublicTracker, d: AktionsseiteDaten) -> None:
     t.delay_minutes = d.delay_minutes
     t.show_destination = d.show_destination
     t.show_sender = d.show_sender
+    t.welcome_note = d.welcome_note
     t.valid_until = d.valid_until
     t.enabled = d.enabled
 

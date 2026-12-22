@@ -170,6 +170,16 @@ Digest, Pause durch Anhalten, `up -d --no-deps --force-recreate --pull never upd
 danach Vergleich der übrigen Container-IDs; Test `scripts/tests/test_updater_ersetzen.sh`, Wiki „Auto-Updater"). Eine neue Variable braucht keinen
 Eintrag beim Updater mehr.
 
+### Der Watchdog darf den Tausch des Updaters nicht stören
+
+`scripts/updater-watchdog.sh` (systemd-Timer, alle 2 min) räumt Reste `<hex>_<projekt>-updater-1` ab — aber erst
+ab `ORPHAN_MIN_AGE` (300 s): Genau so heißt der neue Container während jedes regulären Tauschs, in `Created`, bis
+der alte gestoppt ist. Jünger heißt „Tausch läuft, keine Aktion“. Am 2026-12-21 fehlte der Updater ganz (kein
+Backup, kein Zeitplan, kein Update), und der Watchdog startete ihn nicht: `docker inspect --format` gibt bei
+fehlendem Container eine Leerzeile aus **und** scheitert, `|| echo missing` ergab `\nmissing`. Der Restart-Helper
+versucht den Tausch deshalb bis zu dreimal. Das Skript auf dem Host ersetzt nur der Installer. Tests:
+`scripts/tests/test_updater_watchdog.sh`, `docker/updater/tests/test_restart_helper.sh`.
+
 ### Automatische Updates warten auf leere Sitzungen
 
 Solange Nutzer oder Demo-Nutzer aktiv sind (Aktivitäts-Registry, `activity.py`, fünf
@@ -1591,6 +1601,14 @@ Org-Logos sind oft SVG, das Backend rastert keine) und Anleitung anheften; **nie
 ein Thema. Fehlende Rechte sagt der Bot, andere Fehler gehen ins Log — das Verbinden scheitert nie
 daran. `allowed_updates` enthält deshalb `my_chat_member`. Neue Mitglieder begrüßt `_begruessen`
 höchstens einmal je `WILLKOMMEN_PAUSE` und löscht die vorige Begrüßung (Zustand im Speicher).
+Der Zusatz der Organisation (`public_trackers.welcome_note`, Migration `0096`, ≤ 1000 Zeichen) kommt
+über `_mit_zusatz` **unter** Begrüßung und angeheftete Anleitung, nie statt des festen Textes, und erst
+nach `format` (Klammern im Freitext sind kein Platzhalter). Nur intern: nicht in die Positivliste.
+Die Anleitung merkt sich der Chat (`anleitung_id`, `anleitung_stand` = SHA-256 des Textes);
+`anleitungen_nachziehen` am Ende von `einmal_abholen` bearbeitet sie, sobald `_anleitung()` etwas
+anderes ergäbe — mit Knopf, sonst nähme `editMessageText` ihn weg. 429/Netz/5xx: nächster Durchgang;
+andere Fehler (gelöscht): vergessen. Wer eine neue Stelle baut, die die Anleitung schickt, ruft
+`_anleitung_merken`.
 Tests: `tests/test_aktionsseite_gruppe_einrichten.py`.
 **Absender** (`public_trackers.show_sender`, Migration `0071`): aus heißt, `_absender` gibt `None` —
 der Name wird gar nicht erst gespeichert —, und `aendern` löscht die vorhandenen der Seite. Ein

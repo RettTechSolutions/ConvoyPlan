@@ -81,6 +81,7 @@ ANSAGE_WIEDER = timedelta(hours=24)
 AUFRAEUMEN_ALLE = 3600.0
 # Höchstens so viele gedrosselte Karten je Durchgang nachholen.
 KARTEN_JE_DURCHGANG = 20
+ANLEITUNGEN_JE_DURCHGANG = 10
 # Wie lange eine Aufforderung „Neuer Text …" auf ihre Antwort wartet.
 TEXTEINGABE_GUELTIG = timedelta(hours=1)
 ZEITZONE = ZoneInfo("Europe/Berlin")
@@ -266,7 +267,11 @@ def presse_startlink(bot_name: str, code: str) -> str:
 
 
 def _anleitung_knopf(lauf) -> list[list[dict]]:
-    return [[{"text": KNOPF_ANLEITUNG, "url": startlink(lauf.ich.username, START_ANLEITUNG)}]]
+    return _knopf_fuer(lauf.ich.username)
+
+
+def _knopf_fuer(bot_name: str) -> list[list[dict]]:
+    return [[{"text": KNOPF_ANLEITUNG, "url": startlink(bot_name, START_ANLEITUNG)}]]
 
 
 # ── Kleinteile ohne Datenbank ──────────────────────────────────────────────
@@ -655,17 +660,43 @@ async def _verbinden(lauf: _Lauf, nachricht: dict, arg: str) -> None:
         detail={"convoy_id": str(konvoi.convoy_id), "chat_id": chat_id, "thread_id": thema,
                 "telegram_user_id": (nachricht.get("from") or {}).get("id")},
     )
-    anleitung = await lauf.antworten(nachricht, _anleitung(seite, konvoi), _anleitung_knopf(lauf))
+    text_ = _anleitung(seite, konvoi)
+    anleitung = await lauf.antworten(nachricht, text_, _anleitung_knopf(lauf))
+    await _anleitung_merken(lauf, chat_id, thema, anleitung.get("message_id"), text_)
     if thema is None:
         await _einrichten(lauf, chat_id, seite, konvoi, anleitung.get("message_id"))
+
+
+def _stand(text_: str) -> str:
+    return hashlib.sha256(text_.encode()).hexdigest()
+
+
+async def _anleitung_merken(
+    lauf: _Lauf, chat_id: int, thema: int | None, message_id: int | None, text_: str
+) -> None:
+    """Welche Nachricht die Anleitung ist — die zieht ``anleitungen_nachziehen`` nach."""
+    chat, _ = await _bindung(lauf, chat_id, thema)
+    if chat is None or message_id is None:
+        return
+    chat.anleitung_id, chat.anleitung_stand = message_id, _stand(text_)
+    await lauf.db.commit()
 
 
 def _minuten(seite: PublicTracker) -> int:
     return max(seite.delay_minutes, aktionsseite.MIN_VERZOEGERUNG_MIN)
 
 
+def _mit_zusatz(text_: str, seite: PublicTracker) -> str:
+    """Der Zusatz der Organisation kommt **nach** dem festen Text, nie statt ihm,
+    und erst nach ``format`` — geschweifte Klammern im Freitext sind kein Platzhalter."""
+    return f"{text_}\n\n{seite.welcome_note}" if seite.welcome_note else text_
+
+
 def _anleitung(seite: PublicTracker, konvoi: PublicTrackerConvoy) -> str:
-    return TEXT_VERBUNDEN.format(konvoi=konvoi.display_name, seite=seite.title, minuten=_minuten(seite))
+    return _mit_zusatz(
+        TEXT_VERBUNDEN.format(konvoi=konvoi.display_name, seite=seite.title, minuten=_minuten(seite)),
+        seite,
+    )
 
 
 async def _einrichten(
@@ -703,7 +734,9 @@ async def _ich_in_gruppe(lauf: _Lauf, mitglied: dict) -> None:
     konvoi = await lauf.db.get(PublicTrackerConvoy, (gebunden.tracker_id, gebunden.convoy_id))
     if konvoi is None or not await _seite_offen(lauf, seite):
         return
-    anleitung = await lauf.api.senden(chat["id"], _anleitung(seite, konvoi), knoepfe=_anleitung_knopf(lauf))
+    text_ = _anleitung(seite, konvoi)
+    anleitung = await lauf.api.senden(chat["id"], text_, knoepfe=_anleitung_knopf(lauf))
+    await _anleitung_merken(lauf, chat["id"], None, anleitung.get("message_id"), text_)
     await _einrichten(lauf, chat["id"], seite, konvoi, anleitung.get("message_id"))
 
 
@@ -720,7 +753,11 @@ async def _begruessen(lauf: _Lauf, nachricht: dict, neu: list[dict]) -> None:
     if len(neu) > 5:
         namen.append("und alle anderen")
     gesendet = await lauf.api.senden(
-        chat_id, TEXT_WILLKOMMEN.format(namen=", ".join(namen), seite=seite.title, minuten=_minuten(seite)),
+        chat_id,
+        _mit_zusatz(
+            TEXT_WILLKOMMEN.format(namen=", ".join(namen), seite=seite.title, minuten=_minuten(seite)),
+            seite,
+        ),
         knoepfe=_anleitung_knopf(lauf),
     )
     _willkommen[chat_id] = (jetzt, gesendet.get("message_id"))
@@ -1084,6 +1121,44 @@ async def karten_nachholen(db: AsyncSession, api: TelegramApi, org_id: uuid.UUID
     return erledigt
 
 
+async def anleitungen_nachziehen(db: AsyncSession, api: TelegramApi, org_id: uuid.UUID, bot_name: str) -> int:
+    """Anleitungen, deren Text nicht mehr stimmt, in der Gruppe bearbeiten.
+
+    Verglichen wird der Text, den die Anleitung jetzt hätte, mit dem, den sie
+    zeigt — so zieht jede Änderung nach, ob am Zusatz, am Titel, an der
+    Verzögerung oder am Bot-Text selbst. Drosselt Telegram oder fehlt das Netz,
+    endet der Durchgang; die Nachricht kommt im nächsten dran. Ist sie weg
+    (gelöscht), vergisst der Bot sie."""
+    zeilen = (await db.execute(
+        select(PublicTrackerChat, PublicTracker, PublicTrackerConvoy)
+        .join(PublicTracker, PublicTracker.id == PublicTrackerChat.tracker_id)
+        .join(PublicTrackerConvoy, (PublicTrackerConvoy.tracker_id == PublicTrackerChat.tracker_id)
+              & (PublicTrackerConvoy.convoy_id == PublicTrackerChat.convoy_id))
+        .where(PublicTracker.organization_id == org_id, PublicTrackerChat.anleitung_id.is_not(None))
+    )).all()
+    erledigt = 0
+    for chat, seite, konvoi in zeilen:
+        text_ = _anleitung(seite, konvoi)
+        if chat.anleitung_stand == _stand(text_):
+            continue
+        if erledigt >= ANLEITUNGEN_JE_DURCHGANG:
+            break
+        try:
+            await api.bearbeiten(chat.chat_id, chat.anleitung_id, text_, _knopf_fuer(bot_name))
+        except TelegramFehler as e:
+            if e.code in (0, 429) or e.code >= 500:
+                logger.info("Telegram: Anleitung später (%s)", e.beschreibung)
+                break
+            # Gelöscht, nicht bearbeitbar o. Ä.: nicht in jedem Durchgang neu versuchen.
+            logger.info("Telegram: Anleitung in %s nicht nachgezogen (%s)", chat.chat_id, e.beschreibung)
+            chat.anleitung_id = chat.anleitung_stand = None
+        else:
+            chat.anleitung_stand = _stand(text_)
+        await db.commit()
+        erledigt += 1
+    return erledigt
+
+
 async def _knopf(lauf: _Lauf, cq: dict) -> None:
     gelesen = callback_lesen(cq.get("data"))
     nachricht = cq.get("message") or {}
@@ -1427,6 +1502,11 @@ async def einmal_abholen(org_id: uuid.UUID, warten: int = 25, pause_bei_fehler: 
             await karten_nachholen(db, api, org_id)
         except Exception:
             logger.exception("Telegram: Karten nicht nachgeholt")
+            await db.rollback()
+        try:
+            await anleitungen_nachziehen(db, api, org_id, ich.username)
+        except Exception:
+            logger.exception("Telegram: Anleitungen nicht nachgezogen")
             await db.rollback()
     return True
 

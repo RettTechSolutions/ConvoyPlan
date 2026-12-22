@@ -54,6 +54,7 @@
 		delay_minutes: number;
 		show_destination: boolean;
 		show_sender: boolean;
+		welcome_note: string;
 		valid_until: string;
 		enabled: boolean;
 		konvois: Record<string, KonvoiWahl>;
@@ -113,6 +114,7 @@
 			delay_minutes: 120,
 			show_destination: false,
 			show_sender: true,
+			welcome_note: '',
 			valid_until: '',
 			enabled: true,
 			konvois: leereWahl()
@@ -140,6 +142,7 @@
 			delay_minutes: s.delay_minutes,
 			show_destination: s.show_destination,
 			show_sender: s.show_sender,
+			welcome_note: s.welcome_note ?? '',
 			valid_until: zuLokal(s.valid_until),
 			enabled: s.enabled,
 			konvois: wahl
@@ -163,6 +166,7 @@
 			delay_minutes: f.delay_minutes,
 			show_destination: f.show_destination,
 			show_sender: f.show_sender,
+			welcome_note: leer(f.welcome_note),
 			valid_until: f.valid_until ? new Date(f.valid_until).toISOString() : null,
 			enabled: f.enabled,
 			convoys: gewaehlte.map((k) => {
@@ -394,6 +398,22 @@
 			<span>Eingeschaltet — ausgeschaltet zeigt die öffentliche Seite nichts</span>
 		</label>
 
+		<label>
+			Zusatz zur Begrüßung in Telegram <span class="optional">optional, höchstens 1000 Zeichen</span>
+			<textarea
+				bind:value={formular.welcome_note}
+				maxlength="1000"
+				rows="4"
+				placeholder="Treffpunkt 6 Uhr am Bauhof. Fragen zur Fahrt an Jens, Funk Kanal 7."
+			></textarea>
+		</label>
+		<p class="hint">
+			Steht unter der Begrüßung neuer Mitglieder und unter der angehefteten Anleitung — der
+			Hinweis, dass Fotos öffentlich werden können, bleibt immer davor. Geht nicht auf die
+			öffentliche Seite. Änderungen zieht der Bot in der angehefteten Anleitung binnen einer
+			Minute nach — in Gruppen, die vor dieser Fassung verbunden wurden, erst nach neuem Verbinden.
+		</p>
+
 		<fieldset>
 			<legend>Konvois</legend>
 			<p class="hint">
@@ -549,8 +569,9 @@
 
 	.formular { display: flex; flex-direction: column; gap: .75rem; }
 	.formular label { display: flex; flex-direction: column; gap: .3rem; font-size: var(--text-sm); font-weight: 600; color: var(--text-2); max-width: var(--admin-field, 34rem); }
-	.formular input:not([type='checkbox']):not([type='color']), .formular select { padding: .5rem .75rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text-1); font-size: var(--text-sm); font-weight: 400; }
-	.formular input:focus, .formular select:focus { outline: none; border-color: var(--color-primary); }
+	.formular input:not([type='checkbox']):not([type='color']), .formular select, .formular textarea { padding: .5rem .75rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text-1); font-size: var(--text-sm); font-weight: 400; }
+	.formular textarea { font-family: inherit; resize: vertical; }
+	.formular input:focus, .formular select:focus, .formular textarea:focus { outline: none; border-color: var(--color-primary); }
 	.optional { font-weight: 400; color: var(--text-muted); font-size: var(--text-xs); }
 	.zeile { display: flex; gap: .75rem; flex-wrap: wrap; }
 	.zeile label { flex: 1 1 10rem; }

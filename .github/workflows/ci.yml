@@ -361,9 +361,16 @@ jobs:
           python-version: "3.12"
 
       - name: pip-audit (backend)
+        # Befristete Ausnahme, pruefen bis 2027-01-16:
+        # CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9), Pillow 13.0.0: Absturz bei
+        # Division/Modulo in PIL.ImageMath (INT32_MIN / -1). Stand 2026-12-22
+        # gibt es keine reparierte Fassung. Weder das Backend noch ein Paket aus
+        # requirements.txt benutzt ImageMath, ausser Pillow selbst.
+        # Entfernen, sobald Pillow eine Korrektur veroeffentlicht, und Pillow heben.
         run: |
           pip install pip-audit
-          pip-audit -r backend/requirements.txt --strict
+          pip-audit -r backend/requirements.txt --strict \
+            --ignore-vuln CVE-2026-137940
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

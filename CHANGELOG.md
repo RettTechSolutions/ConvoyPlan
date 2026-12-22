@@ -21,6 +21,30 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Neu
+
+- **Eigener Zusatz zur Begrüßung in Telegram.** An der Aktionsseite lässt sich ein Text hinterlegen
+  (*Zusatz zur Begrüßung in Telegram*, höchstens 1000 Zeichen), den der Bot unter die Begrüßung neuer
+  Mitglieder und unter die angeheftete Anleitung setzt — etwa Treffpunkt, Ansprechpartner oder Funkkanal.
+  Er ergänzt den festen Text, ersetzt ihn nicht: Der Hinweis, dass Fotos öffentlich werden können, bleibt.
+  Nur intern, nicht auf der öffentlichen Seite. Migration `0096`.
+- **Die angeheftete Anleitung bleibt aktuell.** Ändern sich Zusatz, Titel oder Verzögerung der Seite, bearbeitet
+  der Bot seine Anleitung in der Gruppe binnen etwa einer Minute. Für Gruppen, die ab dieser Fassung verbunden
+  werden; ältere einmal neu verbinden.
+
+### Behoben
+
+- **Der Updater verschwand nach einem Update und kam nicht wieder.** Damit standen auch Sicherungen aus dem
+  Portal, der tägliche Zeitplan und automatische Updates still. Zwei Fehler im Host-Watchdog: Er konnte den
+  neuen Updater-Container abräumen, während Docker ihn gerade austauschte, und einen fehlenden Updater
+  erkannte er nicht („unbekannter Status … missing — keine Aktion“). Beides ist behoben, und der Updater
+  wiederholt einen gescheiterten Neustart jetzt selbst. Das Watchdog-Skript auf dem Host ersetzt erst der
+  nächste Lauf des Installers (`--update`).
+- **Die Deinstallation entfernt den Image-Aufräumer.** `uninstall.sh` ließ `convoyplan-image-prune.timer` und
+  `.service` stehen: Der Timer räumte weiter Images auf dem ganzen Docker-Host auf oder scheiterte täglich, wenn sein
+  Skript mit `--delete-data` gelöscht war. Wer schon deinstalliert hat, entfernt ihn von Hand
+  (Wiki „Installation und Setup“, „Deinstallation“).
+
 ## [2026.12.16] – 2026-12-16
 
 ### Sicherheit
