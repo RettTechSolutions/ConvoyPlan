@@ -76,7 +76,10 @@ async def aktion():
             UserOrganization(user_id=admin.id, organization_id=org.id, role="admin"),
             UserOrganization(user_id=fahrer.id, organization_id=org.id, role="fahrer"),
         ])
-        convoy = Convoy(name=GEHEIMER_KONVOINAME, owner_id=admin.id, organization_id=org.id)
+        # Aktiv: In Planung zeigt die Aktionsseite nichts (test_aktionsseite_planung.py).
+        convoy = Convoy(
+            name=GEHEIMER_KONVOINAME, owner_id=admin.id, organization_id=org.id, status="active"
+        )
         spitze = Vehicle(name="LKW 1", callsign=RUFNAME, owner_id=admin.id)
         schluss = Vehicle(name="LKW 12", callsign="Florian Landshut 11/12", owner_id=admin.id)
         db.add_all([convoy, spitze, schluss])

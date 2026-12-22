@@ -180,7 +180,7 @@ async def test_aus_keine_punkte(aktion, client):
 
 
 async def test_an_planning_keine_punkte(aktion, client):
-    await _konvoi(aktion.convoy_id, fahrt_aufzeichnen=True)
+    await _konvoi(aktion.convoy_id, status="planning", fahrt_aufzeichnen=True)
     await _rest(client, aktion, aktion.spitze, 12.1)
     assert await _punkte(aktion.convoy_id) == []
 

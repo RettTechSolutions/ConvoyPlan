@@ -71,6 +71,9 @@ class Convoy(Base):
     # nach ``completed`` (NULL, solange nicht abgeschlossen).
     fahrt_aufzeichnen: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     abgeschlossen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Wechsel aus der Planung (Migration 0097): Die öffentliche Aktionsseite zeigt
+    # nichts von davor. NULL = nicht bekannt, dann ohne Grenze.
+    aktiv_seit: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Sondergenehmigung für die Zufahrt zu Start und Ziel (Migration 0094),
     # wie ``waypoints.zufahrt_ausnahme``.
     start_zufahrt_ausnahme: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
