@@ -39,6 +39,12 @@ ursprünglichen SemVer-Nummern.
   Skript mit `--delete-data` gelöscht war. Wer schon deinstalliert hat, entfernt ihn von Hand
   (Wiki „Installation und Setup“, „Deinstallation“).
 
+### Sicherheit
+
+- **Updater: cosign 3.1.7.** Behebt CVE-2026-116591 (DoS in `klauspost/compress`); die Ausnahme in `.trivyignore`
+  entfällt. Neu ausgenommen ist CVE-2026-97050 (DoS in Gos `encoding/json`) in cosign, Compose und Buildx: Eine Fassung
+  mit Go 1.27.5 gibt es für keines der drei, Wiedervorlage 2027-01-16.
+
 ## [2026.12.16] – 2026-12-16
 
 ### Sicherheit
