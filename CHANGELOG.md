@@ -44,6 +44,8 @@ ursprünglichen SemVer-Nummern.
 - **Updater: cosign 3.1.7.** Behebt CVE-2026-116591 (DoS in `klauspost/compress`); die Ausnahme in `.trivyignore`
   entfällt. Neu ausgenommen ist CVE-2026-97050 (DoS in Gos `encoding/json`) in cosign, Compose und Buildx: Eine Fassung
   mit Go 1.27.5 gibt es für keines der drei, Wiedervorlage 2027-01-16.
+- **CI: CVE-2026-137940 in Pillow befristet ausgenommen.** Betroffen ist nur `ImageMath`, das ConvoyPlan nicht benutzt.
+  Pillow 13.1.0 mit dem Fix ist noch nicht erschienen, Wiedervorlage 2027-01-16.
 
 ## [2026.12.16] – 2026-12-16
 
