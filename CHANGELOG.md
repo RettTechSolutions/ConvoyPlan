@@ -21,6 +21,8 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.17] – 2026-12-22
+
 ### Neu
 
 - **Eigener Zusatz zur Begrüßung in Telegram.** An der Aktionsseite lässt sich ein Text hinterlegen
@@ -45,6 +47,9 @@ ursprünglichen SemVer-Nummern.
   erkannte er nicht („unbekannter Status … missing — keine Aktion“). Beides ist behoben, und der Updater
   wiederholt einen gescheiterten Neustart jetzt selbst. Das Watchdog-Skript auf dem Host ersetzt erst der
   nächste Lauf des Installers (`--update`).
+- **Rastplatz-Import mit eigener Overpass-Instanz.** „Aus OpenStreetMap übernehmen“ brach ohne öffentlichen Server in
+  `OVERPASS_URLS` ab, auch wenn die eigene Instanz das Land kennt. Liegt das Land ganz in der geladenen Region, fragt
+  der Import jetzt die eigene Instanz; sonst nennt die Meldung den Ausweg (`--overpass-fallback`).
 - **Die Deinstallation entfernt den Image-Aufräumer.** `uninstall.sh` ließ `convoyplan-image-prune.timer` und
   `.service` stehen: Der Timer räumte weiter Images auf dem ganzen Docker-Host auf oder scheiterte täglich, wenn sein
   Skript mit `--delete-data` gelöscht war. Wer schon deinstalliert hat, entfernt ihn von Hand
@@ -57,6 +62,9 @@ ursprünglichen SemVer-Nummern.
   mit Go 1.27.5 gibt es für keines der drei, Wiedervorlage 2027-01-16.
 - **CI: CVE-2026-137940 in Pillow befristet ausgenommen.** Betroffen ist nur `ImageMath`, das ConvoyPlan nicht benutzt.
   Pillow 13.1.0 mit dem Fix ist noch nicht erschienen, Wiedervorlage 2027-01-16.
+- Backend: `starlette` 1.11.2 (prüft beim Ausliefern die bereits geöffnete Datei), `webauthn` 3.1.0 (strengere
+  Attestierung; bestehende Passkeys gelten weiter), `fastapi` 0.168.3, `uvicorn` 0.58.0, `python-multipart` 0.0.37.
+- Frontend: `maplibre-gl` 6.23.0.
 
 ## [2026.12.16] – 2026-12-16
 
@@ -1625,7 +1633,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.16...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.17...HEAD
+[2026.12.17]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.16...v2026.12.17
 [2026.12.16]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.15...v2026.12.16
 [2026.12.15]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.14...v2026.12.15
 [2026.12.14]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.13...v2026.12.14
