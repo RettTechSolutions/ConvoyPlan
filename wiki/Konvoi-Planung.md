@@ -310,6 +310,22 @@ Diese Angaben erscheinen im PDF-Marschbefehl und in der Routenansicht.
 
 ---
 
+## Konvoi aktivieren und abschließen
+
+Ein neuer Konvoi steht auf *In Planung*. Zur Abfahrt schalten ihn *Admin* oder *Planer* mit **▶ Konvoi aktivieren** auf *Aktiv*, nach der Ankunft mit **⏹ Konvoi abschließen** auf *Abgeschlossen*. Die Knöpfe stehen in der Planung im Reiter **Export** unter *Live-Tracking* und in der Tracking-Ansicht oben in der Seitenleiste.
+
+Daran hängt mehr als die Beschriftung:
+
+| Funktion | Bei aktivem Konvoi |
+|---|---|
+| [Tracker](Tracker#wann-ein-tracker-sendet) | senden ihre Position |
+| [Fahrtaufzeichnung](#gefahrene-strecke-aufzeichnen) | speichert die gefahrene Strecke, wenn sie eingeschaltet ist |
+| [Aktionsseite](Aktionsseite) | zeigt Position, Strecke und Fotos; in Planung gilt der Konvoi dort als noch nicht losgefahren. Abschließen nimmt den Verlauf nicht von der Seite |
+
+Ein abgeschlossener Konvoi lässt sich wieder aktivieren. **↩ Zurück in Planung** setzt ihn ganz zurück – während einer Fahrt mit Aktionsseite nicht verwenden, die öffentliche Strecke beginnt danach von vorn.
+
+---
+
 ## Gefahrene Strecke aufzeichnen
 
 Nach einem Marsch zeigt ConvoyPlan auf Wunsch, welchen Weg die Fahrzeuge tatsächlich genommen haben – neben der geplanten Route. Gedacht ist das für die Nachbereitung („Wo wichen wir ab, wo standen wir?") und als Dokumentation. Die Aufzeichnung ist **standardmäßig aus** und gilt je Konvoi.

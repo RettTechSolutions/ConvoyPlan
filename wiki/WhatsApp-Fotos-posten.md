@@ -89,7 +89,8 @@ Ohne Schrägstrich, groß oder klein — alles geht:
   der Zeit war — **nicht** aus den GPS-Daten im Foto. Die werden beim Eingang
   entfernt, ebenso Gerät und Aufnahmezeit. Das Bild wird neu gespeichert.
 - **Zeit**: Es zählt, wann ihr es geschickt habt. Fotos von einer Rast oder
-  Übernachtung erscheinen erst, wenn ihr dort wieder weg seid.
+  Übernachtung erscheinen erst, wenn ihr dort wieder weg seid. Vor der Abfahrt,
+  solange der Konvoi noch in Planung ist, erscheint nichts.
 - **Eure Nummer und euer Name** stehen nicht auf der Seite. Die Nummer sieht
   auch die Presse nie; sie sieht höchstens euren WhatsApp-Namen, damit sie
   nachfragen kann — sofern eure Organisation das nicht abgeschaltet hat.
