@@ -18,17 +18,17 @@
 		"@playwright/test": "^1.66.1",
 		"@sveltejs/adapter-node": "^6.0.7",
 		"@sveltejs/kit": "^3.5.2",
-		"@sveltejs/vite-plugin-svelte": "^7.3.3",
+		"@sveltejs/vite-plugin-svelte": "^7.4.0",
 		"@types/geojson": "^7946.0.16",
 		"@types/node": "^26.6.11",
 		"@types/qrcode": "^1.5.6",
 		"@vite-pwa/sveltekit": "^2.0.6",
 		"jsqr": "^1.4.0",
 		"magicast": "^0.5.5",
-		"svelte": "^5.60.0",
-		"svelte-check": "^4.7.9",
+		"svelte": "^5.63.0",
+		"svelte-check": "^4.8.2",
 		"typescript": "^6.0.2",
-		"vite": "^8.4.2",
+		"vite": "^8.4.5",
 		"workbox-window": "^7.4.1"
 	},
 	"overrides": {
@@ -43,7 +43,7 @@
 		"postcss": "^8.5.28"
 	},
 	"dependencies": {
-		"maplibre-gl": "^6.23.0",
+		"maplibre-gl": "^6.23.1",
 		"qrcode": "^1.5.4",
 		"svelte-dnd-action": "^0.9.81"
 	}

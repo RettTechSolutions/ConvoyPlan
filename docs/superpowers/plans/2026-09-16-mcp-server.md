@@ -278,7 +278,7 @@ Jedes Tool löst über `app/mcp/context.py` aus dem `AccessToken` eine `OrgCtx` 
 Diese Liste ist die Abnahme für Phase 1.
 
 - [x] Unauthentisiertes `POST /mcp` → 401 mit korrektem `WWW-Authenticate` inkl. `resource_metadata` und `scope`
-  > Das `scope` liefert das SDK nicht mit. `ScopeAnnouncingAuthMiddleware` in `mount.py` ergänzt es — ohne die Angabe müsste ein Client raten oder vorsichtshalber alles anfordern, was der geforderten Rechteminimierung zuwiderläuft.
+  > Das `scope` nennt das SDK bei einem 401 nur, wenn `RequireAuthMiddleware` `scopes_supported` bekommt (seit mcp 2.4.0, gesetzt in `mount.py`; davor ergänzte es eine eigene Unterklasse) — ohne die Angabe müsste ein Client raten oder vorsichtshalber alles anfordern, was der geforderten Rechteminimierung zuwiderläuft.
 - [x] PRM-Dokument liegt exakt auf `/.well-known/oauth-protected-resource/mcp` und nennt den eigenen Issuer
 - [x] Token mit fremdem `aud` → 401
 - [x] ConvoyPlan-Access-Token (`typ="access"`) an `/mcp` → 401
@@ -310,7 +310,7 @@ Diese Liste ist die Abnahme für Phase 1.
 - [x] `route_berechnen`
 - [x] `fahrzeugstatus_setzen` (Scope `fleet:status`)
 - [x] Alle übrigen verlangen `convoy:write`
-- [x] Bei fehlendem Scope ein Werkzeugfehler, der den benötigten Scope benennt; die 403-Challenge mit `insufficient_scope` und `scope` liefert `ScopeAnnouncingAuthMiddleware` auf Transportebene (Phase 1)
+- [x] Bei fehlendem Scope ein Werkzeugfehler, der den benötigten Scope benennt; die 403-Challenge mit `insufficient_scope` und `scope` liefert `RequireAuthMiddleware` auf Transportebene (Phase 1)
   > **Abweichung:** ein einzelner Werkzeugaufruf kann keine HTTP-Challenge erzeugen — er läuft *innerhalb* einer bereits authentifizierten Sitzung, der Transport hat den Statuscode längst gesendet. Die Challenge greift dort, wo sie hingehört: beim Verbindungsaufbau. Innerhalb der Sitzung sagt der Werkzeugfehler dem Modell im Klartext, welche Berechtigung fehlt und dass die Verbindung dafür neu erteilt werden muss.
 - [x] Eingaben über Pydantic-Schemas validieren, dieselben wie in `app/schemas/`
 - [x] Jedes Werkzeug quittiert, *was* geschehen ist — ein blosses `{"status": "ok"}` lässt Modell und Gesprächsverlauf im Unklaren
