@@ -128,7 +128,7 @@ Zum Bearbeiten öffnet ✏️ denselben Dialog. Alle Felder und die Werte der Vo
    - Alternativ zum Kartenklick lässt sich jeder Punkt über die **Adresssuche** setzen: Start, Ziel und jeder Wegpunkt haben ein eigenes Suchfeld, das schon während des Tippens Vorschläge liefert.
 3. Für jeden Wegpunkt kann festgelegt werden:
    - **Typ:** Start, Stopp, Kontrollpunkt, Tankhalt, Technischer Halt
-   - **Haltezeit** in Minuten
+   - **Haltezeit** in Minuten oder feste **Abfahrtszeit**
    - **Zweck / Notiz**
 
 ### Route berechnen

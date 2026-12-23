@@ -117,6 +117,8 @@ export interface Waypoint {
 	lat: number | null; lon: number | null;
 	planned_arrival: string | null; planned_departure: string | null;
 	hold_duration_min: number; halt_purpose: string | null;
+	/** Feste Abfahrt (Ortszeit); `hold_duration_min` ist dann abgeleitet (Migration 0099). */
+	abfahrt_fest?: string | null;
 	notes: string | null; order_index: number;
 	// Von der Anwendung vorgeschlagen und noch nicht einsortiert — die nächste
 	// Routenberechnung gibt ihm seinen Platz entlang der Route.

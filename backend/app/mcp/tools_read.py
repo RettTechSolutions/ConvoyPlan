@@ -682,6 +682,7 @@ def register(mcp) -> None:
                         "koordinaten": geo_svc.waypoint_coords(w),
                         "ankunft_geplant": _iso(w.planned_arrival),
                         "abfahrt_geplant": _iso(w.planned_departure),
+                        "abfahrt_fest": _iso(w.abfahrt_fest),
                         "haltedauer_min": w.hold_duration_min,
                         "haltegrund": w.halt_purpose,
                         "notiz": w.notes,

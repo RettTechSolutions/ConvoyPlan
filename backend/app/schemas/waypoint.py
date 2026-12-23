@@ -1,9 +1,20 @@
 import uuid
 from datetime import datetime
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel
+
+
+def _abfahrt(wert: datetime) -> datetime:
+    # Ortszeit ohne Zone wie der Abmarsch. Das Jahr begrenzt, weil daraus eine
+    # Haltezeit in Minuten wird, die in die Spalte passen muss.
+    if not 2000 <= wert.year <= 2100:
+        raise ValueError("Abfahrtszeit außerhalb des gültigen Zeitraums")
+    return wert.replace(tzinfo=None)
+
+
+Abfahrt = Annotated[datetime, AfterValidator(_abfahrt)]
 
 
 class WaypointCreate(BaseModel):
@@ -12,6 +23,9 @@ class WaypointCreate(BaseModel):
     lat: float
     lon: float
     hold_duration_min: int = 0
+    # Feste Abfahrt statt Haltezeit (services/zeitplan.py). Die Haltezeit folgt
+    # aus der Ankunft, sobald die Route berechnet ist.
+    abfahrt_fest: Abfahrt | None = None
     halt_purpose: str | None = None  # fuel | rest | maintenance | other
     notes: str | None = None
     order_index: int = 0
@@ -33,6 +47,8 @@ class WaypointUpdate(BaseModel):
     planned_arrival: datetime | None = None
     planned_departure: datetime | None = None
     hold_duration_min: int | None = None
+    # Mitgeschickt und ``null`` heißt: wieder über die Haltezeit.
+    abfahrt_fest: Abfahrt | None = None
     halt_purpose: str | None = None
     notes: str | None = None
     order_index: int | None = None
@@ -49,6 +65,7 @@ class WaypointResponse(BaseModel):
     planned_arrival: datetime | None
     planned_departure: datetime | None
     hold_duration_min: int
+    abfahrt_fest: datetime | None = None
     halt_purpose: str | None = None
     notes: str | None
     order_index: int

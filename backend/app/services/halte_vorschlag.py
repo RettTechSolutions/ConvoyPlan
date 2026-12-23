@@ -16,7 +16,7 @@ ist nichts zu tun. Passt einer nicht mehr, bietet die Planung an, sie neu zu
 verteilen — die veralteten weg, die fehlenden dazu. Automatisch geschieht das
 nicht: die Halteliste gehört dem Menschen, wie die Reihenfolge.
 
-Angefasst heißt: Name, Art, Lage, Dauer oder Grund geändert. Danach ist es
+Angefasst heißt: Name, Art, Lage, Dauer, feste Abfahrt oder Grund geändert. Danach ist es
 sein Halt und bleibt, wo er steht. Umsortieren und Notizen zählen nicht — sie
 ändern nicht, wo und wie lange gehalten wird.
 """
@@ -36,7 +36,7 @@ NAME = {"tech": "Technischer Halt", "break": "Lenkpause", "daily_rest": "Tagesru
 TOLERANZ_S = 15 * 60
 
 # Felder, deren Änderung einen Vorschlag zum eigenen Halt macht.
-FELDER_DES_HALTS = ("name", "type", "hold_duration_min", "halt_purpose")
+FELDER_DES_HALTS = ("name", "type", "hold_duration_min", "abfahrt_fest", "halt_purpose")
 
 
 @dataclass(frozen=True)

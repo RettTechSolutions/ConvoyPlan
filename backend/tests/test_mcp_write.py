@@ -121,6 +121,30 @@ async def test_wegpunkt_anlegen_haengt_hinten_an():
         await purge_clients([reg["client_id"]])
 
 
+@pytest.mark.asyncio
+async def test_wegpunkt_mit_fester_abfahrt():
+    async with seeded() as fx, mcp_app() as (_app, client):
+        reg, token, session = await _sitzung(client, fx.planer, fx.org_a)
+        kid = str(fx.convoy_a.id)
+
+        async def punkt():
+            return tool_payload(await _werkzeug(
+                client, token, session, "wegpunkte_auflisten", {"konvoi_id": kid}))["wegpunkte"][0]
+
+        await _werkzeug(client, token, session, "wegpunkt_anlegen", {
+            "konvoi_id": kid, "name": "Nachtruhe", "lat": 48.2, "lon": 11.7,
+            "abfahrt_fest": "2026-12-24T07:00",
+        })
+        wp = await punkt()
+        assert wp["abfahrt_fest"].startswith("2026-12-24T07:00")
+        # Eine Haltedauer heißt: statt der festen Abfahrt, auch bei gleichem Wert.
+        await _werkzeug(client, token, session, "wegpunkt_aktualisieren", {
+            "konvoi_id": kid, "wegpunkt_id": wp["id"], "haltedauer_min": wp["haltedauer_min"],
+        })
+        assert (await punkt())["abfahrt_fest"] is None
+        await purge_clients([reg["client_id"]])
+
+
 # ── Die Ausnahme von der Löschregel ──────────────────────────────────────
 
 

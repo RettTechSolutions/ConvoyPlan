@@ -46,6 +46,7 @@ from app.services import gewichtsgrenzen as gewicht_svc
 from app.services import routing as routing_svc
 from app.services import zufahrt as zufahrt_svc
 from app.services import schedule as schedule_svc
+from app.services import zeitplan as zeitplan_svc
 from app.services import export as export_svc
 from app.services import marschbefehl_vorlage as vorlage_svc
 from app.services import pdf as pdf_svc
@@ -978,43 +979,14 @@ async def calculate_route(
     route_planned_departure = None
     route_planned_arrival = None
 
-    cumulative: list[float] = []
-    if route_coords and positioned:
-        cumulative = waypoint_order.cumulative_along_route(
-            route_coords, [c for _, c in positioned]
-        )
-
     if convoy.start_time:
         # Work in naive wall-clock (see migration 0029/0030): the schedule times
         # are stored and displayed as the wall-clock the user entered, without a
         # timezone the frontend would re-interpret and shift.
-        start_dt = (
-            convoy.start_time
-            if convoy.start_time.tzinfo is None
-            else convoy.start_time.replace(tzinfo=None)
-        )
+        start_dt = zeitplan_svc.ortszeit(convoy.start_time)
         route_planned_departure = start_dt
-        if cumulative:
-            waypoints_sorted = [wp for wp, _ in positioned]
-            # Per-leg distances along the route: Start→WP1, WP1→WP2, …
-            seg_distances: list[float] = []
-            prev = 0.0
-            for cum in cumulative:
-                seg_distances.append(max(0.0, cum - prev))
-                prev = cum
-            if faehren:
-                # Die Überfahrt gehört in das Teilstück, das über die Fähre führt.
-                seg_durations = faehre_svc.Zeitachse(
-                    total_distance_m, lenkzeit_s, faehren
-                ).abschnittszeiten(cumulative)
-            else:
-                seg_durations = schedule_svc.split_duration_by_distance(
-                    convoy_duration_s, seg_distances, total_distance_m
-                )
-            schedule = schedule_svc.calculate_schedule(waypoints_sorted, start_dt, seg_durations)
-            for item, wp in zip(schedule, waypoints_sorted):
-                wp.planned_arrival = item["planned_arrival"]
-                wp.planned_departure = item["planned_departure"]
+        # Setzt bei fester Abfahrt auch die Haltezeit — vor der Halte-Analyse unten.
+        zeitplan_svc.setzen(positioned, start_dt, route_coords, total_distance_m, convoy_duration_s, faehren)
         # Arrival at the destination (Ziel): full drive time plus every hold.
         route_planned_arrival = schedule_svc.destination_arrival(
             start_dt, convoy_duration_s, convoy.waypoints

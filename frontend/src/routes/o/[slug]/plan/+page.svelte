@@ -55,6 +55,8 @@
 	import { vermerkeJeWegpunkt, vermerkText } from '$lib/route/halte';
 	import { einordnen, linienpunkte } from '$lib/route/einfuegen';
 	import HaltVermerk from '$lib/components/HaltVermerk.svelte';
+	import HaltFestlegen from '$lib/components/HaltFestlegen.svelte';
+	import { zeitpunkt, zuSpaet } from '$lib/route/haltzeit';
 	import { tutorialStore } from '$lib/stores/tutorial';
 	import { reiterMerken } from '$lib/reiter-merken.svelte';
 
@@ -108,7 +110,7 @@
 	let dndVehicles = $state<Vehicle[]>([]);
 	let dndConvoyVehicles = $state<DndConvoyVehicle[]>([]);
 	let editingWpId = $state<string | null>(null);
-	let editWpForm = $state({ name: '', type: 'waypoint', hold_duration_min: 0, halt_purpose: '', notes: '' });
+	let editWpForm = $state({ name: '', type: 'waypoint', hold_duration_min: 0, abfahrt_fest: null as string | null, halt_purpose: '', notes: '' });
 	let sidebarOpen = $state(false);
 	let error = $state('');
 	let mapView = $state<ReturnType<typeof MapView>>();
@@ -141,7 +143,7 @@
 	let showShareLinkModal = $state(false);
 	let showSubConvoyForm = $state(false);
 	let newConvoy = $state(defaultConvoyForm());
-	let newWpForm = $state({ name:'', type:'waypoint', hold_duration_min:0, halt_purpose:'' });
+	let newWpForm = $state({ name:'', type:'waypoint', hold_duration_min:0, abfahrt_fest: null as string | null, halt_purpose:'' });
 	let pendingWpClick = $state(false);
 	let wizardStep = $state<0 | 1 | 2 | 3>(0);
 	let wizardWpName = $state('');
@@ -320,31 +322,40 @@
 
 	async function refreshConvoy() {
 		if (!selected) return;
-		const halteVorher = halteSignatur(selected.waypoints);
+		const halteVorher = halteSignatur(selected);
 		selected = withVehicleIds(await convoysApi.get(selected.id));
 		convoyList = convoyList.map(c => c.id === selected!.id ? selected! : c);
 		convoys.set(convoyList);
 		activeConvoy.set(selected);
-		if (route && halteSignatur(selected.waypoints) !== halteVorher) void halteNeuBewerten(selected.id);
+		if (route && halteSignatur(selected) !== halteVorher) void halteNeuBewerten(selected.id);
 	}
 
 	// Die empfohlenen Halte rechnet das Backend gegen die schon geplanten:
 	// ein TH kurz vor dem Tankhalt geht in diesem auf, ein übernommener
 	// Vorschlag verschwindet aus der Liste. Ändert sich ein Halt, wird die
-	// Empfehlung deshalb neu geholt — ohne die Route neu zu berechnen.
-	function halteSignatur(wps: Waypoint[] | undefined): string {
-		return (wps ?? [])
-			.filter(wp => wp.hold_duration_min > 0)
-			.map(wp => `${wp.id}:${wp.lat}:${wp.lon}:${wp.hold_duration_min}`)
+	// Empfehlung deshalb neu geholt — ohne die Route neu zu berechnen. Mit ihr
+	// kommen Abmarsch und Ankunft am Ziel, die am selben Halt hängen.
+	function halteSignatur(k: Convoy): string {
+		return (k.waypoints ?? [])
+			.filter(wp => wp.hold_duration_min > 0 || wp.abfahrt_fest)
+			.map(wp => `${wp.id}:${wp.lat}:${wp.lon}:${wp.hold_duration_min}:${wp.abfahrt_fest ?? ''}`)
 			.sort()
+			.concat(k.start_time ?? '')
 			.join('|');
 	}
+
+	// Warum ein Halt gerade keine feste Abfahrt haben kann: ohne beides gibt es
+	// keine Ankunft, aus der die Haltezeit folgt.
+	const abfahrtGesperrt = $derived(
+		!selected?.start_time ? 'Abfahrtszeit erst mit einer Startzeit des Konvois möglich.'
+			: !route ? 'Abfahrtszeit erst nach der Routenberechnung möglich.' : null,
+	);
 
 	async function halteNeuBewerten(convoyId: string) {
 		try {
 			const r = await convoysApi.getRoute(convoyId);
 			if (!r || !route || get(activeConvoy)?.id !== convoyId) return;
-			route = { ...route, fuel_analysis: r.fuel_analysis };
+			route = { ...route, fuel_analysis: r.fuel_analysis, planned_departure: r.planned_departure ?? null, planned_arrival: r.planned_arrival ?? null };
 		} catch { /* Empfehlung bleibt bis zur nächsten Berechnung stehen */ }
 	}
 
@@ -728,6 +739,10 @@
 				mapMode.set('idle');
 				if (wizardStep === 2) { wizardStep = 3; mapMode.set('add-waypoint'); }
 			} else if (mode === 'add-waypoint') {
+				if (wizardStep !== 3 && newWpForm.abfahrt_fest === '') {
+					error = 'Abfahrtszeit eintragen oder den Halt über die Haltezeit festlegen';
+					return;
+				}
 				const name = wizardStep === 3
 					? (wizardWpName.trim() || `WP ${(selected.waypoints.length + 1)}`)
 					: (newWpForm.name || prompt('Wegpunktname:') || `WP ${(selected.waypoints.length + 1)}`);
@@ -737,10 +752,13 @@
 					lat,
 					lon,
 					hold_duration_min: wizardStep === 3 ? 0 : newWpForm.hold_duration_min,
+					abfahrt_fest: wizardStep === 3 ? null : newWpForm.abfahrt_fest,
 					halt_purpose: wizardStep === 3 ? undefined : (newWpForm.halt_purpose || undefined),
 					order_index: selected.waypoints.length,
 				});
 				wizardWpName = '';
+				// Eine Uhrzeit gilt für genau diesen Halt, nicht für den nächsten.
+				newWpForm.abfahrt_fest = null;
 				if (wizardStep !== 3) mapMode.set('idle');
 			}
 			await refreshConvoy();
@@ -865,17 +883,23 @@
       name: wp.name,
       type: wp.type,
       hold_duration_min: wp.hold_duration_min,
+      abfahrt_fest: wp.abfahrt_fest?.slice(0, 16) ?? null,
       halt_purpose: wp.halt_purpose ?? '',
       notes: wp.notes ?? '',
     };
   }
 
   async function saveWp(wpId: string) {
+    if (editWpForm.abfahrt_fest === '') {
+      error = 'Abfahrtszeit eintragen oder den Halt über die Haltezeit festlegen';
+      return;
+    }
     try {
       await convoysApi.updateWaypoint(selected!.id, wpId, {
         name: editWpForm.name,
         type: editWpForm.type,
         hold_duration_min: editWpForm.hold_duration_min,
+        abfahrt_fest: editWpForm.abfahrt_fest,
         halt_purpose: editWpForm.type === 'technical_stop' ? (editWpForm.halt_purpose || null) : null,
         notes: editWpForm.notes || null,
       });
@@ -1713,9 +1737,7 @@
 									<option value="other">Sonstiges</option>
 								</select>
 							{/if}
-							<label class="field-label">Haltezeit in Minuten
-								<span class="input-unit"><input type="number" placeholder="z.B. 15" bind:value={newWpForm.hold_duration_min} min="0" /><span class="unit">Min.</span></span>
-							</label>
+							<HaltFestlegen bind:minuten={newWpForm.hold_duration_min} bind:abfahrt={newWpForm.abfahrt_fest} gesperrt={abfahrtGesperrt} />
 							<p class="hint">Jetzt auf Karte klicken ↗</p>
 						</div>
 					{/if}
@@ -2154,6 +2176,8 @@
 										<span class="tag">{WP_TYPE_LABELS[wp.type] ?? wp.type}</span>
 										{#if wp.halt_purpose && wp.halt_purpose !== 'technical'}<span class="tag orange">{haltegrundText(wp.halt_purpose)}</span>{/if}
 										{#if wp.hold_duration_min > 0}<span class="tag">{wp.hold_duration_min} min</span>{/if}
+										{#if wp.abfahrt_fest}<span class="tag" title="Feste Abfahrt, die Haltezeit folgt aus der Ankunft">ab {zeitpunkt(wp.abfahrt_fest)}</span>{/if}
+										{#if zuSpaet(wp)}<span class="tag veraltet" title="Ankunft nach der festen Abfahrt – der Verband fährt ohne Halt weiter">zu spät</span>{/if}
 										<HaltVermerk eintraege={haltVermerke.get(wp.id)} haltMin={wp.hold_duration_min} />
 										{#if veralteteHalte.has(wp.id)}<span class="tag veraltet" title="Für die vorherige Route übernommen – im Reiter Route neu verteilen">veraltet</span>{/if}
 										{#if wp.zufahrt_ausnahme}
@@ -2188,9 +2212,7 @@
 													<option value="other">Sonstiges</option>
 												</select>
 											{/if}
-											<label class="field-label">Haltezeit in Minuten
-												<span class="input-unit"><input type="number" bind:value={editWpForm.hold_duration_min} min="0" placeholder="z.B. 15" /><span class="unit">Min.</span></span>
-											</label>
+											<HaltFestlegen bind:minuten={editWpForm.hold_duration_min} bind:abfahrt={editWpForm.abfahrt_fest} ankunft={wp.planned_arrival} gesperrt={abfahrtGesperrt} />
 											<input bind:value={editWpForm.notes} placeholder="Notiz (optional)" />
 											<div class="wp-address-search">
 												<span class="field-label" style="margin-bottom:.2rem">Position per Adresse ändern</span>
@@ -2226,7 +2248,7 @@
 									{/if}
 									{#each selected.waypoints as wp}
 										<tr>
-											<td>{wp.name} {#if wp.type === 'technical_stop'}<span class="tag orange">Techn.</span>{/if} <HaltVermerk eintraege={haltVermerke.get(wp.id)} haltMin={wp.hold_duration_min} /></td>
+											<td>{wp.name} {#if wp.type === 'technical_stop'}<span class="tag orange">Techn.</span>{/if} <HaltVermerk eintraege={haltVermerke.get(wp.id)} haltMin={wp.hold_duration_min} />{#if zuSpaet(wp)} <span class="tag veraltet" title="Feste Abfahrt {zeitpunkt(wp.abfahrt_fest!)}">zu spät</span>{/if}</td>
 											<td>{formatTime(wp.planned_arrival)}</td>
 											<td>{formatTime(wp.planned_departure)}</td>
 										</tr>
@@ -3222,9 +3244,6 @@
 
 	/* ── Feedback-driven additions ──────────────────────────────────── */
 	.field-label { display: block; font-size: var(--text-xs); color: var(--text-muted); margin-bottom: .15rem; }
-	.input-unit { display: flex; align-items: center; gap: .35rem; }
-	.input-unit input { flex: 1; min-width: 0; }
-	.input-unit .unit { font-size: var(--text-xs); color: var(--text-muted); white-space: nowrap; }
 	.drag-handle { cursor: grab; color: var(--text-muted); font-size: 1rem; line-height: 1; flex-shrink: 0; user-select: none; }
 	.wp-address-search { margin-top: .35rem; }
 	.address-entry { margin: .4rem 0; font-size: var(--text-sm); }
