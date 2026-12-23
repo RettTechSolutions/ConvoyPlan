@@ -16,6 +16,7 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | Durchfahrtsbeschränkungen | Unterführungen, Gewichts- und Achslastgrenzen sowie Lkw-Verbote (`hgv`, ab 3,5 t) und Zufahrtsbeschränkungen (`road_access`, Anlieger frei) werden nach dem größten Fahrzeug im Verband gemieden; was die Route trotzdem befährt, steht als Liste in Planung und Marschbefehl ([Details](Konvoi-Planung#lkw-verbote-und-zufahrtsbeschränkungen)) | ✅ |
 | Unerreichbare Punkte | Findet das Routing keine Verbindung, nennt die Planung den Punkt, die Ursache (Höhe, Gewicht, Lkw-Verbot, Zufahrt, Kartengebiet) und eine Ausweichstelle; mit Sondergenehmigung lässt sich eine Ausnahme setzen, die nur die kürzeste Zufahrt freigibt ([Details](Konvoi-Planung#keine-route-gefunden-punkt-nicht-erreichbar)) | ✅ |
 | Linksabbiegen über Gegenverkehr | Hinweis auf Stellen, an denen die Route von einer Nebenstraße links auf eine Hauptstraße abbiegt; einzelne Kreuzungen lassen sich gezielt meiden ([Details](Konvoi-Planung#linksabbiegen-über-gegenverkehr)) | ✅ |
+| Autobahnbaustellen und -sperrungen | Nach jeder Routenberechnung werden die Meldungen der Autobahn GmbH gegen das breiteste und schwerste Fahrzeug und die geplante Durchfahrtszeit geprüft: zu enge Baustellen, gesperrte Fahrbahnen, Auf- und Abfahrten. Nur eine Warnung, die Route weicht nicht von selbst aus; steht auch in Marschbefehl und Roadbook ([Details](Konvoi-Planung#autobahn-baustellen-und-sperrungen)) | ✅ |
 | Zeitplan | Automatische Ankunfts- und Abfahrtszeiten | ✅ |
 | Marschgeschwindigkeiten | Separate innerörtliche und außerörtliche Geschwindigkeit | ✅ |
 | Kraftstoffplanung | Fahrzeugdaten und Tankstellenabfrage entlang der Route | ✅ |
@@ -28,7 +29,7 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 |---|---|---:|
 | Login | Registrierung und JWT-basierte Authentifizierung | ✅ |
 | Onboarding-Tour | Geführte Spotlight-Tour hebt reale Bedienelemente direkt in der App hervor | ✅ |
-| Fahrzeuge | CRUD für Einsatzfahrzeuge und Konvoirollen | ✅ |
+| Fahrzeuge | CRUD für Einsatzfahrzeuge und Konvoirollen; Vorlagen mit Richtwerten für Pkw, Mini-Bus, 7,5 t, 16 t und 40 t ([Details](Fahrzeuge#vorlagen)) | ✅ |
 | Marschverbände | CRUD für Konvois und zugeordnete Fahrzeuge | ✅ |
 | Teilverbände | Sub-Convoys mit Parent-Konvoi | ✅ |
 | Mandanten | Organisationen mit Mitgliederverwaltung | ✅ |
