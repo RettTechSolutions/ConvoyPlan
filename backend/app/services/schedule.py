@@ -38,8 +38,16 @@ def destination_arrival(
     which is exactly where the cascaded per-waypoint schedule ends up — the
     destination itself carries no hold.
     """
-    total_hold_min = sum(getattr(wp, "hold_duration_min", 0) or 0 for wp in waypoints)
-    return start_time + timedelta(seconds=total_duration_s) + timedelta(minutes=total_hold_min)
+    total_hold = sum((_hold(wp) for wp in waypoints), timedelta())
+    return start_time + timedelta(seconds=total_duration_s) + total_hold
+
+
+def _hold(wp: Any) -> timedelta:
+    """Haltezeit; bei fester Abfahrt auf die Sekunde, nicht auf Minuten gerundet."""
+    an, ab = getattr(wp, "planned_arrival", None), getattr(wp, "planned_departure", None)
+    if getattr(wp, "abfahrt_fest", None) is not None and an and ab:
+        return ab - an
+    return timedelta(minutes=getattr(wp, "hold_duration_min", 0) or 0)
 
 
 def calculate_schedule(
@@ -63,7 +71,9 @@ def calculate_schedule(
         current_time += timedelta(seconds=segment_durations_s[i])
 
         arrival = current_time
-        departure = arrival + timedelta(minutes=wp.hold_duration_min)
+        fest = getattr(wp, "abfahrt_fest", None)
+        # Zu spät für die feste Abfahrt heißt: ohne Halt weiter.
+        departure = max(arrival, fest) if fest else arrival + timedelta(minutes=wp.hold_duration_min)
         current_time = departure
 
         schedule.append(

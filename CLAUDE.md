@@ -887,7 +887,7 @@ wie für den Ausdruck) — nur Art und Dauer, keine Wegpunkt-ID, kein km. Tests:
 Gewicht sperrten den Brenner-Weg) lagen alle übernommenen Halte zu weit hinten, die Empfehlung
 legte vor jeden einen neuen — zwei Tagesruhezeiten 45 km auseinander. Seitdem trägt ein
 übernommener Halt `vorschlag_art` (Migration `0074`, Backfill über den alten Namen „Lenkpause
-(km …)" als Funktion daneben), bis jemand Name, Art, Lage, Dauer oder Grund ändert
+(km …)" als Funktion daneben), bis jemand Name, Art, Lage, Dauer, feste Abfahrt oder Grund ändert
 (`halte_vorschlag.bleibt_vorschlag`, in `update_waypoint` und damit auch über MCP).
 `routing._vorschlaege_abgleichen` rechnet die Empfehlung **ohne** diese Halte und gleicht ab
 (gleiche Art, ±15 min Fahrzeit); was nicht passt, steht in `fuel_analysis.neu_verteilen`.
@@ -909,6 +909,25 @@ Hafen davor. Die Überfahrt ist ein geplanter Halt, ab 9 h als Tagesruhe (reduzi
 Art. 4 g, an Bord nur mit Schlafkabine, Art. 9 — die Oberfläche sagt das dazu). Kennt der Graph
 `road_environment` nicht, wird ohne Fährerkennung geroutet, wie beim Gewicht. Tests:
 `tests/test_faehre.py`, `frontend/e2e/faehre.spec.ts`.
+
+### Feste Abfahrt: die Haltezeit wird abgeleitet
+
+Ein Halt ist über Minuten oder über `waypoints.abfahrt_fest` festgelegt (Migration `0099`, Ortszeit, `services/zeitplan.py`;
+Spec `docs/superpowers/specs/2026-12-23-feste-abfahrtszeit-design.md`). Vier Dinge:
+
+- **Gelesen wird überall nur `hold_duration_min`** (Halte-Empfehlung, PDF, Roadbook, Links); bei fester Abfahrt schreibt
+  `zeitplan.setzen` es, in `calculate_route` **vor** `_halteanalyse`. Ankunft nach der Abfahrt: Haltezeit 0, erkennbar an
+  `planned_departure > abfahrt_fest`.
+- **Der Zeitplan zieht ohne Routing nach** (`zeitplan.nachziehen`): nach geänderter Haltezeit, Abfahrt, Abmarschzeit und nach
+  dem Löschen. Wegpunkte ohne `planned_arrival` bleiben außen vor, sie lagen noch auf keiner Route. Wer einen weiteren Weg
+  baut, der eins davon ändert, ruft es mit.
+- **Eine neue Haltezeit ohne das Feld löst die Abfahrt** (alte Clients); das Formular schickt beides, MCP löst bei jeder
+  `haltedauer_min`. Ein anderer Marschtag nimmt sie mit (`tage_verschoben`, gerundet: 22:00 → 01:00 ist kein Tag).
+- **Eine Maske** für Anlegen und Bearbeiten: `HaltFestlegen.svelte`, Rechnung in `$lib/route/haltzeit.ts` (in UTC, sonst
+  fehlte über die Zeitumstellung eine Stunde gegenüber dem Server).
+
+Tests: `tests/test_wegpunkt_abfahrt_fest.py`, `frontend/e2e/wegpunkt-abfahrtszeit.spec.ts`. Anwenderdoku:
+`wiki/Konvoi-Planung.md`, „Wegpunkte hinzufügen“.
 
 ### Durchfahrtshöhen und Gewichtsgrenzen: gesperrt wird beim Routing, gezeigt wird danach
 

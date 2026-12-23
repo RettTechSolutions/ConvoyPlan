@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import delete, exists, select
@@ -25,7 +25,7 @@ from app.schemas.convoy import (
     UpdateVehicleInConvoyRequest,
 )
 from app.schemas.waypoint import WaypointCreate, WaypointReorderItem, WaypointResponse, WaypointUpdate
-from app.services import audit, fahrtaufzeichnung, halte_vorschlag, linksabbieger
+from app.services import audit, fahrtaufzeichnung, halte_vorschlag, linksabbieger, zeitplan
 from app.services import geometry as geo_svc
 from app.services.tracking import tracking_manager
 
@@ -236,12 +236,23 @@ async def update_convoy(
     await _gebiet_pruefen(db, org.id, [("Der Startpunkt", data.start_point), ("Das Ziel", data.end_point)])
     fahrt_vorher = convoy.fahrt_aufzeichnen
     status_vorher = convoy.status
+    abmarsch_vorher = convoy.start_time
+    if update_data.get("start_time") is not None:
+        update_data["start_time"] = zeitplan.ortszeit(update_data["start_time"])
     for key, value in update_data.items():
         setattr(convoy, key, value)
     if data.start_point:
         convoy.start_point = geo_svc.point_to_wkt(data.start_point.lat, data.start_point.lon)
     if data.end_point:
         convoy.end_point = geo_svc.point_to_wkt(data.end_point.lat, data.end_point.lon)
+    if convoy.start_time != abmarsch_vorher:
+        # Feste Abfahrten wandern mit dem Marschtag, die Uhrzeit bleibt.
+        if tage := zeitplan.tage_verschoben(abmarsch_vorher, convoy.start_time):
+            for wp in (await db.scalars(select(Waypoint).where(
+                Waypoint.convoy_id == convoy_id, Waypoint.abfahrt_fest.is_not(None)
+            ))).all():
+                wp.abfahrt_fest += timedelta(days=tage)
+        await zeitplan.nachziehen(db, convoy_id)
     # Abschlusszeitpunkt der Fahrtaufzeichnung: gesetzt beim Wechsel nach
     # ``completed``, gelöscht beim Wechsel zurück.
     if convoy.status != status_vorher:
@@ -573,6 +584,12 @@ async def update_waypoint(
     if not wp:
         raise HTTPException(status_code=404, detail="Waypoint not found")
     update_data = data.model_dump(exclude_none=True, exclude={"lat", "lon"})
+    if "abfahrt_fest" in data.model_fields_set:
+        update_data["abfahrt_fest"] = data.abfahrt_fest
+    elif wp.abfahrt_fest is not None and data.hold_duration_min not in (None, wp.hold_duration_min):
+        # Eine neue Haltezeit von einem Client, der die feste Abfahrt nicht
+        # kennt, soll gelten — sonst überschriebe der Zeitplan sie sofort wieder.
+        update_data["abfahrt_fest"] = None
     neue_lage = (data.lat, data.lon) if data.lat is not None and data.lon is not None else None
     if neue_lage is not None:
         await _gebiet_pruefen(db, org.id, [(f"Wegpunkt „{data.name or wp.name}“", data)])
@@ -584,6 +601,7 @@ async def update_waypoint(
         # Angefasst: ab jetzt sein Halt, kein Vorschlag mehr, den eine neue
         # Route ersetzen dürfte.
         wp.vorschlag_art = None
+    halt_vorher = (wp.hold_duration_min, wp.abfahrt_fest)
     ausnahme_vorher = getattr(wp, "zufahrt_ausnahme", False)
     for key, value in update_data.items():
         setattr(wp, key, value)
@@ -592,6 +610,8 @@ async def update_waypoint(
         wp.pending_placement = False
     if data.lat is not None and data.lon is not None:
         wp.location = geo_svc.point_to_wkt(data.lat, data.lon)
+    if (wp.hold_duration_min, wp.abfahrt_fest) != halt_vorher:
+        await zeitplan.nachziehen(db, convoy_id)
     await db.commit()
     if getattr(wp, "zufahrt_ausnahme", False) != ausnahme_vorher:
         # Eine Sondergenehmigung hebt Sperren auf — wer sie setzt, steht im Protokoll.
@@ -622,6 +642,7 @@ async def delete_waypoint(
     if not wp:
         raise HTTPException(status_code=404, detail="Waypoint not found")
     await db.delete(wp)
+    await zeitplan.nachziehen(db, convoy_id)
     await db.commit()
 
 

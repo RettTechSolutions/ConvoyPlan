@@ -18,6 +18,7 @@ Prüfung, Kontingente, Audit-Eintrag mit Quelle ``mcp`` und eine Antwort, die
 ein Modell lesen kann.
 """
 import uuid
+from datetime import datetime
 from typing import Any
 
 from fastapi import HTTPException
@@ -56,6 +57,15 @@ async def _run(coro):
         return await coro
     except HTTPException as exc:
         raise translate(exc) from exc
+
+
+def _ortszeit(wert: str | None, feld: str) -> datetime | None:
+    if wert is None:
+        return None
+    try:
+        return datetime.fromisoformat(wert)
+    except ValueError:
+        raise McpError(f"{feld} ist kein gültiger Zeitpunkt, erwartet wird z. B. 2026-12-24T07:00.")
 
 
 def _kurzfassung(convoy) -> dict:
@@ -560,6 +570,7 @@ def register(mcp) -> None:
         lon: float,
         art: str = "waypoint",
         haltedauer_min: int = 0,
+        abfahrt_fest: str | None = None,
         haltegrund: str | None = None,
         notiz: str | None = None,
     ) -> dict[str, Any]:
@@ -572,6 +583,8 @@ def register(mcp) -> None:
             lon: Längengrad.
             art: waypoint | stop | checkpoint | technical_stop.
             haltedauer_min: Geplante Haltedauer in Minuten.
+            abfahrt_fest: Feste Abfahrtszeit statt einer Haltedauer, Ortszeit
+                (z. B. 2026-12-24T07:00). Die Haltedauer folgt aus der Ankunft.
             haltegrund: fuel | rest | maintenance | other.
             notiz: Freitext zum Wegpunkt.
         """
@@ -584,7 +597,8 @@ def register(mcp) -> None:
                     convoy_id=convoy.id,
                     data=WaypointCreate(
                         name=name, lat=lat, lon=lon, type=art,
-                        hold_duration_min=haltedauer_min, halt_purpose=haltegrund,
+                        hold_duration_min=haltedauer_min, abfahrt_fest=_ortszeit(abfahrt_fest, "abfahrt_fest"),
+                        halt_purpose=haltegrund,
                         notes=notiz, order_index=naechster,
                     ),
                     ctx=ctx.org_ctx,
@@ -613,6 +627,7 @@ def register(mcp) -> None:
         lon: float | None = None,
         art: str | None = None,
         haltedauer_min: int | None = None,
+        abfahrt_fest: str | None = None,
         haltegrund: str | None = None,
         notiz: str | None = None,
     ) -> dict[str, Any]:
@@ -626,6 +641,8 @@ def register(mcp) -> None:
             lon: Neuer Längengrad (nur zusammen mit lat).
             art: waypoint | stop | checkpoint | technical_stop.
             haltedauer_min: Geplante Haltedauer in Minuten.
+            abfahrt_fest: Feste Abfahrtszeit statt einer Haltedauer, Ortszeit
+                (z. B. 2026-12-24T07:00). Die Haltedauer folgt aus der Ankunft.
             haltegrund: fuel | rest | maintenance | other.
             notiz: Freitext zum Wegpunkt.
         """
@@ -637,17 +654,21 @@ def register(mcp) -> None:
                 )
             felder = {
                 "name": name, "type": art, "hold_duration_min": haltedauer_min,
+                "abfahrt_fest": _ortszeit(abfahrt_fest, "abfahrt_fest"),
                 "halt_purpose": haltegrund, "notes": notiz, "lat": lat, "lon": lon,
             }
             payload = {k: v for k, v in felder.items() if v is not None}
             if not payload:
                 raise McpError("Es wurde kein zu änderndes Feld angegeben.")
 
+            # Hier heißt eine Haltedauer immer: statt der festen Abfahrt.
+            loesen = {"abfahrt_fest": None} if haltedauer_min is not None and abfahrt_fest is None else {}
+
             await _run(
                 convoy_routes.update_waypoint(
                     convoy_id=_uuid(konvoi_id, "Konvoi-ID"),
                     waypoint_id=_uuid(wegpunkt_id, "Wegpunkt-ID"),
-                    data=WaypointUpdate(**payload),
+                    data=WaypointUpdate(**payload, **loesen),
                     request=None,
                     ctx=ctx.org_ctx,
                     db=ctx.db,

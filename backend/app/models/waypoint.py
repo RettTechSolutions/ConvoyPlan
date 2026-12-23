@@ -23,6 +23,9 @@ class Waypoint(Base):
     planned_arrival: Mapped[datetime | None] = mapped_column(DateTime)
     planned_departure: Mapped[datetime | None] = mapped_column(DateTime)
     hold_duration_min: Mapped[int] = mapped_column(Integer, default=0)
+    # Feste Abfahrt (Ortszeit wie oben): ``hold_duration_min`` ist dann abgeleitet
+    # — app/services/zeitplan.py, Migration 0099.
+    abfahrt_fest: Mapped[datetime | None] = mapped_column(DateTime)
     # V2: Grund für technische Halte (fuel | rest | maintenance | other)
     halt_purpose: Mapped[str | None] = mapped_column(String(50))
     notes: Mapped[str | None] = mapped_column(Text)

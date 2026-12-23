@@ -34,7 +34,16 @@ Die Routenberechnung deckt standardmäßig den gesamten DACH-Raum ab (Deutschlan
 | **Checkpoint** | Kontrollpunkt, z. B. zur Lageüberprüfung |
 | **Technischer Halt** | Fahrtechnische Pause (Kraftstoff, Inspektion) |
 
-Für jeden Wegpunkt kann eine **Haltedauer** (Minuten) sowie eine **Notiz** erfasst werden.
+Für jeden Wegpunkt kann ein **Halt** sowie eine **Notiz** erfasst werden. Den Halt legst du auf eine von zwei Arten fest:
+
+- **Haltezeit** in Minuten — die Abfahrt folgt aus der Ankunft.
+- **Abfahrtszeit** — „weiter am 24.12. um 07:00“. Sie bleibt stehen, auch wenn sich die Ankunft durch eine Umplanung verschiebt; die Haltezeit folgt daraus und steht unter dem Feld. In der Liste trägt der Wegpunkt dann „ab 24.12. 07:00“.
+
+Für die Abfahrtszeit braucht der Konvoi eine Startzeit und eine berechnete Route. Dazu gilt:
+
+- Kommt der Verband erst **nach** der festen Abfahrt an, fährt er ohne Halt weiter. Der Wegpunkt trägt in der Liste und im Zeitplan **„zu spät“**.
+- Eine Tagesruhe, die dadurch unter 11 Stunden fällt, zählt nicht mehr als solche — die [Halte-Empfehlung](#technische-halte) schlägt wieder eine vor.
+- Verschiebst du den Marsch auf einen **anderen Tag**, wandern feste Abfahrten um dieselbe Zahl von Tagen mit. Änderst du nur die Uhrzeit des Abmarschs, bleiben sie stehen.
 
 Der Knopf **🗺** in der Wegpunktliste öffnet den Punkt in OpenStreetMap, Google Maps oder Apple Maps (oder kopiert seine Koordinaten) — etwa um sich die Zufahrt zu einem Halt in Street View oder auf dem Luftbild anzusehen. Gesucht wird nach den Koordinaten, der Name beschriftet nur die Stecknadel. Dieselben Einträge stehen im Kontextmenü des Wegpunkts. **Start** und **Ziel** stehen als eigene Zeile über bzw. unter der Liste, ebenfalls mit 🗺; sie lassen sich nicht in die Liste ziehen.
 
@@ -100,12 +109,12 @@ Wähle im Konvoi-Menü die bevorzugte Streckenführung:
 Sobald Start, Ziel und Wegpunkte gesetzt sind, berechnet ConvoyPlan automatisch:
 
 - **Ankunftszeit** an jedem Wegpunkt
-- **Abfahrtszeit** (Ankunft + Haltedauer)
+- **Abfahrtszeit** (Ankunft + Haltedauer, oder die [feste Abfahrtszeit](#wegpunkte-hinzufügen))
 - **Gesamtfahrtdauer** und **Gesamtstrecke**
 
 Die Fahrzeit bis zu jedem Wegpunkt wird **streckenproportional** zur Gesamtroute berechnet, nicht gleichmäßig auf alle Wegpunkte verteilt: Ein Wegpunkt bei 40 % der Streckenlänge erhält auch rechnerisch 40 % der Gesamtfahrzeit als ETA. Haltezeiten an vorherigen Wegpunkten verschieben alle nachfolgenden Zeiten entsprechend nach hinten.
 
-Der **Zeitplan**-Tab zeigt zusätzlich zu den Wegpunkten eine **Abmarsch**-Zeile (Startzeit des Konvois) und eine **Ziel**-Zeile mit der berechneten Ankunftszeit am Zielort (Startzeit + Gesamtfahrzeit + alle Haltezeiten).
+Der **Zeitplan**-Tab zeigt zusätzlich zu den Wegpunkten eine **Abmarsch**-Zeile (Startzeit des Konvois) und eine **Ziel**-Zeile mit der berechneten Ankunftszeit am Zielort (Startzeit + Gesamtfahrzeit + alle Haltezeiten). Eine geänderte Haltezeit, Abfahrtszeit oder Startzeit steht sofort im Zeitplan, ohne die Route neu zu berechnen.
 
 ---
 
