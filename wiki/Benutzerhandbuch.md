@@ -97,15 +97,16 @@ Fahrzeuge werden einmalig angelegt und können dann beliebigen Konvois zugeordne
 
 ### Fahrzeug anlegen
 
-1. Im Menü **Fahrzeuge** öffnen.
-2. **Neues Fahrzeug** klicken.
-3. Felder ausfüllen:
-   - **Funkrufname** (z. B. `RTW 1-1`)
-   - **Kennzeichen**
-   - **Abmessungen** (Länge, Breite in Metern)
-   - **Gewicht** (kg)
-   - **Kraftstoffart und Tankdaten** (für Kraftstoffplanung)
-4. Speichern.
+1. In der Planung den Tab **Fahrzeuge** öffnen und **+ Neu** klicken.
+2. Optional eine **Vorlage** antippen (Pkw, Mini-Bus, 7,5 t, 16 t, 40 t). Sie füllt Maße und Gewichte mit Richtwerten.
+3. Felder ausfüllen und die Werte der Vorlage prüfen:
+   - **Name**, **Funkrufname** (z. B. `RTW 1-1`) und **Kennzeichen**
+   - **Höhe, Länge und Breite mit Spiegeln** (cm)
+   - **Gewicht** und **größte Achslast** (kg)
+   - **Antriebsart und Tank- bzw. Akkudaten** (für die Kraftstoffplanung)
+4. **Speichern**.
+
+Zum Bearbeiten öffnet ✏️ denselben Dialog. Alle Felder und die Werte der Vorlagen: [Fahrzeugverwaltung](Fahrzeuge).
 
 ---
 
@@ -248,6 +249,8 @@ In der Planungsansicht zeigt eine kleine Statusleiste über der Karte mit farbig
 
 1. In der Kartenansicht das **Sperrungen-Layer** aktivieren.
 2. Aktuelle Sperrungen und Baustellen entlang der gesamten Route werden angezeigt – zusammengeführt aus OpenStreetMap/Overpass, der offiziellen Autobahn-API (bund.dev), lizenzfreien offenen Baustellenfeeds (MobiData BW, Berlin VIZ) und optional DATEX-II-Feeds der mobilithek (weitere Bundesländer, auch mTLS-geschützt). Fällt eine Quelle aus, liefern die anderen weiterhin Ergebnisse. **Hinweis:** Die amtlichen Feeds sind je Land einzeln einzurichten (siehe [Verkehrsdaten](Verkehrsdaten)). Ohne dieses Setup kommen Sperrungen auf österreichischen und Schweizer Streckenteilen aus OpenStreetMap/Overpass und der Live-Verkehrslage. Auf der Karte sind die Meldungen nach Schweregrad eingefärbt (rot = Voll-/Sperrung, gelb = Warnung/Hindernis, orange = Baustelle).
+
+Diese Ebene zeigt, *wo* etwas gemeldet ist. Ob der Verband durch eine **Autobahnbaustelle** passt und ob eine Sperrung zur geplanten Durchfahrt gilt, prüft ConvoyPlan getrennt davon nach jeder Routenberechnung: siehe [Autobahn: Baustellen und Sperrungen](Konvoi-Planung#autobahn-baustellen-und-sperrungen).
 
 ### Live-Verkehrslage (Stau)
 

@@ -452,14 +452,18 @@ Alle Endpunkte außer `mode` erfordern die Superadmin-Rolle. Aktivieren, Abholen
 
 | Feld | Typ | Beschreibung |
 |---|---|---|
+| `name` | string | Bezeichnung (Pflicht beim Anlegen) |
 | `callsign` | string | Funkrufname |
-| `plate` | string | Kennzeichen |
-| `length_m` | float | Fahrzeuglänge in Metern |
-| `width_cm` | int | Fahrzeugbreite mit Spiegeln in Zentimetern |
-| `weight_kg` | float | Gewicht in Kilogramm |
-| `fuel_type` | string | Kraftstoffart |
-| `fuel_capacity_l` | float | Tankvolumen in Litern |
-| `fuel_consumption_per_100km` | float | Verbrauch auf 100 km |
+| `license_plate` | string | Kennzeichen |
+| `height_cm` | int | Höhe in Zentimetern |
+| `width_cm` | int | Breite mit Spiegeln in Zentimetern (höchstens 500) |
+| `length_cm` | int | Länge in Zentimetern |
+| `weight_kg` | int | Gewicht in Kilogramm |
+| `axle_load_kg` | int | Größte Achslast in Kilogramm |
+| `propulsion` | string | Antriebsart: `combustion` (Standard) oder `electric` |
+| `tank_capacity_l`, `fuel_consumption_l100km`, `current_fuel_l` | float | Verbrenner: Tankvolumen, Verbrauch je 100 km, Füllstand (Liter) |
+| `battery_capacity_kwh`, `consumption_kwh_100km`, `current_charge_kwh` | float | E-Fahrzeug: Akkukapazität, Verbrauch je 100 km, Ladestand (kWh) |
+| `staerke_soll_fuehrer`, `staerke_soll_unterfuehrer`, `staerke_soll_mannschaften` | int | Regelbesatzung |
 
 ---
 
@@ -498,12 +502,15 @@ Alle Endpunkte außer `mode` erfordern die Superadmin-Rolle. Aktivieren, Abholen
 | Methode | Endpunkt | Beschreibung |
 |---|---|---|
 | `POST` | `/api/convoys/{convoy_id}/calculate-route` | Route und Zeitplan berechnen |
+| `POST` | `/api/convoys/{convoy_id}/route/baustellen` | Autobahnbaustellen und -sperrungen auf der Route prüfen (Rolle Planer oder Admin, wiederholbar) |
 
 > Die Fahrzeit je Wegpunkt wird streckenproportional zur Gesamtroute berechnet; die Antwort enthält zusätzlich `planned_departure` (Abmarsch) und `planned_arrival` des Ziels — siehe [Konvoi-Planung → Automatische Zeitplanung](Konvoi-Planung#automatische-zeitplanung).
 
 > Findet GraphHopper keine Verbindung, antwortet die Berechnung mit **422**. Konnte die Ursache bestimmt werden, ist `detail` ein Objekt `{message, diagnose: {punkte, abschnitte}}` mit dem unerreichbaren Punkt, der Sperrklasse, der Stelle, einem `vorschlag` für eine Ausweichstelle und `ausnahme_moeglich`; sonst bleibt `detail` ein Text. Eine Ausnahme setzt `zufahrt_ausnahme: true` am Wegpunkt (`PUT …/waypoints/{waypoint_id}`) bzw. `start_zufahrt_ausnahme`/`ziel_zufahrt_ausnahme` am Konvoi (`PUT /api/convoys/{convoy_id}`) — siehe [Konvoi-Planung → Keine Route gefunden](Konvoi-Planung#keine-route-gefunden-punkt-nicht-erreichbar).
 >
 > Die Route trägt `linksabbieger` (Stellen, an denen sie über Gegenverkehr links auf eine Hauptstraße abbiegt; `null` = nicht ermittelt, `[]` = keine). Zu meidende Kreuzungen setzt `gemiedene_kreuzungen` am Konvoi (`PUT /api/convoys/{convoy_id}`, höchstens 50 Punkte, `[]` leert) — siehe [Konvoi-Planung → Linksabbiegen über Gegenverkehr](Konvoi-Planung#linksabbiegen-über-gegenverkehr).
+>
+> `POST …/route/baustellen` speichert sein Ergebnis an der Route (`baustellen`; `null` = nicht geprüft, jede Neuberechnung setzt es zurück). `eintraege` nennt je Stelle `art` (`baustelle`, `sperrung`, `auffahrt`, `abfahrt`, `rampe`), `stufe` (`gesperrt`, `zeit`, `pruefen`, `knapp`, `unbekannt`, `frei`), Kilometer, zulässige Breite und Gewicht sowie den Zeitraum in Ortszeit; `ausgefallen` nennt Autobahnen, deren Meldungen fehlten. **404** ohne Route, **409**, wenn sie inzwischen neu berechnet wurde, **502**, wenn die Autobahn-API nicht antwortet (das alte Ergebnis bleibt) — siehe [Konvoi-Planung → Autobahn: Baustellen und Sperrungen](Konvoi-Planung#autobahn-baustellen-und-sperrungen).
 
 ### Teilverbände
 

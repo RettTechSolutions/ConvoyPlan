@@ -38,6 +38,12 @@ Quellen (Live-Stau, bundesweite Baustellen) aktivierst.
 Autobahn-Baustellen/-Sperrungen (bundesweit) sowie die offenen Feeds für
 **Baden-Württemberg** und **Berlin** sind standardmäßig aktiv. Nichts zu tun.
 
+Aus der Autobahn-API liest ConvoyPlan außerdem zulässige Breite, Gewicht und
+Zeitraum und warnt in der Planung, wenn der Verband nicht durchpasst oder zur
+Durchfahrt gesperrt ist, siehe
+[Autobahn: Baustellen und Sperrungen](Konvoi-Planung#autobahn-baustellen-und-sperrungen).
+Die anderen Quellen fließen in diese Prüfung nicht ein.
+
 ---
 
 ## 2. 🟢 Live-Verkehrslage (Stau) aktivieren — HERE oder TomTom

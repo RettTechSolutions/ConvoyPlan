@@ -89,11 +89,12 @@ Retention-Container → periodischer Daten-Purge
 - Automatische Zeitplanung anhand von Startzeit und Marschgeschwindigkeiten
 - Separate innerörtliche und außerörtliche Marschgeschwindigkeit
 - Kraftstoffplanung mit Tankstellenabfrage entlang der Route
+- Warnung vor zu engen Baustellen und Sperrungen auf der Autobahn, passend zu Fahrzeugmaßen und Durchfahrtszeit ([Details](Konvoi-Planung#autobahn-baustellen-und-sperrungen))
 - Import vorhandener GPX- und GeoJSON-Routen
 
 ### Verwaltung und Zusammenarbeit
 - Organisations- und Rollenmodell (Admin, Planer, Fahrer, Beobachter)
-- Fahrzeugverwaltung mit Funkrufname, Kennzeichen, Abmessungen und Kraftstoffdaten
+- Fahrzeugverwaltung mit Funkrufname, Kennzeichen, Abmessungen und Kraftstoffdaten, mit Vorlagen für gängige Fahrzeugklassen
 - Teilverbände (Sub-Convoys) mit Parent-Konvoi-Zuordnung
 - Tracking-Links ohne Login: als Viewer (nur ansehen) oder als Fahrer (Position und Status senden ohne Konto), optional passwortgeschützt und jederzeit widerrufbar
 
