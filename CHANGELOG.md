@@ -21,6 +21,46 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.18] – 2026-12-23
+
+### Neu
+
+- **Autobahn: Baustellen und Sperrungen.** Nach jeder Routenberechnung vergleicht ConvoyPlan die Meldungen der
+  Autobahn GmbH mit dem breitesten und dem schwersten Fahrzeug im Verband. Genannt wird, was auf der Strecke, in
+  Fahrtrichtung und zur geplanten Durchfahrt gilt: zu enge oder zu schwach belastbare Baustellen, dazu gesperrte
+  Fahrbahnen, Auf- und Abfahrten. Zu sehen im Reiter Route, im Marschbefehl (PDF und Word-Vorlage, Liste
+  `baustellen`) und im Roadbook. Nur eine Warnung, die Route weicht nicht von selbst aus, und nur für
+  Bundesautobahnen. Migration `0098`.
+- **Neues Fahrzeugfeld „Breite mit Spiegeln".** Bestehende Fahrzeuge haben noch keine; bis sie eingetragen ist, meldet
+  die Baustellenprüfung „Fahrzeugmaß fehlt". Gemeint ist die Breite mit ausgeklappten Spiegeln, nicht die aus dem
+  Fahrzeugschein.
+- **Fahrzeuge in einem eigenen Dialog, mit Vorlagen.** Anlegen und Bearbeiten laufen nicht mehr in der Seitenleiste.
+  Vorlagen für Pkw, Mini-Bus, 7,5 t, 16 t und 40 t füllen Maße und Gewichte mit Richtwerten vor.
+- **Halt über eine feste Abfahrtszeit festlegen.** Statt der Haltezeit in Minuten lässt sich an einem Wegpunkt
+  „weiter am 24.12. um 07:00" eintragen. Die Abfahrt bleibt stehen, wenn sich die Ankunft verschiebt, und die
+  Haltezeit folgt daraus; kommt der Verband erst danach an, steht dort „zu spät". Auch über MCP (`abfahrt_fest`).
+  Migration `0099`.
+
+### Geändert
+
+- **Schrift in beiden Designs besser lesbar.** Graue und farbige Schrift, Platzhalter und die Hinweise zur Route
+  erreichen einen Kontrast von mindestens 4,5:1, ebenso weiße Schrift auf grünen Knöpfen und Bannern. Im hellen Design
+  waren die Adressfelder für Start, Ziel und Wegpunkte weiß auf weiß. Fehlermeldungen sind jetzt immer rot, auch bei
+  blauem Branding.
+
+### Behoben
+
+- **Eine geänderte Haltezeit steht sofort im Zeitplan.** Bisher zeigten die Wegpunkte die alten Zeiten bis zur nächsten
+  Routenberechnung, während die Ankunft am Ziel die Änderung schon enthielt.
+- **„Neuer Marschverband" am Telefon.** Der Dialog öffnete sich hinter der Seitenleiste.
+- **Ausfälle der Autobahn-API werden gemeldet.** Bisher sah „nicht abrufbar" aus wie „nichts gemeldet".
+
+### Sicherheit
+
+- Backend: `mcp` 2.4.0 (weist unter anderem doppelte `Host`- und `Origin`-Header ab), `fastapi` 0.168.4, `setuptools` ab
+  84.1.0 (GHSA-xmj3-9gf7-h52w, betrifft nur Windows, das Image war nicht betroffen).
+- Frontend: `svelte` 5.63.0, `vite` 8.4.5, `maplibre-gl` 6.23.1.
+
 ## [2026.12.17] – 2026-12-22
 
 ### Neu
@@ -1633,7 +1673,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.17...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.18...HEAD
+[2026.12.18]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.17...v2026.12.18
 [2026.12.17]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.16...v2026.12.17
 [2026.12.16]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.15...v2026.12.16
 [2026.12.15]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.14...v2026.12.15
