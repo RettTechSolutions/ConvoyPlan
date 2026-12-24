@@ -20,9 +20,9 @@
 # ── Bau ─────────────────────────────────────────────────────────────────────
 FROM debian:trixie-slim AS bau
 
-ARG FFMPEG_VERSION=9.0.3
+ARG FFMPEG_VERSION=9.1
 # Prüfsumme der Quelle von ffmpeg.org; wer die Fassung hebt, zieht sie mit.
-ARG FFMPEG_SHA256=ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da
+ARG FFMPEG_SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
