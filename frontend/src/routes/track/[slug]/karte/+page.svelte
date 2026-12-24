@@ -18,6 +18,7 @@
 	import { page } from '$app/state';
 	import MapView from '$lib/components/MapView.svelte';
 	import { trackApi, isTrackGate, type TrackPayload, type TrackPosition, type VehiclePosition, type Waypoint } from '$lib/api';
+	import { koordinatenText, oeffnen as menueOeffnen, ortEintraege } from '$lib/kontextmenue/menue';
 	import { statusColor } from '$lib/tracking/status';
 	import { routeCoords } from '$lib/tracking/eta';
 	import { Fortschritt, laenge, naechsterWegpunktM, restLinie, wegpunktStaende } from '$lib/tracking/restroute';
@@ -151,6 +152,14 @@
 	function zeigeKonvoi() { folgen = null; mapView?.showConvoy(); }
 	function folgeMir() { if (meinFahrzeug) folgen = meinFahrzeug; }
 
+	/**
+	 * Langes Drücken auf eine beliebige Stelle. Wegpunkte und Fahrzeuge haben
+	 * dieselben Ziele als Knöpfe in ihrer Blase. Ohne Namen, wie dort.
+	 */
+	function kartenMenue({ lat, lon, x, y }: { lat: number; lon: number; x: number; y: number }) {
+		menueOeffnen(x, y, [{ titel: koordinatenText(lat, lon) }, ...ortEintraege(lat, lon)]);
+	}
+
 	onMount(() => { void laden(); });
 	onDestroy(() => live?.close());
 </script>
@@ -172,6 +181,7 @@
 			{vehicleColors}
 			followVehicleId={folgen}
 			onFollowEnd={() => (folgen = null)}
+			onKontextmenue={kartenMenue}
 		/>
 		<div class="knoepfe">
 			{#if data.geojson}

@@ -22,6 +22,7 @@
 	import { wennStilBereit } from '$lib/map/stilBereit';
 	import { konvoiAusschnitt } from '$lib/map/konvoiAusschnitt';
 	import { wegpunktZeilen, type WegpunktZeile } from '$lib/route/wegpunktblase';
+	import { blasenLinks } from '$lib/kontextmenue/menue';
 	import type { Waypoint, VehiclePosition, ZusammengelegterHalt } from '$lib/api';
 	import type { Geometry, Feature, FeatureCollection, MultiPolygon } from 'geojson';
 	import { positionsZeile, type BlasenZeile } from '$lib/tracking/fahrzeugblase';
@@ -497,11 +498,46 @@
 	}
 
 	/**
+	 * Blase, die beim Öffnen das ✕ fokussiert. MapLibre nähme den ersten Link,
+	 * und „Apple Karten" sähe aus wie vorausgewählt — ein Enter schickte weg.
+	 */
+	function blasenPopup(offset: number, inhalt: HTMLElement): maplibregl.Popup {
+		const popup = new maplibregl.Popup({ offset, maxWidth: '280px', focusAfterOpen: false }).setDOMContent(inhalt);
+		popup.on('open', () => popup.getElement()?.querySelector<HTMLElement>('.maplibregl-popup-close-button')?.focus());
+		return popup;
+	}
+
+	/**
+	 * Knöpfe „Apple Karten" / „Google Maps" unten in einer Blase. Rechtsklick und
+	 * langes Drücken können dasselbe, aber am Telefon findet das niemand. Echte
+	 * Links, kein `window.open`: Die Begleit-App reicht sie ans System weiter.
+	 * Steht die Zeile schon da, ändern sich nur die Adressen — ein neuer Knoten
+	 * je Position nähme einem Tippen das Ziel weg.
+	 */
+	function setzeKartenKnoepfe(node: HTMLElement, lat: number, lon: number) {
+		const links = blasenLinks(lat, lon);
+		let zeile = node.querySelector<HTMLDivElement>('.karten-apps');
+		if (!zeile) {
+			zeile = document.createElement('div');
+			zeile.className = 'karten-apps';
+			for (const l of links) {
+				const a = document.createElement('a');
+				a.textContent = l.label;
+				a.target = '_blank';
+				a.rel = 'noopener noreferrer';
+				zeile.appendChild(a);
+			}
+			node.appendChild(zeile);
+		}
+		zeile.querySelectorAll('a').forEach((a, i) => { a.href = links[i].url; });
+	}
+
+	/**
 	 * Blase eines Wegpunkts, Zeilen aus `$lib/route/wegpunktblase.ts`. Gebaut per
 	 * DOM (textContent) statt setHTML, damit Namen und Bemerkungen nie Markup
 	 * einschleusen — Share- und Fahrer-Link sind öffentlich.
 	 */
-	function wegpunktBlase(title: string, zeilen: WegpunktZeile[]): HTMLDivElement {
+	function wegpunktBlase(title: string, zeilen: WegpunktZeile[], lat: number, lon: number): HTMLDivElement {
 		const node = document.createElement('div');
 		node.className = 'wp-blase';
 		const strong = document.createElement('strong');
@@ -514,6 +550,7 @@
 			if (z.hinweis) div.className = 'hinweis';
 			node.appendChild(div);
 		}
+		setzeKartenKnoepfe(node, lat, lon);
 		return node;
 	}
 
@@ -523,17 +560,20 @@
 	 * Tempo darin blieb stehen, während das Fahrzeug weiterfuhr.
 	 */
 	function fuelleFahrzeugBlase(node: HTMLDivElement, title: string, pos: VehiclePosition, zeilen: BlasenZeile[]) {
-		node.replaceChildren();
 		node.className = 'fz-blase';
+		// Alles außer den Knöpfen neu — die bleiben stehen (`setzeKartenKnoepfe`).
+		const knoepfe = node.querySelector('.karten-apps');
+		for (const kind of [...node.children]) if (kind !== knoepfe) kind.remove();
 		const strong = document.createElement('strong');
 		strong.textContent = title;
-		node.appendChild(strong);
+		node.insertBefore(strong, knoepfe);
 		for (const z of [{ text: positionsZeile(pos) }, ...zeilen] as BlasenZeile[]) {
 			const div = document.createElement('div');
 			div.textContent = z.text;
 			if (z.warnung) div.className = 'warnung';
-			node.appendChild(div);
+			node.insertBefore(div, knoepfe);
 		}
+		setzeKartenKnoepfe(node, pos.lat, pos.lon);
 	}
 
 	/**
@@ -778,9 +818,7 @@
 				return markerZiehen(markerKontext(makeMarker(color, 16, w.name), ziel), ziel, ziehbar)
 					.setLngLat([w.lon!, w.lat!])
 					.setPopup(
-						new maplibregl.Popup({ offset: 12, maxWidth: '280px' }).setDOMContent(
-							wegpunktBlase(w.name, wegpunktZeilen(w, nr, reihenfolge.length, haltVermerke?.get(w.id)))
-						)
+						blasenPopup(12, wegpunktBlase(w.name, wegpunktZeilen(w, nr, reihenfolge.length, haltVermerke?.get(w.id)), w.lat!, w.lon!))
 					)
 					.addTo(map);
 			});
@@ -838,7 +876,7 @@
 				markerKontext(lm.marker, () => ({ art: 'fahrzeug', vehicleId }));
 				lm.marker
 					.setLngLat([pos.lon, pos.lat])
-					.setPopup(new maplibregl.Popup({ offset: 14, maxWidth: '280px' }).setDOMContent(lm.popup))
+					.setPopup(blasenPopup(14, lm.popup))
 					.addTo(map);
 				trackingMarkers.set(vehicleId, lm);
 			}
@@ -980,4 +1018,7 @@
 	.map :global(.wp-blase strong) { display: block; margin-bottom: .15rem; padding-right: 1rem; }
 	.map :global(.wp-blase .leise) { color: #5f6977; font-size: 12px; }
 	.map :global(.wp-blase .hinweis) { color: #1f6fa8; font-weight: 600; }
+	.map :global(.karten-apps) { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
+	/* 44 px hoch: getippt wird mit dem Daumen, auch im Fahrzeug. */
+	.map :global(.karten-apps a) { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 44px; box-sizing: border-box; padding: 0 .7rem; border: 1px solid #c3ccd5; border-radius: 8px; background: #f3f6f8; color: #1f2d3a; font-weight: 600; text-decoration: none; white-space: nowrap; }
 </style>
