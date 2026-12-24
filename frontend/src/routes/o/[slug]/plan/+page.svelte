@@ -2885,9 +2885,9 @@
 	.befehl-row > * { flex: 1; }
 	.modal.befehl-modal .bf-label { display: flex; flex-direction: column; gap: .3rem; margin-bottom: 0; font-size: .8rem; font-weight: 600; color: #333; }
 	.bf-label-text { display: block; }
-	.modal.befehl-modal .bf-label input, .modal.befehl-modal .bf-label select { padding: .5rem .65rem; border-radius: 5px; border: 1.5px solid #ccc; background: white; color: #111; font-size: .9rem; font-family: inherit; width: 100%; box-sizing: border-box; }
+	.modal.befehl-modal .bf-label input, .modal.befehl-modal .bf-label select { padding: .5rem .65rem; border-radius: 5px; border: 1.5px solid #ccc; background: white; color: #111; --platzhalter: var(--platzhalter-auf-weiss); font-size: .9rem; font-family: inherit; width: 100%; box-sizing: border-box; }
 	.modal.befehl-modal .bf-label input:focus, .modal.befehl-modal .bf-label select:focus { outline: none; border-color: var(--color-primary); box-shadow: 0 0 0 3px rgba(226,61,40,.12); }
-	.befehl-textarea { padding: .55rem .7rem; border-radius: 5px; border: 1.5px solid #ccc; background: white; color: #111; font-size: .9rem; font-family: inherit; resize: vertical; width: 100%; box-sizing: border-box; line-height: 1.5; }
+	.befehl-textarea { padding: .55rem .7rem; border-radius: 5px; border: 1.5px solid #ccc; background: white; color: #111; --platzhalter: var(--platzhalter-auf-weiss); font-size: .9rem; font-family: inherit; resize: vertical; width: 100%; box-sizing: border-box; line-height: 1.5; }
 	.befehl-textarea:focus { outline: none; border-color: var(--color-primary); box-shadow: 0 0 0 3px rgba(226,61,40,.12); }
 	.befehl-modal-footer { display: flex; align-items: center; gap: .6rem; padding: 1rem 1.5rem; border-top: 1px solid #e5e5e5; flex-shrink: 0; background: #f8f9fa; }
 	.befehl-modal-footer .modal-btn-secondary { margin-right: auto; }

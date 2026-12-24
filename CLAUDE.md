@@ -1087,7 +1087,8 @@ Helltöne: auf getöntem Grund lagen die bei 1,1–2,8:1. `e2e/route-hinweise-le
 Graue Schrift sonst nimmt `--text-2` oder `--text-muted`; beide halten auf jeder Fläche beider Designs 4,5:1, auch in den
 Saison-Designs. Nicht zusätzlich per `opacity` abblenden (quittiert, vorbei, gesperrt → `--text-muted`) und keine festen
 Weiß- oder Grauwerte auf Flächen, die mit dem Design wechseln: Die Adressfelder der Planung waren im hellen Design weiß auf
-weiß. Platzhalter kommen aus `::placeholder` in `app.html`. `e2e/schrift-lesbar.spec.ts` misst jeden Reiter (Messung
+weiß. Platzhalter kommen aus `::placeholder` in `app.html`; Felder in fest weißen Dialogen setzen
+`--platzhalter: var(--platzhalter-auf-weiss)`, sonst sehen Beispiele aus wie Eingaben (`e2e/platzhalter.spec.ts`). `e2e/schrift-lesbar.spec.ts` misst jeden Reiter (Messung
 in `e2e/kontrast.ts`), graue wie farbige Schrift; nur weiße Schrift auf Knöpfen in Markenfarbe nicht.
 
 Farbige Schrift (Status, Abzeichen, Fehler, Erfolg) nimmt auf Flächen, die mit dem Design wechseln, `--hinweis-rot|gelb|gruen|blau|lila`,

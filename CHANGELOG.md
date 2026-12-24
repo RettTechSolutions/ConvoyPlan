@@ -21,6 +21,11 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Behoben
+
+- **Beispiele in leeren Feldern sahen aus wie Eingaben.** In den weißen Dialogen (Fahrzeug, Marschverband, Marschbefehl,
+  Teilen) standen Platzhalter wie „z. B. GW-L 1" fast schwarz da. Sie sind jetzt heller und bleiben gut lesbar.
+
 ## [2026.12.18] – 2026-12-23
 
 ### Neu

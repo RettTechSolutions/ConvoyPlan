@@ -45,9 +45,11 @@
 				input, select, textarea { font-size: max(16px, 1em) !important; }
 			}
 
-			/* Aus der Schriftfarbe des Feldes abgeleitet, damit Platzhalter auch in den fest
-			   weißen Dialogen lesbar bleiben (die Vorgabe des Browsers ist zu blass). */
-			::placeholder { color: color-mix(in srgb, currentColor 72%, transparent); opacity: 1; }
+			/* Aus der Schriftfarbe des Feldes abgeleitet, damit Platzhalter überall lesbar bleiben
+			   (die Vorgabe des Browsers ist zu blass). In den fest weißen Dialogen ist die Schrift
+			   fast schwarz, 72 % davon sähen aus wie eine Eingabe: Deren Felder setzen
+			   --platzhalter: var(--platzhalter-auf-weiss), 4,9:1. */
+			::placeholder { color: var(--platzhalter, color-mix(in srgb, currentColor 72%, transparent)); opacity: 1; }
 
 			:root {
 				/* Typography scale */
@@ -67,6 +69,8 @@
 				   nur für Punkte und Marker ohne Schrift. */
 				--gruen-flaeche: #1b7a43;
 				--gruen-flaeche-hover: #166538;
+
+				--platzhalter-auf-weiss: #707070;
 
 				/* Branding vars (overridden at runtime by /api/branding) */
 				--color-primary: #E23D28;
