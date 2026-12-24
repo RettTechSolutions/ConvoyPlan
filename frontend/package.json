@@ -28,7 +28,7 @@
 		"svelte": "^5.63.0",
 		"svelte-check": "^4.8.2",
 		"typescript": "^6.0.2",
-		"vite": "^8.4.5",
+		"vite": "^8.4.6",
 		"workbox-window": "^7.4.1"
 	},
 	"overrides": {
