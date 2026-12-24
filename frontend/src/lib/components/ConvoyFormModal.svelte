@@ -205,6 +205,7 @@
 		font-family: inherit;
 		background: white;
 		color: #111;
+		--platzhalter: var(--platzhalter-auf-weiss);
 		width: 100%;
 	}
 	input:focus, select:focus { outline: none; border-color: var(--color-primary); box-shadow: 0 0 0 3px rgba(226, 61, 40, .12); }
