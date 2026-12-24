@@ -2028,6 +2028,9 @@ Drei Regeln, die `frontend/e2e/kontextmenue.spec.ts` festhält:
 - **Jeder Eintrag ruft die Funktion des Knopfes daneben.** Was es nur im Menü gäbe,
   fände am Telefon niemand. Umsortieren läuft deshalb über dieselbe Speicherfunktion
   wie das Ziehen (`speichereWegpunktReihenfolge`, `speichereMarschfolge`).
+  Die Kartenlinks stehen deshalb auch als Knöpfe in der Blase (`blasenLinks`, `setzeKartenKnoepfe`
+  in `MapView`): nur Koordinaten, kein Name, keine Zielführung, `<a>` statt `window.open`, weil die
+  Begleit-App fremde Links ans System reicht. Test: `e2e/ort-in-karten-app.spec.ts`.
 - **Das Browsermenü bleibt**, wo es gebraucht wird: Eingabefeld, Link, markierter
   Text, Umschalt gedrückt. Sonst ginge „Einfügen" verloren.
 - **Ohne Aktion kein Menü.** `aufraeumen()` wirft bedingte Einträge (`false`) und

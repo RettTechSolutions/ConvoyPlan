@@ -137,6 +137,20 @@ export function kartenLinks(lat: number, lon: number, name?: string | null) {
 }
 
 /**
+ * Die Knöpfe unten in einer Kartenblase. Nur Koordinaten, kein Name: Die Blase
+ * steht auch auf öffentlichen Links, und ein Funkrufname geht Apple nichts an.
+ * Auf Android ohne Apple Karten — dort gibt es nur deren Webfassung.
+ */
+export function blasenLinks(lat: number, lon: number): { label: string; url: string }[] {
+	const links = kartenLinks(lat, lon);
+	const android = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+	return [
+		...(android ? [] : [{ label: 'Apple Karten', url: links.apple }]),
+		{ label: 'Google Maps', url: links.google },
+	];
+}
+
+/**
  * Die Einträge, die zu jedem Punkt auf der Karte passen. `name` beschriftet
  * den Punkt in Apple Maps (Wegpunkt, Start, Ziel).
  */

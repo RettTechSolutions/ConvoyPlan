@@ -21,6 +21,13 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Neu
+
+- **Punkte aus der Karte in Apple Karten oder Google Maps öffnen, auch am Telefon.** Die Blase an Wegpunkten und
+  Fahrzeugen hat dafür zwei Knöpfe (auf Android nur Google Maps). In der Kartenansicht der Begleit-App öffnet langes
+  Drücken auf eine freie Stelle dasselbe Menü wie der Rechtsklick in der Planung. Übergeben werden aus Blase und
+  Begleit-App nur Koordinaten, weder Name noch Route.
+
 ### Behoben
 
 - **Beispiele in leeren Feldern sahen aus wie Eingaben.** In den weißen Dialogen (Fahrzeug, Marschverband, Marschbefehl,

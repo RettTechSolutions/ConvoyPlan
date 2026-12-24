@@ -474,6 +474,13 @@ gewählt ist) und, mit eigenem Fahrzeug, **Bis Wegpunkt** (Route nur bis zum nä
 bleibt gemerkt). Diese Ansicht liest nur: Sie belegt kein Fahrzeug und sendet keine Position, das tut
 die App selbst. Sie braucht eine Verbindung; ohne Netz sagt der Reiter das.
 
+**Einen Punkt in Apple Karten oder Google Maps öffnen:** Wegpunkt oder Fahrzeug antippen, dann in der
+Blase **Apple Karten** oder **Google Maps** wählen (auf Android nur Google Maps). Für jede andere Stelle
+lange auf die Karte drücken; das Menü kopiert auch die Koordinaten. Die Knöpfe stehen in jeder Karte mit
+Wegpunkten oder Fahrzeugen, auch im Browser. Übergeben werden nur die Koordinaten, nicht der Name und
+nicht die Route. Die andere App kennt die Marschroute nicht: Wer sich dort navigieren lässt, fährt
+**deren** Strecke.
+
 Im Browser liegt sie unter `/track/<link>/karte`, für einen eigenen Fahrzeugknopf mit
 `?fahrzeug=<Fahrzeugkennung>`.
 
