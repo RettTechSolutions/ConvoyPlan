@@ -929,6 +929,22 @@ Spec `docs/superpowers/specs/2026-12-23-feste-abfahrtszeit-design.md`). Vier Din
 Tests: `tests/test_wegpunkt_abfahrt_fest.py`, `frontend/e2e/wegpunkt-abfahrtszeit.spec.ts`. Anwenderdoku:
 `wiki/Konvoi-Planung.md`, „Wegpunkte hinzufügen“.
 
+### Abmarschzeit erreicht: erinnert wird immer, aktiviert nur mit Schalter
+
+Die Startzeit allein ändert den Status nicht. `AbmarschHinweis.svelte` (Planung: **alle** Konvois der Liste, dazu die
+Tracking-Ansicht; Regeln `$lib/konvoi/abmarsch.ts`) erinnert `admin`/`planer` ab der Startzeit bis zu 24 h und fragt vorher den
+Stand beim Server nach. `convoys.auto_aktivieren` (Migration `0100`, Standard aus) lässt `services/auto_aktivierung.py`
+den Konvoi alle 15 s fällig aktivieren. Drei Regeln:
+
+- **Der Schalter gilt für eine Abfahrt**: Er geht aus, sobald der Konvoi die Planung verlässt (`update_convoy`, `durchlauf`).
+  Sonst machte „Zurück in Planung" ihn sofort wieder aktiv. Wer eine weitere Stelle baut, die den Status setzt, zieht das mit.
+- **Höchstens `NACHHOLEN` (1 h) zu spät**, verglichen in `Europe/Berlin`. Keine Lizenz oder abgelaufener Plan: keine Aktivierung.
+- **`durchlauf` setzt, was `update_convoy` beim Wechsel aus der Planung setzt** (`aktiv_seit`, `fahrtaufzeichnung.vergessen`,
+  Audit `convoy.automatisch_aktiviert` ohne Handelnden). Kommt dort etwas dazu, gehört es auch hierher.
+
+Tests: `tests/test_auto_aktivierung.py`, `frontend/e2e/abmarsch-erinnerung.spec.ts`. Anwenderdoku: `wiki/Konvoi-Planung.md`,
+„Konvoi aktivieren und abschließen".
+
 ### Durchfahrtshöhen und Gewichtsgrenzen: gesperrt wird beim Routing, gezeigt wird danach
 
 Das Custom Model in `services/routing.py` nimmt jede Kante mit `max_height` unter
@@ -1087,7 +1103,8 @@ Helltöne: auf getöntem Grund lagen die bei 1,1–2,8:1. `e2e/route-hinweise-le
 Graue Schrift sonst nimmt `--text-2` oder `--text-muted`; beide halten auf jeder Fläche beider Designs 4,5:1, auch in den
 Saison-Designs. Nicht zusätzlich per `opacity` abblenden (quittiert, vorbei, gesperrt → `--text-muted`) und keine festen
 Weiß- oder Grauwerte auf Flächen, die mit dem Design wechseln: Die Adressfelder der Planung waren im hellen Design weiß auf
-weiß. Platzhalter kommen aus `::placeholder` in `app.html`. `e2e/schrift-lesbar.spec.ts` misst jeden Reiter (Messung
+weiß. Platzhalter kommen aus `::placeholder` in `app.html`; Felder in fest weißen Dialogen setzen
+`--platzhalter: var(--platzhalter-auf-weiss)`, sonst sehen Beispiele aus wie Eingaben (`e2e/platzhalter.spec.ts`). `e2e/schrift-lesbar.spec.ts` misst jeden Reiter (Messung
 in `e2e/kontrast.ts`), graue wie farbige Schrift; nur weiße Schrift auf Knöpfen in Markenfarbe nicht.
 
 Farbige Schrift (Status, Abzeichen, Fehler, Erfolg) nimmt auf Flächen, die mit dem Design wechseln, `--hinweis-rot|gelb|gruen|blau|lila`,
@@ -2027,6 +2044,9 @@ Drei Regeln, die `frontend/e2e/kontextmenue.spec.ts` festhält:
 - **Jeder Eintrag ruft die Funktion des Knopfes daneben.** Was es nur im Menü gäbe,
   fände am Telefon niemand. Umsortieren läuft deshalb über dieselbe Speicherfunktion
   wie das Ziehen (`speichereWegpunktReihenfolge`, `speichereMarschfolge`).
+  Die Kartenlinks stehen deshalb auch als Knöpfe in der Blase (`blasenLinks`, `setzeKartenKnoepfe`
+  in `MapView`): nur Koordinaten, kein Name, keine Zielführung, `<a>` statt `window.open`, weil die
+  Begleit-App fremde Links ans System reicht. Test: `e2e/ort-in-karten-app.spec.ts`.
 - **Das Browsermenü bleibt**, wo es gebraucht wird: Eingabefeld, Link, markierter
   Text, Umschalt gedrückt. Sonst ginge „Einfügen" verloren.
 - **Ohne Aktion kein Menü.** `aufraeumen()` wirft bedingte Einträge (`false`) und
@@ -2115,6 +2135,14 @@ Drei Regeln, die `frontend/e2e/saison-easteregg.spec.ts` festhält:
   (`--color-*`), Status-, Alarm- und Routenfarben und die Karte bleiben, wie sie sind.
 - **Reduzierte Bewegung heißt keine Partikel.** Die Leinwand (`Partikel.svelte`) wird
   per `import()` nachgeladen und liegt mit `pointer-events: none` über der Seite.
+
+**Schneedecke** (`$lib/saison/schneedecke.ts`, Kopie im Website-Repo): Bei Schneefall (Advent, Winter) bleibt
+Schnee auf waagrechten Oberkanten liegen — erste Schicht nach einer halben Minute, dann gut zehn Minuten weiter,
+gedeckelt. Je Kante eine kleine Leinwand in einer Ebene am Ende von `<body>` (`.saison-schnee`), die **mit der Seite
+scrollt** — nie auf die fixierte Partikel-Leinwand: Browser scrollen am Skript vorbei, und am iPhone ruckelte der Schnee
+hinterher. In inneren Rollbereichen (Seitenleiste der Planung) blendet er deshalb beim Scrollen aus. Gesucht wird alle
+600 ms und beim Scrollen; `elementFromPoint` entscheidet je Abschnitt, ob die Kante zu sehen ist. Die Karte bleibt
+frei, sonst hält `data-ohne-schnee` ein Element schneefrei. Test: `e2e/schneedecke.spec.ts` (spult per Zeitstempel vor).
 
 Deko am Logo hängt an der Klasse `saison-deko`, nicht an `AppLogo` — das Logo steht auch
 auf öffentlichen Seiten. Tests: `e2e/saison-kalender.spec.ts` (Grenzen, Ostern, Wiesn),

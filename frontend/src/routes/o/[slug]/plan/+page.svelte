@@ -42,6 +42,8 @@
 	import SidebarFooter from '$lib/components/SidebarFooter.svelte';
 	import DurchfahrtsHoehen from '$lib/components/DurchfahrtsHoehen.svelte';
 	import { haltegrundText } from '$lib/route/haltegrund';
+	import AbmarschHinweis from '$lib/components/AbmarschHinweis.svelte';
+	import { autoMoeglich } from '$lib/konvoi/abmarsch';
 	import KonvoiStatusSchalter from '$lib/components/KonvoiStatusSchalter.svelte';
 	import GewichtsGrenzen from '$lib/components/GewichtsGrenzen.svelte';
 	import DurchfahrtsVerbote from '$lib/components/DurchfahrtsVerbote.svelte';
@@ -138,7 +140,7 @@
 	let fahrzeugDialog = $state<{ fahrzeug: Vehicle | null } | null>(null);
 	let showConvoyForm = $state(false);
 	let showEditConvoyForm = $state(false);
-	let editConvoy = $state({ name:'', organization:'', organization_id:'', start_time:'', speed_urban_kmh:40, speed_rural_kmh:65, road_preference:'standard' as RoadPreference, spacing_urban_m:15, spacing_rural_m:50, spacing_motorway_m:100 });
+	let editConvoy = $state({ name:'', organization:'', organization_id:'', start_time:'', auto_aktivieren:false, speed_urban_kmh:40, speed_rural_kmh:65, road_preference:'standard' as RoadPreference, spacing_urban_m:15, spacing_rural_m:50, spacing_motorway_m:100 });
 	let showBefehlModal = $state(false);
 	let showShareLinkModal = $state(false);
 	let showSubConvoyForm = $state(false);
@@ -149,7 +151,7 @@
 	let wizardWpName = $state('');
 
 	function defaultConvoyForm() {
-		return { name:'', organization:'', organization_id:'', start_time:'', speed_urban_kmh:40, speed_rural_kmh:65, road_preference:'standard' as RoadPreference, spacing_urban_m:15, spacing_rural_m:50, spacing_motorway_m:100, lage:'', auftrag:'', marschform:'geschlossener_verband', ablaufpunkt:'', ablaufzeit:'', ablaufführer:'', versorgung:'', funkgruppe:'', anlagen:'' };
+		return { name:'', organization:'', organization_id:'', start_time:'', auto_aktivieren:false, speed_urban_kmh:40, speed_rural_kmh:65, road_preference:'standard' as RoadPreference, spacing_urban_m:15, spacing_rural_m:50, spacing_motorway_m:100, lage:'', auftrag:'', marschform:'geschlossener_verband', ablaufpunkt:'', ablaufzeit:'', ablaufführer:'', versorgung:'', funkgruppe:'', anlagen:'' };
 	}
 
 	// ── Konto-Tab (Passwort & MFA) ─────────────────────────────────
@@ -383,6 +385,7 @@
 				organization: newConvoy.organization || undefined,
 				organization_id: newConvoy.organization_id || undefined,
 				start_time: newConvoy.start_time || undefined,
+				auto_aktivieren: newConvoy.auto_aktivieren && autoMoeglich(newConvoy.start_time, Date.now()),
 				speed_urban_kmh: newConvoy.speed_urban_kmh,
 				speed_rural_kmh: newConvoy.speed_rural_kmh,
 				road_preference: newConvoy.road_preference,
@@ -407,6 +410,7 @@
 			organization: selected.organization || organizations.find(o => o.id === selected?.organization_id)?.name || '',
 			organization_id: selected.organization_id ?? '',
 			start_time: selected.start_time ? toDatetimeLocal(selected.start_time) : '',
+			auto_aktivieren: !!selected.auto_aktivieren,
 			speed_urban_kmh: selected.speed_urban_kmh,
 			speed_rural_kmh: selected.speed_rural_kmh,
 			road_preference: selected.road_preference as RoadPreference,
@@ -440,6 +444,9 @@
 				organization: editConvoy.organization || undefined,
 				organization_id: editConvoy.organization_id || undefined,
 				start_time: editConvoy.start_time || undefined,
+				...(selected.status === 'planning'
+					? { auto_aktivieren: editConvoy.auto_aktivieren && autoMoeglich(editConvoy.start_time, Date.now()) }
+					: {}),
 				speed_urban_kmh: editConvoy.speed_urban_kmh,
 				speed_rural_kmh: editConvoy.speed_rural_kmh,
 				road_preference: editConvoy.road_preference,
@@ -1612,6 +1619,13 @@
 			</select>
 			<button class="btn-small" onclick={() => (showConvoyForm = true)}>+ Neu</button>
 		</div>
+
+		<!-- Alle Konvois, nicht nur der gewählte: vergessen wird gerade der andere. -->
+		<AbmarschHinweis
+			konvois={convoyList}
+			darf={darfKonvoiStatus}
+			onchange={(c) => konvoiFelderSetzen(c.id, { status: c.status, start_time: c.start_time, auto_aktivieren: c.auto_aktivieren })}
+		/>
 
 		{#if error}
 			<div class="error-bar">
@@ -2812,6 +2826,7 @@
 		modus="bearbeiten"
 		form={editConvoy}
 		{organizations}
+		zeigeAuto={selected?.status === 'planning'}
 		onSubmit={saveConvoyEdit}
 		onClose={() => (showEditConvoyForm = false)}
 		onDelete={deleteConvoy}
@@ -2885,9 +2900,9 @@
 	.befehl-row > * { flex: 1; }
 	.modal.befehl-modal .bf-label { display: flex; flex-direction: column; gap: .3rem; margin-bottom: 0; font-size: .8rem; font-weight: 600; color: #333; }
 	.bf-label-text { display: block; }
-	.modal.befehl-modal .bf-label input, .modal.befehl-modal .bf-label select { padding: .5rem .65rem; border-radius: 5px; border: 1.5px solid #ccc; background: white; color: #111; font-size: .9rem; font-family: inherit; width: 100%; box-sizing: border-box; }
+	.modal.befehl-modal .bf-label input, .modal.befehl-modal .bf-label select { padding: .5rem .65rem; border-radius: 5px; border: 1.5px solid #ccc; background: white; color: #111; --platzhalter: var(--platzhalter-auf-weiss); font-size: .9rem; font-family: inherit; width: 100%; box-sizing: border-box; }
 	.modal.befehl-modal .bf-label input:focus, .modal.befehl-modal .bf-label select:focus { outline: none; border-color: var(--color-primary); box-shadow: 0 0 0 3px rgba(226,61,40,.12); }
-	.befehl-textarea { padding: .55rem .7rem; border-radius: 5px; border: 1.5px solid #ccc; background: white; color: #111; font-size: .9rem; font-family: inherit; resize: vertical; width: 100%; box-sizing: border-box; line-height: 1.5; }
+	.befehl-textarea { padding: .55rem .7rem; border-radius: 5px; border: 1.5px solid #ccc; background: white; color: #111; --platzhalter: var(--platzhalter-auf-weiss); font-size: .9rem; font-family: inherit; resize: vertical; width: 100%; box-sizing: border-box; line-height: 1.5; }
 	.befehl-textarea:focus { outline: none; border-color: var(--color-primary); box-shadow: 0 0 0 3px rgba(226,61,40,.12); }
 	.befehl-modal-footer { display: flex; align-items: center; gap: .6rem; padding: 1rem 1.5rem; border-top: 1px solid #e5e5e5; flex-shrink: 0; background: #f8f9fa; }
 	.befehl-modal-footer .modal-btn-secondary { margin-right: auto; }

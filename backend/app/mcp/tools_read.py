@@ -97,6 +97,7 @@ def _convoy_full(convoy: Convoy) -> dict:
     data.update(
         {
             "marschform": convoy.marschform,
+            "auto_aktivieren": convoy.auto_aktivieren,
             "startpunkt": geo_svc.wkb_to_point(convoy.start_point),
             "zielpunkt": geo_svc.wkb_to_point(convoy.end_point),
             "geschwindigkeit_innerorts_kmh": convoy.speed_urban_kmh,

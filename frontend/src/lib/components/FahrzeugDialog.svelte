@@ -215,7 +215,7 @@
 	label { display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; font-weight: 600; min-width: 0; }
 	input, select {
 		width: 100%; box-sizing: border-box; padding: .5rem; border: 1px solid #ccc; border-radius: 4px;
-		font: inherit; font-size: 1rem; font-weight: 400; background: white; color: #111;
+		font: inherit; font-size: 1rem; font-weight: 400; background: white; color: #111; --platzhalter: var(--platzhalter-auf-weiss);
 	}
 	input:focus, select:focus { outline: none; border-color: var(--color-primary); box-shadow: 0 0 0 3px rgba(226, 61, 40, .12); }
 	.fz-vorlagen { display: grid; grid-template-columns: repeat(5, 1fr); gap: .5rem; margin: 0; padding: 0; border: none; min-width: 0; }

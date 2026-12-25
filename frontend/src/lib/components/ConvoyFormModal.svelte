@@ -18,6 +18,7 @@
 	 * und nur die Felder scrollen. Die Knöpfe sind immer da, wo man sie sucht.
 	 */
 	import type { Organization, RoadPreference } from '$lib/api';
+	import { autoMoeglich } from '$lib/konvoi/abmarsch';
 
 	/** Die Felder, die beide Masken teilen. `organization*` nutzt nur „bearbeiten". */
 	export interface ConvoyFormValues {
@@ -25,6 +26,8 @@
 		organization: string;
 		organization_id: string;
 		start_time: string;
+		/** Zur Startzeit von selbst aktivieren; gilt nur mit Startzeit in der Zukunft. */
+		auto_aktivieren: boolean;
 		speed_urban_kmh: number;
 		speed_rural_kmh: number;
 		road_preference: RoadPreference;
@@ -38,12 +41,14 @@
 		/** Wird direkt gebunden — der Aufrufer hält den Zustand. */
 		form: ConvoyFormValues;
 		organizations?: Organization[];
+		/** Aus bei einem Konvoi, der nicht mehr in Planung ist. */
+		zeigeAuto?: boolean;
 		onSubmit: () => void;
 		onClose: () => void;
 		onDelete?: () => void;
 	}
 
-	let { modus, form, organizations = [], onSubmit, onClose, onDelete }: Props = $props();
+	let { modus, form, organizations = [], zeigeAuto = true, onSubmit, onClose, onDelete }: Props = $props();
 
 	const titel = modus === 'neu' ? 'Neuer Marschverband' : 'Marschverband bearbeiten';
 	const absenden = modus === 'neu' ? 'Erstellen & Punkte setzen →' : 'Speichern';
@@ -83,6 +88,14 @@
 				{/if}
 
 				<label>Startzeit (optional)<input type="datetime-local" bind:value={form.start_time} /></label>
+				{#if zeigeAuto}
+					{@const moeglich = autoMoeglich(form.start_time, Date.now())}
+					<label class="haken">
+						<input type="checkbox" checked={form.auto_aktivieren && moeglich} disabled={!moeglich}
+							onchange={(e) => (form.auto_aktivieren = (e.currentTarget as HTMLInputElement).checked)} />
+						Zur Startzeit automatisch aktivieren
+					</label>
+				{/if}
 				<label>Geschw. innerorts (km/h)<input type="number" bind:value={form.speed_urban_kmh} min="10" max="60" /></label>
 				<label>Geschw. außerorts (km/h)<input type="number" bind:value={form.speed_rural_kmh} min="30" max="100" /></label>
 				<label>Straßenpräferenz
@@ -205,9 +218,12 @@
 		font-family: inherit;
 		background: white;
 		color: #111;
+		--platzhalter: var(--platzhalter-auf-weiss);
 		width: 100%;
 	}
 	input:focus, select:focus { outline: none; border-color: var(--color-primary); box-shadow: 0 0 0 3px rgba(226, 61, 40, .12); }
+	.haken { flex-direction: row; align-items: center; gap: .5rem; }
+	.haken input { width: auto; flex: none; }
 	.hint { margin: .25rem 0 0; font-size: .8rem; color: #666; }
 
 	.modal-actions {

@@ -548,6 +548,9 @@ Alle Endpunkte außer `mode` erfordern die Superadmin-Rolle. Aktivieren, Abholen
 
 Eingeschaltet wird die Aufzeichnung über das Feld `fahrt_aufzeichnen` beim Aktualisieren des Konvois (`PUT /api/convoys/{convoy_id}`, auch per MCP `konvoi_aktualisieren`). Siehe [Konvoi-Planung](Konvoi-Planung#gefahrene-strecke-aufzeichnen).
 
+Mit `auto_aktivieren` (Anlegen, Aktualisieren, MCP `konvoi_aktualisieren`) aktiviert der Server den Konvoi zur Startzeit. Ohne Startzeit in der Zukunft antwortet er 422. Siehe [Konvoi-Planung](Konvoi-Planung#konvoi-aktivieren-und-abschließen).
+| `GET` | `/api/convoys/share/{token}` | Öffentliche Routenansicht (kein Login) |
+
 ---
 
 ## Freigabelinks und Tracking-App

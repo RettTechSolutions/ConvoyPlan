@@ -10,6 +10,7 @@
 | **Name** | Bezeichnung des Konvois (z. B. „Marsch nach Musterdorf") |
 | **Organisation** | Zugehörige Organisation |
 | **Startzeit** | Geplanter Abfahrtszeitpunkt (Datum + Uhrzeit) |
+| **Zur Startzeit automatisch aktivieren** | Aus, bis du es einschaltest. Siehe [Konvoi aktivieren und abschließen](#konvoi-aktivieren-und-abschließen) |
 | **Geschwindigkeit urban** | Km/h in Ortschaften (Standard: 40 km/h) |
 | **Geschwindigkeit rural** | Km/h außerorts (Standard: 65 km/h) |
 | **Abstand urban / rural / Autobahn** | Fahrzeugabstand in Metern |
@@ -87,7 +88,10 @@ Ein Klick auf einen Wegpunkt öffnet seine Blase. Sie zeigt mehr als den Namen:
 - hervorgehoben den **Halte-Vermerk**, wenn ein empfohlener Halt in diesem Wegpunkt
   aufgeht („zugleich Technischer Halt, empfohlen 30 min“) — derselbe Text wie in der Liste,
 - die **Bemerkung**, eine gesetzte [Ausnahme für die Zufahrt](#keine-route-gefunden-punkt-nicht-erreichbar),
-  einen Hinweis auf noch einzuordnende Halte-Vorschläge und die Koordinaten.
+  einen Hinweis auf noch einzuordnende Halte-Vorschläge und die Koordinaten,
+- unten die Knöpfe **Apple Karten** und **Google Maps** (auf Android nur Google Maps). Sie
+  öffnen den Punkt in der anderen App. Übergeben werden nur die Koordinaten, nicht der Name
+  und nicht die Route — die andere App kennt die Marschroute also nicht.
 
 Dieselbe Blase gibt es in der Tracking-Ansicht, im Fahrer- und Lese-Link, auf dem
 Share-Link und in der Karte der Begleit-App. Dort steht der Halte-Vermerk nur mit Art und
@@ -330,6 +334,16 @@ Daran hängt mehr als die Beschriftung:
 | [Tracker](Tracker#wann-ein-tracker-sendet) | senden ihre Position |
 | [Fahrtaufzeichnung](#gefahrene-strecke-aufzeichnen) | speichert die gefahrene Strecke, wenn sie eingeschaltet ist |
 | [Aktionsseite](Aktionsseite) | zeigt Position, Strecke und Fotos; in Planung gilt der Konvoi dort als noch nicht losgefahren. Abschließen nimmt den Verlauf nicht von der Seite |
+
+**Erinnerung zur Startzeit:** Ist die Startzeit erreicht und der Konvoi noch in Planung, erscheint in der Planung und in der Tracking-Ansicht der Hinweis *Abmarschzeit erreicht* mit dem Knopf **▶ Konvoi aktivieren**. Er kommt immer, bei *Admin* und *Planer*, und in der Planung auch für Konvois, die gerade nicht ausgewählt sind. Er bleibt bis zum Aktivieren, höchstens 24 Stunden. Hat sich die Abfahrt verschoben, ändere die Startzeit.
+
+**Automatisch aktivieren:** Mit **Zur Startzeit automatisch aktivieren** schaltet der Server den Konvoi zur Startzeit selbst aktiv, auch wenn niemand ConvoyPlan geöffnet hat. Den Haken gibt es beim Anlegen, unter **✎ Bearbeiten** und bei den Knöpfen zum Aktivieren. Dazu gilt:
+
+- Der Konvoi braucht eine Startzeit in der Zukunft. Sie zählt als deutsche Zeit.
+- Der Haken gilt für eine Abfahrt. Sobald der Konvoi aktiv ist, geht er aus; nach **↩ Zurück in Planung** setzt du ihn bei Bedarf neu.
+- Verschiebt sich die Abfahrt, ändere die Startzeit **vorher**. Sonst senden Tracker und läuft die Fahrtaufzeichnung schon auf dem Hof.
+- War der Server zur Startzeit nicht erreichbar, holt er das Aktivieren bis zu einer Stunde lang nach. Danach erinnert nur noch der Hinweis.
+- Abgeschlossen wird ein Konvoi immer von Hand.
 
 Ein abgeschlossener Konvoi lässt sich wieder aktivieren. **↩ Zurück in Planung** setzt ihn ganz zurück – während einer Fahrt mit Aktionsseite nicht verwenden, die öffentliche Strecke beginnt danach von vorn.
 

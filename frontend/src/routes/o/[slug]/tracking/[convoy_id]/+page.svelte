@@ -23,6 +23,7 @@
 	import BetriebsstoffForm from '$lib/components/BetriebsstoffForm.svelte';
 	import StaerkeBadge from '$lib/components/StaerkeBadge.svelte';
 	import TrackerZustand from '$lib/components/TrackerZustand.svelte';
+	import AbmarschHinweis from '$lib/components/AbmarschHinweis.svelte';
 	import KonvoiStatusSchalter from '$lib/components/KonvoiStatusSchalter.svelte';
 	import { betriebsstoffAus, mitStammdaten, type Betriebsstoff, type BetriebsstoffFelder } from '$lib/tracking/betriebsstoff';
 	import StaerkeForm from '$lib/components/StaerkeForm.svelte';
@@ -243,6 +244,9 @@
 	 * Das hier ist Anzeige, nicht Schutz — der steht hinten (`guards.py`).
 	 */
 	// Wie `PUT /api/convoys/{id}`: ab Planer.
+	function konvoiStandSetzen(c: Convoy) {
+		if (convoy) convoy = { ...convoy, status: c.status, start_time: c.start_time, auto_aktivieren: c.auto_aktivieren };
+	}
 	const darfKonvoiStatus = $derived(['planer', 'admin'].includes($orgStore?.user_role ?? ''));
 
 	// ── Fahrtaufzeichnung ────────────────────────────────────────────
@@ -1103,8 +1107,9 @@
 		{/if}
 
 		{#if convoy}
+			<AbmarschHinweis konvois={[convoy]} darf={darfKonvoiStatus} onchange={konvoiStandSetzen} />
 			<div class="position-block">
-				<KonvoiStatusSchalter {convoy} darf={darfKonvoiStatus} onchange={(c) => { if (convoy) convoy = { ...convoy, status: c.status }; }} />
+				<KonvoiStatusSchalter {convoy} darf={darfKonvoiStatus} onchange={konvoiStandSetzen} />
 			</div>
 		{/if}
 

@@ -337,7 +337,7 @@
 	.sl-badge { display: inline-block; padding: .1rem .4rem; border-radius: 999px; font-size: .72rem; font-weight: 600; background: #eef2f7; color: #334; white-space: nowrap; }
 	.sl-badge.driver { background: #fef3c7; color: #92400e; }
 
-	.sl-input { padding: .5rem .65rem; border-radius: 5px; border: 1.5px solid #ccc; background: white; color: #111; font-size: .9rem; font-family: inherit; width: 100%; box-sizing: border-box; }
+	.sl-input { padding: .5rem .65rem; border-radius: 5px; border: 1.5px solid #ccc; background: white; color: #111; --platzhalter: var(--platzhalter-auf-weiss); font-size: .9rem; font-family: inherit; width: 100%; box-sizing: border-box; }
 	.sl-input:focus { outline: none; border-color: #0F1B24; }
 	.sl-pw { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; }
 

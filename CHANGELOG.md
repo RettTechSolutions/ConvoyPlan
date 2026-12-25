@@ -21,6 +21,25 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.19] – 2026-12-24
+
+### Neu
+
+- **Punkte aus der Karte in Apple Karten oder Google Maps öffnen, auch am Telefon.** Die Blase an Wegpunkten und
+  Fahrzeugen hat dafür zwei Knöpfe (auf Android nur Google Maps). In der Kartenansicht der Begleit-App öffnet langes
+  Drücken auf eine freie Stelle dasselbe Menü wie der Rechtsklick in der Planung. Übergeben werden aus Blase und
+  Begleit-App nur Koordinaten, weder Name noch Route.
+
+### Behoben
+
+- **Beispiele in leeren Feldern sahen aus wie Eingaben.** In den weißen Dialogen (Fahrzeug, Marschverband, Marschbefehl,
+  Teilen) standen Platzhalter wie „z. B. GW-L 1" fast schwarz da. Sie sind jetzt heller und bleiben gut lesbar.
+
+### Geändert
+
+- **Handbücher auf dem Stand von 2026.12.18.** Anwender-, Betriebshandbuch und das Heft zur Begleit-App.
+- Backend: `mcp` 2.4.1. Frontend: `@sveltejs/kit` 3.7.0, `@sveltejs/adapter-node` 6.0.8.
+
 ## [2026.12.18] – 2026-12-23
 
 ### Neu
@@ -1673,7 +1692,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.18...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.19...HEAD
+[2026.12.19]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.18...v2026.12.19
 [2026.12.18]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.17...v2026.12.18
 [2026.12.17]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.16...v2026.12.17
 [2026.12.16]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.15...v2026.12.16

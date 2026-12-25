@@ -1,7 +1,7 @@
 {
 	"name": "frontend",
 	"private": true,
-	"version": "2026.12.18",
+	"version": "2026.12.19",
 	"type": "module",
 	"scripts": {
 		"dev": "vite dev",
@@ -28,7 +28,7 @@
 		"svelte": "^5.63.0",
 		"svelte-check": "^4.8.2",
 		"typescript": "^6.0.2",
-		"vite": "^8.4.5",
+		"vite": "^8.4.6",
 		"workbox-window": "^7.4.1"
 	},
 	"overrides": {
