@@ -677,9 +677,16 @@ async def _beitraege(
     lg = lage(kandidaten, stich, ziel, jetzt=jetzt, route=route, schluessel=schluessel)
     raus = []
     for p in posts:
-        if not (p.photos or p.link_url or p.video) or not beitrag_sichtbar(
-            kandidaten, p.taken_at, stich, ziel, jetzt=jetzt, route=route,
-            schluessel=schluessel, ab=p.not_before, lg=lg,
+        # Am Foto-Link nennt das Telefon die Aufnahmezeit, und die kann falsch
+        # sein: Ein Foto vom jetzigen Halt mit der Zeit von mittags erschiene
+        # sofort. Deshalb muss dort auch der Eingang am Server sichtbar sein.
+        zeiten = (p.taken_at, p.created_at) if p.quelle == "foto_link" else (p.taken_at,)
+        if not (p.photos or p.link_url or p.video) or not all(
+            beitrag_sichtbar(
+                kandidaten, t, stich, ziel, jetzt=jetzt, route=route,
+                schluessel=schluessel, ab=p.not_before, lg=lg,
+            )
+            for t in zeiten
         ):
             continue
         pos = beitrag_position(

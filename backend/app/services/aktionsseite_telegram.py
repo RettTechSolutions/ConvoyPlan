@@ -342,8 +342,12 @@ def termin_lesen(arg: str, jetzt: datetime) -> datetime | None:
 
 def regelzeit(post: PublicTrackerPost, verzoegerung_min: int) -> datetime:
     """Frühestens dann darf ein Beitrag nach der Verzögerung hinaus. Halte
-    können ihn länger zurückhalten — das weiß erst ``beitrag_sichtbar``."""
-    return post.taken_at + timedelta(minutes=max(verzoegerung_min, aktionsseite.MIN_VERZOEGERUNG_MIN))
+    können ihn länger zurückhalten — das weiß erst ``beitrag_sichtbar``.
+
+    Am Foto-Link zählt auch der Eingang, wie in ``aktionsseite._beitraege``:
+    Sonst läse die Presse eine Zeit, zu der er noch gar nicht hinausgeht."""
+    ab = max(post.taken_at, post.created_at) if post.quelle == "foto_link" else post.taken_at
+    return ab + timedelta(minutes=max(verzoegerung_min, aktionsseite.MIN_VERZOEGERUNG_MIN))
 
 
 def callback(post_id: uuid.UUID, aktion: str) -> str:
