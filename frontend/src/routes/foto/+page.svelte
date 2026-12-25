@@ -19,6 +19,7 @@
 		/** Verkleinert; das Original wird nach dem Einlesen nicht mehr gebraucht. */
 		bild: Blob;
 		vorschau: string;
+		ausKamera: boolean;
 	}
 
 	const HOECHSTENS = 30;
@@ -26,6 +27,10 @@
 	const VORSCHAU_KANTE = 320;
 	/** EXIF steht am Anfang; so liegt nie ein ganzes Original im Speicher. */
 	const KOPF_BYTES = 512 * 1024;
+	/** Länger braucht die kleine Antwort beim Laden nur, wenn die Verbindung hängt. */
+	const LADEFRIST_MS = 15_000;
+	/** Ab hier bietet die Seite einen neuen Versuch an. Von selbst bricht sie nicht ab: Langsam ist nicht tot. */
+	const LANGSAM_MS = 20_000;
 
 	let api: ReturnType<typeof fotoApi>;
 	let seite = $state<FotoSeite | null>(null);
@@ -41,7 +46,12 @@
 
 	let phase = $state<'wahl' | 'sendet' | 'wartet' | 'fertig'>('wahl');
 	let netzFehlt = $state(false);
+	let langsam = $state(false);
 	let angekommen = $state(0);
+	/** Der letzte Lauf hat Fotos übrig gelassen. */
+	let uebrig = $state(false);
+	/** Versucht, aber ohne Antwort geblieben: Sie könnten doch da sein. */
+	let ungewiss = $state.raw(new Set<string>());
 	/** Absage, die alles Weitere betrifft. */
 	let absage = $state('');
 	/** Absage zu einer Gruppe, nach der Kennung ihres ersten Fotos. */
@@ -57,6 +67,15 @@
 	const nFotos = (n: number) => (n === 1 ? '1 Foto' : `${n} Fotos`);
 	const angekommenText = $derived(`${nFotos(angekommen)} angekommen, ${angekommen === 1 ? 'liegt' : 'liegen'} bei der Presse`);
 
+	const vielleicht = $derived(fotos.filter((f) => ungewiss.has(f.id)).length);
+	const restText = $derived.by(() => {
+		const sicher = fotos.length - vielleicht;
+		return [
+			sicher && `${nFotos(sicher)} ${sicher === 1 ? 'wurde' : 'wurden'} nicht gesendet.`,
+			vielleicht && `${nFotos(vielleicht)} ${vielleicht === 1 ? 'ist' : 'sind'} vielleicht nicht angekommen.`,
+		].filter(Boolean).join(' ');
+	});
+
 	const frist = (min: number) =>
 		min === 60 ? 'einer Stunde' : min % 60 === 0 ? `${min / 60} Stunden` : `${min} Minuten`;
 	const uhrzeit = (ms: number) =>
@@ -66,18 +85,6 @@
 	function textSetzen(g: Foto[], wert: string) {
 		for (const f of g) delete texte[f.id];
 		texte[g[0].id] = wert;
-	}
-
-	async function laden() {
-		ladefehler = '';
-		try {
-			seite = await api.seite();
-		} catch (e) {
-			const { status, meldung } = e as FotoFehler;
-			if (status === 404) ungueltig = true;
-			else if (status === null) ladefehler = 'Kein Netz. Sobald es wieder da ist, geht es hier weiter.';
-			else ladefehler = meldung ?? 'Der Server antwortet gerade nicht. Bitte gleich noch einmal versuchen.';
-		}
 	}
 
 	async function hinzufuegen(feld: HTMLInputElement, kamera: boolean) {
@@ -102,7 +109,7 @@
 				const bild = await verkleinern(datei);
 				const vorschau = URL.createObjectURL(await verkleinern(bild, VORSCHAU_KANTE));
 				if (beendet) return URL.revokeObjectURL(vorschau);
-				fotos = [...fotos, { id: neueUploadId(), aufnahme: meta.aufnahme ?? (kamera ? moment : null), gps: meta.gps, bild, vorschau }];
+				fotos = [...fotos, { id: neueUploadId(), aufnahme: meta.aufnahme ?? (kamera ? moment : null), gps: meta.gps, bild, vorschau, ausKamera: kamera }];
 			} catch {
 				hinweise.push(`Foto ${i + 1} von ${dabei.length} (${datei.name}) kann dieses Telefon nicht lesen. Es wird nicht mitgeschickt.`);
 			}
@@ -137,14 +144,30 @@
 	// ── Senden ───────────────────────────────────────────────────────────
 
 	let beendet = false;
+	/** Läuft gerade ein Versuch, bricht das hier ihn ab. */
+	let laufend: AbortController | null = null;
+	/** Wartet die Seite auf den nächsten Versuch, beendet das hier die Pause. */
 	let weiter: (() => void) | null = null;
-	/** Das Netz kam zurück, während ein Versuch noch lief. */
-	let netzKam = false;
+	let ohnePause = false;
 
-	function warten(sekunden: number): Promise<void> {
-		if (netzKam) return Promise.resolve();
+	/** Ein Versuch, abbrechbar. Nach `ms` ohne Ergebnis läuft `zuLange`. */
+	async function versuchen<T>(aufruf: (signal: AbortSignal) => Promise<T>, ms: number, zuLange: (a: AbortController) => void): Promise<T> {
+		const abbruch = new AbortController();
+		const uhr = setTimeout(() => zuLange(abbruch), ms);
+		laufend = abbruch;
+		ohnePause = false;
+		try {
+			return await aufruf(abbruch.signal);
+		} finally {
+			clearTimeout(uhr);
+			laufend = null;
+		}
+	}
+
+	function warten(versuch: number): Promise<void> {
+		if (ohnePause) return Promise.resolve();
 		return new Promise((fertig) => {
-			const uhr = setTimeout(() => weiter?.(), sekunden * 1000);
+			const uhr = setTimeout(() => weiter?.(), wartezeit(versuch) * 1000);
 			weiter = () => {
 				clearTimeout(uhr);
 				weiter = null;
@@ -153,33 +176,88 @@
 		});
 	}
 
-	function beiNetz() {
+	/**
+	 * Sofort neu versuchen. Einen laufenden Versuch abzubrechen ist ungefährlich:
+	 * War er doch durch, erkennt der Server die Wiederholung an ihrer Kennung.
+	 */
+	function jetztVersuchen() {
 		if (weiter) weiter();
-		else netzKam = true;
-		if (ladefehler) laden();
+		else if (laufend) {
+			ohnePause = true;
+			laufend.abort();
+		} else if (ladefehler) laden();
+	}
+
+	async function laden() {
+		if (laufend || weiter) return;
+		for (let versuch = 1; ; versuch++) {
+			try {
+				seite = await versuchen((s) => api.seite(s), LADEFRIST_MS, (a) => a.abort());
+				ladefehler = '';
+				return;
+			} catch (e) {
+				const { status, grund, meldung } = e as FotoFehler;
+				if (beendet) return;
+				if (status === 404) {
+					ungueltig = true;
+					return;
+				}
+				if (istEndgueltig(status, grund)) {
+					ladefehler = meldung ?? `Die Seite lässt sich nicht laden (Fehler ${status}).`;
+					return;
+				}
+				ladefehler = `${status === null ? 'Kein Netz.' : 'Der Server antwortet gerade nicht.'} Ich versuche es weiter.`;
+				await warten(versuch);
+				if (beendet) return;
+			}
+		}
+	}
+
+	/** Kennung je Inhalt: Wer dieselben Fotos nach einer Absage noch einmal schickt, soll keine Dublette erzeugen. */
+	const kennungen = new Map<string, string>();
+	function kennungFuer(inhalt: unknown): string {
+		const schluessel = JSON.stringify(inhalt);
+		const da = kennungen.get(schluessel) ?? neueUploadId();
+		kennungen.set(schluessel, da);
+		return da;
 	}
 
 	/** Versucht es, bis der Server zusagt oder endgültig ablehnt. */
 	async function zustellen(gruppe: Foto[], geraet: string): Promise<number | FotoFehler> {
+		const ort = gruppenOrt(gruppe);
+		const text = gruppenText(gruppe).trim();
+		const absender = seite?.name_erfragen ? name.trim() : '';
 		const beitrag = {
 			geraet,
-			uploadId: neueUploadId(),
+			uploadId: kennungFuer([gruppe.map((f) => f.id), text, absender]),
 			bilder: gruppe.map((f) => f.bild),
-			ort: gruppenOrt(gruppe),
-			text: gruppenText(gruppe).trim(),
-			name: seite?.name_erfragen ? name.trim() : '',
+			ort,
+			ausKamera: gruppe.some((f) => f.ausKamera && f.aufnahme === ort.aufnahme),
+			text,
+			name: absender,
 		};
+		let ohneAntwort = false;
 		for (let versuch = 1; ; versuch++) {
 			phase = 'sendet';
-			netzKam = false;
+			langsam = false;
 			try {
-				return await api.senden(beitrag);
+				return await versuchen((s) => api.senden(beitrag, s), LANGSAM_MS, () => { langsam = true; });
 			} catch (e) {
 				const fehler = e as FotoFehler;
-				if (beendet || istEndgueltig(fehler.status, fehler.grund)) return fehler;
+				if (beendet) return fehler;
+				if (istEndgueltig(fehler.status, fehler.grund)) {
+					// Ging vorher eine Antwort verloren, können die Fotos trotzdem da
+					// sein. Eine Absage mit Grund schließt das aus, denn eine
+					// Wiederholung erkennt der Server vorher, außer der Link gilt nicht mehr.
+					if (ohneAntwort && (fehler.status === 404 || !fehler.grund)) {
+						ungewiss = new Set([...ungewiss, ...gruppe.map((f) => f.id)]);
+					}
+					return fehler;
+				}
+				if (fehler.status === null || fehler.status >= 500) ohneAntwort = true;
 				netzFehlt = fehler.status === null;
 				phase = 'wartet';
-				await warten(wartezeit(versuch));
+				await warten(versuch);
 				if (beendet) return fehler;
 			}
 		}
@@ -190,6 +268,8 @@
 		absage = '';
 		gruppenAbsage = {};
 		angekommen = 0;
+		uebrig = false;
+		ungewiss = new Set();
 		const geraet = geraeteKennung();
 		phase = 'sendet';
 		zeigen();
@@ -216,7 +296,8 @@
 				break;
 			}
 		}
-		phase = fotos.length ? 'wahl' : 'fertig';
+		uebrig = fotos.length > 0;
+		phase = uebrig ? 'wahl' : 'fertig';
 		zeigen();
 	}
 
@@ -234,33 +315,51 @@
 		galerieFeld?.focus();
 	}
 
-	// Nur solange etwas unterwegs ist: Eine Rückfrage ohne Grund klickt man
-	// beim nächsten Mal ungelesen weg. iOS fragt nie, deshalb steht es auch da.
+	// Solange Fotos da sind, die nur dieser Tab hat. Auf iOS fragt der Browser
+	// nicht verlässlich, deshalb steht der Stand auch auf der Seite. Gilt der Link
+	// nicht mehr, ist nichts mehr zu retten.
+	let verwerfen = $state(false);
+	const zuVerlieren = $derived(!ungueltig && !verwerfen && (fotos.length > 0 || vorbereitet !== null));
 	$effect(() => {
-		if (!unterwegs) return;
+		if (!zuVerlieren) return;
 		const fragen = (e: BeforeUnloadEvent) => e.preventDefault();
 		window.addEventListener('beforeunload', fragen);
 		return () => window.removeEventListener('beforeunload', fragen);
 	});
 
+	/** Wer einen zweiten QR-Code im selben Tab öffnet, ändert nur das Fragment. */
+	async function neuerLink() {
+		if (location.hash.slice(1) === token) return;
+		if (zuVerlieren && !confirm('Hier sind noch Fotos, die nicht angekommen sind. Trotzdem den neuen Link öffnen? Die Fotos gehen dann verloren.')) {
+			// Die Adresse soll zu dem Link gehören, für den die Fotos gedacht sind.
+			history.replaceState(history.state, '', `#${token}`);
+			return;
+		}
+		verwerfen = true;
+		// Erst muss die Rückfrage des Browsers weg sein, sonst käme sie noch dazu.
+		await tick();
+		location.reload();
+	}
+
+	let token = '';
 	onMount(() => {
 		// Bleibt in der Adresse stehen, damit Neuladen geht. Sonst kommt es
 		// nirgends hin: nicht in eine Adresse, einen Speicher oder ein Log.
-		const token = location.hash.slice(1);
+		token = location.hash.slice(1);
 		api = fotoApi(token);
 		// Fremde Zeichen ließen schon den Kopf scheitern und sähen dann aus wie „kein Netz“.
 		if (/^[A-Za-z0-9_-]+$/.test(token)) laden();
 		else ungueltig = true;
 		return () => {
 			beendet = true;
+			laufend?.abort();
 			weiter?.();
 			wegnehmen(fotos);
 		};
 	});
 </script>
 
-<!-- Wer einen zweiten QR-Code im selben Tab öffnet, ändert nur das Fragment. -->
-<svelte:window ononline={beiNetz} onhashchange={() => location.reload()} />
+<svelte:window ononline={jetztVersuchen} onhashchange={neuerLink} />
 
 <svelte:head>
 	<title>{seite ? `${seite.title} · Fotos` : 'Fotos schicken'}</title>
@@ -273,11 +372,11 @@
 		<div class="kasten" role="alert">
 			<p>Dieser Link gilt nicht mehr. Bitte bei deiner Organisation einen neuen holen.</p>
 			{#if angekommen}<p>{angekommenText}.</p>{/if}
-			{#if fotos.length}<p>{nFotos(fotos.length)} {fotos.length === 1 ? 'wurde' : 'wurden'} nicht gesendet.</p>{/if}
+			{#if restText}<p>{restText}</p>{/if}
 		</div>
 	{:else if ladefehler}
 		<p class="kasten" role="alert">{ladefehler}</p>
-		<button class="knopf" onclick={laden}>Jetzt versuchen</button>
+		<button class="knopf" onclick={jetztVersuchen}>Jetzt versuchen</button>
 	{:else if !seite}
 		<p class="leise" role="status">Lade …</p>
 	{:else}
@@ -359,18 +458,20 @@
 					<p class="kasten gruen"><span aria-hidden="true">✓</span> {angekommenText}</p>
 				{/if}
 				{#if phase === 'sendet'}
-					<p class="kasten">Wird gesendet … Seite offen lassen</p>
+					<p class={['kasten', langsam && 'gelb']}>
+						{langsam ? 'Das dauert länger. Seite offen lassen.' : 'Wird gesendet … Seite offen lassen'}
+					</p>
 				{:else if phase === 'wartet'}
 					<p class="kasten gelb">
 						{netzFehlt ? 'Kein Netz.' : 'Der Server nimmt gerade nichts an.'} Ich versuche es weiter, Seite offen lassen.
 					</p>
-				{:else if angekommen && fotos.length}
-					<p>{nFotos(fotos.length)} {fotos.length === 1 ? 'ist' : 'sind'} noch hier und nicht gesendet.</p>
+				{:else if uebrig && restText}
+					<p>{restText}</p>
 				{/if}
 			</div>
 
-			{#if phase === 'wartet'}
-				<button class="knopf" onclick={() => weiter?.()}>Jetzt versuchen</button>
+			{#if phase === 'wartet' || (phase === 'sendet' && langsam)}
+				<button class="knopf" onclick={jetztVersuchen}>Jetzt versuchen</button>
 			{:else if phase === 'fertig'}
 				<button class="knopf" onclick={weitere}>Weitere schicken</button>
 			{:else if phase === 'wahl' && fotos.length}

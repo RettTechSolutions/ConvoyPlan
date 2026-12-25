@@ -26,6 +26,8 @@ export interface FotoBeitrag {
 	uploadId: string;
 	bilder: Blob[];
 	ort: Metadaten;
+	/** Die Zeit in `ort` stammt von einem eben aufgenommenen Foto. */
+	ausKamera: boolean;
 	text: string;
 	name: string;
 }
@@ -41,12 +43,11 @@ export class FotoFehler extends Error {
 	}
 }
 
-/** Eine Verbindung, die still gestorben ist, hielte die Schleife sonst ewig an. Großzügig, weil 5 MB über schwaches Netz Minuten brauchen. */
-const FRIST_MS = 10 * 60_000;
-
-async function abrufen(token: string, pfad: string, init: RequestInit = {}): Promise<unknown> {
-	const abbruch = new AbortController();
-	const frist = setTimeout(() => abbruch.abort(), FRIST_MS);
+/**
+ * `signal` gehört der Seite: Nur sie weiß, ob ein Versuch bloß langsam ist
+ * oder ob sich ein neuer lohnt.
+ */
+async function abrufen(token: string, pfad: string, signal: AbortSignal, init: RequestInit = {}): Promise<unknown> {
 	try {
 		const antwort = await fetch(pfad, {
 			...init,
@@ -54,45 +55,51 @@ async function abrufen(token: string, pfad: string, init: RequestInit = {}): Pro
 			credentials: 'omit',
 			cache: 'no-store',
 			referrerPolicy: 'no-referrer',
-			signal: abbruch.signal,
+			signal,
 		});
 		const koerper = await antwort.json().catch(() => null);
+		// Mitten in der Antwort abgebrochen: Der Status allein sagt nicht, warum.
+		if (signal.aborted) throw new FotoFehler(null);
 		if (antwort.ok) return koerper;
 		const detail = koerper?.detail;
 		throw new FotoFehler(antwort.status, detail?.grund, detail?.meldung);
 	} catch (e) {
 		throw e instanceof FotoFehler ? e : new FotoFehler(null);
-	} finally {
-		clearTimeout(frist);
 	}
 }
 
 export function fotoApi(token: string) {
 	return {
-		async seite(): Promise<FotoSeite> {
-			const seite = (await abrufen(token, '/api/foto')) as FotoSeite | null;
+		async seite(signal: AbortSignal): Promise<FotoSeite> {
+			const seite = (await abrufen(token, '/api/foto', signal)) as FotoSeite | null;
 			if (typeof seite?.annahme !== 'boolean') throw new FotoFehler(null);
 			return seite;
 		},
 
 		/** Zahl der angekommenen Bilder. */
-		async senden(b: FotoBeitrag): Promise<number> {
+		async senden(b: FotoBeitrag, signal: AbortSignal): Promise<number> {
 			const daten = new FormData();
-			daten.set('upload_id', b.uploadId);
 			if (b.text) daten.set('text', b.text);
 			if (b.name) daten.set('name', b.name);
 			// Das Alter statt der Uhrzeit, und bei jedem Versuch neu: So zählt weder
 			// eine falsch gestellte Uhr noch die Wartezeit im Funkloch.
-			if (b.ort.aufnahme !== null) daten.set('alter_s', String(Math.round((Date.now() - b.ort.aufnahme) / 1000)));
+			if (b.ort.aufnahme !== null) {
+				const alter = Math.round((Date.now() - b.ort.aufnahme) / 1000);
+				// Holt das Telefon seine Uhr dazwischen nach, läge ein eben gemachtes
+				// Foto in der Zukunft, und der Server lehnte es ab.
+				daten.set('alter_s', String(b.ausKamera ? Math.max(0, alter) : alter));
+			}
 			if (b.ort.gps) {
 				daten.set('lat', String(b.ort.gps.lat));
 				daten.set('lon', String(b.ort.gps.lon));
 			}
 			// Der eigene Dateiname bleibt hier, er kann Namen oder Daten verraten.
 			b.bilder.forEach((bild, i) => daten.append('bilder', bild, `foto-${i + 1}.jpg`));
-			const antwort = (await abrufen(token, '/api/foto/beitraege', {
+			const antwort = (await abrufen(token, '/api/foto/beitraege', signal, {
 				method: 'POST',
-				headers: { 'X-Foto-Geraet': b.geraet },
+				// Im Kopf, damit der Server eine Wiederholung erkennt, bevor er den
+				// Körper liest oder die Annahme verweigert.
+				headers: { 'X-Foto-Geraet': b.geraet, 'X-Foto-Upload': b.uploadId },
 				body: daten,
 			})) as { bilder?: unknown } | null;
 			// Nur diese Bestätigung zählt: Was sonst mit 200 antwortet (etwa eine

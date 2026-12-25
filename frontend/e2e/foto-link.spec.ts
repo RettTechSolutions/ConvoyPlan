@@ -151,6 +151,8 @@ async function oeffnen(
 const galerie = (page: Page) => page.getByLabel('Aus Galerie wählen');
 const kamera = (page: Page) => page.getByLabel('Foto aufnehmen');
 const absenden = (page: Page, name = /^\d+ Fotos? abschicken$/) => page.getByRole('button', { name });
+/** Woran der Server eine Wiederholung erkennt, noch bevor er den Körper liest. */
+const kennung = (u: Upload) => u.koepfe['x-foto-upload'];
 const stand = (page: Page) => page.getByTestId('foto-stand');
 
 /** Breite und Höhe eines gesendeten JPEG, im Browser gelesen. */
@@ -184,7 +186,8 @@ test('auswählen, Text schreiben, senden: „angekommen“ erst nach der Antwort
 
 	const { felder, bilder, koepfe } = uploads[0];
 	expect(bilder).toHaveLength(3);
-	expect(felder.upload_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+	expect(felder).not.toHaveProperty('upload_id');
+	expect(koepfe['x-foto-upload']).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 	expect(felder.text).toBe('Grenze geschafft ❤️');
 	expect(Number(felder.alter_s)).toBeGreaterThanOrEqual(3600);
 	expect(Number(felder.alter_s)).toBeLessThan(3660);
@@ -263,7 +266,7 @@ test('ohne Netz wartet die Seite und sendet danach denselben Beitrag', async ({ 
 	await context.setOffline(false);
 	await expect(stand(page)).toContainText('1 Foto angekommen');
 	expect(uploads).toHaveLength(3);
-	expect(new Set(uploads.map((u) => u.felder.upload_id)).size).toBe(1);
+	expect(new Set(uploads.map((u) => kennung(u))).size).toBe(1);
 	// Das Alter wächst mit: Sonst läge das Foto um die Wartezeit zu spät.
 	expect(Number(uploads[2].felder.alter_s) - Number(uploads[0].felder.alter_s)).toBeGreaterThanOrEqual(15);
 });
@@ -304,9 +307,9 @@ test('Fotos mit großem Abstand gehen als eigene Beiträge, eine Absage trifft n
 
 	await expect(page.getByRole('alert')).toHaveText(satz);
 	await expect(stand(page)).toContainText('1 Foto angekommen, liegt bei der Presse');
-	await expect(stand(page)).toContainText('2 Fotos sind noch hier');
+	await expect(stand(page)).toContainText('2 Fotos wurden nicht gesendet');
 	expect(uploads.map((u) => [u.felder.text, u.bilder.length])).toEqual([['morgens', 1], ['mittags', 2]]);
-	expect(uploads[0].felder.upload_id).not.toBe(uploads[1].felder.upload_id);
+	expect(kennung(uploads[0])).not.toBe(kennung(uploads[1]));
 	// Die Auswahl bleibt samt Text stehen.
 	await expect(page.getByRole('img', { name: /^Foto \d$/ })).toHaveCount(2);
 	await expect(texte).toHaveValue('mittags');
@@ -358,11 +361,38 @@ test('wird der Link gesperrt, während die Seite wiederholt, endet die Schleife'
 	await expect(stand(page)).toContainText('Kein Netz');
 	await page.clock.runFor(5_000);
 	await expect(page.getByRole('alert')).toContainText('Dieser Link gilt nicht mehr');
-	await expect(page.getByRole('alert')).toContainText('1 Foto wurde nicht gesendet');
+	await expect(page.getByRole('alert')).toContainText('1 Foto ist vielleicht nicht angekommen');
 	await page.clock.runFor(180_000);
 	await page.evaluate(() => window.dispatchEvent(new Event('online')));
 	expect(uploads).toHaveLength(2);
 	await expect(galerie(page)).toHaveCount(0);
+});
+
+test('ein gesperrter Link ohne Versuch davor heißt sicher: nicht gesendet', async ({ page }) => {
+	await oeffnen(page, { antwort: () => ({ status: 404, json: {} }) });
+	await galerie(page).setInputFiles([foto('a.jpg', 100), foto('b.jpg', 10)]);
+	await absenden(page).click();
+	await expect(page.getByRole('alert')).toContainText('2 Fotos wurden nicht gesendet');
+	await expect(page.getByRole('alert')).not.toContainText('vielleicht');
+});
+
+test('ein zweiter QR-Code verwirft offene Fotos nicht ungefragt', async ({ page }) => {
+	await oeffnen(page);
+	await galerie(page).setInputFiles([foto('a.jpg', 10)]);
+	await expect(absenden(page)).toBeEnabled();
+	const fragen: string[] = [];
+	let antwort = false;
+	page.on('dialog', (d) => { fragen.push(d.type()); return antwort ? d.accept() : d.dismiss(); });
+	await page.evaluate(() => { location.hash = 'tok_falsch'; });
+	await expect.poll(() => fragen).toEqual(['confirm']);
+	await expect(page.getByRole('img', { name: 'Foto 1' })).toBeVisible();
+	// Die Adresse gehört wieder zum Link, für den die Fotos gedacht sind.
+	expect(new URL(page.url()).hash).toBe(`#${TOKEN}`);
+	antwort = true;
+	await page.evaluate(() => { location.hash = 'tok_falsch'; });
+	await expect(page.getByRole('alert')).toContainText('Dieser Link gilt nicht mehr');
+	// Einmal gefragt reicht, der Browser soll nicht noch einmal nachhaken.
+	expect(fragen).toEqual(['confirm', 'confirm']);
 });
 
 for (const [fall, adresse] of [['ohne Token', '/foto'], ['mit falschem Token', '/foto#tok_falsch']]) {
@@ -395,7 +425,7 @@ test('das Gerät bleibt über Neuladen dasselbe', async ({ page }) => {
 		await page.reload();
 	}
 	expect(uploads[0].koepfe['x-foto-geraet']).toBe(uploads[1].koepfe['x-foto-geraet']);
-	expect(uploads[0].felder.upload_id).not.toBe(uploads[1].felder.upload_id);
+	expect(kennung(uploads[0])).not.toBe(kennung(uploads[1]));
 });
 
 test('31 Fotos: höchstens 30 auf einmal, der Rest ist genannt', async ({ page }) => {
@@ -465,15 +495,134 @@ test('ohne `name_erfragen` kein Namensfeld', async ({ page }) => {
 	await expect(page.getByLabel('Name (optional)')).toHaveCount(0);
 });
 
-test('beim Verlassen warnt der Browser, solange etwas unterwegs ist', async ({ page }) => {
-	const { uploads } = await oeffnen(page, { antwort: () => 'kein Netz' });
-	const haelt = () => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+const haelt = (page: Page) =>
+	page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+
+test('beim Verlassen warnt der Browser, solange Fotos da sind und nicht angekommen', async ({ page }) => {
+	const { uploads } = await oeffnen(page, { antwort: (nr) => (nr === 0 ? 'kein Netz' : { status: 201, json: { bilder: 1 } }) });
+	expect(await haelt(page)).toBe(false);
 	await galerie(page).setInputFiles([foto('a.jpg', 10)]);
 	await expect(absenden(page)).toBeEnabled();
-	expect(await haelt()).toBe(false);
+	expect(await haelt(page)).toBe(true);
+	await page.getByRole('button', { name: 'Foto 1 entfernen' }).click();
+	expect(await haelt(page)).toBe(false);
+
+	await galerie(page).setInputFiles([foto('a.jpg', 10)]);
 	await absenden(page).click();
 	await expect.poll(() => uploads.length).toBe(1);
-	expect(await haelt()).toBe(true);
+	expect(await haelt(page)).toBe(true);
+	await page.getByRole('button', { name: 'Jetzt versuchen' }).click();
+	await expect(stand(page)).toContainText('1 Foto angekommen');
+	expect(await haelt(page)).toBe(false);
+});
+
+test('auch nach einer Absage warnt der Browser, und die Seite sagt es', async ({ page }) => {
+	await oeffnen(page, { antwort: () => abgelehnt(409, 'geraet_neu', 'Deine ersten Fotos liegen bei der Presse.') });
+	await galerie(page).setInputFiles([foto('a.jpg', 10)]);
+	await absenden(page).click();
+	await expect(page.getByRole('alert')).toBeVisible();
+	await expect(stand(page)).toHaveText('1 Foto wurde nicht gesendet.');
+	expect(await haelt(page)).toBe(true);
+});
+
+test('schon beim Vorbereiten warnt der Browser', async ({ page }) => {
+	await page.addInitScript(() => { window.createImageBitmap = () => new Promise(() => {}); });
+	await oeffnen(page);
+	await galerie(page).setInputFiles([foto('a.jpg', 10)]);
+	await expect(page.getByText('Foto 1 von 1 wird vorbereitet')).toBeVisible();
+	expect(await haelt(page)).toBe(true);
+});
+
+test('hängt die Verbindung beim Senden, bietet die Seite nach 20 Sekunden einen neuen Versuch an', async ({ page }) => {
+	const { uploads } = await oeffnen(page, {
+		antwort: (nr) => (nr === 0 ? new Promise(() => {}) : { status: 201, json: { bilder: 1 } }),
+	});
+	await galerie(page).setInputFiles([foto('a.jpg', 10)]);
+	await absenden(page).click();
+	await expect.poll(() => uploads.length).toBe(1);
+	const knopf = page.getByRole('button', { name: 'Jetzt versuchen' });
+	await page.clock.runFor(15_000);
+	await expect(knopf).toHaveCount(0);
+	await page.clock.runFor(6_000);
+	await expect(stand(page)).toContainText('Das dauert länger. Seite offen lassen.');
+	// Langsam ist nicht tot: Abgebrochen wird nur auf Wunsch oder bei neuem Netz.
+	await page.clock.runFor(15 * 60_000);
+	expect(uploads).toHaveLength(1);
+	await knopf.click();
+	await expect(stand(page)).toContainText('1 Foto angekommen');
+	expect(uploads).toHaveLength(2);
+	expect(kennung(uploads[0])).toBe(kennung(uploads[1]));
+});
+
+test('kommt das Netz während eines hängenden Versuchs zurück, geht sofort der nächste los', async ({ page }) => {
+	const { uploads } = await oeffnen(page, {
+		antwort: (nr) => (nr === 0 ? new Promise(() => {}) : { status: 201, json: { bilder: 1 } }),
+	});
+	await galerie(page).setInputFiles([foto('a.jpg', 10)]);
+	await absenden(page).click();
+	await expect.poll(() => uploads.length).toBe(1);
+	await page.evaluate(() => window.dispatchEvent(new Event('online')));
+	await expect(stand(page)).toContainText('1 Foto angekommen');
+	expect(kennung(uploads[0])).toBe(kennung(uploads[1]));
+});
+
+test('derselbe Beitrag behält seine Kennung auch nach einer Absage, ein geänderter bekommt eine neue', async ({ page }) => {
+	const { uploads } = await oeffnen(page, { antwort: () => abgelehnt(409, 'link_voll', 'Gerade warten sehr viele Fotos.') });
+	await galerie(page).setInputFiles([foto('a.jpg', 10)]);
+	for (let i = 1; i <= 2; i++) {
+		await absenden(page).click();
+		await expect.poll(() => uploads.length).toBe(i);
+		await expect(absenden(page)).toBeEnabled();
+	}
+	await page.getByLabel('Text (optional)').fill('Rast');
+	await absenden(page).click();
+	await expect.poll(() => uploads.length).toBe(3);
+	expect(kennung(uploads[1])).toBe(kennung(uploads[0]));
+	expect(kennung(uploads[2])).not.toBe(kennung(uploads[0]));
+});
+
+test('stellt sich die Uhr zurück, ist ein Kamerafoto nie aus der Zukunft', async ({ page }) => {
+	const { uploads } = await oeffnen(page);
+	await kamera(page).setInputFiles([datei('image.jpg', roh)]);
+	await expect(absenden(page)).toBeEnabled();
+	await page.clock.setSystemTime(vor(60));
+	await absenden(page).click();
+	await expect(stand(page)).toContainText('1 Foto angekommen');
+	expect(uploads[0].felder.alter_s).toBe('0');
+});
+
+test('wer die Seite verlässt, bricht die laufende Anfrage ab', async ({ page }) => {
+	const { uploads } = await oeffnen(page, { antwort: () => new Promise(() => {}) });
+	await galerie(page).setInputFiles([foto('a.jpg', 10)]);
+	await absenden(page).click();
+	await expect.poll(() => uploads.length).toBe(1);
+	const abbruch = page.waitForEvent('requestfailed', (r) => r.url().endsWith('/api/foto/beitraege'));
+	// Innerhalb der App, denn beim echten Verlassen bricht der Browser selbst ab.
+	await page.evaluate(() => {
+		const a = document.body.appendChild(document.createElement('a'));
+		a.href = '/status';
+		a.click();
+	});
+	await abbruch;
+	expect(new URL(page.url()).pathname).toBe('/status');
+	await page.clock.runFor(120_000);
+	expect(uploads).toHaveLength(1);
+});
+
+test('hängt das Laden, meldet sich die Seite nach 15 Sekunden und versucht es weiter', async ({ page }) => {
+	let versuche = 0;
+	await oeffnen(page, { adresse: '/foto' });
+	await page.route('**/api/foto', (route) => (++versuche === 1 ? undefined : versuche === 2 ? route.abort('internetdisconnected') : route.fallback()));
+	await page.goto('about:blank');
+	await page.goto(`/foto#${TOKEN}`);
+	await expect.poll(() => versuche).toBe(1);
+	await page.clock.runFor(16_000);
+	await expect(page.getByRole('alert')).toContainText('Kein Netz. Ich versuche es weiter');
+	await expect(page.getByRole('button', { name: 'Jetzt versuchen' })).toBeVisible();
+	await page.clock.runFor(5_000);
+	await expect.poll(() => versuche).toBe(2);
+	await page.clock.runFor(15_000);
+	await expect(galerie(page)).toBeEnabled();
 });
 
 test('ohne Netz beim Öffnen lädt die Seite nach, sobald es wieder geht', async ({ page }) => {
