@@ -164,6 +164,33 @@ heute den Ort. In dieser Reihenfolge:
 - **Presse und Admin sehen, woher der Ort kommt**: „Ort aus GPS“, „aus
   Aufnahmezeit“ oder „aus Sendezeit, bitte prüfen“.
 
+**Der Fahrer sieht und ändert, was erkannt wurde.** *Vorgabe des Auftraggebers
+vom 26. Dezember.* Jede Gruppe zeigt nach dem Laden zwei Zeilen:
+
+```
+🕐 26.12., 14:50 Uhr · aus dem Foto            [Ändern]
+📍 Ort im Foto gefunden                 [Karte ansehen]
+```
+
+| Lage | Uhrzeit | Ort |
+|---|---|---|
+| im Foto | „… Uhr · aus dem Foto“ | „Ort im Foto gefunden“ |
+| gerade aufgenommen | „… Uhr · gerade aufgenommen“ | wie „fehlt“ |
+| von Hand | „… Uhr · von dir gesetzt“ | „Ort von dir gesetzt“ |
+| fehlt | „Uhrzeit fehlt. Es gilt der Moment des Abschickens.“ | „Kein Ort im Foto. Wir nehmen die Stelle, an der der Konvoi zu dieser Zeit war.“ |
+
+- **Uhrzeit** ist ein `datetime-local`, höchstens jetzt, mindestens vor 14 Tagen.
+- **Ort** wird auf einer Karte angetippt. Sie öffnet sich erst auf Knopfdruck und
+  zeigt den Ort aus dem Foto oder, auf Wunsch, den eigenen Standort. Kacheln
+  kommen wie überall über `/api/tiles` von der eigenen Instanz.
+- **Die Karte zeigt weder Route noch Konvoi**, und der Server sagt dem Fahrer
+  nicht, ob der gewählte Ort an der Strecke liegt. Sonst könnte jeder mit dem Link
+  abfragen, wo der Konvoi gerade ist. Die Seite sagt deshalb nur, was sie aus
+  dem Foto gelesen hat und was gesetzt wurde. *(Entscheidung von Claude.)*
+- Beides lässt sich zurücksetzen auf das, was im Foto steht.
+- Von Hand geht vor EXIF, sonst gelten dieselben Regeln (2 km, 15 min). Die
+  Presse sieht dann „Ort von Hand gesetzt“ (`ort_quelle` `hand`).
+
 **Der Schutz hängt nicht an diesen Angaben.** Sie kommen vom Telefon und können
 falsch sein. Ein Foto vom jetzigen Halt mit falscher Zeit erschiene sonst sofort
 nach der Freigabe. Deshalb muss für den Foto-Link `beitrag_sichtbar` **zweimal**
@@ -189,7 +216,8 @@ kommen dort ohne EXIF an, es gibt also nichts auszulesen.
 - **Ein Beitrag ist eine Anfrage** (`multipart/form-data`), ganz oder gar nicht.
   So kann nach der Freigabe kein Bild mehr dazukommen. Verkleinert sind zehn
   Fotos grob 5 MB (Schätzung, nicht gemessen).
-- **Wiederholbar**: Der Browser vergibt je Beitrag eine Kennung (UUID). Kommt
+- **Wiederholbar**: Der Browser vergibt je Beitrag eine Kennung (UUID, Kopf
+  `X-Foto-Upload`). Kommt
   dieselbe noch einmal, weil die Antwort verloren ging, antwortet der Server wie
   beim ersten Mal und legt nichts an.
 - **Wiederholt wird** bei Netzfehler, 429 und 5xx, nach 5, 15, 30 und dann alle
@@ -266,7 +294,7 @@ dem QR-Code. Er lässt sich später ergänzen.
 
 **`public_tracker_posts`**: CHECK auf `quelle` um `foto_link` erweitert. Neu
 `foto_link_id` (FK, SET NULL) und `upload_id` (UUID), zusammen partiell unique,
-`foto_geraet_id` (FK, SET NULL) sowie `ort_quelle` (`gps`, `aufnahme`, `eingang`, sonst NULL).
+`foto_geraet_id` (FK, SET NULL) sowie `ort_quelle` (`gps`, `aufnahme`, `eingang`, `hand`, sonst NULL).
 
 - Links verschwinden 30 Tage nach Sperre oder Ablauf, wie Presse-Links.
   Beiträge verfallen wie bisher.
