@@ -29,7 +29,7 @@ from app.models.public_tracker import (
     PublicTrackerPhotoData,
     PublicTrackerPost,
 )
-from app.services import aktionsseite_beitrag, aktionsseite_bild, org_module
+from app.services import aktionsseite, aktionsseite_beitrag, aktionsseite_bild, org_module
 from app.services import aktionsseite_foto_link as fl
 from app.services import aktionsseite_freigabe as fg
 from app.services import aktionsseite_telegram as tg
@@ -38,6 +38,7 @@ from tests.aktionsseite_fixtures import (  # noqa: F401 — Fixtures, per Import
     aktion,
     client,
     fahrt,
+    h,
     reset_db_engine,
     seite_anlegen,
     verlauf,
@@ -142,9 +143,9 @@ async def _pruefen(post_id, aktion_: str, wann=None) -> None:
         await db.commit()
 
 
-async def _bekannt(sid, link_id) -> str:
+async def _bekannt(sid, link_id, geraet=None) -> str:
     """Ein Gerät, von dem die Presse schon etwas freigegeben hat."""
-    geraet = _geraet()
+    geraet = geraet or _geraet()
     upload = uuid.uuid4()
     await _senden(link_id, geraet, upload=upload)
     [post] = [p for p in await _posts(sid) if p.upload_id == upload]
@@ -293,6 +294,42 @@ async def test_tagesgrenze_zaehlt_die_ganze_sendung(sid, link, monkeypatch):
     assert await _senden(link, geraet, bilder=[JPEG] * 2) == 2
 
 
+async def test_neue_geraete_verbrauchen_bekannten_nichts(sid, link, monkeypatch):
+    """Fremde mit dem QR-Code füllen die Tagesgrenze, auch mit Abgelehntem — die
+    Fahrer, von denen schon etwas freigegeben ist, senden weiter."""
+    monkeypatch.setattr(aktionsseite_beitrag, "BILDER_JE_TAG", 3)
+    bekannt = await _bekannt(sid, link)
+    await _senden(link, bilder=[JPEG] * 2)
+    [fremd] = [p for p in await _posts(sid) if p.status == "wartet"]
+    await _pruefen(fremd.id, "ablehnen")
+
+    assert (await _abgelehnt(link))[1] == "tagesgrenze"
+    assert await _senden(link, bekannt, bilder=[JPEG] * 2) == 2
+    # Ihre eigene Grenze haben sie auch.
+    assert (await _abgelehnt(link, bekannt))[1] == "tagesgrenze"
+
+
+async def test_bekannte_geraete_teilen_sich_ihre_grenze_ueber_links(sid, aktion, link, monkeypatch):
+    zweiter, _ = await _link(sid, aktion)
+    a, b = await _bekannt(sid, link), await _bekannt(sid, zweiter)
+    monkeypatch.setattr(aktionsseite_beitrag, "BILDER_JE_TAG", 3)
+    assert await _senden(link, a) == 1
+    assert (await _abgelehnt(zweiter, b))[1] == "tagesgrenze"
+
+
+async def test_beitraege_ohne_geraet_zaehlen_nur_fuer_neue(sid, aktion, link, monkeypatch):
+    """Ist der Link aufgeräumt, weiß niemand mehr, ob das Gerät bekannt war."""
+    weg, _ = await _link(sid, aktion)
+    await _bekannt(sid, weg)
+    bekannt = await _bekannt(sid, link)
+    async with AsyncSessionLocal() as db:
+        await db.delete(await db.get(PublicTrackerFotoLink, weg))
+        await db.commit()
+    monkeypatch.setattr(aktionsseite_beitrag, "BILDER_JE_TAG", 2)
+    assert (await _abgelehnt(link))[1] == "tagesgrenze"
+    assert await _senden(link, bekannt) == 1
+
+
 async def test_dritter_wartender_beitrag_eines_neuen_geraets(sid, link):
     geraet = _geraet()
     await _senden(link, geraet)
@@ -373,6 +410,56 @@ async def test_ort_nur_aus_dem_verlauf_eines_fahrzeugs(sid, aktion, link):
     assert (post.ort_quelle, post.taken_at) == ("eingang", jetzt)
 
 
+def _spur(fahrzeug, ende, minuten, lat):
+    return fahrt(fahrzeug, ende, minuten, lat, LON0)
+
+
+@pytest.mark.parametrize("fall", [
+    "ohne Verlauf", "Spitze frisch", "Spitze veraltet", "Spitze ohne Verlauf",
+    "Schluss frischer", "erst ab Abfahrt", "Spitze nur vor der Abfahrt", "in Planung",
+    "Punkte aus der Zukunft", "uralt",
+])
+async def test_verlauf_ist_der_des_vertreters(sid, aktion, fall):
+    """Dasselbe Fahrzeug und dieselben Punkte wie auf der Karte, nur ohne die
+    Verläufe aller anderen zu laden."""
+    jetzt = _jetzt()
+    minuten = lambda n: jetzt - timedelta(minutes=n)  # noqa: E731
+    spitze = lambda ende, n=30: _spur(aktion.spitze, ende, n, LAT)  # noqa: E731
+    schluss = lambda ende, n=30: _spur(aktion.schluss, ende, n, LAT + 1)  # noqa: E731
+    punkte, konvoi = {
+        "ohne Verlauf": ([], {}),
+        "Spitze frisch": ([*spitze(minuten(10)), *schluss(jetzt)], {}),
+        "Spitze veraltet": ([*spitze(minuten(16)), *schluss(jetzt)], {}),
+        "Spitze ohne Verlauf": (schluss(minuten(5)), {}),
+        "Schluss frischer": ([*spitze(minuten(300)), *schluss(minuten(200))], {}),
+        "erst ab Abfahrt": ([*spitze(jetzt), *schluss(jetzt)], {"aktiv_seit": minuten(12)}),
+        "Spitze nur vor der Abfahrt": (
+            [*spitze(minuten(6)), *schluss(jetzt)], {"aktiv_seit": minuten(5)}
+        ),
+        "in Planung": (spitze(jetzt), {"status": "planning"}),
+        "Punkte aus der Zukunft": ([*spitze(minuten(20)), *schluss(minuten(-40), 60)], {}),
+        "uralt": ([*spitze(minuten(15 * 1440)), *schluss(minuten(14 * 1440 - 10))], {}),
+    }[fall]
+    await verlauf(aktion, punkte)
+    if konvoi:
+        await _setzen(Convoy, aktion.convoy_id, **konvoi)
+    async with AsyncSessionLocal() as db:
+        erwartet = aktionsseite.vertreter(
+            await aktionsseite._kandidaten(db, aktion.convoy_id, jetzt, jetzt)
+        )
+        zeilen = await aktionsseite.verlauf_des_vertreters(db, aktion.convoy_id, jetzt)
+    assert [aktionsseite.Punkt(*z) for z in zeilen] == (erwartet.punkte if erwartet else [])
+    assert bool(zeilen) == (fall not in ("ohne Verlauf", "in Planung"))
+
+
+async def test_ohne_angaben_wird_kein_verlauf_geladen(sid, link, monkeypatch):
+    async def nie(*_):
+        raise AssertionError("Verlauf geladen")
+
+    monkeypatch.setattr(aktionsseite, "verlauf_des_vertreters", nie)
+    assert await _senden(link, alter_s=float("nan"), gps=(91.0, 0.0)) == 1
+
+
 @pytest.mark.parametrize("alter_s, gps", [
     (float("nan"), None),
     (float("inf"), None),
@@ -402,6 +489,42 @@ async def test_name_nur_wenn_seite_ihn_zeigt(sid, link):
     await _setzen(PublicTracker, sid, show_sender=False)
     await _senden(link, name="Jonas")
     assert [p.sender_name for p in await _posts(sid)] == ["Jonas", None, None]
+
+
+async def test_name_faellt_auch_wenn_gerade_abgeschaltet_wird(sid, link):
+    """Das Abschalten löscht die gespeicherten Namen. Ein Upload, der in diesem
+    Moment anlegt, darf danach keinen hinterlassen."""
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            update(PublicTracker).where(PublicTracker.id == sid).values(show_sender=False)
+        )
+        await db.execute(
+            update(PublicTrackerPost).where(PublicTrackerPost.tracker_id == sid)
+            .values(sender_name=None)
+        )
+        upload = asyncio.create_task(_senden(link, name="Jonas"))
+        await asyncio.wait({upload}, timeout=0.7)
+        await db.commit()
+    assert await upload == 1
+    assert (await _posts(sid))[0].sender_name is None
+
+
+async def test_seite_loeschen_waehrend_eines_uploads(sid, aktion, client, link):
+    """Beide sperren Seite und Konvoi; in verschiedener Reihenfolge wäre das ein
+    Deadlock."""
+    async with AsyncSessionLocal() as db:
+        zeile = await db.get(PublicTrackerFotoLink, link)
+        await db.execute(
+            select(PublicTracker.id).where(PublicTracker.id == sid).with_for_update(read=True)
+        )
+        loeschen = asyncio.create_task(
+            client.delete(f"/api/org/aktionsseiten/{sid}", headers=h(aktion.admin))
+        )
+        await asyncio.wait({loeschen}, timeout=0.5)
+        assert not loeschen.done()
+        assert await fl._sperren(db, zeile.tracker_id, zeile.convoy_id, zeile.id) is not None
+        await db.commit()
+    assert (await loeschen).status_code == 204
 
 
 async def test_nichts_geheimes_gespeichert(sid, aktion, caplog):
@@ -570,6 +693,21 @@ async def test_freigabe_macht_geraet_bekannt(sid, link):
     assert (await _geraete(link))[0].freigegeben_at == wann
 
 
+async def test_freigabe_wartet_nie_auf_das_geraet(sid, link):
+    """Fällt der Konvoi aus der Seite, greift die Datenbank erst nach den
+    Beiträgen, dann nach den Geräten; beim Aufräumen alter Links umgekehrt.
+    Wartete die Freigabe auf das Gerät, wäre eins von beiden ein Deadlock."""
+    await _senden(link)
+    [post] = await _posts(sid)
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            select(PublicTrackerFotoGeraet.id).where(PublicTrackerFotoGeraet.link_id == link)
+            .with_for_update()
+        )
+        await asyncio.wait_for(_pruefen(post.id, "frei"), 3)
+    assert (await _posts(sid))[0].status == "freigegeben"
+
+
 async def _geraet_sperren(post_id):
     async with AsyncSessionLocal() as db:
         post = await db.get(PublicTrackerPost, post_id)
@@ -615,10 +753,10 @@ async def test_sperren_waehrend_eines_uploads_laesst_nichts_warten(sid, link):
     in der Liste landen."""
     geraet = await _bekannt(sid, link)
     [frei] = await _posts(sid)
-    await asyncio.gather(
-        *(_senden(link, geraet) for _ in range(4)), _geraet_sperren(frei.id),
-        return_exceptions=True,
+    (angenommen, gruende), _ = await asyncio.gather(
+        _ergebnisse(*(_senden(link, geraet) for _ in range(4))), _geraet_sperren(frei.id)
     )
+    assert angenommen + len(gruende) == 4 and set(gruende) <= {"geraet_gesperrt"}
     assert "wartet" not in {p.status for p in await _posts(sid)}
 
 
@@ -651,10 +789,13 @@ async def test_ersetzen(sid, aktion, ablehnen):
     async with AsyncSessionLocal() as db:
         link = await db.get(PublicTrackerFotoLink, link_id)
         seite = await db.get(PublicTracker, sid)
-        neu, token = await fl.ersetzen(
+        neu, token, ereignisse = await fl.ersetzen(
             db, link, seite, wartende_ablehnen=ablehnen, wer=WER, jetzt=_jetzt()
         )
         await db.commit()
+    abgelehnt = [p.id for p in await _posts(sid) if p.status == "abgelehnt"]
+    assert ereignisse == [(i, tg.AUDIT_BEITRAG["ablehnen"], {"von": "wartet"}) for i in abgelehnt]
+    assert len(ereignisse) == ablehnen
 
     assert await _gueltig(alt) is None
     zeile, _ = await _gueltig(token)
@@ -663,6 +804,28 @@ async def test_ersetzen(sid, aktion, ablehnen):
         None: "freigegeben", "bekannt": "wartet", "anderer Link": "wartet",
         "neu": "abgelehnt" if ablehnen else "wartet",
     }
+
+
+async def test_zweimal_ersetzen_gibt_einen_link(sid, link):
+    """Doppelklick: Der zweite Aufruf darf keinen Link anlegen, den niemand sieht."""
+    async def ersetzen():
+        async with AsyncSessionLocal() as db:
+            zeile = await db.get(PublicTrackerFotoLink, link)
+            seite = await db.get(PublicTracker, sid)
+            await fl.ersetzen(
+                db, zeile, seite, wartende_ablehnen=False, wer=WER, jetzt=_jetzt()
+            )
+            await db.commit()
+            return 1
+
+    assert await _ergebnisse(ersetzen(), ersetzen()) == (1, ["schon_gesperrt"])
+    async with AsyncSessionLocal() as db:
+        offen = (await db.execute(
+            select(func.count()).select_from(PublicTrackerFotoLink).where(
+                PublicTrackerFotoLink.tracker_id == sid, PublicTrackerFotoLink.revoked_at.is_(None)
+            )
+        )).scalar_one()
+    assert offen == 1
 
 
 # ── Aufräumen ──────────────────────────────────────────────────────────────

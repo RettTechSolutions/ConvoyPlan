@@ -10,10 +10,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Final
 
+from sqlalchemy import event, inspect, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.models.public_tracker import (
     PublicTracker,
+    PublicTrackerFotoGeraet,
     PublicTrackerPost,
     PublicTrackerTelegram,
 )
@@ -92,8 +95,36 @@ def aendern(
         elif post.foto_geraet is not None and post.foto_geraet.freigegeben_at is None:
             # Von diesem Gerät kam schon einmal etwas Brauchbares: Die engen
             # Grenzen für neue Geräte fallen weg (``aktionsseite_foto_link``).
-            post.foto_geraet.freigegeben_at = jetzt
+            # Hier nur im Speicher; geschrieben wird in ``_geraet_bekannt``.
+            set_committed_value(post.foto_geraet, "freigegeben_at", jetzt)
     return ereignisse
+
+
+@event.listens_for(PublicTrackerPost, "after_update")
+def _geraet_bekannt(mapper, connection, post: PublicTrackerPost) -> None:
+    """Schreibt die erste Freigabe ans Gerät, in derselben Transaktion wie den
+    Beitrag, aber **ohne je auf die Zeile zu warten**.
+
+    Als gewöhnliche Änderung schriebe SQLAlchemy erst das Gerät, dann den
+    Beitrag. Fällt der Konvoi im selben Moment aus der Seite, sperrt die
+    Datenbank (CASCADE) erst die Beiträge, dann die Geräte: Deadlock. Die
+    umgekehrte Reihenfolge hülfe nicht, denn beim Aufräumen alter Links sind es
+    erst die Geräte. Hält gerade jemand das Gerät, wird es gelöscht, gesperrt
+    oder ebenfalls freigegeben; schlimmstenfalls bleibt es bis zur nächsten
+    Freigabe neu."""
+    if post.foto_geraet_id is None or post.status != "freigegeben":
+        return
+    if not inspect(post).attrs.status.history.has_changes():
+        return
+    geraet = PublicTrackerFotoGeraet.__table__
+    frei = (
+        select(geraet.c.id)
+        .where(geraet.c.id == post.foto_geraet_id, geraet.c.freigegeben_at.is_(None))
+        .with_for_update(skip_locked=True, key_share=True)
+    )
+    connection.execute(
+        update(geraet).where(geraet.c.id.in_(frei)).values(freigegeben_at=post.reviewed_at)
+    )
 
 
 async def nachziehen(

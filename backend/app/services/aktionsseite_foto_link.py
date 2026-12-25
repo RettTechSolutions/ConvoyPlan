@@ -76,6 +76,7 @@ GRUENDE: dict[str, tuple[int, str]] = {
         "Bei Fragen melde dich bei deiner Organisation.",
     ),
     "tagesgrenze": (429, "Für heute sind genug Fotos da. Morgen geht es weiter."),
+    "schon_gesperrt": (409, "Dieser Link ist schon gesperrt. Lege einen neuen an."),
     "kein_geraet": (409, "Zu diesem Beitrag ist kein Gerät bekannt."),
 }
 
@@ -164,13 +165,22 @@ async def gueltig(
 async def _sperren(
     db: AsyncSession, tracker_id: uuid.UUID, convoy_id: uuid.UUID, link_id: uuid.UUID
 ) -> PublicTrackerFotoLink | None:
-    """Sperrt Konvoi und Link bis zum Ende der Transaktion; None, wenn es einen
-    davon nicht mehr gibt.
+    """Sperrt Seite, Konvoi und Link bis zum Ende der Transaktion; None, wenn es
+    eins davon nicht mehr gibt.
 
-    Der Konvoi, weil die Tagesgrenze über alle seine Links gilt — und zuerst,
-    weil das Löschen eines Konvois in derselben Reihenfolge zugreift (CASCADE)
-    und sonst ein Deadlock entstünde. ``key_share`` lässt Beiträge aus Telegram
-    und WhatsApp derweil durch."""
+    Die Seite nur lesend (``FOR SHARE``): Ihre Einstellungen dürfen sich nicht
+    mehr ändern, bis der Beitrag steht. Sonst überlebte ein Name das Abschalten
+    der Absender, das alle gespeicherten löscht. Der Konvoi, weil die Tagesgrenze
+    über alle seine Links gilt; ``key_share`` lässt Beiträge aus Telegram und
+    WhatsApp derweil durch.
+
+    Die Reihenfolge Seite, Konvoi, Link ist die beim Ändern und Löschen einer
+    Seite und beim Löschen eines Konvois (CASCADE); eine andere wäre ein Deadlock."""
+    seite = await db.execute(
+        select(PublicTracker.id).where(PublicTracker.id == tracker_id).with_for_update(read=True)
+    )
+    if seite.scalar_one_or_none() is None:
+        return None
     konvoi = await db.execute(
         select(PublicTrackerConvoy.convoy_id)
         .where(
@@ -203,6 +213,31 @@ async def annahme(
         return "nicht_aktiv"
     status = await db.scalar(select(Convoy.status).where(Convoy.id == link.convoy_id))
     return "planung" if status == "planning" else None
+
+
+async def _heute_von_bekannten(
+    db: AsyncSession, link: PublicTrackerFotoLink, jetzt: datetime
+) -> int:
+    """Bilder bekannter Geräte dieses Konvois in den letzten 24 Stunden, über alle
+    Links. Ohne Gerät (Link aufgeräumt) gilt ein Beitrag als unbekannt."""
+    return (
+        await db.execute(
+            select(func.count())
+            .select_from(PublicTrackerPhoto)
+            .join(PublicTrackerPost, PublicTrackerPost.id == PublicTrackerPhoto.post_id)
+            .join(
+                PublicTrackerFotoGeraet,
+                PublicTrackerFotoGeraet.id == PublicTrackerPost.foto_geraet_id,
+            )
+            .where(
+                PublicTrackerPost.tracker_id == link.tracker_id,
+                PublicTrackerPost.convoy_id == link.convoy_id,
+                PublicTrackerPost.quelle == QUELLE,
+                PublicTrackerPost.created_at > jetzt - timedelta(days=1),
+                PublicTrackerFotoGeraet.freigegeben_at.is_not(None),
+            )
+        )
+    ).scalar_one()
 
 
 async def _wartende_neue(db: AsyncSession, *bedingung) -> int:
@@ -248,10 +283,16 @@ async def _grenzen(
     ).scalar_one_or_none()
     if geraet is not None and geraet.gesperrt_at is not None:
         raise Abgelehnt("geraet_gesperrt")
-    schon = await beitrag.heute(db, link.tracker_id, link.convoy_id, QUELLE, "bild", jetzt)
+    # Bekannte Geräte messen sich nur an ihresgleichen: Sonst sperrte jemand mit
+    # abfotografiertem QR-Code die Fahrer aus, auch mit lauter Abgelehntem.
+    bekannt = geraet is not None and geraet.freigegeben_at is not None
+    if bekannt:
+        schon = await _heute_von_bekannten(db, link, jetzt)
+    else:
+        schon = await beitrag.heute(db, link.tracker_id, link.convoy_id, QUELLE, "bild", jetzt)
     if schon + bilder > beitrag.BILDER_JE_TAG:
         raise Abgelehnt("tagesgrenze")
-    if geraet is not None and geraet.freigegeben_at is not None:
+    if bekannt:
         return geraet
     if geraet is not None and (
         await _wartende_neue(db, PublicTrackerPost.foto_geraet_id == geraet.id)
@@ -325,16 +366,24 @@ async def _ort(
     gps: tuple[float, float] | None,
     jetzt: datetime,
 ) -> tuple[datetime, str]:
-    kandidaten = await aktionsseite._kandidaten(db, convoy_id, jetzt, jetzt)
+    alter_s, gps = _alter(alter_s), _koordinate(gps)
+    if alter_s is None and gps is None:
+        return jetzt, "eingang"
     # Der Verlauf **eines** Fahrzeugs, desselben, das die Karte zeigt: Gemischte
     # Punkte sprängen zwischen Spitze und Schluss hin und her.
-    vertreter = aktionsseite.vertreter(kandidaten)
+    zeilen = await aktionsseite.verlauf_des_vertreters(db, convoy_id, jetzt)
     aktiv_seit = await db.scalar(select(Convoy.aktiv_seit).where(Convoy.id == convoy_id))
-    try:
+
+    def rechnen():
         return ort_bestimmen(
-            vertreter.punkte if vertreter else [], jetzt,
-            alter_s=_alter(alter_s), gps=_koordinate(gps), aktiv_seit=aktiv_seit,
+            [aktionsseite.Punkt(*z) for z in zeilen], jetzt,
+            alter_s=alter_s, gps=gps, aktiv_seit=aktiv_seit,
         )
+
+    try:
+        # Zwei Wochen Verlauf sind bis zu 20 000 Punkte; in der Event-Loop
+        # stünde derweil das Live-Tracking.
+        return await asyncio.to_thread(rechnen)
     except FotoZeitFehler as e:
         raise Abgelehnt("zeit", str(e)) from e
 
@@ -487,7 +536,6 @@ async def geraet_sperren(
     # Dieselbe Sperre wie beim Annehmen: Ein Upload im selben Moment ist danach
     # entweder schon da und wird mit abgelehnt, oder er sieht die Sperre.
     link = await _sperren(db, post.tracker_id, post.convoy_id, post.foto_link_id)
-    # Das Gerät vor den Beiträgen, in der Reihenfolge, in der eine Freigabe schreibt.
     geraet = None if link is None else (
         await db.execute(
             select(PublicTrackerFotoGeraet)
@@ -524,16 +572,24 @@ async def ersetzen(
     wartende_ablehnen: bool,
     wer: Pruefer,
     jetzt: datetime,
-) -> tuple[PublicTrackerFotoLink, str]:
+) -> tuple[PublicTrackerFotoLink, str, list[tuple[uuid.UUID, str, dict]]]:
     """Sperrt den Link und legt einen neuen für denselben Konvoi an, auf Wunsch
-    ohne das Wartende neuer Geräte. Committet nicht."""
+    ohne das Wartende neuer Geräte. Zurück kommen der neue Link, sein Token und
+    die Audit-Ereignisse je abgelehntem Beitrag.
+
+    Dass der Link zu ``seite`` gehört und die Seite zur Organisation des
+    Handelnden, prüft der Aufrufer. Committet nicht."""
     gesperrt = await _sperren(db, link.tracker_id, link.convoy_id, link.id)
     if gesperrt is None:
         raise Abgelehnt("link_ungueltig")
-    if gesperrt.revoked_at is None:
-        gesperrt.revoked_at = jetzt
+    # Erst unter der Sperre verlässlich: Ein Doppelklick legte sonst einen
+    # zweiten gültigen Link an, den niemand zu sehen bekommt.
+    if gesperrt.revoked_at is not None:
+        raise Abgelehnt("schon_gesperrt")
+    gesperrt.revoked_at = jetzt
+    ereignisse = []
     if wartende_ablehnen:
-        await _wartende_ablehnen(
+        ereignisse = await _wartende_ablehnen(
             db, seite, wer, jetzt,
             select(PublicTrackerPost.id)
             .join(
@@ -545,6 +601,7 @@ async def ersetzen(
                 PublicTrackerFotoGeraet.freigegeben_at.is_(None),
             ),
         )
-    return await anlegen(
+    neu, token = await anlegen(
         db, seite, gesperrt.convoy_id, name=gesperrt.name, von=wer.user_id, jetzt=jetzt
     )
+    return neu, token, ereignisse

@@ -608,6 +608,9 @@ async def loeschen(
     _require_admin(role)
     t = await _laden(db, org.id, tracker_id)
     slug = t.slug
+    # Die Seite vor ihren Konvois sperren: SQLAlchemy löscht erst die Konvois,
+    # ein Upload über den Foto-Link sperrt erst die Seite — sonst ein Deadlock.
+    await db.execute(select(PublicTracker.id).where(PublicTracker.id == t.id).with_for_update())
     await db.delete(t)
     await db.commit()
     await audit.record(
