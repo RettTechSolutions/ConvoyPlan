@@ -31,6 +31,7 @@ from app.api.routes.aktionsseite_telegram import (
     BeitragZeile,
     beitraege_laden,
     bild_antwort,
+    geraet_des_beitrags_sperren,
     video_antwort,
     zeilen,
 )
@@ -92,11 +93,13 @@ def _zeile(z: PublicTrackerPresseLink, jetzt: datetime) -> dict:
     }
 
 
-def _url(token: str, request: Request) -> str:
+def _basis_url(request: Request) -> str:
     base = settings.app_base_url.rstrip("/") if settings.app_base_url else ""
-    if not base:
-        base = f"{request.url.scheme}://{request.url.netloc}"
-    return f"{base}/presse/{token}"
+    return base or f"{request.url.scheme}://{request.url.netloc}"
+
+
+def _url(token: str, request: Request) -> str:
+    return f"{_basis_url(request)}/presse/{token}"
 
 
 def _adressen(roh: list[str]) -> list[str]:
@@ -371,3 +374,16 @@ async def presse_beitrag_aendern(
         )
     await freigabe.nachziehen(db, org_id, slug, post, jetzt)
     return (await zeilen(db, [post], fuer_presse=True))[0]
+
+
+@public_router.post("/{token}/beitraege/{post_id}/geraet-sperre", status_code=204)
+async def presse_geraet_sperren(
+    token: str, post_id: uuid.UUID, request: Request, db: AsyncSession = Depends(get_db)
+):
+    """Von diesem Telefon nichts mehr. Entsperren kann nur der Org-Admin."""
+    link, seite = await _link(request, db, token)
+    await geraet_des_beitrags_sperren(
+        db, request, seite, post_id, wer=freigabe.Pruefer(presse_link_id=link.id),
+        zusatz={"presse_link": link.name, "presse_link_id": str(link.id)},
+    )
+    return Response(status_code=204)

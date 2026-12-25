@@ -28,6 +28,7 @@ from app.models.public_tracker import (
     PublicTrackerChat,
     PublicTrackerCode,
     BEITRAG_TEXT_MAX,
+    PublicTracker,
     PublicTrackerConvoy,
     PublicTrackerPhoto,
     PublicTrackerPhotoData,
@@ -37,6 +38,7 @@ from app.models.public_tracker import (
     PublicTrackerVideo,
 )
 from app.services import aktionsseite_telegram as tg
+from app.services import aktionsseite_foto_link as foto
 from app.services import aktionsseite_freigabe as freigabe
 from app.services import aktionsseite_video, audit, org_module
 from app.services.crypto import encrypt_secret
@@ -54,6 +56,8 @@ BOT_ENTFERNT = "org.aktionsseite.telegram_bot_entfernt"
 CODE_ERZEUGT = "org.aktionsseite.telegram_code"
 GRUPPE_GETRENNT = "org.aktionsseite.telegram_getrennt"
 PRESSE_ENTFERNT = "org.aktionsseite.presse_entfernt"
+GERAET_GESPERRT = "org.aktionsseite.foto_geraet_gesperrt"
+GERAET_ENTSPERRT = "org.aktionsseite.foto_geraet_entsperrt"
 
 
 class BotStand(BaseModel):
@@ -359,8 +363,13 @@ class BeitragZeile(BaseModel):
     not_before: datetime | None = None
     # Wer entschieden hat: Name des Presse-Links, des Kontos oder „Telegram“.
     geprueft_von: str | None = None
-    # Woher er kam („telegram“ oder „whatsapp“) — nur für Admin und Presse, geht nie hinaus.
-    quelle: Literal["telegram", "whatsapp"] = "telegram"
+    # Woher er kam — nur für Admin und Presse, geht nie hinaus.
+    quelle: Literal["telegram", "whatsapp", "foto_link"] = "telegram"
+    # Foto-Link: woher der Ort stammt; „eingang“ (Sendezeit) sollte die Presse prüfen.
+    ort_quelle: Literal["gps", "aufnahme", "eingang"] | None = None
+    # Von diesem Gerät hat die Presse noch nie etwas freigegeben.
+    neues_geraet: bool = False
+    geraet_gesperrt: bool = False
 
 
 class BeitragAenderung(BaseModel):
@@ -416,6 +425,9 @@ async def zeilen(
             z.geprueft_von = nutzer_namen.get(p.reviewed_by_user_id)
         elif p.reviewed_by_telegram_id is not None:
             z.geprueft_von = "Presse" if fuer_presse else "Telegram"
+        if p.foto_geraet is not None:
+            z.neues_geraet = p.foto_geraet.freigegeben_at is None
+            z.geraet_gesperrt = p.foto_geraet.gesperrt_at is not None
         ergebnis.append(z)
     return ergebnis
 
@@ -537,3 +549,105 @@ async def beitrag_aendern(
         )
     await freigabe.nachziehen(db, org.id, seite.slug, post, jetzt)
     return (await zeilen(db, [post]))[0]
+
+
+# ── Foto-Link: Gerät sperren (Org-Admin und Presse-Link) ───────────────────
+
+
+def abgelehnt(e: foto.Abgelehnt) -> HTTPException:
+    return HTTPException(status_code=e.status, detail={"grund": e.grund, "meldung": e.meldung})
+
+
+async def ereignisse_vermerken(
+    db: AsyncSession,
+    request: Request,
+    org_id: uuid.UUID,
+    ereignisse: list[tuple[uuid.UUID, str, dict]],
+    *,
+    nutzer: User | None = None,
+    zusatz: dict | None = None,
+) -> None:
+    """Je Beitrag ein Eintrag. Erst nach dem Commit der Änderung aufrufen."""
+    for beitrag_id, aktion, detail in ereignisse:
+        await audit.record(
+            db, aktion, request=request, org_id=org_id,
+            actor_id=nutzer.id if nutzer else None, actor_email=nutzer.email if nutzer else None,
+            target_type="aktionsseite_beitrag", target_id=str(beitrag_id),
+            detail={**detail, **(zusatz or {})},
+        )
+
+
+async def _beitrag_der_seite(
+    db: AsyncSession, seite: PublicTracker, post_id: uuid.UUID
+) -> PublicTrackerPost:
+    post = await db.get(PublicTrackerPost, post_id)
+    if post is None or post.tracker_id != seite.id:
+        raise HTTPException(status_code=404, detail="Beitrag nicht gefunden")
+    return post
+
+
+async def geraet_des_beitrags_sperren(
+    db: AsyncSession,
+    request: Request,
+    seite: PublicTracker,
+    post_id: uuid.UUID,
+    *,
+    wer: freigabe.Pruefer,
+    nutzer: User | None = None,
+    zusatz: dict | None = None,
+) -> None:
+    post = await _beitrag_der_seite(db, seite, post_id)
+    war_gesperrt = post.foto_geraet is not None and post.foto_geraet.gesperrt_at is not None
+    try:
+        ereignisse = await foto.geraet_sperren(db, post, seite, wer, datetime.now(timezone.utc))
+    except foto.Abgelehnt as e:
+        raise abgelehnt(e) from e
+    await db.commit()
+    if not war_gesperrt:
+        ereignisse = [(post_id, GERAET_GESPERRT, {}), *ereignisse]
+    await ereignisse_vermerken(
+        db, request, seite.organization_id, ereignisse, nutzer=nutzer, zusatz=zusatz
+    )
+
+
+@router.post("/{tracker_id}/beitraege/{post_id}/geraet-sperre", status_code=204)
+async def geraet_sperren(
+    tracker_id: uuid.UUID,
+    post_id: uuid.UUID,
+    request: Request,
+    ctx: OrgCtx = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+):
+    """Vom Gerät dieses Beitrags nichts mehr annehmen, Wartendes ablehnen."""
+    user, org, role = ctx
+    _require_admin(role)
+    seite = await _laden(db, org.id, tracker_id)
+    await geraet_des_beitrags_sperren(
+        db, request, seite, post_id, wer=freigabe.Pruefer(user_id=user.id), nutzer=user
+    )
+    return Response(status_code=204)
+
+
+@router.delete("/{tracker_id}/beitraege/{post_id}/geraet-sperre", status_code=204)
+async def geraet_entsperren(
+    tracker_id: uuid.UUID,
+    post_id: uuid.UUID,
+    request: Request,
+    ctx: OrgCtx = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+):
+    user, org, role = ctx
+    _require_admin(role)
+    seite = await _laden(db, org.id, tracker_id)
+    post = await _beitrag_der_seite(db, seite, post_id)
+    war_gesperrt = post.foto_geraet is not None and post.foto_geraet.gesperrt_at is not None
+    try:
+        await foto.geraet_entsperren(db, post)
+    except foto.Abgelehnt as e:
+        raise abgelehnt(e) from e
+    await db.commit()
+    if war_gesperrt:
+        await ereignisse_vermerken(
+            db, request, org.id, [(post_id, GERAET_ENTSPERRT, {})], nutzer=user
+        )
+    return Response(status_code=204)
