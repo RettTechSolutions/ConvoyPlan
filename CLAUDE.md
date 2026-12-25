@@ -2122,8 +2122,10 @@ Drei Regeln, die `frontend/e2e/saison-easteregg.spec.ts` festhält:
 
 **Schneedecke** (`$lib/saison/schneedecke.ts`, Kopie im Website-Repo): Bei Schneefall (Advent, Winter) bleibt
 Schnee auf waagrechten Oberkanten liegen — erste Schicht nach einer halben Minute, dann gut zehn Minuten weiter,
-gedeckelt. Gezeichnet nur auf der Partikel-Leinwand, die Seite wird nur gelesen. Gesucht wird alle 600 ms und beim
-Scrollen; `elementFromPoint` entscheidet je Abschnitt, ob die Kante zu sehen ist (Dialog, Rollbereich). Die Karte bleibt
+gedeckelt. Je Kante eine kleine Leinwand in einer Ebene am Ende von `<body>` (`.saison-schnee`), die **mit der Seite
+scrollt** — nie auf die fixierte Partikel-Leinwand: Browser scrollen am Skript vorbei, und am iPhone ruckelte der Schnee
+hinterher. In inneren Rollbereichen (Seitenleiste der Planung) blendet er deshalb beim Scrollen aus. Gesucht wird alle
+600 ms und beim Scrollen; `elementFromPoint` entscheidet je Abschnitt, ob die Kante zu sehen ist. Die Karte bleibt
 frei, sonst hält `data-ohne-schnee` ein Element schneefrei. Test: `e2e/schneedecke.spec.ts` (spult per Zeitstempel vor).
 
 Deko am Logo hängt an der Klasse `saison-deko`, nicht an `AppLogo` — das Logo steht auch
