@@ -1,0 +1,573 @@
+import { test, expect, type Browser, type Page, type Request } from '@playwright/test';
+import { blockExternal } from './fixtures';
+import { GRUNDLAGE } from './kontextmenue-attrappe';
+import { uebergaengeAbwarten, zuSchwach } from './kontrast';
+
+/**
+ * Der Foto-Link (Entwurf 2026-12-25): Fotos von unterwegs ohne App und Konto.
+ * Zusagen, die man der Seite nicht ansieht:
+ *
+ * - „Angekommen“ steht erst da, wenn der Server es bestätigt hat.
+ * - Das Token verlässt den Browser nur im Kopf der Anfrage.
+ * - Aus dem Bild gehen Ort und Zeit nicht mit, nur als eigene Felder.
+ * - Nach einem Funkloch kommt derselbe Beitrag, kein zweiter.
+ *
+ * Die Uhr ist gestellt, damit Alter und Wartezeiten nachrechenbar sind.
+ */
+
+const TOKEN = 'tok_Foto8Qm2Lw5Xc9Vb3Nh7Kp_geheim';
+const JETZT = new Date('2026-12-27T14:00:00Z');
+const MB = 1024 * 1024;
+
+test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, timezoneId: 'Europe/Berlin' });
+
+// ── Bilder ─────────────────────────────────────────────────────────────
+
+let roh: Buffer;
+
+/** Ein echtes JPEG ohne Metadaten, 2000 × 1000. Kommt aus dem Browser, weil Node keins erzeugen kann. */
+async function jpegErzeugen(browser: Browser): Promise<Buffer> {
+	const page = await browser.newPage();
+	const base64 = await page.evaluate(() => {
+		const c = document.createElement('canvas');
+		c.width = 2000;
+		c.height = 1000;
+		const ctx = c.getContext('2d')!;
+		ctx.fillStyle = '#2f6f4f';
+		ctx.fillRect(0, 0, 2000, 1000);
+		ctx.fillStyle = '#e8c15a';
+		ctx.fillRect(0, 0, 700, 500);
+		return c.toDataURL('image/jpeg', 0.6).split(',')[1];
+	});
+	await page.close();
+	return Buffer.from(base64, 'base64');
+}
+test.beforeAll(async ({ browser }) => { roh = await jpegErzeugen(browser); });
+
+const u16 = (n: number) => { const b = Buffer.alloc(2); b.writeUInt16LE(n); return b; };
+const u32 = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
+const brueche = (werte: number[]) => Buffer.concat(werte.flatMap((w) => [u32(Math.round(w * 100)), u32(100)]));
+
+/** Setzt EXIF vor die Bilddaten: Aufnahmezeit (UTC), GPS 48,5° N 11,25° O und Drehung. */
+function mitExif({ zeit, gps = false, drehung = 1 }: { zeit?: Date; gps?: boolean; drehung?: number }): Buffer {
+	type Feld = [tag: number, typ: number, anzahl: number, daten: Buffer];
+	const text = (tag: number, s: string): Feld => [tag, 2, s.length + 1, Buffer.from(s + '\0')];
+	const exif: Feld[] = zeit
+		? [text(0x9003, zeit.toISOString().slice(0, 19).replaceAll('-', ':').replace('T', ' ')), text(0x9011, '+00:00')]
+		: [];
+	const ort: Feld[] = gps
+		? [text(1, 'N'), [2, 5, 3, brueche([48, 30, 0])], text(3, 'E'), [4, 5, 3, brueche([11, 15, 0])]]
+		: [];
+	const groesse = (n: number) => 6 + n * 12;
+	const exifBei = 8 + groesse(3);
+	const ortBei = exifBei + groesse(exif.length);
+	let frei = ortBei + groesse(ort.length);
+	const hinten: Buffer[] = [];
+	const verzeichnis = (felder: Feld[]) => Buffer.concat([
+		u16(felder.length),
+		...felder.flatMap(([tag, typ, anzahl, daten]) => {
+			let wert = Buffer.concat([daten, Buffer.alloc(4)]).subarray(0, 4);
+			if (daten.length > 4) { wert = u32(frei); hinten.push(daten); frei += daten.length; }
+			return [u16(tag), u16(typ), u32(anzahl), wert];
+		}),
+		u32(0),
+	]);
+	const tiff = Buffer.concat([
+		Buffer.from('II'), u16(42), u32(8),
+		verzeichnis([[0x0112, 3, 1, u16(drehung)], [0x8769, 4, 1, u32(exifBei)], [0x8825, 4, 1, u32(ortBei)]]),
+		verzeichnis(exif), verzeichnis(ort), ...hinten,
+	]);
+	const laenge = Buffer.alloc(2);
+	laenge.writeUInt16BE(tiff.length + 8);
+	return Buffer.concat([roh.subarray(0, 2), Buffer.from([0xff, 0xe1]), laenge, Buffer.from('Exif\0\0'), tiff, roh.subarray(2)]);
+}
+
+const vor = (minuten: number) => new Date(JETZT.getTime() - minuten * 60_000);
+const datei = (name: string, buffer: Buffer) => ({ name, mimeType: 'image/jpeg', buffer });
+const foto = (name: string, minuten: number, gps = false) => datei(name, mitExif({ zeit: vor(minuten), gps }));
+
+// ── Seite und Server ───────────────────────────────────────────────────
+
+interface Upload { felder: Record<string, string>; bilder: Buffer[]; koepfe: Record<string, string> }
+
+/** Zerlegt `multipart/form-data` in Felder und Dateien. */
+function zerlegen(req: Request): Upload {
+	const grenze = req.headers()['content-type'].match(/boundary=(.+)$/)![1];
+	const felder: Record<string, string> = {};
+	const bilder: Buffer[] = [];
+	for (const teil of req.postDataBuffer()!.toString('latin1').split(`--${grenze}`).slice(1, -1)) {
+		const bruch = teil.indexOf('\r\n\r\n');
+		const kopf = teil.slice(0, bruch);
+		const inhalt = Buffer.from(teil.slice(bruch + 4, -2), 'latin1');
+		const name = kopf.match(/ name="([^"]+)"/)![1];
+		if (kopf.includes('filename=')) { expect(name).toBe('bilder'); bilder.push(inhalt); }
+		else felder[name] = inhalt.toString('utf8');
+	}
+	return { felder, bilder, koepfe: req.headers() };
+}
+
+type Antwort = { status: number; json?: unknown } | 'kein Netz' | Promise<{ status: number; json?: unknown }>;
+const abgelehnt = (status: number, grund: string, meldung: string) => ({ status, json: { detail: { grund, meldung } } });
+
+const SEITE = {
+	title: 'Grenzkonvoi 2026', konvoi: 'Konvoi Albanien', verzoegerung_min: 120,
+	name_erfragen: false, annahme: true, meldung: null as string | null,
+};
+
+/**
+ * Öffnet die Seite mit gestelltem Server. `antwort` bekommt die Nummer des
+ * Versuchs ab 0; ohne Angabe wird alles angenommen.
+ */
+async function oeffnen(
+	page: Page,
+	opts: { seite?: Partial<typeof SEITE>; antwort?: (nr: number, u: Upload) => Antwort; adresse?: string } = {},
+) {
+	const uploads: Upload[] = [];
+	const anfragen: Request[] = [];
+	page.on('request', (r) => anfragen.push(r));
+	await page.clock.install({ time: JETZT });
+	await blockExternal(page);
+	await page.route('**/api/**', async (route) => {
+		const req = route.request();
+		const pfad = `${req.method()} ${new URL(req.url()).pathname}`;
+		if (pfad === 'GET /api/foto') {
+			if (req.headers().authorization !== `Bearer ${TOKEN}`) return route.fulfill({ status: 404, json: {} });
+			return route.fulfill({ json: { ...SEITE, ...opts.seite } });
+		}
+		if (pfad === 'POST /api/foto/beitraege') {
+			const u = zerlegen(req);
+			uploads.push(u);
+			const a = await (opts.antwort?.(uploads.length - 1, u) ?? { status: 201, json: { bilder: u.bilder.length } });
+			return a === 'kein Netz' ? route.abort('internetdisconnected') : route.fulfill(a);
+		}
+		// Ohne Sitzung: So kommt die Fahrerin hier an.
+		if (pfad === 'GET /api/setup/status') return route.fulfill({ json: GRUNDLAGE['GET /api/setup/status'] });
+		return route.fulfill({ status: pfad === 'GET /api/auth/me' ? 401 : 404, json: { detail: 'nicht im Test' } });
+	});
+	await page.goto(opts.adresse ?? `/foto#${TOKEN}`);
+	return { uploads, anfragen };
+}
+
+const galerie = (page: Page) => page.getByLabel('Aus Galerie wählen');
+const kamera = (page: Page) => page.getByLabel('Foto aufnehmen');
+const absenden = (page: Page, name = /^\d+ Fotos? abschicken$/) => page.getByRole('button', { name });
+const stand = (page: Page) => page.getByTestId('foto-stand');
+
+/** Breite und Höhe eines gesendeten JPEG, im Browser gelesen. */
+const masse = (page: Page, bild: Buffer) =>
+	page.evaluate(async (b64) => {
+		const img = new Image();
+		img.src = `data:image/jpeg;base64,${b64}`;
+		await img.decode();
+		return [img.naturalWidth, img.naturalHeight];
+	}, bild.toString('base64'));
+
+// ── Zusagen ────────────────────────────────────────────────────────────
+
+test('auswählen, Text schreiben, senden: „angekommen“ erst nach der Antwort', async ({ page }) => {
+	let antworten!: (a: { status: number; json: unknown }) => void;
+	const { uploads } = await oeffnen(page, { antwort: () => new Promise((r) => { antworten = r; }) });
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Grenzkonvoi 2026');
+	await expect(page.getByText('Konvoi Albanien')).toBeVisible();
+	await expect(page.getByText('frühestens nach 2 Stunden')).toBeVisible();
+
+	await galerie(page).setInputFiles([foto('a.jpg', 60, true), foto('b.jpg', 58), foto('c.jpg', 57)]);
+	await expect(page.getByRole('img', { name: /^Foto \d$/ })).toHaveCount(3);
+	await page.getByLabel('Text (optional)').fill('Grenze geschafft ❤️');
+	await absenden(page, /^3 Fotos abschicken$/).click();
+
+	await expect(stand(page)).toContainText('Wird gesendet … Seite offen lassen');
+	await expect.poll(() => uploads.length).toBe(1);
+	await expect(page.getByText('angekommen')).toHaveCount(0);
+	antworten({ status: 201, json: { bilder: 3 } });
+	await expect(stand(page)).toContainText('3 Fotos angekommen, liegen bei der Presse');
+
+	const { felder, bilder, koepfe } = uploads[0];
+	expect(bilder).toHaveLength(3);
+	expect(felder.upload_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+	expect(felder.text).toBe('Grenze geschafft ❤️');
+	expect(Number(felder.alter_s)).toBeGreaterThanOrEqual(3600);
+	expect(Number(felder.alter_s)).toBeLessThan(3660);
+	expect(Number(felder.lat)).toBeCloseTo(48.5, 6);
+	expect(Number(felder.lon)).toBeCloseTo(11.25, 6);
+	expect(felder).not.toHaveProperty('name');
+	expect(koepfe.authorization).toBe(`Bearer ${TOKEN}`);
+	expect(koepfe['x-foto-geraet']).toMatch(/^[A-Za-z0-9_-]{43}$/);
+
+	await page.getByRole('button', { name: 'Weitere schicken' }).click();
+	await expect(galerie(page)).toBeEnabled();
+	await expect(page.getByRole('img', { name: /^Foto \d$/ })).toHaveCount(0);
+});
+
+test('das gesendete Bild ist verkleinert, aufrecht und trägt keine Metadaten', async ({ page }) => {
+	const { uploads } = await oeffnen(page);
+	await galerie(page).setInputFiles([
+		datei('quer.jpg', mitExif({ zeit: vor(10), gps: true })),
+		datei('hochkant.jpg', mitExif({ zeit: vor(9), drehung: 6 })),
+	]);
+	await absenden(page).click();
+	await expect(stand(page)).toContainText('2 Fotos angekommen');
+	for (const bild of uploads[0].bilder) {
+		expect(bild.subarray(0, 2).toString('hex')).toBe('ffd8');
+		expect(bild.includes('Exif')).toBe(false);
+		expect(bild.length).toBeLessThan(MB);
+	}
+	expect(await masse(page, uploads[0].bilder[0])).toEqual([1600, 800]);
+	expect(await masse(page, uploads[0].bilder[1])).toEqual([800, 1600]);
+});
+
+test('das Token steht in keiner Adresse und keinem Referer, nichts lädt von außen', async ({ page }) => {
+	const { anfragen } = await oeffnen(page);
+	const log: string[] = [];
+	page.on('console', (m) => log.push(m.text()));
+	await galerie(page).setInputFiles([foto('a.jpg', 5)]);
+	await absenden(page).click();
+	await expect(stand(page)).toContainText('1 Foto angekommen, liegt bei der Presse');
+	await page.reload();
+	await expect(galerie(page)).toBeEnabled();
+
+	expect(anfragen.length).toBeGreaterThan(5);
+	for (const r of anfragen) {
+		// Das Fragment der Seite selbst nennt Playwright mit, der Browser schickt es nicht.
+		const url = new URL(r.url());
+		expect(url.origin === 'http://localhost:4173' || ['data:', 'blob:'].includes(url.protocol), r.url()).toBe(true);
+		expect(url.pathname + url.search).not.toContain(TOKEN);
+		expect((await r.allHeaders()).referer ?? '').not.toContain(TOKEN);
+		if (url.pathname.startsWith('/api/foto')) expect((await r.allHeaders()).cookie).toBeUndefined();
+	}
+	expect(log.join('\n')).not.toContain(TOKEN);
+	const speicher = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+	expect(speicher).not.toContain(TOKEN);
+	await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
+	await expect(page.locator('meta[name="referrer"]')).toHaveAttribute('content', 'no-referrer');
+});
+
+test('ohne Netz wartet die Seite und sendet danach denselben Beitrag', async ({ page, context }) => {
+	const { uploads } = await oeffnen(page, {
+		antwort: (nr) => (nr < 2 ? 'kein Netz' : { status: 201, json: { bilder: 1 } }),
+	});
+	await galerie(page).setInputFiles([foto('a.jpg', 10)]);
+	await absenden(page).click();
+	await expect(stand(page)).toContainText('Kein Netz. Ich versuche es weiter, Seite offen lassen.');
+	expect(uploads).toHaveLength(1);
+
+	// Von selbst nach fünf Sekunden, dann stehen 15 an.
+	await page.clock.runFor(5_000);
+	await expect.poll(() => uploads.length).toBe(2);
+	await expect(page.getByRole('button', { name: 'Jetzt versuchen' })).toBeVisible();
+	await page.clock.runFor(10_000);
+	expect(uploads).toHaveLength(2);
+
+	// Wieder Netz: sofort, ohne die restliche Wartezeit.
+	await context.setOffline(true);
+	await context.setOffline(false);
+	await expect(stand(page)).toContainText('1 Foto angekommen');
+	expect(uploads).toHaveLength(3);
+	expect(new Set(uploads.map((u) => u.felder.upload_id)).size).toBe(1);
+	// Das Alter wächst mit: Sonst läge das Foto um die Wartezeit zu spät.
+	expect(Number(uploads[2].felder.alter_s) - Number(uploads[0].felder.alter_s)).toBeGreaterThanOrEqual(15);
+});
+
+test('„Jetzt versuchen“ wartet nicht, und ein überlasteter Server heißt nicht „Kein Netz“', async ({ page }) => {
+	const { uploads } = await oeffnen(page, {
+		antwort: (nr) => [{ status: 503 }, { status: 429, json: { detail: 'Zu viele Anfragen' } }][nr] ?? { status: 201, json: { bilder: 1 } },
+	});
+	await galerie(page).setInputFiles([foto('a.jpg', 10)]);
+	await absenden(page).click();
+	await expect(stand(page)).toContainText('Der Server nimmt gerade nichts an. Ich versuche es weiter, Seite offen lassen.');
+	await expect(stand(page)).not.toContainText('Kein Netz');
+	await page.getByRole('button', { name: 'Jetzt versuchen' }).click();
+	await expect.poll(() => uploads.length).toBe(2);
+	await page.getByRole('button', { name: 'Jetzt versuchen' }).click();
+	await expect(stand(page)).toContainText('1 Foto angekommen');
+});
+
+test('eine Antwort, die nicht vom Server der Seite stammt, gilt nicht als angekommen', async ({ page }) => {
+	await oeffnen(page, { antwort: () => ({ status: 200, json: 'Bitte im WLAN anmelden' }) });
+	await galerie(page).setInputFiles([foto('a.jpg', 10)]);
+	await absenden(page).click();
+	await expect(stand(page)).toContainText('Ich versuche es weiter');
+	await expect(page.getByText('angekommen')).toHaveCount(0);
+});
+
+test('Fotos mit großem Abstand gehen als eigene Beiträge, eine Absage trifft nur ihren', async ({ page }) => {
+	const satz = 'Deine ersten Fotos liegen bei der Presse. Sobald eins freigegeben ist, kannst du mehr schicken.';
+	const { uploads } = await oeffnen(page, {
+		antwort: (nr) => (nr === 0 ? { status: 201, json: { bilder: 1 } } : abgelehnt(409, 'geraet_neu', satz)),
+	});
+	await galerie(page).setInputFiles([foto('spaet.jpg', 30), foto('frueh.jpg', 180), foto('spaet2.jpg', 29)]);
+	const texte = page.getByLabel('Text (optional)');
+	await expect(texte).toHaveCount(2);
+	await texte.nth(0).fill('morgens');
+	await texte.nth(1).fill('mittags');
+	await absenden(page, /^3 Fotos abschicken$/).click();
+
+	await expect(page.getByRole('alert')).toHaveText(satz);
+	await expect(stand(page)).toContainText('1 Foto angekommen, liegt bei der Presse');
+	await expect(stand(page)).toContainText('2 Fotos sind noch hier');
+	expect(uploads.map((u) => [u.felder.text, u.bilder.length])).toEqual([['morgens', 1], ['mittags', 2]]);
+	expect(uploads[0].felder.upload_id).not.toBe(uploads[1].felder.upload_id);
+	// Die Auswahl bleibt samt Text stehen.
+	await expect(page.getByRole('img', { name: /^Foto \d$/ })).toHaveCount(2);
+	await expect(texte).toHaveValue('mittags');
+	await expect(absenden(page, /^2 Fotos abschicken$/)).toBeEnabled();
+});
+
+test('eine Absage wegen eines Bildes hält die übrigen Beiträge nicht auf', async ({ page }) => {
+	const { uploads } = await oeffnen(page, {
+		antwort: (nr) => (nr === 0 ? abgelehnt(422, 'zeit', 'Das Foto ist von vor der Abfahrt.') : { status: 201, json: { bilder: 1 } }),
+	});
+	await galerie(page).setInputFiles([foto('hof.jpg', 300), foto('strecke.jpg', 30)]);
+	await absenden(page).click();
+	await expect(page.getByRole('alert')).toHaveText('Das Foto ist von vor der Abfahrt.');
+	await expect(stand(page)).toContainText('1 Foto angekommen');
+	expect(uploads).toHaveLength(2);
+	// Das bemängelte Foto lässt sich wegnehmen, die Meldung geht mit.
+	await page.getByRole('button', { name: 'Foto 1 entfernen' }).click();
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	await expect(absenden(page)).toHaveCount(0);
+});
+
+test('die Tagesgrenze kommt als 429 und wird nicht wiederholt', async ({ page }) => {
+	const satz = 'Für heute sind genug Fotos da. Morgen geht es weiter.';
+	const { uploads } = await oeffnen(page, { antwort: () => abgelehnt(429, 'tagesgrenze', satz) });
+	await galerie(page).setInputFiles([foto('a.jpg', 10)]);
+	await absenden(page).click();
+	await expect(page.getByRole('alert')).toHaveText(satz);
+	await page.clock.runFor(120_000);
+	expect(uploads).toHaveLength(1);
+});
+
+test('ein unlesbares Bild von dreien: zwei gehen, das dritte ist benannt', async ({ page }) => {
+	const { uploads } = await oeffnen(page);
+	await galerie(page).setInputFiles([
+		foto('a.jpg', 10), { name: 'IMG_0815.HEIC', mimeType: 'image/heic', buffer: Buffer.from('kein Bild') }, foto('c.jpg', 9),
+	]);
+	await expect(page.getByTestId('foto-hinweis')).toContainText('Foto 2 von 3 (IMG_0815.HEIC)');
+	await absenden(page, /^2 Fotos abschicken$/).click();
+	await expect(stand(page)).toContainText('2 Fotos angekommen');
+	// Auch danach muss klar sein, dass eins fehlt.
+	await expect(page.getByTestId('foto-hinweis')).toContainText('IMG_0815.HEIC');
+	expect(uploads[0].bilder).toHaveLength(2);
+});
+
+test('wird der Link gesperrt, während die Seite wiederholt, endet die Schleife', async ({ page }) => {
+	const { uploads } = await oeffnen(page, { antwort: (nr) => (nr === 0 ? 'kein Netz' : { status: 404, json: { detail: 'Not Found' } }) });
+	await galerie(page).setInputFiles([foto('a.jpg', 10)]);
+	await absenden(page).click();
+	await expect(stand(page)).toContainText('Kein Netz');
+	await page.clock.runFor(5_000);
+	await expect(page.getByRole('alert')).toContainText('Dieser Link gilt nicht mehr');
+	await expect(page.getByRole('alert')).toContainText('1 Foto wurde nicht gesendet');
+	await page.clock.runFor(180_000);
+	await page.evaluate(() => window.dispatchEvent(new Event('online')));
+	expect(uploads).toHaveLength(2);
+	await expect(galerie(page)).toHaveCount(0);
+});
+
+for (const [fall, adresse] of [['ohne Token', '/foto'], ['mit falschem Token', '/foto#tok_falsch']]) {
+	test(`${fall}: derselbe Hinweis, keine Anmeldung`, async ({ page }) => {
+		await oeffnen(page, { adresse });
+		await expect(page.getByRole('alert')).toHaveText('Dieser Link gilt nicht mehr. Bitte bei deiner Organisation einen neuen holen.');
+		await page.clock.runFor(4_000);
+		expect(new URL(page.url()).pathname).toBe('/foto');
+	});
+}
+
+test('gesperrter Speicher: Hochladen geht trotzdem', async ({ page }) => {
+	await page.addInitScript(() => {
+		// So verhält sich Chrome mit gesperrten Websitedaten: Schon der Zugriff wirft.
+		Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('gesperrt', 'SecurityError'); } });
+	});
+	const { uploads } = await oeffnen(page);
+	await galerie(page).setInputFiles([foto('a.jpg', 10)]);
+	await absenden(page).click();
+	await expect(stand(page)).toContainText('1 Foto angekommen');
+	expect(uploads[0].koepfe['x-foto-geraet']).toMatch(/^[A-Za-z0-9_-]{43}$/);
+});
+
+test('das Gerät bleibt über Neuladen dasselbe', async ({ page }) => {
+	const { uploads } = await oeffnen(page);
+	for (let i = 0; i < 2; i++) {
+		await galerie(page).setInputFiles([foto('a.jpg', 10)]);
+		await absenden(page).click();
+		await expect(stand(page)).toContainText('angekommen');
+		await page.reload();
+	}
+	expect(uploads[0].koepfe['x-foto-geraet']).toBe(uploads[1].koepfe['x-foto-geraet']);
+	expect(uploads[0].felder.upload_id).not.toBe(uploads[1].felder.upload_id);
+});
+
+test('31 Fotos: höchstens 30 auf einmal, der Rest ist genannt', async ({ page }) => {
+	const { uploads } = await oeffnen(page);
+	const viele = Array.from({ length: 31 }, (_, i) => foto(`${i}.jpg`, 60 - i));
+	await galerie(page).setInputFiles(viele);
+	await expect(page.getByTestId('foto-hinweis')).toContainText('Höchstens 30 auf einmal');
+	await expect(page.getByTestId('foto-hinweis')).toContainText('1 Foto ist nicht dabei');
+	await absenden(page, /^30 Fotos abschicken$/).click();
+	await expect(stand(page)).toContainText('30 Fotos angekommen');
+	expect(uploads.map((u) => u.bilder.length)).toEqual([10, 10, 10]);
+});
+
+test('ein Foto aus der Kamera ohne Aufnahmezeit gilt als gerade aufgenommen', async ({ page }) => {
+	const { uploads } = await oeffnen(page);
+	await expect(kamera(page)).toHaveAttribute('capture', 'environment');
+	await kamera(page).setInputFiles([datei('image.jpg', roh)]);
+	await expect(absenden(page)).toBeEnabled();
+	await page.clock.runFor(20_000);
+	await absenden(page).click();
+	await expect(stand(page)).toContainText('1 Foto angekommen');
+	expect(Number(uploads[0].felder.alter_s)).toBeGreaterThanOrEqual(20);
+	expect(Number(uploads[0].felder.alter_s)).toBeLessThan(60);
+});
+
+test('ein Galeriefoto ohne Aufnahmezeit geht ohne Zeit, nichts wird erfunden', async ({ page }) => {
+	const { uploads } = await oeffnen(page);
+	await galerie(page).setInputFiles([datei('IMG-WA0001.jpg', roh)]);
+	await absenden(page).click();
+	await expect(stand(page)).toContainText('1 Foto angekommen');
+	for (const feld of ['alter_s', 'lat', 'lon', 'text']) expect(uploads[0].felder).not.toHaveProperty(feld);
+});
+
+test('der Text bleibt bei seinen Fotos, wenn ein früheres dazukommt', async ({ page }) => {
+	const { uploads } = await oeffnen(page);
+	await galerie(page).setInputFiles([foto('b.jpg', 50)]);
+	await page.getByLabel('Text (optional)').fill('Rast');
+	await galerie(page).setInputFiles([foto('a.jpg', 55)]);
+	await expect(page.getByRole('img', { name: /^Foto \d$/ })).toHaveCount(2);
+	await expect(page.getByLabel('Text (optional)')).toHaveValue('Rast');
+	await absenden(page).click();
+	await expect(stand(page)).toContainText('2 Fotos angekommen');
+	expect(uploads.map((u) => u.felder.text)).toEqual(['Rast']);
+});
+
+test('Seite nimmt nichts an: Meldung statt Knöpfen', async ({ page }) => {
+	const meldung = 'Der Konvoi ist noch nicht losgefahren. Fotos gehen ab der Abfahrt.';
+	await oeffnen(page, { seite: { annahme: false, meldung } });
+	await expect(page.getByText(meldung)).toBeVisible();
+	await expect(galerie(page)).toHaveCount(0);
+	await expect(kamera(page)).toHaveCount(0);
+});
+
+test('nach dem Namen fragt die Seite nur, wenn sie Absender zeigt', async ({ page }) => {
+	const { uploads } = await oeffnen(page, { seite: { name_erfragen: true } });
+	await galerie(page).setInputFiles([foto('a.jpg', 10)]);
+	await page.getByLabel('Name (optional)').fill('  Jonas ');
+	await absenden(page).click();
+	await expect(stand(page)).toContainText('1 Foto angekommen');
+	expect(uploads[0].felder.name).toBe('Jonas');
+});
+
+test('ohne `name_erfragen` kein Namensfeld', async ({ page }) => {
+	await oeffnen(page);
+	await galerie(page).setInputFiles([foto('a.jpg', 10)]);
+	await expect(absenden(page)).toBeEnabled();
+	await expect(page.getByLabel('Name (optional)')).toHaveCount(0);
+});
+
+test('beim Verlassen warnt der Browser, solange etwas unterwegs ist', async ({ page }) => {
+	const { uploads } = await oeffnen(page, { antwort: () => 'kein Netz' });
+	const haelt = () => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+	await galerie(page).setInputFiles([foto('a.jpg', 10)]);
+	await expect(absenden(page)).toBeEnabled();
+	expect(await haelt()).toBe(false);
+	await absenden(page).click();
+	await expect.poll(() => uploads.length).toBe(1);
+	expect(await haelt()).toBe(true);
+});
+
+test('ohne Netz beim Öffnen lädt die Seite nach, sobald es wieder geht', async ({ page }) => {
+	let weg = true;
+	await oeffnen(page, { adresse: '/foto' });
+	await page.route('**/api/foto', (route) => (weg ? route.abort('internetdisconnected') : route.fallback()));
+	await page.goto('about:blank');
+	await page.goto(`/foto#${TOKEN}`);
+	await expect(page.getByRole('alert')).toContainText('Kein Netz');
+	weg = false;
+	await page.evaluate(() => window.dispatchEvent(new Event('online')));
+	await expect(galerie(page)).toBeEnabled();
+});
+
+test('ein zweiter QR-Code im selben Tab gilt sofort', async ({ page }) => {
+	await oeffnen(page, { adresse: '/foto#tok_falsch' });
+	await expect(page.getByRole('alert')).toBeVisible();
+	await page.evaluate((t) => { location.hash = t; }, TOKEN);
+	await expect(galerie(page)).toBeEnabled();
+});
+
+test('Fotos aus der Vorschau geben ihren Speicher wieder frei', async ({ page }) => {
+	await page.addInitScript(() => {
+		const offen = new Set<string>();
+		const { createObjectURL, revokeObjectURL } = URL;
+		URL.createObjectURL = (o: Blob | MediaSource) => { const u = createObjectURL.call(URL, o); offen.add(u); return u; };
+		URL.revokeObjectURL = (u: string) => { offen.delete(u); revokeObjectURL.call(URL, u); };
+		Object.assign(window, { offeneAdressen: offen });
+	});
+	await oeffnen(page);
+	const offen = () => page.evaluate(() => (window as unknown as { offeneAdressen: Set<string> }).offeneAdressen.size);
+	await galerie(page).setInputFiles([foto('a.jpg', 10), foto('b.jpg', 9)]);
+	await expect(absenden(page)).toBeEnabled();
+	expect(await offen()).toBe(2);
+	// Die Vorschau ist klein, sonst hielte das Telefon dreißig große Bilder dekodiert.
+	expect(await page.getByRole('img', { name: 'Foto 1' }).evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeLessThanOrEqual(320);
+	await page.getByRole('button', { name: 'Foto 1 entfernen' }).click();
+	expect(await offen()).toBe(1);
+	await absenden(page).click();
+	await expect(stand(page)).toContainText('1 Foto angekommen');
+	expect(await offen()).toBe(0);
+});
+
+test('kein Saison-Design, kein Installationsbanner, keine Neuigkeiten', async ({ page }) => {
+	await page.addInitScript(() => localStorage.setItem('cp-changelog-seen-version', '0.0.1'));
+	const { anfragen } = await oeffnen(page, { adresse: `/foto?saison=advent#${TOKEN}` });
+	await expect(galerie(page)).toBeEnabled();
+	await page.clock.runFor(5_000);
+	await expect(page.locator('html')).not.toHaveAttribute('data-saison', /.*/);
+	await expect(page.locator('canvas')).toHaveCount(0);
+	await expect(page.getByLabel('App installieren')).toHaveCount(0);
+	await expect(page.locator('link[rel="manifest"]')).toHaveCount(0);
+	expect(anfragen.filter((r) => r.url().includes('/api/version/changelog'))).toEqual([]);
+});
+
+for (const breite of [320, 390]) {
+	test(`große Ziele und nichts ragt heraus bei ${breite} px`, async ({ page }) => {
+		await page.setViewportSize({ width: breite, height: 700 });
+		await oeffnen(page, { seite: { name_erfragen: true, title: 'Weihnachtstruckerhilfskonvoiunterstützung 2026' } });
+		await galerie(page).setInputFiles([foto('a.jpg', 200), foto('b.jpg', 10), foto('c.jpg', 9)]);
+		await expect(absenden(page)).toBeEnabled();
+		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(breite);
+		const ziele = page.locator('main button, main label.wahl, main textarea, main input[type="text"]');
+		expect(await ziele.count()).toBeGreaterThanOrEqual(9);
+		for (const z of await ziele.all()) {
+			const k = (await z.boundingBox())!;
+			expect(Math.min(k.width, k.height)).toBeGreaterThanOrEqual(44);
+			expect(k.x + k.width).toBeLessThanOrEqual(breite);
+		}
+		// Unter 16 px zoomt iOS beim Antippen in das Feld.
+		for (const feld of await page.locator('main textarea, main input[type="text"]').all()) {
+			expect(await feld.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16);
+		}
+	});
+}
+
+for (const design of ['dark', 'light']) {
+	test(`alle Texte sind lesbar, Design ${design}`, async ({ page }) => {
+		await page.addInitScript((d) => localStorage.setItem('convoyplan-theme', d), design);
+		await oeffnen(page, { antwort: (nr) => (nr === 0 ? 'kein Netz' : abgelehnt(409, 'link_voll', 'Gerade warten sehr viele Fotos auf die Presse.')) });
+		await galerie(page).setInputFiles([foto('a.jpg', 200), foto('b.jpg', 10), datei('x.jpg', Buffer.from('kaputt'))]);
+		const pruefen = async () => {
+			await uebergaengeAbwarten(page);
+			const { geprueft, schwach } = await zuSchwach(page, 'main, main *');
+			expect(schwach).toEqual([]);
+			expect(geprueft).toBeGreaterThan(5);
+		};
+		await expect(absenden(page)).toBeEnabled();
+		await pruefen();
+		await absenden(page).click();
+		await expect(stand(page)).toContainText('Kein Netz');
+		await pruefen();
+		await page.getByRole('button', { name: 'Jetzt versuchen' }).click();
+		await expect(page.getByRole('alert')).toBeVisible();
+		await pruefen();
+	});
+}

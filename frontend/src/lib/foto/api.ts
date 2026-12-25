@@ -1,0 +1,138 @@
+/**
+ * Aufrufe der Seite `/foto`. Ein eigenes `fetch` statt des Sitzungs-Clients:
+ * Hier gibt es kein Konto, ein Cookie hat an der Anfrage nichts verloren, und
+ * eine 401 oder 404 darf nie zur Anmeldung führen.
+ *
+ * Das Token steht nur im Kopf, nie in einer Adresse und nie in einer
+ * Fehlermeldung.
+ */
+
+import type { Metadaten } from './exif';
+
+/** Antwort von `GET /api/foto`. */
+export interface FotoSeite {
+	title: string;
+	konvoi: string;
+	verzoegerung_min: number;
+	name_erfragen: boolean;
+	annahme: boolean;
+	/** Warum gerade nichts angenommen wird. */
+	meldung: string | null;
+}
+
+export interface FotoBeitrag {
+	geraet: string;
+	/** Bleibt bei jeder Wiederholung gleich, daran erkennt der Server sie. */
+	uploadId: string;
+	bilder: Blob[];
+	ort: Metadaten;
+	text: string;
+	name: string;
+}
+
+export class FotoFehler extends Error {
+	constructor(
+		/** null: keine brauchbare Antwort, also meist kein Netz */
+		readonly status: number | null,
+		readonly grund?: string,
+		readonly meldung?: string,
+	) {
+		super(`Foto-Link: ${status ?? 'keine Antwort'}`);
+	}
+}
+
+/** Eine Verbindung, die still gestorben ist, hielte die Schleife sonst ewig an. Großzügig, weil 5 MB über schwaches Netz Minuten brauchen. */
+const FRIST_MS = 10 * 60_000;
+
+async function abrufen(token: string, pfad: string, init: RequestInit = {}): Promise<unknown> {
+	const abbruch = new AbortController();
+	const frist = setTimeout(() => abbruch.abort(), FRIST_MS);
+	try {
+		const antwort = await fetch(pfad, {
+			...init,
+			headers: { ...init.headers, Authorization: `Bearer ${token}` },
+			credentials: 'omit',
+			cache: 'no-store',
+			referrerPolicy: 'no-referrer',
+			signal: abbruch.signal,
+		});
+		const koerper = await antwort.json().catch(() => null);
+		if (antwort.ok) return koerper;
+		const detail = koerper?.detail;
+		throw new FotoFehler(antwort.status, detail?.grund, detail?.meldung);
+	} catch (e) {
+		throw e instanceof FotoFehler ? e : new FotoFehler(null);
+	} finally {
+		clearTimeout(frist);
+	}
+}
+
+export function fotoApi(token: string) {
+	return {
+		async seite(): Promise<FotoSeite> {
+			const seite = (await abrufen(token, '/api/foto')) as FotoSeite | null;
+			if (typeof seite?.annahme !== 'boolean') throw new FotoFehler(null);
+			return seite;
+		},
+
+		/** Zahl der angekommenen Bilder. */
+		async senden(b: FotoBeitrag): Promise<number> {
+			const daten = new FormData();
+			daten.set('upload_id', b.uploadId);
+			if (b.text) daten.set('text', b.text);
+			if (b.name) daten.set('name', b.name);
+			// Das Alter statt der Uhrzeit, und bei jedem Versuch neu: So zählt weder
+			// eine falsch gestellte Uhr noch die Wartezeit im Funkloch.
+			if (b.ort.aufnahme !== null) daten.set('alter_s', String(Math.round((Date.now() - b.ort.aufnahme) / 1000)));
+			if (b.ort.gps) {
+				daten.set('lat', String(b.ort.gps.lat));
+				daten.set('lon', String(b.ort.gps.lon));
+			}
+			// Der eigene Dateiname bleibt hier, er kann Namen oder Daten verraten.
+			b.bilder.forEach((bild, i) => daten.append('bilder', bild, `foto-${i + 1}.jpg`));
+			const antwort = (await abrufen(token, '/api/foto/beitraege', {
+				method: 'POST',
+				headers: { 'X-Foto-Geraet': b.geraet },
+				body: daten,
+			})) as { bilder?: unknown } | null;
+			// Nur diese Bestätigung zählt: Was sonst mit 200 antwortet (etwa eine
+			// Anmeldeseite im WLAN), hat die Fotos nicht.
+			if (typeof antwort?.bilder !== 'number') throw new FotoFehler(null);
+			return antwort.bilder;
+		},
+	};
+}
+
+/** UUID v4. `crypto.randomUUID` fehlt ohne HTTPS und in älteren Safaris. */
+export function neueUploadId(): string {
+	const b = crypto.getRandomValues(new Uint8Array(16));
+	b[6] = (b[6] & 0x0f) | 0x40;
+	b[8] = (b[8] & 0x3f) | 0x80;
+	const hex = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+	return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
+
+const GERAET = 'convoyplan-foto-geraet';
+let ohneSpeicher: string | null = null;
+
+/**
+ * Zufällige Kennung dieses Geräts, damit die Presse ein störendes sperren kann,
+ * ohne die übrigen zu treffen. Sagt nichts über Person oder Telefon.
+ */
+export function geraeteKennung(): string {
+	try {
+		const da = localStorage.getItem(GERAET);
+		if (da && /^[A-Za-z0-9_-]{43}$/.test(da)) return da;
+	} catch {
+		/* Gesperrt: siehe unten. */
+	}
+	const bytes = crypto.getRandomValues(new Uint8Array(32));
+	const neu = (ohneSpeicher ??= btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, ''));
+	try {
+		localStorage.setItem(GERAET, neu);
+	} catch {
+		// Privater Modus: Die Kennung gilt bis zum Neuladen, danach zählt das
+		// Gerät wieder als neu. Hochladen geht trotzdem.
+	}
+	return neu;
+}
