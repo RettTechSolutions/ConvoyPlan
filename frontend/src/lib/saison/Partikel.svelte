@@ -41,8 +41,9 @@
 
 		function groesse() {
 			const dpr = Math.min(window.devicePixelRatio || 1, 2);
-			breite = window.innerWidth;
-			hoehe = window.innerHeight;
+			// Die Leinwand selbst messen: `innerWidth` weicht am iPhone davon ab und verzerrt.
+			breite = leinwand.clientWidth;
+			hoehe = leinwand.clientHeight;
 			leinwand.width = breite * dpr;
 			leinwand.height = hoehe * dpr;
 			ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -106,8 +107,7 @@
 			if (art === 'schnee') {
 				// Weiß auf Weiß sähe niemand: im hellen Theme ein kühles Grau.
 				const hell = document.documentElement.dataset.theme === 'light';
-				decke!.vorbereiten(jetzt);
-				decke!.zeichnen(ctx!, jetzt, hell);
+				decke!.bild(jetzt, hell);
 				ctx!.fillStyle = hell ? 'rgba(148, 170, 200, .75)' : 'rgba(255, 255, 255, .8)';
 				for (const t of teile) {
 					t.phase += dt;
@@ -218,7 +218,11 @@
 		pointer-events: none;
 		z-index: 1999;
 	}
+	/* Ebenen der Schneedecke (`schneedecke.ts`): die der Seite unter allem, was darüber schwebt. */
+	:global(.saison-schnee) { z-index: 1999; }
+	:global(.saison-schnee[data-ebene='absolute']) { z-index: 5; }
 	@media print {
+		:global(.saison-schnee) { display: none; }
 		.saison-partikel { display: none; }
 	}
 </style>
