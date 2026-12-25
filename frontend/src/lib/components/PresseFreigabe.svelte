@@ -136,7 +136,10 @@
 			behalten[b.id] = true;
 			await ladeListe();
 		} catch (e) {
-			if (!beiFehler?.(e)) fehler = e instanceof Error ? e.message : 'Ändern fehlgeschlagen';
+			if (beiFehler?.(e)) return;
+			// Die Absage heißt meist, dass die Liste veraltet ist. Erst danach melden: Laden leert `fehler`.
+			await ladeListe();
+			fehler = e instanceof Error ? e.message : 'Ändern fehlgeschlagen';
 		}
 	}
 
@@ -310,7 +313,7 @@
 								type="button"
 								class="vorschau"
 								title={zu ? 'Ansehen' : 'Groß ansehen'}
-								aria-label={zu ? `Verdeckt: ${wievielt} von einem neuen Gerät. Zum Ansehen antippen.` : `${wievielt} groß ansehen`}
+								aria-label={zu ? `Verdeckt: ${wievielt} von einem neuen Gerät. Zum Ansehen antippen.` : `${wievielt} groß ansehen${b.text_public ? `: ${b.text_public}` : ''}`}
 								onclick={() => (zu ? (aufgedeckt[f.id] = true) : grossOeffnen(f.id))}
 							>
 								{#if zu}
@@ -445,7 +448,7 @@
 	.quelle, .status { display: inline-block; }
 	.kopf, .text { margin: 0; overflow-wrap: anywhere; }
 	.quelle { margin-left: .25rem; font-size: var(--text-xs); padding: .05rem .4rem; border-radius: 4px; border: 1px solid var(--border); color: var(--text-muted, inherit); }
-	.quelle.warnt { border-color: #d4a017; color: var(--hinweis-gelb); }
+	.quelle.warnt { border-color: var(--hinweis-gelb); color: var(--hinweis-gelb); }
 	.hint.pruefen { color: var(--hinweis-gelb); }
 	.status { margin-left: .25rem; font-size: var(--text-xs); padding: .05rem .4rem; border-radius: 999px; border: 1px solid var(--border); }
 	.status.wartet { border-color: #d4a017; color: var(--hinweis-gelb); }

@@ -29,6 +29,8 @@
 	let links = $state<FotoLink[]>([]);
 	let geladen = $state(false);
 	let fehler = $state('');
+	/** Getrennt von `fehler`: Ein gelungenes Laden erledigt nur den Ladefehler, nicht eine Absage. */
+	let ladeFehler = $state('');
 	let sendet = $state(false);
 	let namen = $state<Record<string, string>>({});
 	/** Die einzige Stelle mit Klartext-Links, je Link bis „Fertig". */
@@ -37,13 +39,22 @@
 	let ersetzenFuer = $state<string | null>(null);
 	let wartendeAblehnen = $state(false);
 
+	/** Nur die jüngste Abfrage zählt; eine überholte kennt den neuen Link noch nicht. */
+	let ladung = 0;
+
 	/** Zahlen und Zustand neu holen, etwa nachdem unten ein Beitrag entschieden wurde. */
 	export async function neu() {
+		const nr = ++ladung;
 		try {
-			links = await aktionsseitenApi.fotoLinks(seiteId);
+			const liste = await aktionsseitenApi.fotoLinks(seiteId);
+			if (nr !== ladung) return;
+			links = liste;
+			// Sonst ließe sich der QR-Code eines anderswo gesperrten Links noch drucken.
+			neue = neue.filter((n) => liste.some((l) => l.id === n.id && l.gueltig));
+			ladeFehler = '';
 			geladen = true;
 		} catch (e) {
-			fehler = e instanceof Error ? e.message : 'Laden fehlgeschlagen';
+			if (nr === ladung) ladeFehler = e instanceof Error ? e.message : 'Laden fehlgeschlagen';
 		}
 	}
 
@@ -129,8 +140,8 @@
 		Fahrer scannen den QR-Code und schicken Fotos im Browser, ohne App und ohne Konto. Ein Link reicht für alle Fahrer
 		eines Konvois. Öffentlich wird nichts ohne Freigabe.
 	</p>
-	{#if fehler}
-		<p class="fehler" role="alert">{fehler}</p>
+	{#if fehler || ladeFehler}
+		<p class="fehler" role="alert">{fehler || ladeFehler}</p>
 	{/if}
 
 	{#each konvois as k (k.id)}
@@ -221,7 +232,7 @@
 	.code { font-size: var(--text-sm); padding: .1rem .4rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; user-select: all; word-break: break-all; }
 	.btn-small { padding: .2rem .5rem; font-size: var(--text-xs); border-radius: 3px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); cursor: pointer; }
 	.btn-small:disabled { opacity: .5; cursor: not-allowed; }
-	.neu { margin: .5rem 0; padding: .6rem; border: 1px solid #d4a017; border-radius: 6px; }
+	.neu { margin: .5rem 0; padding: .6rem; border: 1px solid var(--hinweis-gelb); border-radius: 6px; }
 	.neu p { margin: 0 0 .5rem; }
 	.neu-raster { display: flex; gap: 1rem; flex-wrap: wrap; align-items: flex-start; }
 	.neu-info { display: flex; flex-direction: column; gap: .4rem; min-width: 0; flex: 1 1 14rem; }

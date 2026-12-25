@@ -175,6 +175,8 @@ declare global {
 	interface Window {
 		__fotoLinkAufrufe?: [string, ...unknown[]][];
 		/** Jemand anders sperrt den Link, während diese Ansicht offen ist. */
+		/** Hält die Liste der Foto-Links auf oder lässt sie scheitern. */
+		__fotoLinkListe?: (liste: FotoLink[]) => FotoLink[] | Promise<FotoLink[]>;
 		__fotoLinkAnderswoGesperrt?: (id: string) => void;
 	}
 }
@@ -342,7 +344,8 @@ export const aktionsseitenApi = {
 	},
 	fotoLinks: async (id: string): Promise<FotoLink[]> => {
 		fotoLinkAufruf('fotoLinks', id);
-		return structuredClone(fotoLinks);
+		const liste = structuredClone(fotoLinks);
+		return window.__fotoLinkListe ? window.__fotoLinkListe(liste) : liste;
 	},
 	fotoLinkAnlegen: async (id: string, d: { convoy_id: string; name: string | null }): Promise<FotoLinkNeu> => {
 		fotoLinkAufruf('fotoLinkAnlegen', id, d);

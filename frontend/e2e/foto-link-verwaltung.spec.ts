@@ -137,13 +137,59 @@ test.describe('Link im Org-Admin', () => {
 
 	test('schon gesperrt: die Meldung steht da, die Liste ist neu geladen', async ({ page }) => {
 		const { bosnien, links, neu } = await anlegen(page);
-		await neu.getByRole('button', { name: 'Fertig' }).click();
+		await expect(neu.locator('img[alt^="QR-Code"]')).toBeVisible();
 		await bosnien.getByRole('button', { name: 'Ersetzen …' }).click();
 		await page.evaluate(() => window.__fotoLinkAnderswoGesperrt!('fl-1'));
 		await bosnien.getByRole('button', { name: 'Link ersetzen' }).click();
 		await expect(links.getByRole('alert')).toHaveText('Dieser Link ist schon gesperrt. Lege einen neuen an.');
 		await expect(bosnien.getByTestId('foto-link-zeile')).toContainText('gesperrt am');
+		// Ein toter QR-Code darf nicht zum Drucken stehen bleiben.
 		await expect(neu).toHaveCount(0);
+	});
+
+	const ablehnen = (page: Page, text: string) =>
+		page.getByTestId('beitrag').filter({ hasText: text }).getByRole('button', { name: 'Ablehnen' }).click();
+
+	test('eine überholte Antwort nimmt den neuen Link nicht wieder weg', async ({ page }) => {
+		const { bosnien, links } = await oeffnen(page);
+		await expect(bosnien).toContainText('Noch kein Link.');
+		await page.evaluate(() => {
+			window.__fotoLinkListe = (liste) => {
+				window.__fotoLinkListe = undefined;
+				return new Promise((r) => ((window as any).__loslassen = () => r(liste)));
+			};
+		});
+		await ablehnen(page, 'Am Hafen');
+		await expect.poll(() => page.evaluate(() => '__loslassen' in window)).toBe(true);
+		await bosnien.getByRole('button', { name: 'Foto-Link anlegen' }).click();
+		await expect(bosnien.getByTestId('foto-link-zeile')).toHaveCount(1);
+		await page.evaluate(async () => {
+			(window as any).__loslassen();
+			await new Promise((r) => setTimeout(r, 100));
+		});
+		await expect(links.getByTestId('foto-link-neu')).toHaveCount(1);
+		await expect(bosnien.getByTestId('foto-link-zeile')).toHaveCount(1);
+	});
+
+	test('ein Ladefehler geht, sobald das Laden wieder klappt; eine Absage bleibt', async ({ page }) => {
+		await page.addInitScript(() => {
+			window.__fotoLinkListe = () => { throw new Error('Server nicht erreichbar'); };
+		});
+		const { links, bosnien } = await oeffnen(page, '&seite_abgelaufen=1');
+		const alert = links.getByRole('alert');
+		await expect(alert).toHaveText('Server nicht erreichbar');
+		await page.evaluate(() => { window.__fotoLinkListe = undefined; });
+		await ablehnen(page, 'Am Hafen');
+		await expect(bosnien.getByTestId('foto-link-zeile')).toHaveCount(1);
+		await expect(alert).toHaveCount(0);
+
+		await bosnien.getByRole('button', { name: 'Foto-Link anlegen' }).click();
+		await expect(alert).toContainText('abgelaufen');
+		const geladen = async () => (await aufrufe(page)).filter((a) => a[0] === 'fotoLinks').length;
+		const vorher = await geladen();
+		await ablehnen(page, 'Auf der Fähre');
+		await expect.poll(geladen).toBeGreaterThan(vorher);
+		await expect(alert).toContainText('abgelaufen');
 	});
 
 	test('abgelaufene Seite: die Meldung sagt, was zuerst zu tun ist', async ({ page }) => {
@@ -388,11 +434,21 @@ test.describe('Presse am Telefon', () => {
 
 	test('eine Absage steht im Klartext da', async ({ page }) => {
 		page.on('dialog', (d) => d.accept());
-		await presse(page);
+		const liste = [beitrag('eins'), beitrag('zwei')];
+		await presse(page, liste);
+		await expect(page.getByTestId('beitrag')).toHaveCount(2);
+		// Inzwischen fiel ein Beitrag weg; das soll nach der Absage zu sehen sein.
+		liste.pop();
 		await page.route(`**${API}/beitraege/eins/geraet-sperre`, (r) =>
 			r.fulfill({ status: 409, json: { detail: { grund: 'kein_geraet', meldung: 'Zu diesem Beitrag ist kein Gerät bekannt.' } } }));
 		await page.getByRole('button', { name: 'Gerät sperren' }).first().tap();
+		await expect(page.getByTestId('beitrag')).toHaveCount(1);
 		await expect(page.getByRole('alert')).toHaveText('Zu diesem Beitrag ist kein Gerät bekannt.');
+	});
+
+	test('der Text zum Bild steht auch im Namen des Knopfes', async ({ page }) => {
+		await presse(page, [beitrag('An der Grenze', { quelle: 'telegram', ort_quelle: null, neues_geraet: false })]);
+		await expect(page.getByRole('button', { name: 'Foto 1 von 2 groß ansehen: An der Grenze' })).toBeVisible();
 	});
 
 	test('voller Konvoi: der Hinweis nennt ihn und geht nach dem Aufräumen', async ({ page }) => {
@@ -426,7 +482,14 @@ test('Org-Admin schickt die Aufrufe an die richtigen Adressen, Reiterwechsel ver
 		id: 'fl-1', convoy_id: 'c-alb', name: 'Foto-Link', expires_at: '2027-03-01T00:00:00Z', revoked_at: null as string | null,
 		created_at: '2026-12-27T18:00:00Z', gueltig: true, beitraege: 1, voll: false,
 	};
-	const antworten: Record<string, unknown> = {
+	// Wie der Server: Jeder neue Link steht danach in der Liste, der ersetzte ist gesperrt.
+	let liste = [zeile];
+	const neuerLink = (n: number) => {
+		const z = { ...zeile, id: `fl-${n}`, beitraege: 0 };
+		liste = [z, ...liste];
+		return { ...z, link: `https://x.example/foto#tok_Foto_${n}` };
+	};
+	const antworten: Record<string, Antwort> = {
 		...GRUNDLAGE,
 		'GET /api/org/aktionsseiten': [{
 			id: 'a-1', slug: 's', title: 'Grenzkonvoi 2026', subtitle: null, facts: null, theme: 'neutral', delay_minutes: 120,
@@ -440,10 +503,14 @@ test('Org-Admin schickt die Aufrufe an die richtigen Adressen, Reiterwechsel ver
 		[`GET ${org}/telegram`]: { gruppen: [], presse: [] },
 		[`GET ${org}/whatsapp`]: { konvois: [] },
 		[`GET ${org}/presse-links`]: [],
-		[`GET ${org}/foto-links`]: [zeile],
+		[`GET ${org}/foto-links`]: () => liste,
 		[`GET ${org}/beitraege`]: [beitrag('eins')],
-		[`POST ${org}/foto-links`]: { ...zeile, id: 'fl-2', link: 'https://x.example/foto#tok_Foto_2' },
-		[`POST ${org}/foto-links/fl-1/ersetzen`]: { ...zeile, id: 'fl-3', link: 'https://x.example/foto#tok_Foto_3' },
+		[`POST ${org}/foto-links`]: () => neuerLink(2),
+		[`POST ${org}/foto-links/fl-1/ersetzen`]: () => {
+			const neu = neuerLink(3);
+			Object.assign(zeile, { revoked_at: '2026-12-27T18:05:00Z', gueltig: false });
+			return neu;
+		},
 	};
 	await page.unrouteAll({ behavior: 'ignoreErrors' });
 	const gesendet = await mockApi(page, antworten);
@@ -458,19 +525,20 @@ test('Org-Admin schickt die Aufrufe an die richtigen Adressen, Reiterwechsel ver
 	await expect(fotos).toHaveCount(0);
 	await page.locator('.tab', { hasText: 'Aktionsseiten' }).click();
 	await fotos.locator('summary').click();
-	await expect(fotos.getByTestId('foto-link-zeile')).toHaveCount(1);
+	await expect(fotos.getByTestId('foto-link-zeile')).toHaveCount(2);
 	await expect(fotos.getByTestId('foto-link-url')).toHaveCount(0);
 
-	await fotos.getByRole('button', { name: 'Ersetzen …' }).click();
+	await fotos.getByRole('button', { name: 'Ersetzen …' }).last().click();
 	await fotos.getByRole('button', { name: 'Link ersetzen' }).click();
 	await expect(fotos.getByTestId('foto-link-url')).toHaveText('https://x.example/foto#tok_Foto_3');
-	await fotos.getByTestId('foto-link-zeile').getByRole('button', { name: 'Sperren' }).click();
+	await expect(fotos.getByTestId('foto-link-zeile')).toHaveCount(3);
+	await fotos.getByTestId('foto-link-zeile').first().getByRole('button', { name: 'Sperren' }).click();
 	await fotos.getByRole('button', { name: 'Gerät sperren' }).click();
 	await expect.poll(() => gesendet.length).toBe(4);
 	expect(gesendet).toEqual([
 		{ methode: 'POST', pfad: `${org}/foto-links`, koerper: { convoy_id: 'c-alb', name: null } },
 		{ methode: 'POST', pfad: `${org}/foto-links/fl-1/ersetzen`, koerper: { wartende_ablehnen: false } },
-		{ methode: 'DELETE', pfad: `${org}/foto-links/fl-1`, koerper: null },
+		{ methode: 'DELETE', pfad: `${org}/foto-links/fl-3`, koerper: null },
 		{ methode: 'POST', pfad: `${org}/beitraege/eins/geraet-sperre`, koerper: {} },
 	]);
 });
