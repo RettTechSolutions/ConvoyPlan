@@ -21,6 +21,7 @@ import starlette.formparsers
 from PIL import Image
 from sqlalchemy import select, update
 
+from app.api.routes.aktionsseite_telegram import GERAET_ENTSPERRT, GERAET_GESPERRT
 from app.config import settings
 from app.database import AsyncSessionLocal, engine
 from app.models.audit_log import AuditLog
@@ -601,6 +602,87 @@ async def test_abgebrochene_leitung_ist_kein_absturz(seite, token, temp_dateien)
     assert len(temp_dateien) == 1 and temp_dateien[0].closed
 
 
+@pytest.mark.parametrize("grenze, pause", [("LESEN_STILLE_S", 5), ("LESEN_GESAMT_S", 0.05)])
+async def test_troepfelnde_sendung_endet(
+    client, seite, token, temp_dateien, monkeypatch, grenze, pause
+):
+    """Wer Byte für Byte schickt, hielte sonst beliebig lange Verbindung und Datei."""
+    from app.api.routes import aktionsseite_foto_link as routen
+
+    assert (routen.LESEN_STILLE_S, routen.LESEN_GESAMT_S) == (60, 600)
+    monkeypatch.setattr(routen, grenze, 0.3)
+
+    async def koerper():
+        yield ANFANG + BILD[:-40]
+        while True:
+            await asyncio.sleep(pause)
+            yield b"x"
+
+    r = await asyncio.wait_for(_roh(client, token, koerper()), 4)
+    _fehler(r, 408, "abgebrochen")
+    assert len(temp_dateien) == 1 and temp_dateien[0].closed
+    assert await _posts(seite) == []
+    assert (await _senden(client, token)).status_code == 201
+
+
+async def test_hoechstens_so_viele_sendungen_zugleich(client, aktion, seite, token, monkeypatch):
+    from app.api.routes import aktionsseite_foto_link as routen
+
+    assert (routen.OFFEN_JE_PROZESS, routen.OFFEN_JE_LINK) == (40, 20)
+    monkeypatch.setattr(routen, "OFFEN_JE_PROZESS", 3)
+    monkeypatch.setattr(routen, "OFFEN_JE_LINK", 2)
+    zweiter, dritter = [_token(await _neu(client, aktion, seite)) for _ in range(2)]
+    weiter, offen, gelesen = asyncio.Event(), [], []
+
+    async def haengt():
+        yield ANFANG
+        offen.append(1)
+        await weiter.wait()
+        yield BILD + SCHLUSS
+
+    async def nie():
+        gelesen.append(1)
+        yield b"x"
+
+    async def halten(t):
+        n = len(offen)
+        aufgabe = asyncio.create_task(_roh(client, t, haengt()))
+        while len(offen) == n:
+            await asyncio.sleep(0.01)
+        return aufgabe
+
+    laufend = [await halten(token), await halten(token)]
+    r = await _roh(client, token, nie())
+    _fehler(r, 429, "zu_viele")
+    assert int(r.headers["retry-after"]) > 0
+    # Ein voller Link hält die anderen nicht auf, erst der ganze Prozess.
+    laufend.append(await halten(zweiter))
+    _fehler(await _roh(client, dritter, nie()), 429, "zu_viele")
+    assert gelesen == []
+    weiter.set()
+    assert {r.status_code for r in await asyncio.gather(*laufend)} == {201}
+    assert (await _senden(client, dritter)).status_code == 201
+    assert not routen._offen
+
+
+async def test_gesperrtes_geraet_wird_nicht_gelesen(client, aktion, seite, token):
+    geraet, upload, gelesen = _geraet(), str(uuid.uuid4()), []
+    assert (await _senden(client, token, geraet, upload=upload)).status_code == 201
+    [post] = await _posts(seite)
+    await _setzen(PublicTrackerFotoGeraet, post.foto_geraet_id, gesperrt_at=_jetzt())
+
+    async def koerper():
+        gelesen.append(1)
+        yield b"x"
+
+    r = await _roh(client, token, koerper(), **{"X-Foto-Geraet": geraet})
+    _fehler(r, 403, "geraet_gesperrt")
+    # Was vor der Sperre ankam, bleibt angekommen.
+    r = await _roh(client, token, koerper(), **{"X-Foto-Geraet": geraet, "X-Foto-Upload": upload})
+    assert (r.status_code, r.json()) == (201, {"bilder": 1})
+    assert gelesen == []
+
+
 # ── Drosselung ─────────────────────────────────────────────────────────────
 
 
@@ -612,24 +694,64 @@ def gedrosselt(monkeypatch):
     rate_limit.reset()
 
 
-async def test_falsche_token_drosseln(client, token, gedrosselt):
-    for _ in range(20):
-        assert (await client.get("/api/foto", headers=h("falsch"))).status_code == 404
-    r = await client.get("/api/foto", headers=h(token))
-    _fehler(r, 429, "zu_viele")
-    assert "retry-after" in r.headers
+@pytest.fixture
+def ohne_annahme(monkeypatch):
+    """Alles bis zur Annahme echt; deren eigene Grenzen redeten sonst mit."""
+    async def annehmen(*_, bilder, **__):
+        return len(bilder)
+
+    monkeypatch.setattr(fl, "annehmen", annehmen)
 
 
-async def test_dreissig_sendungen_je_adresse(client, token, gedrosselt):
-    for _ in range(30):
-        r = await _senden(client, token, bilder=[b"kaputt"])
-        assert r.status_code == 422
-    r = await _senden(client, token)
-    _fehler(r, 429, "zu_viele")
+async def test_falsche_token_drosseln_nur_falsche(client, token, gedrosselt, ohne_annahme):
+    """Hinter einem Tunnel haben alle dieselbe Adresse: Wer Unsinn probiert, darf
+    die Fahrer nicht aussperren. Raten lohnt bei 256 Bit ohnehin nicht."""
+    for n in range(25):
+        r = await client.get("/api/foto", headers=h(f"falsch{n}"))
+        _fehler(r, *((404, "link_ungueltig") if n < 20 else (429, "zu_viele")))
     assert "retry-after" in r.headers
-    # Nachsehen geht weiter: Im Mobilfunk teilen sich viele eine Adresse.
+    _fehler(await _senden(client, "falsch"), 429, "zu_viele")
+    assert (await client.get("/api/foto", headers=h(token))).status_code == 200
+    assert (await _senden(client, token)).status_code == 201
+
+
+async def test_viele_geraete_hinter_einer_adresse(client, token, gedrosselt, ohne_annahme):
     for _ in range(40):
-        assert (await client.get("/api/foto", headers=h(token))).status_code == 200
+        assert (await _senden(client, token)).status_code == 201
+
+
+async def test_dreissig_sendungen_je_geraet(client, token, gedrosselt, ohne_annahme):
+    geraet, gelesen = _geraet(), []
+
+    async def koerper():
+        gelesen.append(1)
+        yield b"x"
+
+    for _ in range(30):
+        assert (await _senden(client, token, geraet)).status_code == 201
+    r = await _roh(client, token, koerper(), **{"X-Foto-Geraet": geraet})
+    _fehler(r, 429, "zu_viele")
+    assert "retry-after" in r.headers and gelesen == []
+    assert (await _senden(client, token)).status_code == 201
+    # Die Kennung liegt auch im Speicher nur als Hash.
+    assert not any(geraet in k or token in k for k in rate_limit._failures)
+
+
+async def test_je_adresse_ist_trotzdem_schluss(client, token, gedrosselt, ohne_annahme, monkeypatch):
+    """Eine Kennung ist schnell erfunden."""
+    from app.api.routes import aktionsseite_foto_link as routen
+
+    assert routen.JE_ADRESSE == 300
+    monkeypatch.setattr(routen, "JE_ADRESSE", 3)
+    # Ohne gültigen Link zählt nichts, sonst sperrte jeder alle anderen aus.
+    for _ in range(5):
+        await _senden(client, "falsch")
+    for _ in range(3):
+        assert (await _senden(client, token)).status_code == 201
+    merker = len(rate_limit._failures)
+    _fehler(await _senden(client, token), 429, "zu_viele")
+    # … und erfundene Kennungen füllen den Speicher nicht weiter.
+    assert len(rate_limit._failures) == merker
 
 
 # ── Ohne Lizenz ────────────────────────────────────────────────────────────
@@ -680,6 +802,23 @@ async def test_anlegen_auflisten_sperren(client, aktion, seite):
     aktionen = [a.action for a in await _audit(aktion)]
     assert aktionen.count("org.aktionsseite.foto_link_angelegt") == 1
     assert aktionen.count("org.aktionsseite.foto_link_gesperrt") == 1
+
+
+async def test_abgelaufene_seite_bekommt_keinen_link(client, aktion, seite, link):
+    """Er gälte vom ersten Moment an nicht und hinge trotzdem im Fahrzeug."""
+    basis = f"/api/org/aktionsseiten/{seite['id']}/foto-links"
+    await _setzen(PublicTracker, seite["id"], valid_until=_jetzt() - timedelta(minutes=1))
+    for pfad, koerper in (
+        ("", {"convoy_id": str(aktion.convoy_id)}),
+        (f"/{link['id']}/ersetzen", {"wartende_ablehnen": True}),
+    ):
+        r = await client.post(basis + pfad, json=koerper, headers=h(aktion.admin))
+        assert (r.status_code, r.json()["detail"]) == (409, {
+            "grund": "abgelaufen",
+            "meldung": "Die Aktionsseite ist abgelaufen. Verlängere sie zuerst.",
+        })
+    [zeile] = (await client.get(basis, headers=h(aktion.admin))).json()
+    assert (zeile["id"], zeile["revoked_at"]) == (link["id"], None)
 
 
 async def test_adresse_aus_der_einstellung(client, aktion, seite, monkeypatch):
@@ -776,6 +915,30 @@ async def test_geraet_sperren_und_entsperren(client, aktion, seite, token):
     assert aktionen.count("org.aktionsseite.foto_geraet_entsperrt") == 1
     [abgelehnt] = [a for a in audit if (a.detail or {}).get("von") == "wartet"]
     assert abgelehnt.target_id == str(post.id)
+
+
+async def test_doppelklick_steht_einmal_im_audit(client, aktion, seite, token):
+    """Beide Klicks haben den alten Stand gelesen; es zählt der unter der Sperre."""
+    await _senden(client, token)
+    [post] = await _posts(seite)
+    pfad = f"/api/org/aktionsseiten/{seite['id']}/beitraege/{post.id}/geraet-sperre"
+    for methode, modell, kennung in (
+        ("POST", PublicTracker, post.tracker_id),
+        ("DELETE", PublicTrackerFotoGeraet, post.foto_geraet_id),
+    ):
+        async with AsyncSessionLocal() as db:
+            await db.execute(select(modell).where(modell.id == kennung).with_for_update())
+            klicks = [
+                asyncio.create_task(client.request(methode, pfad, headers=h(aktion.admin)))
+                for _ in range(2)
+            ]
+            await asyncio.wait(klicks, timeout=0.5)
+            assert not any(k.done() for k in klicks)
+            await db.commit()
+        assert [k.status_code for k in await asyncio.gather(*klicks)] == [204, 204]
+    aktionen = [a.action for a in await _audit(aktion)]
+    assert aktionen.count(GERAET_GESPERRT) == 1
+    assert aktionen.count(GERAET_ENTSPERRT) == 1
 
 
 async def test_beitrag_ohne_geraet(client, aktion, seite):

@@ -10,11 +10,13 @@ keinem Zugriffsprotokoll landet. Geräte sperrt die Presse am Beitrag, das steht
 Spec: docs/superpowers/specs/2026-12-25-foto-link-design.md.
 """
 import asyncio
+import hashlib
 import re
 import uuid
-from contextlib import aclosing
+from collections import Counter
+from contextlib import aclosing, contextmanager
 from datetime import datetime, timezone
-from typing import AsyncGenerator, Callable, Literal, Self
+from typing import AsyncGenerator, Iterator, Literal, Self
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field, ValidationError, model_validator
@@ -28,6 +30,7 @@ from app.api.deps import OrgCtx, get_org_context, require_modul
 from app.api.routes.aktionsseite import _laden, _require_admin, _token_aus
 from app.api.routes.aktionsseite_presse import _basis_url, _PresseRoute
 from app.api.routes.aktionsseite_telegram import abgelehnt, ereignisse_vermerken
+from app.config import settings
 from app.database import get_db
 from app.models.public_tracker import (
     BEITRAG_TEXT_MAX,
@@ -39,9 +42,9 @@ from app.models.public_tracker import (
     PublicTrackerPost,
 )
 from app.services import aktionsseite_foto_link as foto
-from app.services import audit, org_module
+from app.services import audit, org_module, rate_limit
 from app.services.aktionsseite_freigabe import Pruefer
-from app.services.rate_limit import rate_limit, register_failure
+from app.services.audit import client_ip
 
 router = APIRouter(
     prefix="/org/aktionsseiten",
@@ -162,9 +165,12 @@ async def link_anlegen(
     if await db.get(PublicTrackerConvoy, (seite.id, data.convoy_id)) is None:
         raise HTTPException(status_code=404, detail="Konvoi steht nicht auf dieser Aktionsseite")
     jetzt = datetime.now(timezone.utc)
-    zeile, token = await foto.anlegen(
-        db, seite, data.convoy_id, name=data.name or "", von=user.id, jetzt=jetzt
-    )
+    try:
+        zeile, token = await foto.anlegen(
+            db, seite, data.convoy_id, name=data.name or "", von=user.id, jetzt=jetzt
+        )
+    except foto.Abgelehnt as e:
+        raise abgelehnt(e) from e
     await db.commit()
     await audit.record(
         db, LINK_ANGELEGT, request=request, actor_id=user.id, actor_email=user.email,
@@ -242,6 +248,20 @@ MAX_BYTES = 30 * 1024 * 1024
 IM_SPEICHER = 4
 _im_speicher = asyncio.Semaphore(IM_SPEICHER)
 
+# Wer den QR-Code hat, könnte sonst Byte für Byte tröpfeln und Verbindungen samt
+# temporären Dateien stapeln.
+LESEN_STILLE_S = 60
+LESEN_GESAMT_S = 600
+OFFEN_JE_PROZESS = 40
+OFFEN_JE_LINK = 20
+OFFEN_PAUSE_S = 15
+_offen: Counter[uuid.UUID] = Counter()
+
+FENSTER_S = 600
+JE_GERAET = 30
+# Hinter einem Tunnel haben alle Fahrer dieselbe Adresse, deshalb großzügig.
+JE_ADRESSE = 300
+
 _GERAET = re.compile(r"[A-Za-z0-9_-]{43}")
 
 UNLESBAR = (
@@ -264,25 +284,58 @@ def _unlesbar() -> HTTPException:
     return _fehler(422, "eingabe", UNLESBAR)
 
 
-def _drosseln(bucket: str, anzahl: int, sekunden: int, **kw) -> Callable:
-    """``rate_limit`` mit der Fehlerform dieser Routen. ``zu_viele`` und nicht
-    ``tagesgrenze``: Hier lohnt es, dass der Browser es noch einmal versucht."""
-    grenze = rate_limit(bucket, anzahl, sekunden, **kw)
+def _zu_viele(warten: int) -> HTTPException:
+    """``zu_viele`` und nicht ``tagesgrenze``: Hier lohnt es, dass der Browser es
+    noch einmal versucht."""
+    e = rate_limit.too_many_requests(warten)
+    return _fehler(e.status_code, "zu_viele", e.detail, e.headers)
 
-    async def _dependency(request: Request) -> None:
-        try:
-            await grenze(request)
-        except HTTPException as e:
-            raise _fehler(e.status_code, "zu_viele", e.detail, e.headers) from None
 
-    return _dependency
+def _falsches_token(request: Request) -> None:
+    """Zählt nur Fehlversuche und weist nur sie ab. Ein gültiges Token kommt nie
+    hierher: Sonst sperrte, wer Unsinn probiert, alle an derselben Adresse aus."""
+    if not settings.rate_limit_enabled:
+        return
+    warten = rate_limit.check(f"foto-token:{client_ip(request)}", 20, 300, record=True)
+    if warten is not None:
+        raise _zu_viele(warten)
+
+
+def _sendung_zaehlen(request: Request, link: PublicTrackerFotoLink, geraet: str) -> None:
+    if not settings.rate_limit_enabled:
+        return
+    adresse = f"foto:{client_ip(request)}"
+    kennung = hashlib.sha256(geraet.encode()).hexdigest()
+    # Die Adresse zuerst nur ansehen: Ein Gerät am Anschlag verbraucht nichts von
+    # dem, was alle teilen, und erfundene Kennungen füllen den Speicher nicht.
+    warten = (
+        rate_limit.check(adresse, JE_ADRESSE, FENSTER_S, record=False)
+        or rate_limit.check(f"foto:{link.id}:{kennung}", JE_GERAET, FENSTER_S, record=True)
+        or rate_limit.check(adresse, JE_ADRESSE, FENSTER_S, record=True)
+    )
+    if warten is not None:
+        raise _zu_viele(warten)
+
+
+@contextmanager
+def _platz(link_id: uuid.UUID) -> Iterator[None]:
+    """Einer der Plätze für offene Sendungen, belegt vom Lesen bis die
+    temporären Dateien wieder zu sind."""
+    if _offen.total() >= OFFEN_JE_PROZESS or _offen[link_id] >= OFFEN_JE_LINK:
+        raise _zu_viele(OFFEN_PAUSE_S)
+    _offen[link_id] += 1
+    try:
+        yield
+    finally:
+        _offen[link_id] -= 1
+        if not _offen[link_id]:
+            del _offen[link_id]
 
 
 public_router = APIRouter(
     prefix="/foto",
     tags=["aktionsseite"],
     route_class=_PresseRoute,
-    dependencies=[Depends(_drosseln("foto-token", 20, 300))],
 )
 
 
@@ -333,7 +386,7 @@ async def _link(
     treffer = await foto.gueltig(db, token, datetime.now(timezone.utc))
     if treffer is not None:
         return treffer
-    register_failure(request, "foto-token")
+    _falsches_token(request)
     raise abgelehnt(foto.Abgelehnt("link_ungueltig"))
 
 
@@ -397,10 +450,23 @@ async def _formular(request: Request) -> FormData:
     except ValueError:
         pass  # Unsinn oder tausende Ziffern: Dann zählt eben nur, was kommt.
 
+    # Unterwegs Alltag. Kommt die Antwort doch an (ein Proxy hat aufgegeben), ist
+    # 408 die, nach der der Browser es erneut versucht.
+    abgebrochen = _fehler(408, "abgebrochen", "Die Verbindung ist abgerissen.")
+    uhr = asyncio.get_running_loop().time
+    schluss = uhr() + LESEN_GESAMT_S
+
     async def begrenzt() -> AsyncGenerator[bytes, None]:
         gelesen = 0
         async with aclosing(request.stream()) as strom:
-            async for stueck in strom:
+            while True:
+                try:
+                    async with asyncio.timeout_at(min(uhr() + LESEN_STILLE_S, schluss)):
+                        stueck = await anext(strom, None)
+                except TimeoutError:
+                    raise abgebrochen from None
+                if stueck is None:
+                    break
                 gelesen += len(stueck)
                 if gelesen > MAX_BYTES:
                     raise zu_gross
@@ -417,9 +483,7 @@ async def _formular(request: Request) -> FormData:
         except MultiPartException:
             raise _unlesbar() from None
         except ClientDisconnect:
-            # Unterwegs Alltag. Kommt die Antwort doch an (ein Proxy hat
-            # aufgegeben), ist 408 die, nach der der Browser es erneut versucht.
-            raise _fehler(408, "abgebrochen", "Die Verbindung ist abgerissen.") from None
+            raise abgebrochen from None
 
 
 def _auswerten(formular: FormData) -> tuple[_Angaben, list[UploadFile]]:
@@ -447,7 +511,6 @@ def _auswerten(formular: FormData) -> tuple[_Angaben, list[UploadFile]]:
 
 @public_router.post(
     "/beitraege", response_model=FotoAngenommen, status_code=201,
-    dependencies=[Depends(_drosseln("foto", 30, 600, count_attempts=True))],
 )
 async def foto_hochladen(
     request: Request,
@@ -468,39 +531,44 @@ async def foto_hochladen(
     grund = await foto.annahme(db, link, seite, datetime.now(timezone.utc))
     if grund is not None:
         raise abgelehnt(foto.Abgelehnt(grund))
-    # Gibt die Verbindung zurück: Das Lesen kann im Mobilfunk Minuten dauern.
-    await db.commit()
+    if await foto.ist_gesperrt(db, link, geraet):
+        raise abgelehnt(foto.Abgelehnt("geraet_gesperrt"))
 
-    formular = await _formular(request)
-    try:
-        # Erst jetzt, siehe ``foto.annehmen``: Daran hängt, wann das Foto
-        # frühestens erscheint.
-        jetzt = datetime.now(timezone.utc)
-        angaben, dateien = _auswerten(formular)
-        alter_s = angaben.alter_s
-        if alter_s is not None:
-            # Gemessen beim Absenden. Ohne die Dauer des Hochladens rutschte ein
-            # Foto ohne GPS auf der Strecke um Kilometer nach vorn.
-            alter_s += (jetzt - ankunft).total_seconds()
-        async with _im_speicher:
-            # Frisch geladen: Seit der ersten Prüfung kann der Link gesperrt sein.
-            db.expire_all()
-            link, seite = await _link(request, db, authorization)
-            anzahl = await foto.annehmen(
-                db, link, seite,
-                geraet=geraet,
-                upload_id=upload_id,
-                bilder=[await d.read() for d in dateien],
-                text=angaben.text,
-                name=angaben.name,
-                alter_s=alter_s,
-                gps=None if angaben.lat is None else (angaben.lat, angaben.lon),
-                jetzt=jetzt,
-                zeit_von_hand=angaben.zeit_hand is not None,
-                ort_von_hand=angaben.ort_hand is not None,
-            )
-    except foto.Abgelehnt as e:
-        raise abgelehnt(e) from e
-    finally:
-        await formular.close()
+    with _platz(link.id):
+        # Erst mit Platz: Wer nur warten muss, verbraucht dabei nichts.
+        _sendung_zaehlen(request, link, geraet)
+        # Gibt die Verbindung zurück: Das Lesen kann im Mobilfunk Minuten dauern.
+        await db.commit()
+        formular = await _formular(request)
+        try:
+            # Erst jetzt, siehe ``foto.annehmen``: Daran hängt, wann das Foto
+            # frühestens erscheint.
+            jetzt = datetime.now(timezone.utc)
+            angaben, dateien = _auswerten(formular)
+            alter_s = angaben.alter_s
+            if alter_s is not None:
+                # Gemessen beim Absenden. Ohne die Dauer des Hochladens rutschte ein
+                # Foto ohne GPS auf der Strecke um Kilometer nach vorn.
+                alter_s += (jetzt - ankunft).total_seconds()
+            async with _im_speicher:
+                # Frisch geladen: Seit der ersten Prüfung kann der Link gesperrt sein.
+                db.expire_all()
+                link, seite = await _link(request, db, authorization)
+                anzahl = await foto.annehmen(
+                    db, link, seite,
+                    geraet=geraet,
+                    upload_id=upload_id,
+                    bilder=[await d.read() for d in dateien],
+                    text=angaben.text,
+                    name=angaben.name,
+                    alter_s=alter_s,
+                    gps=None if angaben.lat is None else (angaben.lat, angaben.lon),
+                    jetzt=jetzt,
+                    zeit_von_hand=angaben.zeit_hand is not None,
+                    ort_von_hand=angaben.ort_hand is not None,
+                )
+        except foto.Abgelehnt as e:
+            raise abgelehnt(e) from e
+        finally:
+            await formular.close()
     return {"bilder": anzahl}

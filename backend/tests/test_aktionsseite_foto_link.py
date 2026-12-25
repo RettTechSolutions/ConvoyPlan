@@ -744,7 +744,7 @@ async def _geraet_sperren(post_id):
     async with AsyncSessionLocal() as db:
         post = await db.get(PublicTrackerPost, post_id)
         seite = await db.get(PublicTracker, post.tracker_id)
-        ereignisse = await fl.geraet_sperren(db, post, seite, WER, _jetzt())
+        _, ereignisse = await fl.geraet_sperren(db, post, seite, WER, _jetzt())
         await db.commit()
         return ereignisse
 

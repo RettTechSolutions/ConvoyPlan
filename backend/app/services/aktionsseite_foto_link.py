@@ -76,6 +76,7 @@ GRUENDE: dict[str, tuple[int, str]] = {
         "Bei Fragen melde dich bei deiner Organisation.",
     ),
     "tagesgrenze": (429, "Für heute sind genug Fotos da. Morgen geht es weiter."),
+    "abgelaufen": (409, "Die Aktionsseite ist abgelaufen. Verlängere sie zuerst."),
     "schon_gesperrt": (409, "Dieser Link ist schon gesperrt. Lege einen neuen an."),
     "kein_geraet": (409, "Zu diesem Beitrag ist kein Gerät bekannt."),
 }
@@ -114,9 +115,11 @@ async def anlegen(
     von: uuid.UUID | None,
     jetzt: datetime,
 ) -> tuple[PublicTrackerFotoLink, str]:
-    """Legt den Link an (ohne Commit). Der Ablauf steht damit fest: Eine später
+    """Legt den Link an (ohne Commit); wirft ``Abgelehnt`` bei abgelaufener Seite. Der Ablauf steht damit fest: Eine später
     verlängerte Seite braucht einen neuen Ausdruck, statt dass alte still
     weiterleben."""
+    if seite.valid_until is not None and seite.valid_until <= jetzt:
+        raise Abgelehnt("abgelaufen")
     token = secrets.token_urlsafe(32)
     zeile = PublicTrackerFotoLink(
         tracker_id=seite.id,
@@ -213,6 +216,16 @@ async def annahme(
         return "nicht_aktiv"
     status = await db.scalar(select(Convoy.status).where(Convoy.id == link.convoy_id))
     return "planung" if status == "planning" else None
+
+
+async def ist_gesperrt(db: AsyncSession, link: PublicTrackerFotoLink, geraet: str) -> bool:
+    """Vorprüfung, bevor jemand den Körper liest; verlässlich ist ``annehmen``."""
+    return bool(await db.scalar(
+        select(PublicTrackerFotoGeraet.gesperrt_at.is_not(None)).where(
+            PublicTrackerFotoGeraet.link_id == link.id,
+            PublicTrackerFotoGeraet.kennung_hash == _hash(geraet),
+        )
+    ))
 
 
 async def _heute_von_bekannten(
@@ -562,11 +575,11 @@ async def _wartende_ablehnen(
 
 async def geraet_sperren(
     db: AsyncSession, post: PublicTrackerPost, seite: PublicTracker, wer: Pruefer, jetzt: datetime
-) -> list[tuple[uuid.UUID, str, dict]]:
+) -> tuple[bool, list[tuple[uuid.UUID, str, dict]]]:
     """Nimmt vom Gerät dieses Beitrags nichts mehr an und lehnt ab, was von ihm
     wartet; Freigegebenes bleibt. Dass der Beitrag zu ``seite`` gehört, prüft der
-    Aufrufer. Committet nicht; zurück kommen die Audit-Ereignisse je abgelehntem
-    Beitrag."""
+    Aufrufer. Committet nicht; zurück kommen, ob erst dieser Aufruf gesperrt hat,
+    und die Audit-Ereignisse je abgelehntem Beitrag."""
     if post.foto_link_id is None or post.foto_geraet_id is None:
         raise Abgelehnt("kein_geraet")
     # Dieselbe Sperre wie beim Annehmen: Ein Upload im selben Moment ist danach
@@ -582,22 +595,31 @@ async def geraet_sperren(
     ).scalar_one_or_none()
     if geraet is None:
         raise Abgelehnt("kein_geraet")
-    if geraet.gesperrt_at is None:
+    neu = geraet.gesperrt_at is None
+    if neu:
         geraet.gesperrt_at = jetzt
-    return await _wartende_ablehnen(
+    return neu, await _wartende_ablehnen(
         db, seite, wer, jetzt,
         select(PublicTrackerPost.id).where(PublicTrackerPost.foto_geraet_id == geraet.id),
     )
 
 
-async def geraet_entsperren(db: AsyncSession, post: PublicTrackerPost) -> None:
-    """Nimmt vom Gerät wieder an; Abgelehntes bleibt abgelehnt. Committet nicht."""
+async def geraet_entsperren(db: AsyncSession, post: PublicTrackerPost) -> bool:
+    """Nimmt vom Gerät wieder an; Abgelehntes bleibt abgelehnt. Committet nicht;
+    zurück kommt, ob es überhaupt gesperrt war."""
     geraet = (
-        await db.get(PublicTrackerFotoGeraet, post.foto_geraet_id) if post.foto_geraet_id else None
-    )
+        await db.execute(
+            select(PublicTrackerFotoGeraet)
+            .where(PublicTrackerFotoGeraet.id == post.foto_geraet_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
     if geraet is None:
         raise Abgelehnt("kein_geraet")
+    war_gesperrt = geraet.gesperrt_at is not None
     geraet.gesperrt_at = None
+    return war_gesperrt
 
 
 async def ersetzen(
@@ -615,6 +637,9 @@ async def ersetzen(
 
     Dass der Link zu ``seite`` gehört und die Seite zur Organisation des
     Handelnden, prüft der Aufrufer. Committet nicht."""
+    if seite.valid_until is not None and seite.valid_until <= jetzt:
+        # Vor jeder Änderung: Der alte Link bleibt, wie er war.
+        raise Abgelehnt("abgelaufen")
     gesperrt = await _sperren(db, link.tracker_id, link.convoy_id, link.id)
     if gesperrt is None:
         raise Abgelehnt("link_ungueltig")

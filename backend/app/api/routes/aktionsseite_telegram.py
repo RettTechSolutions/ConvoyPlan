@@ -597,13 +597,12 @@ async def geraet_des_beitrags_sperren(
     zusatz: dict | None = None,
 ) -> None:
     post = await _beitrag_der_seite(db, seite, post_id)
-    war_gesperrt = post.foto_geraet is not None and post.foto_geraet.gesperrt_at is not None
     try:
-        ereignisse = await foto.geraet_sperren(db, post, seite, wer, datetime.now(timezone.utc))
+        neu, ereignisse = await foto.geraet_sperren(db, post, seite, wer, datetime.now(timezone.utc))
     except foto.Abgelehnt as e:
         raise abgelehnt(e) from e
     await db.commit()
-    if not war_gesperrt:
+    if neu:
         ereignisse = [(post_id, GERAET_GESPERRT, {}), *ereignisse]
     await ereignisse_vermerken(
         db, request, seite.organization_id, ereignisse, nutzer=nutzer, zusatz=zusatz
@@ -640,9 +639,8 @@ async def geraet_entsperren(
     _require_admin(role)
     seite = await _laden(db, org.id, tracker_id)
     post = await _beitrag_der_seite(db, seite, post_id)
-    war_gesperrt = post.foto_geraet is not None and post.foto_geraet.gesperrt_at is not None
     try:
-        await foto.geraet_entsperren(db, post)
+        war_gesperrt = await foto.geraet_entsperren(db, post)
     except foto.Abgelehnt as e:
         raise abgelehnt(e) from e
     await db.commit()
