@@ -282,6 +282,8 @@ async def test_beitraege_mit_bildern_ohne_absender(zwei_orgs, tmp_path):
     [beitrag] = b["beitraege"]
     assert beitrag["text_public"] == "Grenze A" and beitrag["status"] == "freigegeben"
     assert [f["public_id"] for f in b["beitrag_bilder"]] == [eigen]
+    # Foto-Link: die Verweise auf Link, Gerät und Sendung bleiben drinnen.
+    assert not {"foto_link_id", "foto_geraet_id", "upload_id"} & set(beitrag)
     werte = list(_blaetter(org_export.jsonable_encoder(b)))
     texte = [w for w in werte if isinstance(w, str)]
     # Absender, Presse und die Telegram-Kennungen gehören Dritten. Die Kennungen

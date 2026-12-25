@@ -132,6 +132,10 @@ BILDER_JE_BEITRAG = 10
 # Link-Beiträge (§ 11): nur diese Dienste, Regeln in ``services/aktionsseite_link.py``.
 LINK_DIENSTE = ("instagram", "youtube", "facebook", "tiktok")
 LINK_MAX = 300
+# Woher der Zeitpunkt eines Foto-Link-Beitrags stammt, nach dem er an die Strecke
+# gelegt wird: GPS des Bildes, Aufnahmezeit oder — wenn beides nichts taugt —
+# der Eingang (den soll die Presse prüfen).
+ORT_QUELLEN = ("gps", "aufnahme", "eingang")
 
 
 class PublicTrackerTelegram(Base):
@@ -357,6 +361,55 @@ class PublicTrackerCode(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class PublicTrackerFotoLink(Base):
+    """Upload-Link für Fahrer, je Konvoi einer Seite und befristet. Fotos aus dem
+    Browser, ohne Konto und ohne Messenger.
+
+    Das Token steht nur als SHA-256 hier, wie beim Presse-Link."""
+
+    __tablename__ = "public_tracker_foto_links"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tracker_id", "convoy_id"],
+            ["public_tracker_convoys.tracker_id", "public_tracker_convoys.convoy_id"],
+            ondelete="CASCADE",
+        ),
+        Index("ix_public_tracker_foto_links_konvoi", "tracker_id", "convoy_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tracker_id: Mapped[uuid.UUID] = mapped_column()
+    convoy_id: Mapped[uuid.UUID] = mapped_column()
+    name: Mapped[str] = mapped_column(String(80))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PublicTrackerFotoGeraet(Base):
+    """Ein Browser, der über einen Foto-Link hochlädt. Daran hängen Freigabe und
+    Sperre; die Kennung selbst steht nur als Hash hier."""
+
+    __tablename__ = "public_tracker_foto_geraete"
+    __table_args__ = (
+        UniqueConstraint("link_id", "kennung_hash", name="uq_public_tracker_foto_geraete_kennung"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    link_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("public_tracker_foto_links.id", ondelete="CASCADE")
+    )
+    kennung_hash: Mapped[str] = mapped_column(String(64))
+    # Leer heißt „neu“: Für neue Geräte gelten engere Grenzen für wartende Beiträge.
+    freigegeben_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    gesperrt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class PublicTrackerPost(Base):
     """Ein Beitrag: eine Nachricht mit Foto oder ein Album, samt Text.
 
@@ -386,7 +439,18 @@ class PublicTrackerPost(Base):
             name="ck_public_tracker_posts_link",
         ),
         CheckConstraint(
-            "quelle IN ('telegram', 'whatsapp')", name="ck_public_tracker_posts_quelle"
+            "quelle IN ('telegram', 'whatsapp', 'foto_link')",
+            name="ck_public_tracker_posts_quelle",
+        ),
+        CheckConstraint(
+            "ort_quelle IN (" + ", ".join(f"'{o}'" for o in ORT_QUELLEN) + ")",
+            name="ck_public_tracker_posts_ort_quelle",
+        ),
+        # Geht die Antwort verloren, sendet der Browser dieselbe ``upload_id``
+        # noch einmal — das darf nur einen Beitrag ergeben.
+        Index(
+            "uq_public_tracker_posts_upload", "foto_link_id", "upload_id", unique=True,
+            postgresql_where=text("upload_id IS NOT NULL"),
         ),
         Index("ix_public_tracker_posts_konvoi_zeit", "tracker_id", "convoy_id", "taken_at"),
         # Telegram liefert eine Nachricht unter Umständen zweimal; ein Album
@@ -421,6 +485,15 @@ class PublicTrackerPost(Base):
     sender_wa_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("public_tracker_wa_absender.id", ondelete="SET NULL"), nullable=True
     )
+    # Foto-Link: Link und Gerät dürfen verschwinden, der Beitrag bleibt.
+    foto_link_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("public_tracker_foto_links.id", ondelete="SET NULL"), nullable=True
+    )
+    foto_geraet_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("public_tracker_foto_geraete.id", ondelete="SET NULL"), nullable=True
+    )
+    upload_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    ort_quelle: Mapped[str | None] = mapped_column(String(10), nullable=True)
     # Die eine Nachricht des Bots je Beitrag, die er bei jedem Wechsel bearbeitet.
     card_message_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     # ``message.date`` — nicht EXIF, das stellt jedes Handy anders und lässt
@@ -470,6 +543,8 @@ class PublicTrackerPost(Base):
     video: Mapped["PublicTrackerVideo | None"] = relationship(
         back_populates="post", cascade="all, delete-orphan", uselist=False,
     )
+    # Mitgeladen, weil Freigabe-Listen je Beitrag zeigen, ob das Gerät neu ist.
+    foto_geraet: Mapped["PublicTrackerFotoGeraet | None"] = relationship(lazy="selectin")
 
 
 class PublicTrackerPhoto(Base):
