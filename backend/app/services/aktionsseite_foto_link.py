@@ -258,6 +258,31 @@ async def _wartende_neue(db: AsyncSession, *bedingung) -> int:
     ).scalar_one()
 
 
+async def volle_konvois(
+    db: AsyncSession, tracker_id: uuid.UUID, jetzt: datetime
+) -> set[uuid.UUID]:
+    """Konvois mit einem gültigen Link, der von neuen Geräten nichts mehr annimmt."""
+    return set((
+        await db.execute(
+            select(PublicTrackerFotoLink.convoy_id)
+            .join(PublicTrackerPost, PublicTrackerPost.foto_link_id == PublicTrackerFotoLink.id)
+            .join(
+                PublicTrackerFotoGeraet,
+                PublicTrackerFotoGeraet.id == PublicTrackerPost.foto_geraet_id,
+            )
+            .where(
+                PublicTrackerFotoLink.tracker_id == tracker_id,
+                PublicTrackerFotoLink.revoked_at.is_(None),
+                PublicTrackerFotoLink.expires_at > jetzt,
+                PublicTrackerPost.status == "wartet",
+                PublicTrackerFotoGeraet.freigegeben_at.is_(None),
+            )
+            .group_by(PublicTrackerFotoLink.id)
+            .having(func.count() >= WARTEND_NEUE_JE_LINK)
+        )
+    ).scalars())
+
+
 async def _grenzen(
     db: AsyncSession,
     link: PublicTrackerFotoLink,
@@ -307,7 +332,7 @@ async def _grenzen(
 # ── Annahme ────────────────────────────────────────────────────────────────
 
 
-async def _schon_da(db: AsyncSession, link_id: uuid.UUID, upload_id: uuid.UUID) -> int | None:
+async def schon_da(db: AsyncSession, link_id: uuid.UUID, upload_id: uuid.UUID) -> int | None:
     """Zahl der Bilder, wenn diese Sendung schon angekommen ist."""
     post_id = await db.scalar(
         select(PublicTrackerPost.id).where(
@@ -401,6 +426,8 @@ async def annehmen(
     alter_s: float | None,
     gps: tuple[float, float] | None,
     jetzt: datetime,
+    zeit_von_hand: bool = False,
+    ort_von_hand: bool = False,
 ) -> int:
     """Eine Sendung wird ein wartender Beitrag, ganz oder gar nicht. Gibt die
     Zahl seiner Bilder zurück, auch bei einer Wiederholung; wirft ``Abgelehnt``.
@@ -410,10 +437,15 @@ async def annehmen(
     Anfrage ganz gelesen ist. Daraus wird ``created_at``, und daran hängt, dass
     kein Foto zu früh erscheint: Wer seine Anfrage vor dem Halt öffnet und das
     Bild erst Stunden später nachschiebt, käme mit der Zeit vom Anfang daran
-    vorbei. Eine Wiederholung ändert ``created_at`` nicht."""
+    vorbei. Eine Wiederholung ändert ``created_at`` nicht.
+
+    ``zeit_von_hand`` und ``ort_von_hand``: Der Fahrer hat ``alter_s`` bzw.
+    ``gps`` selbst gesetzt. Es gelten dieselben Regeln, nur die Presse liest es
+    anders. Ob ein Ort an der Strecke liegt, darf keine Antwort verraten — sonst
+    fragte jeder mit dem Link ab, wo der Konvoi fährt."""
     # Vor jeder Grenze: Was ankam, bleibt angekommen, auch wenn das Gerät
     # inzwischen am Kontingent oder die Seite zu ist.
-    schon = await _schon_da(db, link.id, upload_id)
+    schon = await schon_da(db, link.id, upload_id)
     if schon is not None:
         return schon
     if not 1 <= len(bilder) <= BILDER_JE_BEITRAG:
@@ -421,6 +453,10 @@ async def annehmen(
     kennung = _hash(geraet)
     await _grenzen(db, link, seite, kennung, len(bilder), jetzt)
     taken_at, ort_quelle = await _ort(db, link.convoy_id, alter_s, gps, jetzt)
+    # Von Hand heißt nur, was den Platz auch bestimmt hat: Die gesetzte Uhrzeit
+    # neben dem GPS des Fotos wählt bloß zwischen Vorbeifahrten.
+    if (ort_quelle == "gps" and ort_von_hand) or (ort_quelle == "aufnahme" and zeit_von_hand):
+        ort_quelle = "hand"
     # Verbindung zurückgeben: Die Bilder dauern Sekunden, und wer viele zugleich
     # schickt, hielte sonst den ganzen Pool.
     await db.commit()
@@ -458,7 +494,7 @@ async def _anlegen_unter_sperre(
     gesperrt = await _sperren(db, link.tracker_id, link.convoy_id, link_id)
     if gesperrt is None:
         raise Abgelehnt("link_ungueltig")
-    schon = await _schon_da(db, link_id, upload_id)
+    schon = await schon_da(db, link_id, upload_id)
     if schon is not None:
         await db.commit()
         return schon
@@ -486,7 +522,7 @@ async def _anlegen_unter_sperre(
     except IntegrityError:
         # Unter der Sperre dürfte das nicht vorkommen; der eindeutige Index ist
         # das Netz darunter.
-        schon = await _schon_da(db, link_id, upload_id)
+        schon = await schon_da(db, link_id, upload_id)
         if schon is None:
             raise
         await db.commit()

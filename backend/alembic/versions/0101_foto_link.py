@@ -92,7 +92,7 @@ def upgrade() -> None:
         )
     op.create_check_constraint(
         "ck_public_tracker_posts_ort_quelle", "public_tracker_posts",
-        "ort_quelle IN ('gps', 'aufnahme', 'eingang')",
+        "ort_quelle IN ('gps', 'aufnahme', 'eingang', 'hand')",
     )
     op.drop_constraint("ck_public_tracker_posts_quelle", "public_tracker_posts", type_="check")
     op.create_check_constraint(

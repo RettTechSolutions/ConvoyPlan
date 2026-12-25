@@ -78,7 +78,7 @@ async def test_quelle_foto_link_erlaubt_unbekannte_nicht(client, aktion):
 
 async def test_ort_quelle_nur_bekannte_werte(client, aktion):
     sid = await _seite(client, aktion)
-    for wert in ("gps", "aufnahme", "eingang", None):
+    for wert in ("gps", "aufnahme", "eingang", "hand", None):
         await _speichern(_beitrag(sid, aktion.convoy_id, ort_quelle=wert))
     await _scheitert(_beitrag(sid, aktion.convoy_id, ort_quelle="exif"))
 

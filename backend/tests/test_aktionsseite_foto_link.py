@@ -475,6 +475,36 @@ async def test_unsinnige_angaben_gelten_als_fehlend(sid, link, alter_s, gps):
     assert post.ort_quelle == "eingang"
 
 
+AN_DER_STRECKE, DANEBEN = (LAT, LON0 + 59 * 0.01), (LAT + 0.45, LON0 + 0.3)  # ~50 km
+
+
+@pytest.mark.parametrize("alter_s, gps, zeit, ort, quelle", [
+    (3600.0, AN_DER_STRECKE, False, True, "hand"),
+    (None, AN_DER_STRECKE, False, True, "hand"),
+    (3600.0, AN_DER_STRECKE, True, True, "hand"),
+    (3600.0, None, True, False, "hand"),
+    (3600.0, DANEBEN, True, True, "hand"),
+    # Das GPS steht im Foto; die Zeit wählt nur zwischen Vorbeifahrten.
+    (3600.0, AN_DER_STRECKE, True, False, "gps"),
+    # Der gesetzte Ort taugte nichts, es zählt die Zeit aus dem Foto.
+    (3600.0, DANEBEN, False, True, "aufnahme"),
+    (None, DANEBEN, False, True, "eingang"),
+    (10 * 3600.0, DANEBEN, True, True, "eingang"),
+])
+async def test_von_hand_heisst_was_den_platz_bestimmt_hat(
+    sid, aktion, link, alter_s, gps, zeit, ort, quelle
+):
+    jetzt = _jetzt()
+    await verlauf(aktion, fahrt(aktion.spitze, jetzt, 120, LAT, LON0))
+    for hand in ({}, {"zeit_von_hand": zeit, "ort_von_hand": ort}):
+        await _senden(link, alter_s=alter_s, gps=gps, jetzt=jetzt, **hand)
+    aus_dem_foto, von_hand = await _posts(sid)
+    assert von_hand.ort_quelle == quelle
+    assert aus_dem_foto.ort_quelle != "hand"
+    # Dieselben Regeln: Von Hand ändert nur, was die Presse liest.
+    assert von_hand.taken_at == aus_dem_foto.taken_at
+
+
 async def test_text_und_name_bereinigt_und_gekuerzt(sid, link):
     await _senden(link, text="\x00 " + "ä" * 5000, name=" Jo\x00nas\u202e  " + "x" * 5000)
     [post] = await _posts(sid)
@@ -527,7 +557,8 @@ async def test_seite_loeschen_waehrend_eines_uploads(sid, aktion, client, link):
     assert (await loeschen).status_code == 204
 
 
-async def test_nichts_geheimes_gespeichert(sid, aktion, caplog):
+@pytest.mark.parametrize("hand", [False, True])
+async def test_nichts_geheimes_gespeichert(sid, aktion, caplog, hand):
     caplog.set_level("DEBUG")
     exif = Image.Exif()
     exif[0x010F] = "Handyhersteller"
@@ -536,7 +567,8 @@ async def test_nichts_geheimes_gespeichert(sid, aktion, caplog):
     link_id, token = await _link(sid, aktion)
     geraet = _geraet()
     lat, lon = 48.141592, 11.569444
-    await _senden(link_id, geraet, bilder=[_jpeg(exif)], gps=(lat, lon), alter_s=60.0)
+    await _senden(link_id, geraet, bilder=[_jpeg(exif)], gps=(lat, lon), alter_s=60.0,
+                  zeit_von_hand=hand, ort_von_hand=hand)
 
     async with AsyncSessionLocal() as db:
         inhalt = ""
@@ -592,13 +624,13 @@ async def test_doppelte_kennung_in_der_datenbank_heisst_schon_da(sid, link, monk
     Antwort dieselbe und die Sitzung danach noch zu gebrauchen."""
     upload = uuid.uuid4()
     await _senden(link, upload=upload)
-    echt, aufrufe = fl._schon_da, []
+    echt, aufrufe = fl.schon_da, []
 
     async def blind(*a):
         aufrufe.append(1)
         return None if len(aufrufe) <= 2 else await echt(*a)
 
-    monkeypatch.setattr(fl, "_schon_da", blind)
+    monkeypatch.setattr(fl, "schon_da", blind)
     async with AsyncSessionLocal() as db:
         zeile = await db.get(PublicTrackerFotoLink, link)
         seite = await db.get(PublicTracker, sid)

@@ -8,11 +8,13 @@ weiter aus der Aufnahmezeit. Für Telegram und WhatsApp ändert sich nichts.
 
 Spec: docs/superpowers/specs/2026-12-25-foto-link-design.md, „Ort und Zeit“.
 """
+import io
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
@@ -24,6 +26,7 @@ from app.models.public_tracker import (
     PublicTrackerPost,
 )
 from app.services import aktionsseite
+from app.services import aktionsseite_foto_link as fl
 from app.services import aktionsseite_telegram as tg
 from tests.aktionsseite_fixtures import (  # noqa: F401 — Fixtures, per Import aktiviert
     aktion,
@@ -136,6 +139,35 @@ async def test_am_halt_hochgeladen_wartet_bis_zur_weiterfahrt(aktion, am_halt):
     # … nach 45 Minuten (~33 km) ist jeder Schutzbereich verlassen.
     [post] = await _posts(sid, abfahrt + _min(165))
     assert post["id"] == kennung
+
+
+@pytest.mark.parametrize("ort", [False, True])
+async def test_von_hand_gesetzt_wartet_genauso(aktion, am_halt, ort):
+    """Am jetzigen Halt aufgenommen, die Zeit von Hand auf heute Morgen gestellt:
+    Die freie Angabe darf den Halt nicht früher zeigen."""
+    sid, jetzt, abfahrt = am_halt
+    puffer = io.BytesIO()
+    Image.new("RGB", (64, 48)).save(puffer, format="JPEG")
+    async with AsyncSessionLocal() as db:
+        seite = await db.get(PublicTracker, sid)
+        link, _ = await fl.anlegen(db, seite, aktion.convoy_id, name="", von=None, jetzt=jetzt)
+        await db.commit()
+        await fl.annehmen(
+            db, link, seite, geraet=secrets.token_urlsafe(32), upload_id=uuid.uuid4(),
+            bilder=[puffer.getvalue()], text=None, name=None, alter_s=8 * 3600.0,
+            gps=(LAT, LON0 + 599 * JE_MIN) if ort else None, jetzt=jetzt,
+            zeit_von_hand=True, ort_von_hand=ort,
+        )
+        post = (await db.execute(
+            select(PublicTrackerPost).where(PublicTrackerPost.tracker_id == sid)
+        )).scalar_one()
+        assert (post.ort_quelle, post.created_at) == ("hand", jetzt)
+        post.status = "freigegeben"
+        await db.commit()
+
+    for wann in (jetzt, jetzt + _min(119), abfahrt + _min(125)):
+        assert await _posts(sid, wann) == []
+    assert len(await _posts(sid, abfahrt + _min(165))) == 1
 
 
 async def test_aufnahme_am_halt_wartet_trotz_frueherem_eingang(aktion, am_halt):

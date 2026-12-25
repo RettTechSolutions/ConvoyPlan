@@ -14,7 +14,7 @@ import re
 import uuid
 from contextlib import aclosing
 from datetime import datetime, timezone
-from typing import AsyncGenerator, Callable, Self
+from typing import AsyncGenerator, Callable, Literal, Self
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field, ValidationError, model_validator
@@ -307,11 +307,20 @@ class _Angaben(BaseModel):
     alter_s: float | None = Field(default=None, allow_inf_nan=False)
     lat: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
     lon: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
+    # Der Fahrer hat die Uhrzeit bzw. den Ort selbst gesetzt.
+    zeit_hand: Literal["1"] | None = None
+    ort_hand: Literal["1"] | None = None
 
     @model_validator(mode="after")
     def _koordinate_ganz_oder_gar_nicht(self) -> Self:
         if (self.lat is None) != (self.lon is None):
             raise ValueError("lat und lon gehören zusammen")
+        return self
+
+    @model_validator(mode="after")
+    def _von_hand_nur_mit_angabe(self) -> Self:
+        if self.zeit_hand and self.alter_s is None or self.ort_hand and self.lat is None:
+            raise ValueError("von Hand gesetzt, aber ohne Angabe")
         return self
 
 
@@ -453,7 +462,7 @@ async def foto_hochladen(
     # Vor allem anderen: Ging nur die Antwort verloren, sind die Fotos da, auch
     # wenn die Aktion inzwischen pausiert. Deshalb steht die Kennung im Kopf —
     # im Körper käme sie erst nach dem erneuten Hochladen zum Vorschein.
-    schon = await foto._schon_da(db, link.id, upload_id)
+    schon = await foto.schon_da(db, link.id, upload_id)
     if schon is not None:
         return {"bilder": schon}
     grund = await foto.annahme(db, link, seite, datetime.now(timezone.utc))
@@ -487,6 +496,8 @@ async def foto_hochladen(
                 alter_s=alter_s,
                 gps=None if angaben.lat is None else (angaben.lat, angaben.lon),
                 jetzt=jetzt,
+                zeit_von_hand=angaben.zeit_hand is not None,
+                ort_von_hand=angaben.ort_hand is not None,
             )
     except foto.Abgelehnt as e:
         raise abgelehnt(e) from e

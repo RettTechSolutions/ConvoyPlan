@@ -454,6 +454,10 @@ async def test_elf_bilder_sind_zu_viele(client, seite, token):
     {"lat": "91", "lon": "12.1"}, {"lat": "48.5", "lon": "-181"}, {"lat": "nord", "lon": "ost"},
     {"alter_s": "nan"}, {"alter_s": "inf"}, {"alter_s": "gestern"},
     {"text": "x" * 501}, {"name": "x" * 81},
+    {"zeit_hand": "1"}, {"ort_hand": "1"}, {"ort_hand": "1", "alter_s": "60"},
+    {"zeit_hand": "1", "lat": "48.5", "lon": "12.1"},
+    *({"alter_s": "60", "zeit_hand": w} for w in ("0", "true", "ja", "11")),
+    {"lat": "48.5", "lon": "12.1", "ort_hand": "on"},
 ])
 async def test_unbrauchbare_angaben(client, seite, token, felder):
     r = await _senden(client, token, **felder)
@@ -461,6 +465,28 @@ async def test_unbrauchbare_angaben(client, seite, token, felder):
     # Was geschickt wurde, steht nicht in der Absage — auch keine Koordinate.
     assert "48.5" not in r.text and "xxx" not in r.text
     assert await _posts(seite) == []
+
+
+async def test_von_hand_verraet_nicht_ob_der_ort_an_der_strecke_liegt(
+    client, aktion, seite, token, caplog
+):
+    """Sonst fragte jeder mit dem Link Ort für Ort ab, wo der Konvoi fährt."""
+    await verlauf(aktion, fahrt(aktion.spitze, _jetzt(), 300))
+    alles = {"text": "Grüße", "name": "Jonas", "alter_s": "3600", "zeit_hand": "1", "ort_hand": "1"}
+    antworten = []
+    with caplog.at_level(logging.DEBUG):
+        for lat in ("48.50017", "48.95017"):  # an der Strecke, rund 50 km daneben
+            r = await _senden(client, token, lat=lat, lon="12.30023", **alles)
+            antworten.append((r.status_code, r.content, sorted(r.headers.items())))
+    assert antworten[0] == antworten[1]
+    assert antworten[0][:2] == (201, b'{"bilder":1}')
+    assert "50017" not in caplog.text and "95017" not in caplog.text and "30023" not in caplog.text
+    # Intern sind es zwei verschiedene Stellen, die Presse liest beide Male „von Hand“.
+    a, b = await _posts(seite)
+    assert a.taken_at != b.taken_at
+    presse = await _presse(client, aktion, seite)
+    zeilen = (await client.get(f"/api/presse/{presse}/beitraege")).json()
+    assert [z["ort_quelle"] for z in zeilen] == ["hand", "hand"]
 
 
 async def test_zeilenumbrueche_zaehlen_einfach(client, seite, token):
@@ -666,8 +692,15 @@ async def test_voll_zaehlt_nur_wartende_neuer_geraete(client, aktion, seite, tok
     monkeypatch.setattr(fl, "WARTEND_NEUE_JE_LINK", 2)
     basis = f"/api/org/aktionsseiten/{seite['id']}/foto-links"
 
+    presse = await _presse(client, aktion, seite)
+
     async def voll():
         [z] = (await client.get(basis, headers=h(aktion.admin))).json()
+        # Die Presse räumt auf, also muss sie es auch sehen: je Konvoi, ohne zu
+        # erfahren, welcher Link es ist.
+        [k] = (await client.get(f"/api/presse/{presse}")).json()["konvois"]
+        assert set(k) == {"id", "display_name", "color", "voll"}
+        assert k["voll"] == z["voll"]
         return z["beitraege"], z["voll"]
 
     await _senden(client, token)
@@ -677,6 +710,11 @@ async def test_voll_zaehlt_nur_wartende_neuer_geraete(client, aktion, seite, tok
     _fehler(await _senden(client, token), 409, "link_voll")
     post = (await _posts(seite))[0]
     await _setzen(PublicTrackerFotoGeraet, post.foto_geraet_id, freigegeben_at=_jetzt())
+    assert await voll() == (2, False)
+    await _setzen(PublicTrackerFotoGeraet, post.foto_geraet_id, freigegeben_at=None)
+    assert await voll() == (2, True)
+    # Ein gesperrter Link nimmt ohnehin nichts mehr an.
+    await _setzen(PublicTrackerFotoLink, post.foto_link_id, revoked_at=_jetzt())
     assert await voll() == (2, False)
 
 

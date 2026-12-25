@@ -366,7 +366,7 @@ class BeitragZeile(BaseModel):
     # Woher er kam — nur für Admin und Presse, geht nie hinaus.
     quelle: Literal["telegram", "whatsapp", "foto_link"] = "telegram"
     # Foto-Link: woher der Ort stammt; „eingang“ (Sendezeit) sollte die Presse prüfen.
-    ort_quelle: Literal["gps", "aufnahme", "eingang"] | None = None
+    ort_quelle: Literal["gps", "aufnahme", "eingang", "hand"] | None = None
     # Von diesem Gerät hat die Presse noch nie etwas freigegeben.
     neues_geraet: bool = False
     geraet_gesperrt: bool = False

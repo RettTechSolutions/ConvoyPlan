@@ -42,6 +42,7 @@ from app.models.public_tracker import (
     PublicTrackerPost,
     PublicTrackerPresseLink,
 )
+from app.services import aktionsseite_foto_link as foto
 from app.services import aktionsseite_freigabe as freigabe
 from app.services import aktionsseite_presse as presse
 from app.services import audit, org_module
@@ -261,6 +262,9 @@ class PresseKonvoi(BaseModel):
     id: uuid.UUID
     display_name: str
     color: str | None
+    # Ein Foto-Link dieses Konvois nimmt von neuen Geräten nichts mehr an, bis
+    # hier aufgeräumt ist.
+    voll: bool
 
 
 class PresseSeite(BaseModel):
@@ -294,12 +298,17 @@ async def presse_seite(token: str, request: Request, db: AsyncSession = Depends(
             PublicTrackerPost.tracker_id == seite.id, PublicTrackerPost.status == "wartet"
         )
     )).scalar_one()
+    voll = await foto.volle_konvois(db, seite.id, datetime.now(timezone.utc))
     return {
         "title": seite.title,
         "link_name": link.name,
         "expires_at": link.expires_at,
         "konvois": [
-            {"id": k.convoy_id, "display_name": k.display_name, "color": k.color} for k in konvois
+            {
+                "id": k.convoy_id, "display_name": k.display_name, "color": k.color,
+                "voll": k.convoy_id in voll,
+            }
+            for k in konvois
         ],
         "wartend": wartend,
     }

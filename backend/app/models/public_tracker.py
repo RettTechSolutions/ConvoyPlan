@@ -134,8 +134,9 @@ LINK_DIENSTE = ("instagram", "youtube", "facebook", "tiktok")
 LINK_MAX = 300
 # Woher der Zeitpunkt eines Foto-Link-Beitrags stammt, nach dem er an die Strecke
 # gelegt wird: GPS des Bildes, Aufnahmezeit oder — wenn beides nichts taugt —
-# der Eingang (den soll die Presse prüfen).
-ORT_QUELLEN = ("gps", "aufnahme", "eingang")
+# der Eingang (den soll die Presse prüfen). ``hand``: Der Fahrer hat Ort oder
+# Uhrzeit, die den Platz bestimmt hat, selbst gesetzt.
+ORT_QUELLEN = ("gps", "aufnahme", "eingang", "hand")
 
 
 class PublicTrackerTelegram(Base):
