@@ -103,8 +103,17 @@ for (const le of [true, false]) {
 	});
 
 	test(`Aufnahmezeit ohne Zeitzone gilt in der Zeitzone des Browsers, ${art}`, () => {
-		const m = exifLesen(jpeg({ le, datum: '2026:07:01 08:30:00' }));
-		expect(m.aufnahme).toBe(new Date(2026, 6, 1, 8, 30, 0).getTime());
+		// Die CI läuft in UTC: Dort fiele nicht auf, wenn die Ortszeit ignoriert würde.
+		const vorher = process.env.TZ;
+		process.env.TZ = 'Europe/Berlin';
+		try {
+			const m = exifLesen(jpeg({ le, datum: '2026:07:01 08:30:00' }));
+			expect(m.aufnahme).toBe(Date.UTC(2026, 6, 1, 6, 30, 0));
+		} finally {
+			// Zuweisen von undefined ergäbe die Zeichenkette "undefined".
+			if (vorher === undefined) delete process.env.TZ;
+			else process.env.TZ = vorher;
+		}
 	});
 
 	test(`GPS Nord/Ost und Süd/West, ${art}`, () => {
@@ -152,6 +161,20 @@ test('unmögliche Daten und Jahre vor 2000 zählen als keine Zeit', () => {
 	}
 });
 
+test('eine unbrauchbare Zeitzone zählt wie keine', () => {
+	const vorher = process.env.TZ;
+	process.env.TZ = 'Europe/Berlin';
+	try {
+		for (const offset of ['+15:00', '-99:00', '+01:60', '      ', '+1:00', 'Z']) {
+			const m = exifLesen(jpeg({ datum: '2026:12:24 16:51:26', offset }));
+			expect(m.aufnahme, offset).toBe(Date.UTC(2026, 11, 24, 15, 51, 26));
+		}
+	} finally {
+		if (vorher === undefined) delete process.env.TZ;
+		else process.env.TZ = vorher;
+	}
+});
+
 test('ein anderes APP1-Segment davor stört nicht', () => {
 	const xmp = segment(0xe1, text('http://ns.adobe.com/xap/1.0/'));
 	const m = exifLesen(jpegAus(xmp, exifSegment(tiff({ gps: muenchen }))));
@@ -189,6 +212,16 @@ test('verfälschte Längen, Zähler und Zeiger werfen nie', () => {
 				expect(Math.abs(m.gps.lon)).toBeLessThanOrEqual(180);
 			}
 		}
+	}
+});
+
+test('zeigt das GPS über das Ende des TIFF-Blocks, fällt nur das GPS weg', () => {
+	const t = tiff({ datum: '2026:12:24 16:51:26', offset: '+01:00', gps: muenchen });
+	// Am Ende liegen Breite und Länge (je 24 Bytes). Das Segment selbst ist stimmig,
+	// erst die Prüfung je Eintrag bemerkt den Zeiger ins Leere.
+	for (const fehlt of [1, 24, 48]) {
+		const m = exifLesen(jpegAus(exifSegment(t.slice(0, -fehlt))));
+		expect(m, `${fehlt} Bytes fehlen`).toEqual({ aufnahme: Date.UTC(2026, 11, 24, 15, 51, 26), gps: null });
 	}
 });
 
@@ -238,7 +271,8 @@ test('wiederholt wird nach 5, 15, 30 und dann alle 60 Sekunden', () => {
 
 test('endgültig sind die 4xx, nicht Netzfehler, 429 und 5xx', () => {
 	for (const s of [400, 401, 403, 404, 409, 413, 415, 422]) expect(istEndgueltig(s), String(s)).toBe(true);
-	for (const s of [null, 429, 500, 502, 503]) expect(istEndgueltig(s), String(s)).toBe(false);
+	// 408: Ein Proxy gibt bei langsamem Hochladen im Mobilfunk auf.
+	for (const s of [null, 408, 429, 500, 502, 503]) expect(istEndgueltig(s), String(s)).toBe(false);
 });
 
 test('die Tagesgrenze ist auch als 429 endgültig', () => {
