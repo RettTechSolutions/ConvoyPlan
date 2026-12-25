@@ -74,6 +74,9 @@ class Convoy(Base):
     # Wechsel aus der Planung (Migration 0097): Die öffentliche Aktionsseite zeigt
     # nichts von davor. NULL = nicht bekannt, dann ohne Grenze.
     aktiv_seit: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Zur Startzeit von selbst aktivieren (Migration 0100, services/auto_aktivierung.py).
+    # Gilt für eine Abfahrt: beim Verlassen der Planung geht der Schalter aus.
+    auto_aktivieren: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # Sondergenehmigung für die Zufahrt zu Start und Ziel (Migration 0094),
     # wie ``waypoints.zufahrt_ausnahme``.
     start_zufahrt_ausnahme: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")

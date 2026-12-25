@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { blockExternal, fahrzeug, konvoiFahrzeug, mockOrgPortal, mockTrack, position } from './fixtures';
-import { GRUNDLAGE, adminBereich, mockApi, orgAdmin, planung } from './kontextmenue-attrappe';
+import { CONVOY as PLAN_KONVOI, GRUNDLAGE, KONVOI, adminBereich, mockApi, orgAdmin, planung } from './kontextmenue-attrappe';
 import { uebergaengeAbwarten, zuSchwach } from './kontrast';
 
 // Schrift ist in beiden Designs lesbar: in jedem Reiter von Planung, Org-Admin, Admin und
@@ -43,7 +43,12 @@ for (const design of ['dark', 'light']) {
 		test.beforeEach(({ page }) => page.addInitScript((d) => localStorage.setItem('convoyplan-theme', d), design));
 
 		test('Planung', async ({ page }) => {
-			await planung(page);
+			// Startzeit gerade erreicht: Die Erinnerung steht über den Reitern und wird mitgemessen.
+			const vorhin = new Date(Date.now() - 5 * 60_000);
+			const start_time = new Date(vorhin.getTime() - vorhin.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
+			const konvoi = { ...KONVOI, start_time };
+			await planung(page, { 'GET /api/convoys/': [konvoi], [`GET /api/convoys/${PLAN_KONVOI}`]: konvoi });
+			await expect(page.getByTestId('abmarsch-hinweis')).toBeVisible();
 			expect(await reiter(page, design, 5)).toEqual([]);
 		});
 

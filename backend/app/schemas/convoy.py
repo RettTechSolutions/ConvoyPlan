@@ -43,6 +43,8 @@ class ConvoyCreate(BaseModel):
     organization: str | None = None
     organization_id: uuid.UUID | None = None
     start_time: datetime | None = None
+    # Zur Startzeit von selbst aktivieren (services/auto_aktivierung.py).
+    auto_aktivieren: bool = False
     start_point: PointSchema | None = None
     end_point: PointSchema | None = None
     speed_urban_kmh: int = 40
@@ -129,6 +131,7 @@ class ConvoyUpdate(BaseModel):
     unterschrift_name: str | None = None
     unterschrift_dienststellung: str | None = None
     fahrt_aufzeichnen: bool | None = None
+    auto_aktivieren: bool | None = None
     # Sondergenehmigung für die Zufahrt zu Start/Ziel (services/zufahrt.py).
     start_zufahrt_ausnahme: bool | None = None
     ziel_zufahrt_ausnahme: bool | None = None
@@ -216,6 +219,7 @@ class ConvoyResponse(BaseModel):
     unterschrift_name: str | None = None
     unterschrift_dienststellung: str | None = None
     fahrt_aufzeichnen: bool = False
+    auto_aktivieren: bool = False
     start_zufahrt_ausnahme: bool = False
     ziel_zufahrt_ausnahme: bool = False
     gemiedene_kreuzungen: list[KreuzungPunkt] = []
