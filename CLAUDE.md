@@ -1595,8 +1595,8 @@ je Organisation) lädt Medien und legt Beiträge an. Fehlgeschlagenes Abholen
 wird gestaffelt wiederholt (0/2/4 Minuten), dann verworfen und dem Absender
 gesagt; Eingangszeilen verfallen nach 24 h. `aufraeumen` läuft **immer**, auch
 mit `WHATSAPP_ENABLED=false` (nur die Verarbeitung hängt daran): 14-Tage-Frist
-der Verbindungen, hängender Eingang, abgelaufene WhatsApp-Codes, Presse-Links
-30 Tage nach Sperre/Ablauf. **Nummern nur als `kennung_hash` (Zweck
+der Verbindungen, hängender Eingang, abgelaufene WhatsApp-Codes, Presse- und
+Foto-Links 30 Tage nach Sperre/Ablauf. **Nummern nur als `kennung_hash` (Zweck
 `wa-nummer`) und `encrypt_secret`** — nie im Klartext in Datenbank, Log
 (höchstens `wa_hash[:8]`), Export, Presse-Ansicht oder beim EventTracker.
 **Der Code `whatsapp`** (`PublicTrackerCode.art`, 24 h, mehrfach nutzbar, als
@@ -1610,23 +1610,49 @@ ConvoyPlan schreibt Fahrern nur innerhalb von 24 h nach deren letzter Nachricht
 (`WA_ANTWORTFENSTER`), sonst schweigt es. Weitergeleitetes wird verworfen, der
 Zeitpunkt ist der der Nachricht, nie EXIF, Alben sind Bilder innerhalb von 30 s
 (`ALBUM_FENSTER`). **`aktionsseite_beitrag` ist der einzige Weg zu neuen
-Beiträgen** — beide Kanäle rufen es auf (Tagesgrenzen je Konvoi **und Kanal**,
-`_absender`); ein dritter Weg an
+Beiträgen** — alle drei Kanäle rufen es auf (Tagesgrenzen je Konvoi **und Kanal**,
+`_absender`); ein weiterer Weg an
 `PublicTrackerPost` vorbei umgeht Grenzen und Verzögerung. Die Benachrichtigung
 der Presse-Links steckt nicht dort, sondern in `presse_hinweis_schleife`
 (`services/aktionsseite_presse.py`): Sie fragt kanalunabhängig nach wartenden
 Beiträgen. WhatsApp-Beiträge
 bekommen **keine Karte in Telegram** (`_karte_senden`/`karte_aktualisieren`
 bleiben unberührt, sie werden im Browser freigegeben). Stattdessen die
-**Hinweiszeile** in der Telegram-Gruppe (`telegram_hinweis`): höchstens eine je
+**Hinweiszeile** in der Telegram-Gruppe (`telegram_hinweis`), für WhatsApp und Foto-Link
+zusammen (`HINWEIS_QUELLEN`) und auch mit `WHATSAPP_ENABLED=false`: höchstens eine je
 Gruppe und `PRESSE_HINWEIS_PAUSE`, nur wenn seit der letzten etwas Neues wartet,
 mit eigener Spalte `wa_hinweis_at` (nicht `ansage_at` — sonst unterdrückte sie
 eine anstehende Ansage wie „Seite zu“), und **ohne Inhalt**: kein Foto, kein
-Text, kein Name, keine Knöpfe, kein Link. `quelle` (`telegram`/`whatsapp`)
+Text, kein Name, keine Knöpfe, kein Link. `quelle` (`telegram`/`whatsapp`/`foto_link`)
 steht in `BeitragZeile` für Admin und Presse (Abzeichen in `PresseFreigabe.svelte`),
 geht aber **nie hinaus** — die Positivliste (`tests/test_aktionsseite_felder.py`)
 und der EventTracker kennen es nicht. Tests: `tests/test_aktionsseite_whatsapp*.py`
 (gestellte Graph API).
+**Foto-Link** (Entwurf `docs/superpowers/specs/2026-12-25-foto-link-design.md`; Wiki `Foto-Link`,
+Migration `0101`): dritter Eingang, Fotos im Browser über einen QR-Code, ohne Bot und ohne Meta. Regeln in
+`services/aktionsseite_foto_link.py`, Ort in `aktionsseite_foto_ort.py`, Routen in
+`routes/aktionsseite_foto_link.py`, Fahrerseite `routes/foto/+page.svelte` mit `$lib/foto/`. **Zwei Zeitpunkte**: Bei
+`foto_link` muss `beitrag_sichtbar` für `taken_at` **und** `created_at` gelten (`aktionsseite._beitraege`, ebenso
+`regelzeit`). Die Aufnahmezeit kommt vom Telefon und kann falsch sein; ohne den zweiten verriete ein am Halt
+hochgeladenes, falsch datiertes Foto den Ort. `created_at` ist deshalb die Serverzeit **nach** dem Lesen des
+Körpers, sonst zählte bei einem Upload im Funkloch dessen Beginn. **Ort** (`ort_bestimmen`): GPS (nächster Punkt des
+Verlaufs **eines** Fahrzeugs, höchstens 2 km), dann Aufnahmezeit, dann Eingang; von Hand Gesetztes geht denselben Weg
+und heißt nur dann `hand`, wenn es den Ort bestimmt hat. Gespeichert werden nur `taken_at` und `ort_quelle`, die
+Koordinate nirgends, auch nicht im Log. **Keine Rückmeldung, ob ein Ort an der Strecke liegt** — weder Antwort noch
+Karte: Der QR-Code hängt im Fahrzeug, und wer ihn fotografiert, tastete sonst den Konvoi ab. **Das Token steht im
+Fragment** (`/foto#<token>`) und geht als Bearer hinaus, landet also anders als beim Presse-Link in keinem
+Zugriffslog. Unbekannt, gesperrt, abgelaufen: dieselbe 404 ohne Drossel — eine 429 ließe die Seite weiter versuchen.
+**`X-Foto-Upload`** (Kennung der Sendung) steht im Kopf, damit eine Wiederholung nach verlorener Antwort erkannt wird,
+**bevor** Grenzen greifen und der Körper gelesen ist. **Neue Geräte** (`freigegeben_at` leer; erkannt an
+`X-Foto-Geraet`, gespeichert nur als Hash): 2 wartende Beiträge je Gerät, 20 je Link, und nur solange der Kanal unter
+300 Bildern am Tag liegt; bekannte zählen nur gegen Bilder bekannter — ein Störer sperrt keinen Fahrer aus.
+`freigegeben_at` setzt nur `aendern()`. Gesperrt wird in der Reihenfolge Seite, Konvoi, Link (`_sperren`), sonst
+Deadlock. **Gedrosselt wird je Link und Gerät**, die Adresse ist nur eine weite Obergrenze: Hinter dem Tunnel haben alle
+Fahrer dieselbe. **Fristen gekoppelt**: `SENDEFRIST_MS` im Browser (11 min) liegt über `LESEN_GESAMT_S` am Server
+(10 min), sonst bricht der Browser einen Versuch ab, der noch gelingt — beide zusammen ändern. Der Ablauf eines
+Links steht beim Anlegen fest; eine verlängerte Seite braucht *Ersetzen*. Tests: `tests/test_aktionsseite_foto_link*.py`
+(`…_schutz.py`: beide Zeitpunkte), `tests/test_aktionsseite_foto_ort.py`, `frontend/e2e/foto-link.spec.ts`,
+`foto-angaben.spec.ts`, `foto-logik.spec.ts`, `foto-link-verwaltung.spec.ts`.
 **Link-Beiträge** (Instagram, YouTube, Facebook, TikTok): `services/aktionsseite_link.py`
 erkennt und bereinigt (https, ohne Abfrage außer YouTubes `v`/`t`, keine ähnlich
 klingenden Domains), der CHECK in `0070` kennt dieselben Dienste (`LINK_DIENSTE`).

@@ -222,8 +222,8 @@ Organisationsliste.
   (Slugs) der Tracking-Links, OAuth-Tokens sowie Rückmeldungen an den Betreiber und
   Demo-Kontaktdaten. Von den Beiträgen fehlen Absender und alle Telegram-Kennungen
   (Gruppe, Nachrichten, Fahrer, Presse) und die WhatsApp-Verbindung — sie gehören
-  Dritten; ebenso Bot-Token, WhatsApp-Zugang, Codes, Presse-Links, die Liste der
-  Presse und die verbundenen Gruppen.
+  Dritten; ebenso Bot-Token, WhatsApp-Zugang, Codes, Presse-Links, Foto-Links samt
+  Gerätekennungen, die Liste der Presse und die verbundenen Gruppen.
 - **Nur mit Anmeldung:** Ein API-Key bekommt keinen Export, auch nicht mit Admin-Rolle.
   Jeder Export steht als `org.exported` im Audit-Log.
 
@@ -275,6 +275,50 @@ Nachrichten über die Cloud API von Meta an
 Für die Einordnung als Verantwortlicher gilt wie bei Telegram: Wer Fotos von
 Menschen öffentlich zeigt, entscheidet vorher, ob sie einverstanden sein dürften
 — die Pressestelle prüft jeden Beitrag ([Presse-Link](Presse-Link#vor-dem-freigeben-kurze-prüfung)).
+
+---
+
+## Foto-Link: Fotos von unterwegs
+
+Über den [Foto-Link](Foto-Link) laden Fahrer Fotos im Browser hoch, direkt zur eigenen
+Instanz. Ein Messenger oder ein anderer Dienst ist nicht beteiligt.
+
+- **Ort und Uhrzeit aus dem Foto** liest der Browser, nicht der Server. Er schickt nur
+  die Koordinate und das Alter des Fotos mit. ConvoyPlan sucht damit die passende Stelle
+  der gefahrenen Strecke und verwirft die Koordinate. Sie steht in keiner Datenbank, in
+  keinem Log und in keiner Antwort. Gespeichert werden der Zeitpunkt auf der Strecke und
+  die Angabe, woher er kommt (GPS, Aufnahmezeit, Sendezeit oder von Hand).
+- **Metadaten:** Der Browser verkleinert die Fotos und kodiert sie dabei neu, der Server
+  tut es noch einmal. EXIF-Daten wie GPS, Gerät und Aufnahmezeit sind danach weg, das
+  Original wird nicht aufbewahrt. Der Dateiname bleibt auf dem Telefon.
+- **Karte zum Ort wählen:** Sie öffnet sich nur auf Knopfdruck und lädt ihre Kacheln
+  über die eigene Instanz ([siehe oben](#kartenkacheln-über-die-eigene-instanz)). In
+  deren Zugriffsprotokoll steht deshalb wie bei jeder Karte in ConvoyPlan, welcher
+  Kartenausschnitt mit welcher IP-Adresse abgerufen wurde, umso genauer, je weiter jemand
+  hineinzoomt. Die gewählte Stelle selbst steht dort nicht. *Mein Standort* fragt der
+  Browser erst nach dem Antippen ab.
+- **Gerätekennung:** Beim ersten Abschicken legt der Browser eine zufällige Kennung im
+  `localStorage` ab (`convoyplan-foto-geraet`). Damit lässt sich ein störendes Telefon
+  sperren, ohne die übrigen zu treffen. Sie sagt nichts über Person oder Modell. Auf dem
+  Server steht nur ihr SHA-256, und Presse und Org-Admin sehen sie nie. Wer die
+  Browserdaten löscht, ist sie los.
+- **IP-Adressen** speichert ConvoyPlan weder am Beitrag noch am Gerät. Für die Drosselung
+  werden sie im Arbeitsspeicher gezählt; im Zugriffsprotokoll des Servers stehen sie wie
+  bei jedem Aufruf.
+- **Der Link** ist in der Datenbank nur als SHA-256 gespeichert. In der Adresse steht das
+  Geheimnis hinter dem `#`. Diesen Teil senden Browser nicht mit, er landet also in keinem
+  Zugriffsprotokoll, auch nicht bei einem Proxy oder CDN davor.
+- **Name:** freiwillig, und nur gefragt, wenn die Seite *Absender auf den Beiträgen
+  nennen* hat. Presse und Org-Admin sehen ihn, die Öffentlichkeit nie.
+- **Fristen:**
+  - Beiträge verfallen wie die aus den anderen Kanälen: nie bearbeitete nach 30 Tagen,
+    abgelehnte und zurückgezogene nach 7, alle übrigen mit dem Positionsverlauf
+    (`RETENTION_POSITION_TRAIL_DAYS`, 45 Tage).
+  - Links und die Kennungen ihrer Geräte werden 30 Tage nach Sperre oder Ablauf gelöscht.
+    Wird die Seite gelöscht oder der Konvoi von ihr genommen, sind sie sofort weg.
+- **Audit-Log:** Anlegen, Sperren und Ersetzen eines Links, jede Entscheidung über einen
+  Beitrag, Sperren und Entsperren eines Geräts. Weder der Link selbst noch die Kennung
+  stehen darin.
 
 ---
 

@@ -21,6 +21,22 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Neu
+
+- **Foto-Link: Fotos zur Aktionsseite per QR-Code.** Fahrer scannen einen QR-Code, wählen Fotos aus und schicken sie im
+  Browser ab, ohne App, Konto oder Telefonnummer. Weder Telegram-Bot noch Meta-Konto ist nötig; beide Wege laufen
+  daneben weiter. Den Link legt der Admin je Konvoi unter *Aktionsseiten → Fotos von unterwegs* an und druckt ihn aus.
+  Migration `0101`.
+- **Fotos liegen dort, wo sie entstanden sind.** Beim Foto-Link zählen Ort und Uhrzeit aus dem Foto; fehlen sie oder
+  stimmen sie nicht, setzt der Fahrer sie selbst. Die Koordinate wird nicht gespeichert. Öffentlich wird ein Foto
+  weiterhin erst nach Freigabe und Verzögerung, und was an einem Halt abgeschickt wird, erst nach der Weiterfahrt.
+- **Schutz, falls Fremde den QR-Code haben.** Neue Telefone dürfen nur zwei wartende Beiträge haben, ihre Bilder sind für
+  die Presse verdeckt. Einzelne Geräte lassen sich sperren, ein Link mit einem Klick ersetzen.
+
+### Geändert
+
+- Die Zeile des Telegram-Bots über wartende Beiträge zählt WhatsApp und Foto-Link zusammen und kommt auch ohne WhatsApp.
+
 ## [2026.12.20] – 2026-12-25
 
 ### Neu

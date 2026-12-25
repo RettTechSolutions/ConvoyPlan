@@ -24,6 +24,7 @@
 - [Rollen & Berechtigungen](Rollen)
 - [Teilen](Teilen)
 - [Aktionsseite](Aktionsseite)
+  - [Fotos posten (Foto-Link)](Foto-Link)
   - [Fotos posten (Telegram)](Telegram-Fotos-posten)
   - [Fotos posten (WhatsApp)](WhatsApp-Fotos-posten)
   - [WhatsApp einrichten](WhatsApp-einrichten)

@@ -76,6 +76,11 @@ umstellen — sonst bleibt die öffentliche Seite leer.
 
 ## Fotos von unterwegs (Telegram)
 
+> **Drei Wege, dieselbe Freigabe:** Am schnellsten eingerichtet ist der
+> [Foto-Link](#fotos-von-unterwegs-foto-link): QR-Code drucken, fertig, nur Fotos.
+> Telegram (dieser Abschnitt) und [WhatsApp](#fotos-von-unterwegs-whatsapp) nehmen
+> auch Videos und Links an. Alle drei gehen zugleich.
+
 Fahrer und Begleiter posten Fotos mit ein paar Worten in eine Telegram-Gruppe.
 Die Presse gibt sie dort frei; erst dann erscheinen sie auf der Aktionsseite —
 **nach denselben Regeln wie der Konvoi selbst**:
@@ -97,7 +102,7 @@ Die Presse gibt sie dort frei; erst dann erscheinen sie auf der Aktionsseite —
   keinen Namen mehr, und die schon gespeicherten der Seite werden gelöscht.
 
 > **Zum Weitergeben:** [Fotos aus dem Konvoi posten](Telegram-Fotos-posten) für
-> alle in der Gruppe, [Presse: Beiträge freigeben](Telegram-Presse-Freigabe) für
+> alle in der Gruppe, [Foto-Link](Foto-Link) für Fahrer mit QR-Code, [Presse: Beiträge freigeben](Telegram-Presse-Freigabe) für
 > die Pressestelle in Telegram, [Presse-Link](Presse-Link) für die Freigabe ohne
 > Telegram und ohne Konto. Die Telegram-Anleitungen schickt der Bot auch selbst in Kurzform:
 > als angeheftete Nachricht nach `/verbinden` und als Antwort auf `/presse CODE`.
@@ -213,7 +218,7 @@ Die Presse gibt sie dort frei; erst dann erscheinen sie auf der Aktionsseite —
   [Presse-Link](Presse-Link).
 - **WhatsApp statt Telegram:** Fahrer ohne Telegram schicken Fotos, Videos
   und Links an die WhatsApp-Business-Nummer der Organisation (Abschnitt unten).
-  Im Org-Admin trägt jeder Beitrag ein Abzeichen **Telegram** oder **WhatsApp**.
+  Im Org-Admin trägt jeder Beitrag ein Abzeichen **Telegram**, **WhatsApp** oder **Foto-Link**.
 - **Gruppe trennen** nimmt keine neuen Fotos mehr an; vorhandene Beiträge
   bleiben. Fotos werden nach 45 Tagen gelöscht, abgelehnte und
   zurückgezogene nach 7, nie bearbeitete nach 30 Tagen.
@@ -238,14 +243,33 @@ die Anleitung für Fahrer in [Fotos posten (WhatsApp)](WhatsApp-Fotos-posten).
   Tagesgrenzen zählen je Konvoi und Kanal.
 - **Freigeben** nur im Browser — im Org-Admin oder mit dem
   [Presse-Link](Presse-Link). In einer Telegram-Gruppe des Konvois erscheint
-  dafür höchstens alle 15 Minuten eine Zeile mit der Zahl wartender
-  WhatsApp-Beiträge, ohne Inhalt.
+  dafür höchstens alle 15 Minuten eine Zeile mit der Zahl der Beiträge, die im
+  Browser warten (WhatsApp und Foto-Link zusammen), ohne Inhalt.
 - **Absender:** Wird ein Beitrag öffentlich, sagt die Nummer es dem Fahrer — nur
   wenn seine letzte Nachricht weniger als 24 Stunden her ist; Vorlagen-Nachrichten
   gibt es nicht.
 - **Daten:** Nummern nur als Hash und verschlüsselt; eine Verbindung endet
   spätestens 14 Tage nach der letzten Nachricht
   ([Sicherheit und Datenschutz](Sicherheit-und-Datenschutz#whatsapp-fotos-von-unterwegs)).
+
+### Fotos von unterwegs (Foto-Link)
+
+Fahrer scannen einen QR-Code und laden Fotos im Browser hoch, ohne App, Konto oder
+Telefonnummer. Es braucht weder Bot noch Meta-Konto. Alles Weitere steht unter
+[Foto-Link](Foto-Link).
+
+- **Anlegen:** *Fotos von unterwegs → Foto-Links*, je Konvoi **Foto-Link anlegen**. Link
+  und QR-Code stehen nur dieses eine Mal da: drucken oder kopieren. Er gilt bis
+  „Sichtbar bis“ der Seite, ohne Ende 90 Tage. Verlängert ihr die Seite, gilt der alte
+  Ablauf weiter: **Ersetzen …** und den neuen QR-Code verteilen.
+- **Ort und Zeit** kommen hier aus dem Foto, wenn sie darin stehen, oder vom Fahrer. Das
+  Foto liegt immer an der gefahrenen Strecke, und am Beitrag steht, woher der Ort kommt.
+- **Dieselbe Verzögerung.** Zusätzlich zählt, wann das Foto ankam: Was am Halt
+  abgeschickt wird, erscheint erst nach der Weiterfahrt, auch wenn es von mittags ist.
+- **Freigeben** nur im Browser. Bilder von Telefonen, von denen noch nichts freigegeben
+  wurde, sind verdeckt.
+- **Missbrauch:** Neue Telefone dürfen nur zwei wartende Beiträge haben. Stört eins, hilft
+  **Gerät sperren**, haben Fremde den Code, hilft **Ersetzen …**.
 
 Auf Fotos sind Menschen. Wer freigibt, entscheidet auch, ob die Abgebildeten
 einverstanden sein dürften — Grenzbeamte, Empfänger, Kinder bei der Übergabe.

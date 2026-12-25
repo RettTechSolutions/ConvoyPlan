@@ -172,6 +172,8 @@ vom 26. Dezember.* Jede Gruppe zeigt nach dem Laden zwei Zeilen:
 📍 Ort im Foto gefunden                 [Karte ansehen]
 ```
 
+Fehlt der Ort, heißt der Knopf „Ort wählen“.
+
 | Lage | Uhrzeit | Ort |
 |---|---|---|
 | im Foto | „… Uhr · aus dem Foto“ | „Ort im Foto gefunden“ |
@@ -227,10 +229,19 @@ kommen dort ohne EXIF an, es gibt also nichts auszulesen.
 
 - Höchstens 10 Bilder und 30 MB je Anfrage, geprüft beim Lesen und nicht nur am
   `Content-Length`. Je Bild gelten die Grenzen aus `aktionsseite_bild`.
-- `BILDER_JE_TAG` (300) je Konvoi für diesen Kanal. Ein missbrauchter Link nimmt
-  Telegram und WhatsApp nichts weg.
-- 30 Beiträge je Adresse in 10 Minuten, großzügig, weil sich Fahrer im Mobilfunk
-  eine Adresse teilen können. Falsche Token zählen wie beim Presse-Link.
+- `BILDER_JE_TAG` (300) je Konvoi für diesen Kanal, in zwei Töpfen: Bekannte
+  Geräte zählen nur Bilder bekannter Geräte, neue Geräte alle Bilder des Kanals.
+  Höchstens also 600 am Tag, und ein Störer sperrt keinen Fahrer aus. Telegram und
+  WhatsApp nimmt ein missbrauchter Link nichts weg.
+- 30 Beiträge je Link und Gerät in 10 Minuten, dazu 300 je Link und Adresse. Die
+  Adresse allein taugt nicht: Hinter einem Tunnel haben alle Fahrer dieselbe.
+- Falsche, gesperrte und abgelaufene Token bekommen immer dieselbe 404, ohne
+  Drossel. Bei 256 Bit lohnt Raten nicht, und eine 429 ließe die Seite weiter
+  versuchen, statt „Dieser Link gilt nicht mehr“ zu sagen.
+- Offene Sendungen: 40 je Prozess, 20 je Link. Eine Sendung darf 10 Minuten dauern
+  und 60 Sekunden ohne Bytes bleiben, dann kommt 408, und der Browser versucht es
+  erneut. Er selbst bricht einen Versuch erst nach 11 Minuten ab, damit er keinen
+  beendet, der noch gelingen könnte.
 - Antworten mit `no-store` und `noindex`, keine fremden Ressourcen.
 
 ### Schutz vor Missbrauch

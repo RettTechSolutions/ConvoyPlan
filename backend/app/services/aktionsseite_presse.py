@@ -38,8 +38,10 @@ PRESSE_LINK_GILT_NACH_SEITENENDE = timedelta(days=7)
 PRESSE_HINWEIS_PAUSE = timedelta(minutes=15)
 # Bei ``foto_link`` ist ``created_at`` der Eingang, gestempelt vor der
 # Bildverarbeitung; sichtbar wird der Beitrag erst mit dem Commit. Ein Hinweis
-# dazwischen hielte ihn sonst für alt und kündigte ihn nie an. Muss kürzer als
-# die Pause bleiben, sonst wiederholte sich der Hinweis endlos.
+# dazwischen hielte ihn sonst für alt und kündigte ihn nie an. Eine Grenze, keine
+# Garantie: Dauert die Verarbeitung länger, bleibt der Hinweis aus, der Beitrag
+# steht trotzdem in der Liste. Muss kürzer als die Pause bleiben, sonst
+# wiederholte sich der Hinweis endlos.
 FOTO_LINK_HINWEIS_MARGE = timedelta(minutes=2)
 
 

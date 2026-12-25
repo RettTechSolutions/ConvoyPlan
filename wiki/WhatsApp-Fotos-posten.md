@@ -5,8 +5,9 @@ lieber per WhatsApp als in Telegram Fotos beisteuern. Eine App und ein Konto
 braucht ihr dafür nicht. Wer das einrichtet, findet es unter
 [WhatsApp einrichten](WhatsApp-einrichten); wer freigibt, unter
 [Presse: Beiträge per Link freigeben](Presse-Link). Die Telegram-Fassung steht in
-[Fotos aus dem Konvoi posten (Telegram)](Telegram-Fotos-posten) — beide Wege
-laufen nebeneinander, auch im selben Konvoi.
+[Fotos aus dem Konvoi posten (Telegram)](Telegram-Fotos-posten). Ganz ohne
+Messenger, nur mit einem QR-Code, geht es über den [Foto-Link](Foto-Link). Alle
+Wege laufen nebeneinander, auch im selben Konvoi.
 
 ## Worum es geht
 
@@ -88,7 +89,9 @@ Ohne Schrägstrich, groß oder klein — alles geht:
 - **Ort**: Das Foto erscheint dort, wo der Konvoi laut seiner eigenen Ortung zu
   der Zeit war — **nicht** aus den GPS-Daten im Foto. Die werden beim Eingang
   entfernt, ebenso Gerät und Aufnahmezeit. Das Bild wird neu gespeichert.
-- **Zeit**: Es zählt, wann ihr es geschickt habt. Fotos von einer Rast oder
+- **Zeit**: Es zählt, wann ihr es geschickt habt. Für Fotos, die schon Stunden alt
+  sind, nehmt besser den [Foto-Link](Foto-Link): Er kann sie nach Aufnahmezeit oder
+  Ort einordnen. Fotos von einer Rast oder
   Übernachtung erscheinen erst, wenn ihr dort wieder weg seid. Vor der Abfahrt,
   solange der Konvoi noch in Planung ist, erscheint nichts.
 - **Eure Nummer und euer Name** stehen nicht auf der Seite. Die Nummer sieht
@@ -140,7 +143,7 @@ abgeschaltet. Was ihr jetzt schickt, wird nicht gespeichert.
 
 **„Für den Moment nehme ich keine weiteren … an.“** Die Tagesgrenze des
 Konvois ist erreicht (300 Fotos, 50 Videos, 100 Links in 24
-Stunden). Telegram und WhatsApp zählen getrennt. Später geht es weiter.
+Stunden). Telegram, WhatsApp und Foto-Link zählen getrennt. Später geht es weiter.
 
 **Kann ich ein Foto früher zeigen, weil es eilt?** Nein. Die Verzögerung schützt
 den Konvoi und gilt für alle Beiträge.

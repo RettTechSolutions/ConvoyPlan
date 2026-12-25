@@ -5,7 +5,9 @@ richtet WhatsApp als zweiten Eingang für Beiträge der
 [Aktionsseite](Aktionsseite) ein: Fahrer schreiben Fotos, Videos und Links an die
 WhatsApp-Business-Nummer eurer Organisation; freigegeben wird im Browser, mit dem
 [Presse-Link](Presse-Link) oder im Org-Admin. Was Fahrer tun, steht in
-[Fotos aus dem Konvoi posten (WhatsApp)](WhatsApp-Fotos-posten).
+[Fotos aus dem Konvoi posten (WhatsApp)](WhatsApp-Fotos-posten). Sollen Fahrer nur
+Fotos schicken, geht es ohne Meta-Konto und ohne Business-Nummer: mit dem
+[Foto-Link](Foto-Link).
 
 ## Was ihr braucht
 
@@ -93,10 +95,12 @@ prüft jeden.
 
 - **Freigabe nur im Browser.** WhatsApp-Beiträge bekommen keine Karte in
   Telegram. Freigegeben wird mit dem [Presse-Link](Presse-Link) oder im Org-Admin;
-  dort steht an jedem Beitrag ein Abzeichen **WhatsApp** oder **Telegram**.
+  dort steht an jedem Beitrag, woher er kam (**WhatsApp**, **Telegram** oder **Foto-Link**).
 - **Gemischte Konvois:** Hat ein Konvoi auch eine Telegram-Gruppe, schreibt der
-  Bot dort eine Zeile, wenn WhatsApp-Beiträge warten. Siehe
-  [Presse: Beiträge aus Telegram freigeben](Telegram-Presse-Freigabe#beiträge-per-whatsapp-der-hinweis-in-der-gruppe).
+  Bot dort eine Zeile mit der Zahl der Beiträge, die im Browser auf Freigabe
+  warten. Beiträge aus WhatsApp und aus dem [Foto-Link](Foto-Link) zählt er
+  zusammen. Siehe
+  [Presse: Beiträge aus Telegram freigeben](Telegram-Presse-Freigabe#beiträge-ohne-karte-der-hinweis-in-der-gruppe).
 - **Dieselben Regeln wie Telegram:** Bilder werden neu kodiert (ohne GPS),
   Videos laufen durch den Dienst `medien`, Links werden bereinigt;
   Verzögerung, Platzierung und Tagesgrenzen gelten. Die Tagesgrenzen (300 Fotos,
