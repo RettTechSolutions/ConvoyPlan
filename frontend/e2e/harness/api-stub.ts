@@ -174,9 +174,9 @@ export interface FotoLinkNeu extends FotoLink {
 declare global {
 	interface Window {
 		__fotoLinkAufrufe?: [string, ...unknown[]][];
-		/** Jemand anders sperrt den Link, während diese Ansicht offen ist. */
 		/** Hält die Liste der Foto-Links auf oder lässt sie scheitern. */
 		__fotoLinkListe?: (liste: FotoLink[]) => FotoLink[] | Promise<FotoLink[]>;
+		/** Jemand anders sperrt den Link, während diese Ansicht offen ist. */
 		__fotoLinkAnderswoGesperrt?: (id: string) => void;
 	}
 }

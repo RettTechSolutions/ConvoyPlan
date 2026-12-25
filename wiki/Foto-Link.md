@@ -82,6 +82,9 @@ gefahrenen Strecke entfernt, zählt die Uhrzeit.
   weitergefahren ist.** Das gilt auch für Fotos vom Vormittag, die ihr abends am
   Rastplatz schickt. Uhrzeiten aus Telefonen können falsch sein. Ohne diese Regel
   verriete ein falsch datiertes Foto, wo ihr gerade steht.
+- **Nach dem Ende der Fahrt** erscheinen neu geschickte Fotos nur, wenn der Konvoi an
+  seinem Ziel angekommen ist. Endete die Fahrt woanders, bleiben sie zurück, sonst wäre
+  zu sehen, wo die Fahrzeuge stehen. Schickt die Fotos also am besten schon unterwegs.
 
 Eine Nachricht, wenn euer Foto öffentlich ist, gibt es beim Foto-Link nicht.
 
