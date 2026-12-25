@@ -318,6 +318,14 @@ Neuer Code in `services/aktionsseite_foto_link.py` und
   teils aus Datenschutzgründen. Dann greift die Aufnahmezeit, und bleibt auch
   die aus, die Sendezeit. Der virtuelle Browser belegt das nicht.
 
+  Ergebnis der Probe am 25. Dezember 2026:
+
+  | Gerät | Quelle | Aufnahmezeit | GPS | Format |
+  |---|---|---|---|---|
+  | iPhone, iOS 18.7 (WebKit in der Claude-App) | Galerie | ja, mit Zeitzone | ja | JPEG |
+  | iPhone, iOS 18.7 (WebKit in der Claude-App) | Kamera | nein, es gilt der Moment der Aufnahme | nein | JPEG |
+  | Android, Chrome | | offen, vor dem Release nachzuholen | | |
+
 ## Dokumentation
 
 Wiki-Seite *Fotos per Link posten* (Fahrer), Ergänzungen in `Aktionsseite`,
