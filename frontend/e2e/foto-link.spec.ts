@@ -471,13 +471,39 @@ test('hängt die Verbindung beim Senden, bietet die Seite nach 20 Sekunden einen
 	await expect(knopf).toHaveCount(0);
 	await page.clock.runFor(6_000);
 	await expect(stand(page)).toContainText('Das dauert länger. Seite offen lassen.');
-	// Langsam ist nicht tot: Abgebrochen wird nur auf Wunsch oder bei neuem Netz.
-	await page.clock.runFor(15 * 60_000);
+	// Langsam ist nicht tot: Solange der Server noch annähme, bricht nichts von selbst ab.
+	await page.clock.runFor(10 * 60_000);
 	expect(uploads).toHaveLength(1);
 	await knopf.click();
 	await expect(stand(page)).toContainText('1 Foto angekommen');
 	expect(uploads).toHaveLength(2);
 	expect(kennung(uploads[0])).toBe(kennung(uploads[1]));
+});
+
+test('stockt das Senden unbeaufsichtigt, beginnt nach elf Minuten von selbst ein neuer Versuch', async ({ page }) => {
+	const { uploads } = await oeffnen(page, {
+		antwort: (nr) => (nr < 2 ? new Promise(() => {}) : { status: 201, json: { bilder: 1 } }),
+	});
+	await galerie(page).setInputFiles([foto('a.jpg', 10)]);
+	await absenden(page).click();
+	await expect.poll(() => uploads.length).toBe(1);
+	await page.clock.runFor(10 * 60_000 + 30_000);
+	await expect(stand(page)).toContainText('Das dauert länger');
+	expect(uploads).toHaveLength(1);
+	await page.clock.runFor(30_000);
+	await expect(stand(page)).toContainText('Ich versuche es weiter');
+	await page.clock.runFor(5_000);
+	await expect.poll(() => uploads.length).toBe(2);
+	// Die Frist gilt je Versuch, und keine alte Uhr trifft den neuen.
+	await page.clock.runFor(10 * 60_000);
+	await expect(stand(page)).toContainText('Das dauert länger');
+	expect(uploads).toHaveLength(2);
+	await page.clock.runFor(60_000);
+	await expect(stand(page)).toContainText('Ich versuche es weiter');
+	await page.clock.runFor(15_000);
+	await expect(stand(page)).toContainText('1 Foto angekommen');
+	expect(new Set(uploads.map(kennung)).size).toBe(1);
+	expect(Number(uploads[2].felder.alter_s) - Number(uploads[0].felder.alter_s)).toBeGreaterThanOrEqual(22 * 60);
 });
 
 test('kommt das Netz während eines hängenden Versuchs zurück, geht sofort der nächste los', async ({ page }) => {

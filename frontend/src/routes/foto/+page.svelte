@@ -30,8 +30,13 @@
 	const KOPF_BYTES = 512 * 1024;
 	/** Länger braucht die kleine Antwort beim Laden nur, wenn die Verbindung hängt. */
 	const LADEFRIST_MS = 15_000;
-	/** Ab hier bietet die Seite einen neuen Versuch an. Von selbst bricht sie nicht ab: Langsam ist nicht tot. */
+	/** Ab hier bietet die Seite einen neuen Versuch an. Von selbst bricht sie noch nicht ab: Langsam ist nicht tot. */
 	const LANGSAM_MS = 20_000;
+	/**
+	 * Der Server nimmt einen Upload höchstens zehn Minuten lang an. Danach kann
+	 * dieser Versuch nicht mehr gelingen, auch wenn die Leitung ihn nie beendet.
+	 */
+	const SENDEFRIST_MS = 11 * 60_000;
 	/** Manche Telefone öffnen trotz `capture` die Galerie. Älter heißt: nicht eben aufgenommen. */
 	const EBEN_MS = 5 * 60_000;
 
@@ -226,16 +231,16 @@
 	let weiter: (() => void) | null = null;
 	let ohnePause = false;
 
-	/** Ein Versuch, abbrechbar. Nach `ms` ohne Ergebnis läuft `zuLange`. */
-	async function versuchen<T>(aufruf: (signal: AbortSignal) => Promise<T>, ms: number, zuLange: (a: AbortController) => void): Promise<T> {
+	/** Ein Versuch, abbrechbar und spätestens nach `frist` beendet. Nach LANGSAM_MS läuft `beiLangsam`. */
+	async function versuchen<T>(aufruf: (signal: AbortSignal) => Promise<T>, frist: number, beiLangsam = () => {}): Promise<T> {
 		const abbruch = new AbortController();
-		const uhr = setTimeout(() => zuLange(abbruch), ms);
+		const uhren = [setTimeout(beiLangsam, LANGSAM_MS), setTimeout(() => abbruch.abort(), frist)];
 		laufend = abbruch;
 		ohnePause = false;
 		try {
 			return await aufruf(abbruch.signal);
 		} finally {
-			clearTimeout(uhr);
+			uhren.forEach(clearTimeout);
 			laufend = null;
 		}
 	}
@@ -268,7 +273,7 @@
 		if (laufend || weiter) return;
 		for (let versuch = 1; ; versuch++) {
 			try {
-				seite = await versuchen((s) => api.seite(s), LADEFRIST_MS, (a) => a.abort());
+				seite = await versuchen((s) => api.seite(s), LADEFRIST_MS);
 				ladefehler = '';
 				return;
 			} catch (e) {
@@ -315,7 +320,7 @@
 			phase = 'sendet';
 			langsam = false;
 			try {
-				return await versuchen((s) => api.senden(beitrag, s), LANGSAM_MS, () => { langsam = true; });
+				return await versuchen((s) => api.senden(beitrag, s), SENDEFRIST_MS, () => { langsam = true; });
 			} catch (e) {
 				const fehler = e as FotoFehler;
 				if (beendet) return fehler;
