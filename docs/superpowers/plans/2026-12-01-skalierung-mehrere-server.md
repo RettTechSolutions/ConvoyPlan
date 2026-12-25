@@ -244,7 +244,7 @@ eingeordnet. Bestandsaufnahme vom 2026-12-01 (`grep` über `backend/app`):
 | Fahrzeugbelegung, letzter Halter (Nahfunk-Schlüssel!) | `belegung.belegungen` | Key mit TTL, atomar (`SET NX`) |
 | Positionsquelle (Tracker hat Vorrang) | `positionsquelle.positionsquellen` | Key mit TTL |
 | Passkey-Challenges | `passkey._offen` | Key mit TTL, `GETDEL` (einmalig!) |
-| Rate-Limit Anmeldung, Presse- und Foto-Link (dort je Link und Gerät sowie je Adresse) | `rate_limit` | Zähler mit Fenster |
+| Rate-Limit Anmeldung, Presse- und Foto-Link (am Foto-Link je Link und Gerät sowie je Link und Adresse) | `rate_limit` | Zähler mit Fenster |
 | Kontingente Routing/Geocode/Verkehr | `api/quota.py` | Zähler mit Fenster |
 | Aktivität, Fahrer-Links, Online-Anzeige | `activity`, `anwesenheit.fahrer_links`, `users._connections` | Hash je Knoten + Summe |
 | MCP-Subscriptions | `mcp/subscriptions._bus` | hängt am Tracking-Pub/Sub |

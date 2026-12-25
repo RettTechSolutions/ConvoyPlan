@@ -259,7 +259,8 @@ _offen: Counter[uuid.UUID] = Counter()
 
 FENSTER_S = 600
 JE_GERAET = 30
-# Hinter einem Tunnel haben alle Fahrer dieselbe Adresse, deshalb großzügig.
+# Je Link: Hinter einem Tunnel haben alle Fahrer dieselbe Adresse. Deshalb auch
+# so großzügig, und ein Link in falschen Händen trifft nur sich selbst.
 JE_ADRESSE = 300
 
 _GERAET = re.compile(r"[A-Za-z0-9_-]{43}")
@@ -304,13 +305,13 @@ def _falsches_token(request: Request) -> None:
 def _sendung_zaehlen(request: Request, link: PublicTrackerFotoLink, geraet: str) -> None:
     if not settings.rate_limit_enabled:
         return
-    adresse = f"foto:{client_ip(request)}"
+    adresse = f"foto:{link.id}:adresse:{client_ip(request)}"
     kennung = hashlib.sha256(geraet.encode()).hexdigest()
     # Die Adresse zuerst nur ansehen: Ein Gerät am Anschlag verbraucht nichts von
-    # dem, was alle teilen, und erfundene Kennungen füllen den Speicher nicht.
+    # dem, was die anderen am Link teilen, und erfundene Kennungen füllen den Speicher nicht.
     warten = (
         rate_limit.check(adresse, JE_ADRESSE, FENSTER_S, record=False)
-        or rate_limit.check(f"foto:{link.id}:{kennung}", JE_GERAET, FENSTER_S, record=True)
+        or rate_limit.check(f"foto:{link.id}:geraet:{kennung}", JE_GERAET, FENSTER_S, record=True)
         or rate_limit.check(adresse, JE_ADRESSE, FENSTER_S, record=True)
     )
     if warten is not None:

@@ -737,8 +737,11 @@ async def test_dreissig_sendungen_je_geraet(client, token, gedrosselt, ohne_anna
     assert not any(geraet in k or token in k for k in rate_limit._failures)
 
 
-async def test_je_adresse_ist_trotzdem_schluss(client, token, gedrosselt, ohne_annahme, monkeypatch):
-    """Eine Kennung ist schnell erfunden."""
+async def test_je_link_und_adresse_ist_trotzdem_schluss(
+    client, aktion, seite, token, gedrosselt, ohne_annahme, monkeypatch
+):
+    """Eine Kennung ist schnell erfunden. Hinter einem Tunnel darf ein Link in
+    falschen Händen aber nur sich selbst lahmlegen; ihn zu ersetzen hilft dann."""
     from app.api.routes import aktionsseite_foto_link as routen
 
     assert routen.JE_ADRESSE == 300
@@ -752,6 +755,8 @@ async def test_je_adresse_ist_trotzdem_schluss(client, token, gedrosselt, ohne_a
     _fehler(await _senden(client, token), 429, "zu_viele")
     # … und erfundene Kennungen füllen den Speicher nicht weiter.
     assert len(rate_limit._failures) == merker
+    anderer = _token(await _neu(client, aktion, seite))
+    assert (await _senden(client, anderer)).status_code == 201
 
 
 # ── Ohne Lizenz ────────────────────────────────────────────────────────────
