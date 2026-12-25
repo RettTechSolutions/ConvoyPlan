@@ -62,7 +62,7 @@ from app.services import (
     org_module,
 )
 from app.services import whatsapp as wa
-from app.services.aktionsseite_presse import PRESSE_HINWEIS_PAUSE
+from app.services.aktionsseite_presse import PRESSE_HINWEIS_PAUSE, neu_seit
 from app.services.telegram import TelegramFehler
 from app.services.crypto import decrypt_secret, encrypt_secret, kennung_hash
 
@@ -105,8 +105,8 @@ NICHT_UNTERSTUETZT = ("sticker", "audio", "voice", "location", "contacts", "unsu
 # Telegram (``aktionsseite_telegram.TEXT_OEFFENTLICH``), nur ohne Startlink.
 TEXT_WA_OEFFENTLICH = "🌍 {was} aus {konvois} {ist} jetzt auf der Aktionsseite „{seite}“ zu sehen."
 # Die eine Zeile für die Telegram-Gruppe: ohne Foto, Text, Namen, Knöpfe, Link.
-TEXT_HINWEIS_EINS = "📱 1 Beitrag per WhatsApp wartet auf Presse — freigeben im Presse-Link."
-TEXT_HINWEIS_VIELE = "📱 {n} Beiträge per WhatsApp warten auf Presse — freigeben im Presse-Link."
+TEXT_HINWEIS_EINS = "📷 1 Beitrag wartet auf Presse — freigeben im Presse-Link."
+TEXT_HINWEIS_VIELE = "📷 {n} Beiträge warten auf Presse — freigeben im Presse-Link."
 
 AUDIT_VERBUNDEN = "org.aktionsseite.whatsapp_verbunden"
 
@@ -763,9 +763,13 @@ async def absender_benachrichtigen(
     return zugestellt
 
 
+# Diese Beiträge bekommen keine Karte in Telegram; ohne die Zeile übersähe sie die Presse.
+HINWEIS_QUELLEN = ("whatsapp", "foto_link")
+
+
 async def telegram_hinweis(db: AsyncSession, org_id: uuid.UUID, jetzt: datetime) -> int:
     """Schreibt in jede verbundene Telegram-Gruppe (oder jedes Thema) eine Zeile,
-    wenn WhatsApp-Beiträge ihres Konvois auf Presse warten. Gibt die Zahl der
+    wenn Beiträge ihres Konvois ohne Telegram-Karte (``HINWEIS_QUELLEN``) auf Presse warten. Gibt die Zahl der
     geschriebenen Zeilen zurück.
 
     Höchstens eine Zeile je Gruppe und ``PRESSE_HINWEIS_PAUSE`` (Zeitpunkt
@@ -796,14 +800,13 @@ async def telegram_hinweis(db: AsyncSession, org_id: uuid.UUID, jetzt: datetime)
             continue
         wartet = (
             PublicTrackerPost.tracker_id == chat.tracker_id, PublicTrackerPost.convoy_id == chat.convoy_id,
-            PublicTrackerPost.quelle == "whatsapp", PublicTrackerPost.status == "wartet",
+            PublicTrackerPost.quelle.in_(HINWEIS_QUELLEN), PublicTrackerPost.status == "wartet",
         )
         n, neu = (await db.execute(
             select(
                 func.count(),
-                func.count().filter(
-                    PublicTrackerPost.created_at > (chat.wa_hinweis_at or datetime.min.replace(tzinfo=timezone.utc))
-                ),
+                func.count() if chat.wa_hinweis_at is None
+                else func.count().filter(neu_seit(chat.wa_hinweis_at)),
             ).where(*wartet)
         )).one()
         if not n or not neu:
@@ -830,7 +833,7 @@ async def telegram_hinweis(db: AsyncSession, org_id: uuid.UUID, jetzt: datetime)
             )
             gesendet += 1
         except TelegramFehler as e:
-            logger.info("WhatsApp: Hinweis in der Telegram-Gruppe entfallen (%s)", e.beschreibung)
+            logger.info("Hinweis in der Telegram-Gruppe entfallen (%s)", e.beschreibung)
     return gesendet
 
 
@@ -892,8 +895,9 @@ async def aufraeumen(jetzt: datetime | None = None) -> None:
 async def schleifen_runde(zuletzt_aufgeraeumt: float) -> float:
     """Eine Runde der Schleife; gibt den Zeitpunkt des letzten Aufräumens zurück.
 
-    Verarbeitet wird nur mit ``WHATSAPP_ENABLED``; aufgeräumt wird immer — auch
-    wer WhatsApp abschaltet, behält keine Verbindungen über die Frist hinaus."""
+    Verarbeitet wird nur mit ``WHATSAPP_ENABLED``. Die Hinweiszeile und das
+    Aufräumen laufen immer: Fotos über den Foto-Link hängen nicht an WhatsApp,
+    und wer WhatsApp abschaltet, behält keine Verbindungen über die Frist hinaus."""
     if settings.whatsapp_enabled:
         try:
             async with AsyncSessionLocal() as db:
@@ -903,25 +907,28 @@ async def schleifen_runde(zuletzt_aufgeraeumt: float) -> float:
                         PublicTrackerWhatsApp.organization_id == PublicTrackerWaEingang.organization_id,
                     )
                 )).scalars().all()
-                wartend = (await db.execute(
-                    select(PublicTracker.organization_id).distinct().join(
-                        PublicTrackerPost, PublicTrackerPost.tracker_id == PublicTracker.id
-                    ).where(PublicTrackerPost.quelle == "whatsapp", PublicTrackerPost.status == "wartet")
-                )).scalars().all()
             for org_id in orgs:
                 try:
                     await einmal_verarbeiten(org_id)
                 except Exception:
                     logger.exception("WhatsApp: Durchgang für Organisation %s gescheitert", org_id)
-            # Auch Organisationen ohne neuen Eingang: Die Pause kann gerade verstrichen sein.
-            for org_id in {*orgs, *wartend}:
-                try:
-                    async with AsyncSessionLocal() as db:
-                        await telegram_hinweis(db, org_id, datetime.now(timezone.utc))
-                except Exception:
-                    logger.exception("WhatsApp: Hinweis für Organisation %s gescheitert", org_id)
         except Exception:
             logger.exception("WhatsApp-Schleife: Durchgang gescheitert")
+    try:
+        async with AsyncSessionLocal() as db:
+            wartend = (await db.execute(
+                select(PublicTracker.organization_id).distinct().join(
+                    PublicTrackerPost, PublicTrackerPost.tracker_id == PublicTracker.id
+                ).where(PublicTrackerPost.quelle.in_(HINWEIS_QUELLEN), PublicTrackerPost.status == "wartet")
+            )).scalars().all()
+        for org_id in wartend:
+            try:
+                async with AsyncSessionLocal() as db:
+                    await telegram_hinweis(db, org_id, datetime.now(timezone.utc))
+            except Exception:
+                logger.exception("Hinweiszeile für Organisation %s gescheitert", org_id)
+    except Exception:
+        logger.exception("Hinweiszeile: Durchgang gescheitert")
     if time.monotonic() - zuletzt_aufgeraeumt > AUFRAEUMEN_ALLE:
         zuletzt_aufgeraeumt = time.monotonic()
         try:
@@ -932,7 +939,7 @@ async def schleifen_runde(zuletzt_aufgeraeumt: float) -> float:
 
 
 async def whatsapp_schleife(intervall: float = 5.0) -> None:
-    """Läuft immer (Aufräumen); verarbeitet nur mit ``WHATSAPP_ENABLED``. Ein
+    """Läuft immer (Hinweiszeile, Aufräumen); verarbeitet nur mit ``WHATSAPP_ENABLED``. Ein
     Fehler beendet nie die Schleife."""
     # ``-inf`` statt 0: ``time.monotonic()`` zählt ab Systemstart, kurz nach einem
     # Neustart des Rechners fiele das erste Aufräumen sonst bis zu einer Stunde aus.

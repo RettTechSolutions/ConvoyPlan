@@ -16,7 +16,7 @@ import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select, text
+from sqlalchemy import and_, or_, select, text, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import AsyncSessionLocal, engine
@@ -36,6 +36,22 @@ PRESSE_LINK_OHNE_ENDE = timedelta(days=90)
 PRESSE_LINK_GILT_NACH_SEITENENDE = timedelta(days=7)
 # Höchstens eine Hinweis-Mail je Link in dieser Zeit (gebündelt).
 PRESSE_HINWEIS_PAUSE = timedelta(minutes=15)
+# Bei ``foto_link`` ist ``created_at`` der Eingang, gestempelt vor der
+# Bildverarbeitung; sichtbar wird der Beitrag erst mit dem Commit. Ein Hinweis
+# dazwischen hielte ihn sonst für alt und kündigte ihn nie an. Muss kürzer als
+# die Pause bleiben, sonst wiederholte sich der Hinweis endlos.
+FOTO_LINK_HINWEIS_MARGE = timedelta(minutes=2)
+
+
+def neu_seit(seit: datetime):
+    """SQL-Bedingung „seit dem letzten Hinweis neu“ — eine Regel für E-Mail und Telegram."""
+    return or_(
+        PublicTrackerPost.created_at > seit,
+        and_(
+            PublicTrackerPost.quelle == "foto_link",
+            PublicTrackerPost.created_at > seit - FOTO_LINK_HINWEIS_MARGE,
+        ),
+    )
 
 
 def hoechster_ablauf(seite: PublicTracker, jetzt: datetime) -> datetime:
@@ -138,15 +154,18 @@ async def _wartende_je_konvoi(
     db: AsyncSession, seite: PublicTracker, seit: datetime | None
 ) -> dict[str, int] | None:
     """Wartende Beiträge je Konvoi (öffentlicher Name) — nur, wenn mindestens
-    einer davon neu ist (``created_at`` nach ``seit``); sonst None."""
+    einer davon neu ist (``neu_seit``); sonst None."""
     zeilen = (
         await db.execute(
-            select(PublicTrackerPost.convoy_id, PublicTrackerPost.created_at).where(
+            select(
+                PublicTrackerPost.convoy_id,
+                (true() if seit is None else neu_seit(seit)).label("neu"),
+            ).where(
                 PublicTrackerPost.tracker_id == seite.id, PublicTrackerPost.status == "wartet"
             )
         )
     ).all()
-    if not any(seit is None or z.created_at > seit for z in zeilen):
+    if not any(z.neu for z in zeilen):
         return None
     namen = {
         k.convoy_id: k.display_name

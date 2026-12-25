@@ -103,21 +103,22 @@ herauszunehmen, ist das euer Knopf.
 ## Beiträge per WhatsApp: der Hinweis in der Gruppe
 
 Hat ein Konvoi neben der Telegram-Gruppe auch Fahrer, die per
-[WhatsApp](WhatsApp-Fotos-posten) posten, bekommen deren Beiträge **keine Karte in
-Telegram**: Sie werden nur im Browser freigegeben, mit dem
+[WhatsApp](WhatsApp-Fotos-posten) oder über den Foto-Link (QR-Code, Upload im
+Browser) posten, bekommen deren Beiträge **keine Karte in Telegram**: Sie werden nur im Browser freigegeben, mit dem
 [Presse-Link](Presse-Link) oder im Org-Admin. Damit ihr sie nicht übersieht,
 schreibt der Bot in die Gruppe (oder das Thema) eine Zeile:
 
 ```
-📱 2 Beiträge per WhatsApp warten auf Presse — freigeben im Presse-Link.
+📷 2 Beiträge warten auf Presse — freigeben im Presse-Link.
 ```
 
 - Die Zeile nennt **nur die Zahl**: kein Foto, kein Text, kein Name, keine
   Knöpfe, auch keinen Link — die Gruppe ist größer als die Presse, und ein
   Absender, der nicht in der Gruppe ist, wird dort nicht genannt.
 - Sie kommt **höchstens alle 15 Minuten** je Gruppe und nur, wenn seit der
-  letzten Zeile ein **neuer** WhatsApp-Beitrag wartet. Ist alles entschieden,
-  kommt keine.
+  letzten Zeile ein **neuer** solcher Beitrag wartet. Ist alles entschieden,
+  kommt keine. Ein Foto über den Foto-Link, das gerade erst eingegangen ist,
+  kann ein zweites Mal mitgezählt angekündigt werden.
 - Den Presse-Link bekommt ihr wie sonst von der Organisation; er steht nicht in
   der Gruppe.
 - Beiträge aus Telegram laufen weiter wie oben beschrieben, mit Karte und Knöpfen.
