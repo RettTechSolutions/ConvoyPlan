@@ -198,6 +198,8 @@ export interface Convoy {
 	unterschrift_dienststellung?: string | null;
 	/** Fahrtaufzeichnung an (Migration 0093); fehlt bei älteren Servern. */
 	fahrt_aufzeichnen?: boolean;
+	/** Zur Startzeit von selbst aktivieren (Migration 0100); fehlt bei älteren Servern. */
+	auto_aktivieren?: boolean;
 	/** Liegen aufgezeichnete Punkte vor? Steuert Kartenebene und Exporte. */
 	fahrt_vorhanden?: boolean;
 	/** Sondergenehmigung für die Zufahrt zu Start und Ziel (Migration 0094). */

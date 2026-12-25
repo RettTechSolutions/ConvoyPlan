@@ -313,6 +313,7 @@ Fallstricke, die man vorher kennen muss:
 | Schleife | Verhalten |
 |---|---|
 | `telegram_schleife` | schon richtig (`pg_try_advisory_lock` je Bot) |
+| `auto_aktivierung_loop` | darf auf jedem Knoten laufen: das `UPDATE` prüft seine Bedingung selbst |
 | `update_notify_loop`, `deploy_alert_loop`, `lizenz_ablauf_loop`, `weiterleitung_loop` | **einmal**: Leader per `pg_try_advisory_lock` (Muster aus Telegram übernehmen, als Hilfsfunktion `nur_einmal(name)`) |
 | `metrics_collector_loop` | **je Knoten**, mit `NODE_ID` in der Zeile — es sind Host-Kennzahlen |
 | `anwesenheit_loop` | **je Knoten** schreiben (jeder Host hat seinen Updater), aber die **Summe aller Knoten** — aus Valkey |
