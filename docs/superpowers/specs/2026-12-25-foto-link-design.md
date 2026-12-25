@@ -212,8 +212,10 @@ Fremde haben den Link. **Hinaus kommt auch dann nichts ohne Freigabe.** Zu
 schützen sind die Presse vor Flut und Zumutung und die Fahrer davor, dass ein
 Störer ihren Link lahmlegt. *(Die Maßnahmen sind Entscheidungen von Claude.)*
 
-- **Jedes Gerät bekommt eine Kennung**: vom Server beim ersten Hochladen
-  zufällig erzeugt, im `localStorage`, in der Datenbank nur als SHA-256. Sie
+- **Jedes Gerät bekommt eine Kennung**: beim ersten Besuch im
+  Browser zufällig erzeugt, im `localStorage`, in der Datenbank nur als SHA-256.
+  (Nicht vom Server: Ginge dessen erste Antwort verloren, zählte die Wiederholung
+  als zweites Gerät.) Sie
   sagt nichts über Person oder Telefon.
 - **Neue Geräte haben wenig Spielraum.** Bis zur ersten Freigabe dürfen
   höchstens **2 Beiträge** eines Geräts warten, danach gelten die normalen
