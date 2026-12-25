@@ -115,9 +115,9 @@ async def anlegen(
     von: uuid.UUID | None,
     jetzt: datetime,
 ) -> tuple[PublicTrackerFotoLink, str]:
-    """Legt den Link an (ohne Commit); wirft ``Abgelehnt`` bei abgelaufener Seite. Der Ablauf steht damit fest: Eine später
-    verlängerte Seite braucht einen neuen Ausdruck, statt dass alte still
-    weiterleben."""
+    """Legt den Link an (ohne Commit); wirft ``Abgelehnt`` bei abgelaufener Seite.
+    Der Ablauf steht damit fest: Eine später verlängerte Seite braucht einen neuen
+    Ausdruck, statt dass alte still weiterleben."""
     if seite.valid_until is not None and seite.valid_until <= jetzt:
         raise Abgelehnt("abgelaufen")
     token = secrets.token_urlsafe(32)

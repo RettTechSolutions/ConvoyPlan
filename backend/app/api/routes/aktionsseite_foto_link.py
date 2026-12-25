@@ -292,16 +292,6 @@ def _zu_viele(warten: int) -> HTTPException:
     return _fehler(e.status_code, "zu_viele", e.detail, e.headers)
 
 
-def _falsches_token(request: Request) -> None:
-    """Zählt nur Fehlversuche und weist nur sie ab. Ein gültiges Token kommt nie
-    hierher: Sonst sperrte, wer Unsinn probiert, alle an derselben Adresse aus."""
-    if not settings.rate_limit_enabled:
-        return
-    warten = rate_limit.check(f"foto-token:{client_ip(request)}", 20, 300, record=True)
-    if warten is not None:
-        raise _zu_viele(warten)
-
-
 def _sendung_zaehlen(request: Request, link: PublicTrackerFotoLink, geraet: str) -> None:
     if not settings.rate_limit_enabled:
         return
@@ -379,25 +369,27 @@ class _Angaben(BaseModel):
 
 
 async def _link(
-    request: Request, db: AsyncSession, authorization: str | None
+    db: AsyncSession, authorization: str | None
 ) -> tuple[PublicTrackerFotoLink, PublicTracker]:
     """Link und Seite aus dem Kopf ``Authorization`` — sonst eine 404, die nicht
-    sagt, ob es den Link nie gab, er gesperrt oder abgelaufen ist."""
+    sagt, ob es den Link nie gab, er gesperrt oder abgelaufen ist.
+
+    Bewusst ohne Drosselung: Raten lohnt bei 256 Bit nicht, und hinter einem
+    Tunnel bekäme ein gesperrter Link nach fremden Fehlversuchen eine 429 — die
+    Seite versuchte es dann endlos weiter."""
     token = _token_aus(authorization) or ""
     treffer = await foto.gueltig(db, token, datetime.now(timezone.utc))
     if treffer is not None:
         return treffer
-    _falsches_token(request)
     raise abgelehnt(foto.Abgelehnt("link_ungueltig"))
 
 
 @public_router.get("", response_model=FotoSeite)
 async def foto_seite(
-    request: Request,
     authorization: str | None = Header(default=None),
     db: AsyncSession = Depends(get_db),
 ):
-    link, seite = await _link(request, db, authorization)
+    link, seite = await _link(db, authorization)
     konvoi = await db.get(PublicTrackerConvoy, (link.tracker_id, link.convoy_id))
     if konvoi is None:
         # Eben aus der Seite genommen: Der Link ist mit verschwunden.
@@ -521,7 +513,7 @@ async def foto_hochladen(
     """Eine Sendung wird ein Beitrag. Bewusst ohne ``UploadFile``-Parameter:
     FastAPI läse sonst den ganzen Körper, bevor hier jemand den Link prüft."""
     ankunft = datetime.now(timezone.utc)
-    link, seite = await _link(request, db, authorization)
+    link, seite = await _link(db, authorization)
     geraet, upload_id = _kennungen(request)
     # Vor allem anderen: Ging nur die Antwort verloren, sind die Fotos da, auch
     # wenn die Aktion inzwischen pausiert. Deshalb steht die Kennung im Kopf —
@@ -554,7 +546,7 @@ async def foto_hochladen(
             async with _im_speicher:
                 # Frisch geladen: Seit der ersten Prüfung kann der Link gesperrt sein.
                 db.expire_all()
-                link, seite = await _link(request, db, authorization)
+                link, seite = await _link(db, authorization)
                 anzahl = await foto.annehmen(
                     db, link, seite,
                     geraet=geraet,

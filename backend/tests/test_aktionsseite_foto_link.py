@@ -496,9 +496,13 @@ async def test_von_hand_heisst_was_den_platz_bestimmt_hat(
 ):
     jetzt = _jetzt()
     await verlauf(aktion, fahrt(aktion.spitze, jetzt, 120, LAT, LON0))
-    for hand in ({}, {"zeit_von_hand": zeit, "ort_von_hand": ort}):
-        await _senden(link, alter_s=alter_s, gps=gps, jetzt=jetzt, **hand)
-    aus_dem_foto, von_hand = await _posts(sid)
+    await _senden(link, alter_s=alter_s, gps=gps, jetzt=jetzt)
+    [aus_dem_foto] = await _posts(sid)
+    await _senden(
+        link, alter_s=alter_s, gps=gps, jetzt=jetzt, zeit_von_hand=zeit, ort_von_hand=ort
+    )
+    # Beide tragen dieselbe Eingangszeit, die Reihenfolge der Liste sagt nichts.
+    [von_hand] = [p for p in await _posts(sid) if p.id != aus_dem_foto.id]
     assert von_hand.ort_quelle == quelle
     assert aus_dem_foto.ort_quelle != "hand"
     # Dieselben Regeln: Von Hand ändert nur, was die Presse liest.

@@ -703,16 +703,21 @@ def ohne_annahme(monkeypatch):
     monkeypatch.setattr(fl, "annehmen", annehmen)
 
 
-async def test_falsche_token_drosseln_nur_falsche(client, token, gedrosselt, ohne_annahme):
-    """Hinter einem Tunnel haben alle dieselbe Adresse: Wer Unsinn probiert, darf
-    die Fahrer nicht aussperren. Raten lohnt bei 256 Bit ohnehin nicht."""
-    for n in range(25):
+async def test_falsche_token_drosseln_niemanden(
+    client, aktion, seite, link, token, gedrosselt, ohne_annahme
+):
+    """Hinter einem Tunnel haben alle dieselbe Adresse. Nach fremden Fehlversuchen
+    eine 429 statt der 404, und die Seite versuchte es mit einem gesperrten Link
+    endlos weiter. Raten lohnt bei 256 Bit ohnehin nicht."""
+    gut = _token(await _neu(client, aktion, seite))
+    await _setzen(PublicTrackerFotoLink, link["id"], revoked_at=_jetzt())
+    for n in range(30):
         r = await client.get("/api/foto", headers=h(f"falsch{n}"))
-        _fehler(r, *((404, "link_ungueltig") if n < 20 else (429, "zu_viele")))
-    assert "retry-after" in r.headers
-    _fehler(await _senden(client, "falsch"), 429, "zu_viele")
-    assert (await client.get("/api/foto", headers=h(token))).status_code == 200
-    assert (await _senden(client, token)).status_code == 201
+        _fehler(r, 404, "link_ungueltig")
+    _fehler(await client.get("/api/foto", headers=h(token)), 404, "link_ungueltig")
+    _fehler(await _senden(client, token), 404, "link_ungueltig")
+    assert (await client.get("/api/foto", headers=h(gut))).status_code == 200
+    assert (await _senden(client, gut)).status_code == 201
 
 
 async def test_viele_geraete_hinter_einer_adresse(client, token, gedrosselt, ohne_annahme):
