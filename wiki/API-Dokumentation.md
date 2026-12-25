@@ -495,7 +495,13 @@ Alle Endpunkte außer `mode` erfordern die Superadmin-Rolle. Aktivieren, Abholen
 | `PUT` | `/api/convoys/{convoy_id}/waypoints/{waypoint_id}` | Wegpunkt aktualisieren |
 | `DELETE` | `/api/convoys/{convoy_id}/waypoints/{waypoint_id}` | Wegpunkt entfernen |
 
-**Wegpunkt-Typen:** `start`, `stop`, `checkpoint`, `fuel_stop`, `technical_halt`
+**Wegpunkt-Typen:** `waypoint`, `stop`, `checkpoint`, `technical_stop`
+
+> Ein Halt ist über `hold_duration_min` (Minuten) oder über `abfahrt_fest` festgelegt (feste Abfahrt, Ortszeit ohne Zeitzone, z. B. `2026-12-24T07:00:00`; eine mitgeschickte Zone wird ignoriert). Mit `abfahrt_fest` leitet der Server `hold_duration_min` aus der Ankunft ab, sobald der Konvoi eine Startzeit und eine berechnete Route hat. Liegt `planned_departure` nach `abfahrt_fest`, kommt der Verband zu spät an; die Haltezeit ist dann 0.
+>
+> Beim Aktualisieren löst `abfahrt_fest: null` die feste Abfahrt. Eine geänderte `hold_duration_min` ohne das Feld `abfahrt_fest` löst sie ebenfalls.
+>
+> `planned_arrival` und `planned_departure` rechnet der Server nach einer geänderten Haltezeit, Abfahrt oder Startzeit des Konvois und nach dem Löschen eines Wegpunkts sofort neu, ohne neue Routenberechnung. Ein neu angelegter Wegpunkt bekommt seine Zeiten erst mit der nächsten Berechnung. Verschiebt sich die Startzeit auf einen anderen Tag, wandern feste Abfahrten mit — siehe [Konvoi-Planung → Wegpunkte hinzufügen](Konvoi-Planung#wegpunkte-hinzufügen).
 
 ### Routing
 
@@ -552,6 +558,7 @@ Mit `auto_aktivieren` (Anlegen, Aktualisieren, MCP `konvoi_aktualisieren`) aktiv
 | Methode | Endpunkt | Beschreibung |
 |---|---|---|
 | `GET/POST/DELETE` | `/api/convoys/{convoy_id}/share-links` | Widerrufbare Freigabelinks pro Konvoi |
+| `GET` | `/api/convoys/share/{token}` | Öffentliche Routenansicht (kein Login) |
 | `GET/POST` | `/api/track/{slug}` | Öffentliche Tracking-App: Status abrufen / Position senden |
 | `WS` | `/api/ws/track/{slug}` | WebSocket der Tracking-App |
 
