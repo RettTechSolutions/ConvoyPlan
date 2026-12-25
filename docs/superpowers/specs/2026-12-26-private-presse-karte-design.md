@@ -1,6 +1,6 @@
 # Private Freigabekarte: Fotos aus Foto-Link und WhatsApp in Telegram freigeben
 
-Stand: 26. Dezember 2026. **Entwurf, noch nicht freigegeben.** Vorgabe des
+Stand: 26. Dezember 2026. **Freigegeben** („Ja, mit Schalter und Hinweis ist das ok“, danach „Mach alles fertig“). Vorgabe des
 Auftraggebers: eine private Karte vom Bot an die Presse, mit Foto und Knöpfen,
 nicht in der Gruppe.
 
@@ -82,8 +82,8 @@ Konvoi Bosnien · Foto-Link · neues Gerät
   Org-Admin.
 - **Nach der Entscheidung** steht statt der Knöpfe, wer wann entschieden hat, bei
   freigegebenen Beiträgen mit *Zurückziehen*. Bei einer Ablehnung verschwindet das
-  Bild aus allen Chats. Geht das nicht mehr, weil die Nachricht zu alt ist, ersetzt
-  der Bot es durch ein neutrales Bild.
+  Bild aus allen Chats: Der Bot ersetzt es durch ein neutrales Bild. Löschen kann ein
+  Bot nur 48 Stunden lang, ersetzen ohne Frist (Bot-API 10.5).
 
 ## Regeln
 
@@ -110,9 +110,10 @@ Konvoi Bosnien · Foto-Link · neues Gerät
 - `public_trackers.presse_karten_privat` (bool, Standard aus).
 - `public_tracker_presse`: `privat_seit` (Bot gestartet, NULL = nein),
   `karten_aus` (bool), `karte_laut_at` (letzte Karte mit Ton).
-- Neue Tabelle `public_tracker_presse_karten`: Beitrag (CASCADE), Presseperson
-  (CASCADE), `message_id`, weitere Nachrichten des Albums, SHA-256 des gezeigten
-  Stands, `faellig_ab`. Eindeutig je Beitrag und Person.
+- Neue Tabelle `public_tracker_presse_karten`: Organisation, Beitrag (SET NULL),
+  Telegram-Kennung der Person, `message_id`, weitere Nachrichten des Albums, SHA-256
+  des gezeigten Stands, `faellig_ab`. Eindeutig je Beitrag und Person. SET NULL statt
+  CASCADE: Verschwindet der Beitrag, muss der Bot das Bild im Chat noch entfernen.
 - Die Tabelle steht in `NICHT_EXPORTIERT`, wie alles aus Telegram.
 
 Nachgezogen wird in einem Durchgang der Bot-Schleife, der den gewünschten Stand mit
@@ -134,11 +135,13 @@ Mit gestellter Bot-API wie `test_aktionsseite_telegram.py`:
 - Ein freigegebenes Foto erscheint nicht früher als beim Weg über den Browser.
 - `/foto` nennt Telegram genau dann, wenn der Schalter an ist.
 
-Vor der Umsetzung an der Bot-API zu prüfen: wie lange ein Bot eigene Nachrichten im
-Privatchat löschen kann und ob sich ein Foto danach noch ersetzen lässt.
+## Entschieden
 
-## Offen für den Auftraggeber
-
-1. Dürfen ungeprüfte Fotos aus dem Foto-Link über Telegram an die Presse gehen, mit
-   Schalter und Hinweis wie oben? Ohne das bleibt nur Ansatz C.
-2. Gilt die Karte auch für WhatsApp-Fotos? Vorschlag: ja, mit demselben Schalter.
+1. Ungeprüfte Fotos dürfen über Telegram an die Presse gehen, mit Schalter je
+   Aktionsseite (Standard aus) und Hinweis auf `/foto`.
+2. WhatsApp-Fotos laufen über denselben Schalter; dem Auftraggeber so genannt. Auch
+   dort nennt der Bot beim Verbinden den Weg über Telegram, wenn der Schalter an ist.
+3. Verdeckt ist ein Bild, solange von diesem Gerät (Foto-Link) bzw. diesem Absender
+   (WhatsApp) noch nichts freigegeben wurde.
+4. Schalter aus, `/karten aus`, ausgetragen oder Beitrag gelöscht: Der Bot nimmt das
+   Bild und die Knöpfe aus jeder vorhandenen Karte.
