@@ -82,6 +82,14 @@ def upgrade() -> None:
         "uq_public_tracker_posts_upload", "public_tracker_posts", ["foto_link_id", "upload_id"],
         unique=True, postgresql_where=sa.text("upload_id IS NOT NULL"),
     )
+    for name, spalte in (
+        ("ix_public_tracker_posts_foto_geraet", "foto_geraet_id"),
+        ("ix_public_tracker_posts_foto_link", "foto_link_id"),
+    ):
+        op.create_index(
+            name, "public_tracker_posts", [spalte],
+            postgresql_where=sa.text(f"{spalte} IS NOT NULL"),
+        )
     op.create_check_constraint(
         "ck_public_tracker_posts_ort_quelle", "public_tracker_posts",
         "ort_quelle IN ('gps', 'aufnahme', 'eingang')",
@@ -103,6 +111,8 @@ def downgrade() -> None:
         "quelle IN ('telegram', 'whatsapp')",
     )
     op.drop_constraint("ck_public_tracker_posts_ort_quelle", "public_tracker_posts", type_="check")
+    op.drop_index("ix_public_tracker_posts_foto_link", "public_tracker_posts")
+    op.drop_index("ix_public_tracker_posts_foto_geraet", "public_tracker_posts")
     op.drop_index("uq_public_tracker_posts_upload", "public_tracker_posts")
     op.drop_column("public_tracker_posts", "ort_quelle")
     op.drop_column("public_tracker_posts", "upload_id")

@@ -1,0 +1,550 @@
+"""Foto-Link: Fahrer laden Fotos für die Aktionsseite im Browser hoch.
+
+Ein Link gehört einem Konvoi einer Seite und kann nur hochladen. Das Token steht
+nur als SHA-256 in der Datenbank, ebenso die Kennung, die sich jeder Browser
+selbst gibt. Beiträge entstehen über ``aktionsseite_beitrag``, geprüft wird über
+``aktionsseite_freigabe`` — hier stehen Link, Gerät und die Grenzen.
+
+Die Grenzen rechnen damit, dass Fremde den QR-Code haben: Ein Gerät, von dem die
+Presse noch nichts freigegeben hat, darf wenig, und alle neuen Geräte eines
+Links zusammen auch. Schon freigegebene Geräte senden weiter.
+
+Koordinate, Token und Kennung stehen in keiner Fehlermeldung und keinem Log.
+
+Spec: docs/superpowers/specs/2026-12-25-foto-link-design.md.
+"""
+import asyncio
+import hashlib
+import hmac
+import logging
+import math
+import secrets
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
+
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.convoy import Convoy
+from app.models.public_tracker import (
+    BILDER_JE_BEITRAG,
+    PublicTracker,
+    PublicTrackerConvoy,
+    PublicTrackerFotoGeraet,
+    PublicTrackerFotoLink,
+    PublicTrackerPhoto,
+    PublicTrackerPost,
+)
+from app.services import aktionsseite, aktionsseite_bild, org_module
+from app.services import aktionsseite_beitrag as beitrag
+from app.services import aktionsseite_freigabe as freigabe
+from app.services.aktionsseite_foto_ort import FotoZeitFehler, ort_bestimmen
+from app.services.aktionsseite_freigabe import Pruefer
+
+logger = logging.getLogger(__name__)
+
+QUELLE = "foto_link"
+# Ohne ``valid_until`` an der Seite gilt ein Link so lange.
+FOTO_LINK_OHNE_ENDE = timedelta(days=90)
+# Wartende Beiträge eines Geräts, von dem noch nie etwas freigegeben wurde.
+WARTEND_JE_NEUEM_GERAET = 2
+# Wartende Beiträge aller neuen Geräte eines Links zusammen. Fängt den, der
+# seine Kennung ständig löscht.
+WARTEND_NEUE_JE_LINK = 20
+NAME_VORGABE = "Foto-Link"
+
+# Grund → (HTTP-Status, Text für den Fahrer). ``zeit`` und ``bild`` tragen den
+# Text ihres Fehlers.
+GRUENDE: dict[str, tuple[int, str]] = {
+    "link_ungueltig": (404, "Dieser Link gilt nicht mehr."),
+    "nicht_aktiv": (409, "Die Aktion ist beendet oder pausiert."),
+    "planung": (409, "Der Konvoi ist noch nicht losgefahren. Fotos gehen ab der Abfahrt."),
+    "geraet_neu": (
+        409,
+        "Deine ersten Fotos liegen bei der Presse. "
+        "Sobald eins freigegeben ist, kannst du mehr schicken.",
+    ),
+    "link_voll": (
+        409,
+        "Gerade warten sehr viele Fotos auf die Presse. Bitte später noch einmal versuchen.",
+    ),
+    "geraet_gesperrt": (
+        403,
+        "Von diesem Gerät nehmen wir keine Fotos mehr an. "
+        "Bei Fragen melde dich bei deiner Organisation.",
+    ),
+    "tagesgrenze": (429, "Für heute sind genug Fotos da. Morgen geht es weiter."),
+    "kein_geraet": (409, "Zu diesem Beitrag ist kein Gerät bekannt."),
+}
+
+# Ein eigener Pool statt Semaphore und ``to_thread``: Bricht der Browser ab,
+# gäbe die Semaphore ihren Platz frei, während der Thread weiterrechnet — wer
+# oft abbricht, hätte beliebig viele Bilder zugleich in Arbeit.
+_BILDER = ThreadPoolExecutor(max_workers=2, thread_name_prefix="foto-link")
+
+
+class Abgelehnt(Exception):
+    """Nicht angenommen; ``meldung`` ist der Satz für den Fahrer."""
+
+    def __init__(self, grund: str, meldung: str | None = None, status: int = 422):
+        super().__init__(grund)
+        self.grund = grund
+        if meldung is None:
+            status, meldung = GRUENDE[grund]
+        self.status = status
+        self.meldung = meldung
+
+
+def _hash(wert: str) -> str:
+    return hashlib.sha256(wert.encode()).hexdigest()
+
+
+# ── Link ───────────────────────────────────────────────────────────────────
+
+
+async def anlegen(
+    db: AsyncSession,
+    seite: PublicTracker,
+    convoy_id: uuid.UUID,
+    *,
+    name: str,
+    von: uuid.UUID | None,
+    jetzt: datetime,
+) -> tuple[PublicTrackerFotoLink, str]:
+    """Legt den Link an (ohne Commit). Der Ablauf steht damit fest: Eine später
+    verlängerte Seite braucht einen neuen Ausdruck, statt dass alte still
+    weiterleben."""
+    token = secrets.token_urlsafe(32)
+    zeile = PublicTrackerFotoLink(
+        tracker_id=seite.id,
+        convoy_id=convoy_id,
+        name=name.strip()[:80] or NAME_VORGABE,
+        token_hash=_hash(token),
+        expires_at=seite.valid_until or jetzt + FOTO_LINK_OHNE_ENDE,
+        created_by_id=von,
+    )
+    db.add(zeile)
+    await db.flush()
+    return zeile, token
+
+
+def _offen(link: PublicTrackerFotoLink, jetzt: datetime) -> bool:
+    return link.revoked_at is None and link.expires_at > jetzt
+
+
+async def gueltig(
+    db: AsyncSession, token: str, jetzt: datetime
+) -> tuple[PublicTrackerFotoLink, PublicTracker] | None:
+    """Link und Seite, wenn der Link jetzt wirkt — sonst None, ohne Grund.
+
+    Dass der Konvoi noch an der Seite hängt, sagt schon die Zeile: Fällt er
+    heraus, fällt der Link mit (CASCADE)."""
+    if not token:
+        return None
+    gesucht = _hash(token)
+    link = (
+        await db.execute(
+            select(PublicTrackerFotoLink).where(PublicTrackerFotoLink.token_hash == gesucht)
+        )
+    ).scalar_one_or_none()
+    if link is None or not hmac.compare_digest(link.token_hash, gesucht):
+        return None
+    if not _offen(link, jetzt):
+        return None
+    seite = await db.get(PublicTracker, link.tracker_id)
+    if seite is None:
+        return None
+    if not await org_module.freigegeben(db, seite.organization_id, org_module.AKTIONSSEITEN):
+        return None
+    return link, seite
+
+
+async def _sperren(
+    db: AsyncSession, tracker_id: uuid.UUID, convoy_id: uuid.UUID, link_id: uuid.UUID
+) -> PublicTrackerFotoLink | None:
+    """Sperrt Konvoi und Link bis zum Ende der Transaktion; None, wenn es einen
+    davon nicht mehr gibt.
+
+    Der Konvoi, weil die Tagesgrenze über alle seine Links gilt — und zuerst,
+    weil das Löschen eines Konvois in derselben Reihenfolge zugreift (CASCADE)
+    und sonst ein Deadlock entstünde. ``key_share`` lässt Beiträge aus Telegram
+    und WhatsApp derweil durch."""
+    konvoi = await db.execute(
+        select(PublicTrackerConvoy.convoy_id)
+        .where(
+            PublicTrackerConvoy.tracker_id == tracker_id,
+            PublicTrackerConvoy.convoy_id == convoy_id,
+        )
+        .with_for_update(key_share=True)
+    )
+    if konvoi.scalar_one_or_none() is None:
+        return None
+    return (
+        await db.execute(
+            select(PublicTrackerFotoLink)
+            .where(PublicTrackerFotoLink.id == link_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+
+
+# ── Grenzen ────────────────────────────────────────────────────────────────
+
+
+async def annahme(
+    db: AsyncSession, link: PublicTrackerFotoLink, seite: PublicTracker, jetzt: datetime
+) -> str | None:
+    """Ob der Link gerade überhaupt etwas annimmt: None, sonst ein Schlüssel aus
+    ``GRUENDE``. Was am Gerät oder an der Menge hängt, sagt erst ``annehmen``."""
+    if not aktionsseite.ist_aktiv(seite, jetzt):
+        return "nicht_aktiv"
+    status = await db.scalar(select(Convoy.status).where(Convoy.id == link.convoy_id))
+    return "planung" if status == "planning" else None
+
+
+async def _wartende_neue(db: AsyncSession, *bedingung) -> int:
+    return (
+        await db.execute(
+            select(func.count())
+            .select_from(PublicTrackerPost)
+            .join(
+                PublicTrackerFotoGeraet,
+                PublicTrackerFotoGeraet.id == PublicTrackerPost.foto_geraet_id,
+            )
+            .where(
+                PublicTrackerPost.status == "wartet",
+                PublicTrackerFotoGeraet.freigegeben_at.is_(None),
+                *bedingung,
+            )
+        )
+    ).scalar_one()
+
+
+async def _grenzen(
+    db: AsyncSession,
+    link: PublicTrackerFotoLink,
+    seite: PublicTracker,
+    kennung: str,
+    bilder: int,
+    jetzt: datetime,
+) -> PublicTrackerFotoGeraet | None:
+    """Wirft ``Abgelehnt`` oder gibt das Gerät zurück; None heißt noch keins.
+    Verlässlich nur unter ``_sperren``, davor eine billige Vorprüfung."""
+    grund = await annahme(db, link, seite, jetzt)
+    if grund is not None:
+        raise Abgelehnt(grund)
+    geraet = (
+        await db.execute(
+            select(PublicTrackerFotoGeraet)
+            .where(
+                PublicTrackerFotoGeraet.link_id == link.id,
+                PublicTrackerFotoGeraet.kennung_hash == kennung,
+            )
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if geraet is not None and geraet.gesperrt_at is not None:
+        raise Abgelehnt("geraet_gesperrt")
+    schon = await beitrag.heute(db, link.tracker_id, link.convoy_id, QUELLE, "bild", jetzt)
+    if schon + bilder > beitrag.BILDER_JE_TAG:
+        raise Abgelehnt("tagesgrenze")
+    if geraet is not None and geraet.freigegeben_at is not None:
+        return geraet
+    if geraet is not None and (
+        await _wartende_neue(db, PublicTrackerPost.foto_geraet_id == geraet.id)
+        >= WARTEND_JE_NEUEM_GERAET
+    ):
+        raise Abgelehnt("geraet_neu")
+    if await _wartende_neue(db, PublicTrackerPost.foto_link_id == link.id) >= WARTEND_NEUE_JE_LINK:
+        raise Abgelehnt("link_voll")
+    return geraet
+
+
+# ── Annahme ────────────────────────────────────────────────────────────────
+
+
+async def _schon_da(db: AsyncSession, link_id: uuid.UUID, upload_id: uuid.UUID) -> int | None:
+    """Zahl der Bilder, wenn diese Sendung schon angekommen ist."""
+    post_id = await db.scalar(
+        select(PublicTrackerPost.id).where(
+            PublicTrackerPost.foto_link_id == link_id, PublicTrackerPost.upload_id == upload_id
+        )
+    )
+    if post_id is None:
+        return None
+    return await db.scalar(
+        select(func.count())
+        .select_from(PublicTrackerPhoto)
+        .where(PublicTrackerPhoto.post_id == post_id)
+    )
+
+
+async def _bilder_verarbeiten(bilder: list[bytes]) -> list[aktionsseite_bild.Bild]:
+    """Der Reihe nach, damit eine große Sendung die anderen nicht aufhält."""
+    schleife = asyncio.get_running_loop()
+    fertig = []
+    for n, roh in enumerate(bilder, 1):
+        try:
+            fertig.append(
+                await schleife.run_in_executor(_BILDER, aktionsseite_bild.verarbeiten, roh)
+            )
+        except aktionsseite_bild.BildFehler as e:
+            raise Abgelehnt("bild", f"Bild {n}: {e}") from e
+        except Exception as e:
+            # Pillow wirft bei präparierten Dateien allerlei. Als 500 wiederholte
+            # der Browser dieselbe Datei endlos.
+            logger.warning("Foto-Link: Bild nicht lesbar (%s)", type(e).__name__)
+            raise Abgelehnt("bild", f"Bild {n}: Bild lässt sich nicht lesen") from e
+    return fertig
+
+
+def _text(roh: str | None) -> str | None:
+    # NUL nimmt PostgreSQL nicht an. Gekürzt wird auch der Rohtext: Anders als
+    # bei WhatsApp begrenzt ihn vorher niemand.
+    return beitrag.kuerzen(roh.replace("\x00", "")) if roh else None
+
+
+def _alter(alter_s: float | None) -> float | None:
+    return alter_s if alter_s is not None and math.isfinite(alter_s) else None
+
+
+def _koordinate(gps: tuple[float, float] | None) -> tuple[float, float] | None:
+    # Vergleiche mit NaN sind falsch, das fällt hier mit heraus.
+    if gps is None or not (abs(gps[0]) <= 90 and abs(gps[1]) <= 180):
+        return None
+    return gps
+
+
+async def _ort(
+    db: AsyncSession,
+    convoy_id: uuid.UUID,
+    alter_s: float | None,
+    gps: tuple[float, float] | None,
+    jetzt: datetime,
+) -> tuple[datetime, str]:
+    kandidaten = await aktionsseite._kandidaten(db, convoy_id, jetzt, jetzt)
+    # Der Verlauf **eines** Fahrzeugs, desselben, das die Karte zeigt: Gemischte
+    # Punkte sprängen zwischen Spitze und Schluss hin und her.
+    vertreter = aktionsseite.vertreter(kandidaten)
+    aktiv_seit = await db.scalar(select(Convoy.aktiv_seit).where(Convoy.id == convoy_id))
+    try:
+        return ort_bestimmen(
+            vertreter.punkte if vertreter else [], jetzt,
+            alter_s=_alter(alter_s), gps=_koordinate(gps), aktiv_seit=aktiv_seit,
+        )
+    except FotoZeitFehler as e:
+        raise Abgelehnt("zeit", str(e)) from e
+
+
+async def annehmen(
+    db: AsyncSession,
+    link: PublicTrackerFotoLink,
+    seite: PublicTracker,
+    *,
+    geraet: str,
+    upload_id: uuid.UUID,
+    bilder: list[bytes],
+    text: str | None,
+    name: str | None,
+    alter_s: float | None,
+    gps: tuple[float, float] | None,
+    jetzt: datetime,
+) -> int:
+    """Eine Sendung wird ein wartender Beitrag, ganz oder gar nicht. Gibt die
+    Zahl seiner Bilder zurück, auch bei einer Wiederholung; wirft ``Abgelehnt``.
+    Committet selbst.
+
+    ``jetzt`` ist die Uhr des Servers, genommen **nachdem** der Körper der
+    Anfrage ganz gelesen ist. Daraus wird ``created_at``, und daran hängt, dass
+    kein Foto zu früh erscheint: Wer seine Anfrage vor dem Halt öffnet und das
+    Bild erst Stunden später nachschiebt, käme mit der Zeit vom Anfang daran
+    vorbei. Eine Wiederholung ändert ``created_at`` nicht."""
+    # Vor jeder Grenze: Was ankam, bleibt angekommen, auch wenn das Gerät
+    # inzwischen am Kontingent oder die Seite zu ist.
+    schon = await _schon_da(db, link.id, upload_id)
+    if schon is not None:
+        return schon
+    if not 1 <= len(bilder) <= BILDER_JE_BEITRAG:
+        raise Abgelehnt("bild", f"Bitte 1 bis {BILDER_JE_BEITRAG} Bilder auf einmal schicken.")
+    kennung = _hash(geraet)
+    await _grenzen(db, link, seite, kennung, len(bilder), jetzt)
+    taken_at, ort_quelle = await _ort(db, link.convoy_id, alter_s, gps, jetzt)
+    # Verbindung zurückgeben: Die Bilder dauern Sekunden, und wer viele zugleich
+    # schickt, hielte sonst den ganzen Pool.
+    await db.commit()
+    fertig = await _bilder_verarbeiten(bilder)
+
+    try:
+        return await _anlegen_unter_sperre(
+            db, link, seite, kennung, upload_id, fertig, jetzt,
+            taken_at=taken_at, ort_quelle=ort_quelle, text_=_text(text), name=name,
+        )
+    except Abgelehnt:
+        # Gibt die Sperre frei. Geschrieben ist nichts; ein Rollback machte Link
+        # und Seite des Aufrufers unbrauchbar (abgelaufene Attribute).
+        await db.commit()
+        raise
+
+
+async def _anlegen_unter_sperre(
+    db: AsyncSession,
+    link: PublicTrackerFotoLink,
+    seite: PublicTracker,
+    kennung: str,
+    upload_id: uuid.UUID,
+    bilder: list[aktionsseite_bild.Bild],
+    jetzt: datetime,
+    *,
+    taken_at: datetime,
+    ort_quelle: str,
+    text_: str | None,
+    name: str | None,
+) -> int:
+    """Prüft unter der Sperre alles noch einmal: Seit der Vorprüfung sind
+    Sekunden vergangen, und andere senden gleichzeitig."""
+    link_id = link.id
+    gesperrt = await _sperren(db, link.tracker_id, link.convoy_id, link_id)
+    if gesperrt is None:
+        raise Abgelehnt("link_ungueltig")
+    schon = await _schon_da(db, link_id, upload_id)
+    if schon is not None:
+        await db.commit()
+        return schon
+    if not _offen(gesperrt, jetzt):
+        raise Abgelehnt("link_ungueltig")
+    await db.refresh(seite, ["enabled", "valid_until", "show_sender"])
+    geraet = await _grenzen(db, gesperrt, seite, kennung, len(bilder), jetzt)
+    try:
+        async with db.begin_nested():
+            if geraet is None:
+                # Erst hier, mit dem ersten angenommenen Beitrag: Sonst füllte
+                # jemand die Tabelle mit abgelehnten Sendungen.
+                geraet = PublicTrackerFotoGeraet(link_id=link_id, kennung_hash=kennung)
+            post = beitrag.neuer_beitrag(
+                tracker_id=gesperrt.tracker_id, convoy_id=gesperrt.convoy_id, quelle=QUELLE,
+                taken_at=taken_at, text_=text_,
+                # Der Name ist freiwillig; ohne ihn kein „unbekannt“ auf der Karte.
+                sender_name=beitrag.absender(seite, name) if name and name.strip() else None,
+                foto_link_id=link_id, foto_geraet=geraet, upload_id=upload_id,
+                ort_quelle=ort_quelle, created_at=jetzt,
+            )
+            db.add(post)
+            for bild in bilder:
+                await beitrag.bild_anhaengen(db, post, bild)
+    except IntegrityError:
+        # Unter der Sperre dürfte das nicht vorkommen; der eindeutige Index ist
+        # das Netz darunter.
+        schon = await _schon_da(db, link_id, upload_id)
+        if schon is None:
+            raise
+        await db.commit()
+        return schon
+    await db.commit()
+    return len(bilder)
+
+
+# ── Gerät sperren, Link ersetzen ───────────────────────────────────────────
+
+
+async def _wartende_ablehnen(
+    db: AsyncSession, seite: PublicTracker, wer: Pruefer, jetzt: datetime, stmt
+) -> list[tuple[uuid.UUID, str, dict]]:
+    """Lehnt ab, was ``stmt`` (Beitrags-IDs) findet und noch wartet; gibt die
+    Audit-Ereignisse zurück. Gesperrt, damit eine Freigabe im selben Moment
+    nicht überschrieben wird."""
+    ids = (
+        await db.execute(
+            stmt.where(PublicTrackerPost.status == "wartet").with_for_update(of=PublicTrackerPost)
+        )
+    ).scalars().all()
+    if not ids:
+        return []
+    posts = (
+        await db.execute(select(PublicTrackerPost).where(PublicTrackerPost.id.in_(ids)))
+    ).scalars().all()
+    return [
+        (p.id, aktion, detail)
+        for p in posts
+        for aktion, detail in freigabe.aendern(
+            p, seite, aktion="ablehnen", text_public=freigabe.LEER, not_before=freigabe.LEER,
+            wer=wer, jetzt=jetzt,
+        )
+    ]
+
+
+async def geraet_sperren(
+    db: AsyncSession, post: PublicTrackerPost, seite: PublicTracker, wer: Pruefer, jetzt: datetime
+) -> list[tuple[uuid.UUID, str, dict]]:
+    """Nimmt vom Gerät dieses Beitrags nichts mehr an und lehnt ab, was von ihm
+    wartet; Freigegebenes bleibt. Dass der Beitrag zu ``seite`` gehört, prüft der
+    Aufrufer. Committet nicht; zurück kommen die Audit-Ereignisse je abgelehntem
+    Beitrag."""
+    if post.foto_link_id is None or post.foto_geraet_id is None:
+        raise Abgelehnt("kein_geraet")
+    # Dieselbe Sperre wie beim Annehmen: Ein Upload im selben Moment ist danach
+    # entweder schon da und wird mit abgelehnt, oder er sieht die Sperre.
+    link = await _sperren(db, post.tracker_id, post.convoy_id, post.foto_link_id)
+    # Das Gerät vor den Beiträgen, in der Reihenfolge, in der eine Freigabe schreibt.
+    geraet = None if link is None else (
+        await db.execute(
+            select(PublicTrackerFotoGeraet)
+            .where(PublicTrackerFotoGeraet.id == post.foto_geraet_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if geraet is None:
+        raise Abgelehnt("kein_geraet")
+    if geraet.gesperrt_at is None:
+        geraet.gesperrt_at = jetzt
+    return await _wartende_ablehnen(
+        db, seite, wer, jetzt,
+        select(PublicTrackerPost.id).where(PublicTrackerPost.foto_geraet_id == geraet.id),
+    )
+
+
+async def geraet_entsperren(db: AsyncSession, post: PublicTrackerPost) -> None:
+    """Nimmt vom Gerät wieder an; Abgelehntes bleibt abgelehnt. Committet nicht."""
+    geraet = (
+        await db.get(PublicTrackerFotoGeraet, post.foto_geraet_id) if post.foto_geraet_id else None
+    )
+    if geraet is None:
+        raise Abgelehnt("kein_geraet")
+    geraet.gesperrt_at = None
+
+
+async def ersetzen(
+    db: AsyncSession,
+    link: PublicTrackerFotoLink,
+    seite: PublicTracker,
+    *,
+    wartende_ablehnen: bool,
+    wer: Pruefer,
+    jetzt: datetime,
+) -> tuple[PublicTrackerFotoLink, str]:
+    """Sperrt den Link und legt einen neuen für denselben Konvoi an, auf Wunsch
+    ohne das Wartende neuer Geräte. Committet nicht."""
+    gesperrt = await _sperren(db, link.tracker_id, link.convoy_id, link.id)
+    if gesperrt is None:
+        raise Abgelehnt("link_ungueltig")
+    if gesperrt.revoked_at is None:
+        gesperrt.revoked_at = jetzt
+    if wartende_ablehnen:
+        await _wartende_ablehnen(
+            db, seite, wer, jetzt,
+            select(PublicTrackerPost.id)
+            .join(
+                PublicTrackerFotoGeraet,
+                PublicTrackerFotoGeraet.id == PublicTrackerPost.foto_geraet_id,
+            )
+            .where(
+                PublicTrackerPost.foto_link_id == gesperrt.id,
+                PublicTrackerFotoGeraet.freigegeben_at.is_(None),
+            ),
+        )
+    return await anlegen(
+        db, seite, gesperrt.convoy_id, name=gesperrt.name, von=wer.user_id, jetzt=jetzt
+    )

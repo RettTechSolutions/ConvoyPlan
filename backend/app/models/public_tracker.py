@@ -452,6 +452,16 @@ class PublicTrackerPost(Base):
             "uq_public_tracker_posts_upload", "foto_link_id", "upload_id", unique=True,
             postgresql_where=text("upload_id IS NOT NULL"),
         ),
+        # Je Upload gezählt (wartende Beiträge je Gerät und Link), und zwar unter
+        # der Sperre des Konvois; auch das SET NULL beim Aufräumen sucht danach.
+        Index(
+            "ix_public_tracker_posts_foto_geraet", "foto_geraet_id",
+            postgresql_where=text("foto_geraet_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_public_tracker_posts_foto_link", "foto_link_id",
+            postgresql_where=text("foto_link_id IS NOT NULL"),
+        ),
         Index("ix_public_tracker_posts_konvoi_zeit", "tracker_id", "convoy_id", "taken_at"),
         # Telegram liefert eine Nachricht unter Umständen zweimal; ein Album
         # kommt als mehrere Updates. Beides darf nur einen Beitrag ergeben.
@@ -496,8 +506,11 @@ class PublicTrackerPost(Base):
     ort_quelle: Mapped[str | None] = mapped_column(String(10), nullable=True)
     # Die eine Nachricht des Bots je Beitrag, die er bei jedem Wechsel bearbeitet.
     card_message_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    # ``message.date`` — nicht EXIF, das stellt jedes Handy anders und lässt
-    # sich frei setzen.
+    # Telegram und WhatsApp: ``message.date`` — nicht EXIF, das stellt jedes
+    # Handy anders und lässt sich frei setzen. Bei ``foto_link`` stammt der Wert
+    # dagegen aus Angaben des Telefons (GPS, Aufnahmezeit). Deshalb schützt dort
+    # erst ``created_at`` vor zu frühem Erscheinen (``aktionsseite._beitraege``):
+    # Der Eingang muss Serverzeit bleiben, nie etwas vom Client.
     taken_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # Späterer Termin der Presse (``/ab``); nie früher als die Regeln.
     not_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

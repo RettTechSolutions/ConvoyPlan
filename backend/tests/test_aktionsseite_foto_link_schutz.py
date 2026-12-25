@@ -138,6 +138,23 @@ async def test_am_halt_hochgeladen_wartet_bis_zur_weiterfahrt(aktion, am_halt):
     assert post["id"] == kennung
 
 
+async def test_aufnahme_am_halt_wartet_trotz_frueherem_eingang(aktion, am_halt):
+    """Die Gegenrichtung: Hier hält nur ``taken_at`` zurück. Wer die beiden
+    Prüfungen durch den Eingang allein ersetzte, zeigte dieses Foto am Halt."""
+    sid, jetzt, abfahrt = am_halt
+    eingang = jetzt - _min(240)  # eine Stunde vor der Ankunft
+    vom_halt, _ = await _beitrag(
+        sid, aktion.convoy_id, aufnahme=jetzt - _min(150), eingang=eingang
+    )
+    # Gegenprobe: Mit demselben Eingang erscheint, was unterwegs entstand.
+    unterwegs, _ = await _beitrag(
+        sid, aktion.convoy_id, aufnahme=eingang, eingang=eingang
+    )
+
+    assert [p["id"] for p in await _posts(sid, jetzt)] == [unterwegs]
+    assert {p["id"] for p in await _posts(sid, abfahrt + _min(165))} == {vom_halt, unterwegs}
+
+
 async def test_am_ziel_angekommen_erscheint_es(aktion, client):
     """Am Ziel fährt der Konvoi nicht weiter; das Hochladen dort darf die Fotos
     der Fahrt nicht für immer zurückhalten."""

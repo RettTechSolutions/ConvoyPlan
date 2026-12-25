@@ -89,6 +89,10 @@ def aendern(
         post.reviewed_at = jetzt
         if ziel != "freigegeben":
             post.public_since = None
+        elif post.foto_geraet is not None and post.foto_geraet.freigegeben_at is None:
+            # Von diesem Gerät kam schon einmal etwas Brauchbares: Die engen
+            # Grenzen für neue Geräte fallen weg (``aktionsseite_foto_link``).
+            post.foto_geraet.freigegeben_at = jetzt
     return ereignisse
 
 

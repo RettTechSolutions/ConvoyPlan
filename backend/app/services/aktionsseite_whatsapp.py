@@ -43,6 +43,7 @@ from app.models.public_tracker import (
     PublicTrackerChat,
     PublicTrackerCode,
     PublicTrackerConvoy,
+    PublicTrackerFotoLink,
     PublicTrackerPost,
     PublicTrackerPresseLink,
     PublicTrackerTelegram,
@@ -85,7 +86,7 @@ ANSAGE_WIEDER = timedelta(hours=24)
 UNBEKANNT_PAUSE = timedelta(hours=24)
 # Eingangszeilen, die so alt sind, hängen — weg damit.
 EINGANG_MAX_ALTER = timedelta(hours=24)
-# Gesperrte oder abgelaufene Presse-Links bleiben so lange sichtbar im Admin.
+# Gesperrte oder abgelaufene Presse- und Foto-Links bleiben so lange sichtbar im Admin.
 PRESSE_LINK_AUFBEWAHRUNG = timedelta(days=30)
 # Aufräumen aus der Schleife höchstens so oft (Sekunden).
 AUFRAEUMEN_ALLE = 3600.0
@@ -857,7 +858,7 @@ async def einmal_verarbeiten(
 
 async def aufraeumen(jetzt: datetime | None = None) -> None:
     """Verbindungen ohne Nachricht seit ``WA_VERBINDUNG_MAX_RUHE``, hängende
-    Eingangszeilen, abgelaufene WhatsApp-Codes und Presse-Links, die seit
+    Eingangszeilen, abgelaufene WhatsApp-Codes und Presse- und Foto-Links, die seit
     ``PRESSE_LINK_AUFBEWAHRUNG`` gesperrt oder abgelaufen sind."""
     jetzt = jetzt or datetime.now(timezone.utc)
     async with AsyncSessionLocal() as db:
@@ -876,11 +877,15 @@ async def aufraeumen(jetzt: datetime | None = None) -> None:
         links = await db.execute(delete(PublicTrackerPresseLink).where(or_(
             PublicTrackerPresseLink.revoked_at < nachlauf, PublicTrackerPresseLink.expires_at < nachlauf,
         )))
+        foto_links = await db.execute(delete(PublicTrackerFotoLink).where(or_(
+            PublicTrackerFotoLink.revoked_at < nachlauf, PublicTrackerFotoLink.expires_at < nachlauf,
+        )))
         await db.commit()
-    if absender.rowcount or eingang.rowcount or codes.rowcount or links.rowcount:
+    if absender.rowcount or eingang.rowcount or codes.rowcount or links.rowcount or foto_links.rowcount:
         logger.info(
-            "WhatsApp aufgeräumt: %s Verbindungen, %s Eingänge, %s Codes, %s Presse-Links",
-            absender.rowcount, eingang.rowcount, codes.rowcount, links.rowcount,
+            "WhatsApp aufgeräumt: %s Verbindungen, %s Eingänge, %s Codes, %s Presse-Links, "
+            "%s Foto-Links",
+            absender.rowcount, eingang.rowcount, codes.rowcount, links.rowcount, foto_links.rowcount,
         )
 
 
