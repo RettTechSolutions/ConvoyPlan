@@ -104,8 +104,12 @@ Zustände nach dem Abschicken:
 - „Angekommen“ erscheint erst nach der Bestätigung des Servers.
 - Beim Schließen mit Ausstehendem warnt der Browser (`beforeunload`; auf iOS
   nicht verlässlich, deshalb steht der Hinweis auch auf der Seite).
-- Bis 10 Fotos werden ein Beitrag (`BILDER_JE_BEITRAG`). Mehr lassen sich nicht
-  auf einmal auswählen, die Seite sagt das.
+- Bis 30 Fotos auf einmal. Die Seite **teilt sie nach Aufnahmezeit** in Beiträge:
+  ein neuer beginnt nach mehr als 15 Minuten Abstand oder nach 10 Bildern
+  (`BILDER_JE_BEITRAG`). Sonst lägen die Fotos eines ganzen Tages an einer
+  Stelle. Jede Gruppe hat ihr eigenes Textfeld und geht als eigene Anfrage. Ihren
+  Ort bestimmt das erste Foto mit GPS, sonst das erste mit Aufnahmezeit.
+  *(Entscheidung von Claude.)*
 - Das Namensfeld gibt es nur, wenn die Seite Absender zeigt (`show_sender`).
 
 ## Regeln
@@ -130,21 +134,54 @@ Zustände nach dem Abschicken:
   Verlauf hätte das Foto keinen Platz auf der Karte und erschiene nie.
   *(Entscheidung von Claude.)*
 
-### Zeit
+### Ort und Zeit: wohin ein Foto gelegt wird
 
-`taken_at` ist der **Eingang am Server**, nie EXIF und nie eine Angabe des
-Browsers. Verzögerung und Schutz am Halt hängen daran: Mit einer frei wählbaren
-Zeit ließe sich ein Foto von jetzt als fünf Stunden altes ausgeben und erschiene
-sofort nach der Freigabe.
+*Vorgabe des Auftraggebers: immer nach Aufnahmezeit oder GPS-Position, wenn
+verfügbar, an die Route.* Alles läuft auf **einen Zeitpunkt der gefahrenen
+Strecke** hinaus (`taken_at`), denn daraus bestimmt `beitrag_position` schon
+heute den Ort. In dieser Reihenfolge:
 
-Der Preis: Wer abends alles hochlädt oder lange im Funkloch steht, dessen Fotos
-liegen am Ort des Sendens. Die Seite sagt deshalb „Am besten gleich unterwegs
-schicken“.
+1. **GPS im Foto**: der nächste Punkt des Positionsverlaufs, höchstens 2 km
+   entfernt. Dessen Zeit wird `taken_at`. Fuhr der Konvoi dort mehrmals vorbei,
+   entscheidet die Aufnahmezeit, ohne sie die letzte Vorbeifahrt.
+2. **Aufnahmezeit**, wenn der Verlauf im Abstand von `BEITRAG_NAEHE` (15 min)
+   einen Punkt hat.
+3. **Eingang am Server**, wenn beides fehlt oder nicht passt.
+
+- **Gelesen wird im Browser vor dem Verkleinern**, denn danach sind die
+  Metadaten weg: `GPSLatitude`/`GPSLongitude` und `DateTimeOriginal` mit
+  `OffsetTimeOriginal`, ohne Angabe in der Zeitzone des Telefons. Bei „Foto
+  aufnehmen“ gilt ohne EXIF der Moment der Aufnahme.
+- Der Browser schickt das **Alter** des Fotos beim Senden, keine Uhrzeit. Eine
+  falsch gestellte Telefonuhr hebt sich so auf, und ein Funkloch verschiebt
+  nichts.
+- **GPS wählt nur die Stelle auf der Strecke.** Die Koordinate wird weder
+  gespeichert noch geloggt noch ausgeliefert. Am Halt liegt das Foto wie jedes
+  andere auf dessen Parkplatz.
+- Fotos von **vor der Abfahrt** (`aktiv_seit`), aus der Zukunft oder älter als
+  der Verlauf (14 Tage) werden mit Begründung abgelehnt. Das Foto vom Hof soll
+  nicht mitten auf der Strecke liegen.
+- **Presse und Admin sehen, woher der Ort kommt**: „Ort aus GPS“, „aus
+  Aufnahmezeit“ oder „aus Sendezeit, bitte prüfen“.
+
+**Der Schutz hängt nicht an diesen Angaben.** Sie kommen vom Telefon und können
+falsch sein. Ein Foto vom jetzigen Halt mit falscher Zeit erschiene sonst sofort
+nach der Freigabe. Deshalb muss für den Foto-Link `beitrag_sichtbar` **zweimal**
+gelten: für `taken_at` und für den Eingang (`created_at`). Kein Foto erscheint
+damit früher als nach der bisherigen Regel.
+
+Der Preis: Wer abends am Halt die Fotos des Tages hochlädt, sieht sie an den
+richtigen Stellen, aber erst, wenn der Konvoi weitergefahren und die Verzögerung
+vorbei ist. *(Entscheidung von Claude.)*
+
+**Telegram und WhatsApp bleiben bei der Sendezeit.** Als Foto verschickte Bilder
+kommen dort ohne EXIF an, es gibt also nichts auszulesen.
 
 ### Hochladen
 
 - **Im Browser verkleinert** auf 1600 px lange Kante als JPEG. Das spart
-  Datenvolumen, und GPS samt übrigen Metadaten verlassen das Telefon nicht. Kann
+  Datenvolumen. Von den Metadaten gehen nur Alter und GPS mit, als eigene Felder
+  und nur an die eigene Instanz. Kann
   der Browser ein Bild nicht lesen (etwa HEIC auf manchen Geräten), sagt er das
   je Bild, die übrigen gehen.
 - **Der Server verlässt sich darauf nicht**: Jedes Bild läuft durch
@@ -186,7 +223,8 @@ schicken“.
 `revoked_at`, `created_by_id`, `created_at`.
 
 **`public_tracker_posts`**: CHECK auf `quelle` um `foto_link` erweitert. Neu
-`foto_link_id` (FK, SET NULL) und `upload_id` (UUID), zusammen partiell unique.
+`foto_link_id` (FK, SET NULL) und `upload_id` (UUID), zusammen partiell unique,
+sowie `ort_quelle` (`gps`, `aufnahme`, `eingang`, sonst NULL).
 
 - Links verschwinden 30 Tage nach Sperre oder Ablauf, wie Presse-Links.
   Beiträge verfallen wie bisher.
@@ -216,15 +254,20 @@ Neuer Code in `services/aktionsseite_foto_link.py` und
 - **Annahme**: Planung und inaktive Seite nehmen nichts an, Tagesgrenze je Kanal,
   zu groß auch ohne `Content-Length`, kaputtes Bild legt nichts an, gleiche
   Kennung ergibt einen Beitrag, auch bei zwei gleichzeitigen Anfragen.
-- **Schutz**: `taken_at` ist die Serverzeit, auch bei anderslautendem EXIF. GPS
-  ist nach der Verarbeitung weg. `test_aktionsseite_felder.py` bleibt
+- **Ort**: GPS an der Strecke, daneben, doppelt befahren; nur Aufnahmezeit; nichts
+  von beidem; vor der Abfahrt; falsche Telefonuhr.
+- **Schutz**: Ein als alt ausgegebenes Foto erscheint nicht vor Eingang plus
+  Verzögerung und nicht, solange der Konvoi am Halt des Eingangs steht. Die
+  Koordinate steht in keiner Zeile, keinem Log und keiner Antwort. `test_aktionsseite_felder.py` bleibt
   unverändert grün.
 - **Hinweiszeile**: kommt für `foto_link` ohne WhatsApp, nennt keinen Inhalt.
 - **E2E** (`foto-link.spec.ts`): auswählen und senden, offline und wieder online,
   „angekommen“ erst nach der Antwort, Token in keiner Adresse einer Anfrage,
   Bedienung am Telefon. Dazu Anlegen, Drucken und Sperren im Org-Admin.
-- Kamera und Galerie am echten iPhone und Android prüft vor dem Release ein
-  Mensch. Der virtuelle Browser belegt das nicht.
+- **Am echten iPhone und Android zuerst**, vor dem übrigen Bau: Welche Metadaten
+  gibt der Browser aus Kamera und Galerie heraus? Mobile Browser entfernen GPS
+  teils aus Datenschutzgründen. Dann greift die Aufnahmezeit, und bleibt auch
+  die aus, die Sendezeit. Der virtuelle Browser belegt das nicht.
 
 ## Dokumentation
 
