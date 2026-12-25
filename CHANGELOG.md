@@ -25,6 +25,12 @@ ursprünglichen SemVer-Nummern.
 
 ### Neu
 
+- **Erinnerung zur Abmarschzeit.** Ist die Startzeit erreicht und der Konvoi noch in Planung, erscheint bei Admins und
+  Planern in der Planung und in der Tracking-Ansicht ein Hinweis mit Knopf zum Aktivieren. Wer das Aktivieren bisher
+  vergaß, merkte erst unterwegs, dass Tracker, Fahrtaufzeichnung und Aktionsseite schweigen.
+- **Konvoi zur Startzeit automatisch aktivieren.** Je Konvoi zuschaltbar, Standard aus; nach dem Update wird also kein
+  Konvoi von selbst aktiv. Der Schalter gilt für eine Abfahrt: Verschiebt sie sich, vorher die Startzeit ändern. Auch
+  über API und MCP (`auto_aktivieren`). Migration `0100`.
 - **Schnee bleibt liegen.** Schneit es (Advent und Winter), sammelt sich der Schnee in Planung, Org-Admin und
   Admin-Bereich auf Karten, Knöpfen und Feldern und wird mit der Zeit höher. Bedienen lässt sich alles wie sonst, die
   Landkarte bleibt frei. Auf Fahrer-Link, Tracking-Ansicht und Share-Link schneit es weiterhin nicht. Aus geht es wie
