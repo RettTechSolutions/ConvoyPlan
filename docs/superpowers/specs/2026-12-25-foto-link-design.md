@@ -205,6 +205,41 @@ kommen dort ohne EXIF an, es gibt also nichts auszulesen.
   eine Adresse teilen können. Falsche Token zählen wie beim Presse-Link.
 - Antworten mit `no-store` und `noindex`, keine fremden Ressourcen.
 
+### Schutz vor Missbrauch
+
+Angenommen wird der ungünstige Fall: Der QR-Code wurde abfotografiert, und
+Fremde haben den Link. **Hinaus kommt auch dann nichts ohne Freigabe.** Zu
+schützen sind die Presse vor Flut und Zumutung und die Fahrer davor, dass ein
+Störer ihren Link lahmlegt. *(Die Maßnahmen sind Entscheidungen von Claude.)*
+
+- **Jedes Gerät bekommt eine Kennung**: vom Server beim ersten Hochladen
+  zufällig erzeugt, im `localStorage`, in der Datenbank nur als SHA-256. Sie
+  sagt nichts über Person oder Telefon.
+- **Neue Geräte haben wenig Spielraum.** Bis zur ersten Freigabe dürfen
+  höchstens **2 Beiträge** eines Geräts warten, danach gelten die normalen
+  Grenzen. Der Fahrer liest: „Deine ersten Fotos liegen bei der Presse. Sobald
+  eins freigegeben ist, kannst du mehr schicken.“
+- **Deckel je Link**: Höchstens **20 wartende Beiträge neuer Geräte**. Darüber
+  nimmt der Link von neuen Geräten nichts mehr an, bis die Presse aufgeräumt
+  hat. Das hilft auch gegen jemanden, der seine Kennung ständig löscht. Schon
+  freigegebene Geräte senden weiter. Admin und Presse sehen einen Hinweis.
+- **Gerät sperren**, in Presse- und Admin-Ansicht am Beitrag: lehnt alles
+  Wartende dieses Geräts ab und nimmt nichts mehr an. Die übrigen Fahrer merken
+  nichts. Das Gerät bekommt eine ehrliche Absage, keine vorgetäuschte Annahme.
+  Entsperren kann der Org-Admin.
+- **Link ersetzen**, für den Org-Admin: sperrt den alten Link, lehnt auf Wunsch
+  alles Wartende neuer Geräte ab und zeigt den neuen QR-Code.
+- **Bilder neuer Geräte sind verdeckt**, bis die Presse sie antippt, mit dem
+  Abzeichen „neues Gerät“. Niemand soll unvorbereitet ein Schockbild sehen.
+- **Kein automatisches Freigeben**, auch nicht für bekannte Geräte.
+
+Was das nicht leistet: Wer den Link hat, kann den Deckel für neue Geräte füllen,
+bis der Link ersetzt ist. Und zur Strafverfolgung taugt die Kennung nicht, denn
+Adressen speichert ConvoyPlan am Beitrag bewusst nicht. Erwogen und
+weggelassen: ein Zahlencode zusätzlich zum QR-Code. Er hielte Fremde besser ab,
+wäre aber für jeden Fahrer ein Schritt mehr und landete erfahrungsgemäß neben
+dem QR-Code. Er lässt sich später ergänzen.
+
 ## Freigabe
 
 - Beiträge erscheinen in Admin-Ansicht und Presse-Link mit dem Abzeichen
@@ -222,21 +257,29 @@ kommen dort ohne EXIF an, es gibt also nichts auszulesen.
 `public_tracker_convoys`, CASCADE), `name`, `token_hash` (unique), `expires_at`,
 `revoked_at`, `created_by_id`, `created_at`.
 
+**Neu `public_tracker_foto_geraete`**: `id`, `link_id` (FK, CASCADE),
+`kennung_hash` (unique je Link), `freigegeben_at` (erste Freigabe),
+`gesperrt_at`, `created_at`. Gesetzt wird `freigegeben_at` nur in
+`aktionsseite_freigabe.aendern`, dem einen Weg für Admin und Presse.
+
 **`public_tracker_posts`**: CHECK auf `quelle` um `foto_link` erweitert. Neu
 `foto_link_id` (FK, SET NULL) und `upload_id` (UUID), zusammen partiell unique,
-sowie `ort_quelle` (`gps`, `aufnahme`, `eingang`, sonst NULL).
+`foto_geraet_id` (FK, SET NULL) sowie `ort_quelle` (`gps`, `aufnahme`, `eingang`, sonst NULL).
 
 - Links verschwinden 30 Tage nach Sperre oder Ablauf, wie Presse-Links.
   Beiträge verfallen wie bisher.
-- Export: Tabelle in `NICHT_EXPORTIERT`, beide Spalten in `_GEHEIM`.
-- Adressen und Gerätedaten der Fahrer werden nicht am Beitrag gespeichert.
+- Export: beide Tabellen in `NICHT_EXPORTIERT`, die Verweise und `upload_id` in
+  `_GEHEIM`.
+- IP-Adressen und Angaben zum Telefon werden nicht am Beitrag gespeichert.
 - Audit: `org.aktionsseite.foto_link_angelegt` und `…_gesperrt`.
 
 ## Routen
 
 - Org-Admin (`require_modul`, Rolle `admin`, vor `org_router` eingehängt):
   `GET/POST /api/org/aktionsseiten/{tracker_id}/foto-links`,
-  `DELETE …/foto-links/{id}` (sperrt).
+  `DELETE …/foto-links/{id}` (sperrt), `POST …/foto-links/{id}/ersetzen`.
+- Gerät sperren über den Beitrag, im Org-Admin und unter `/api/presse/{token}`,
+  Entsperren nur im Org-Admin.
 - Öffentlich mit Token im Kopf: `GET /api/foto` liefert Seitentitel,
   öffentlichen Konvoinamen, Verzögerung, `show_sender`, ob angenommen wird und
   sonst den Grund, mehr nicht. `POST /api/foto/beitraege` antwortet mit der Zahl
@@ -260,6 +303,10 @@ Neuer Code in `services/aktionsseite_foto_link.py` und
   Verzögerung und nicht, solange der Konvoi am Halt des Eingangs steht. Die
   Koordinate steht in keiner Zeile, keinem Log und keiner Antwort. `test_aktionsseite_felder.py` bleibt
   unverändert grün.
+- **Missbrauch**: dritter wartender Beitrag eines neuen Geräts, Deckel je Link
+  auch bei gleichzeitigen Anfragen, bekannte Geräte trotz vollem Deckel, Sperre
+  trifft nur dieses Gerät, Presse-Link sperrt kein Gerät einer fremden Seite,
+  Kennung in keiner Antwort an die Presse.
 - **Hinweiszeile**: kommt für `foto_link` ohne WhatsApp, nennt keinen Inhalt.
 - **E2E** (`foto-link.spec.ts`): auswählen und senden, offline und wieder online,
   „angekommen“ erst nach der Antwort, Token in keiner Adresse einer Anfrage,
