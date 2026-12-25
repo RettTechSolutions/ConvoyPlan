@@ -87,7 +87,10 @@ Ein Klick auf einen Wegpunkt öffnet seine Blase. Sie zeigt mehr als den Namen:
 - hervorgehoben den **Halte-Vermerk**, wenn ein empfohlener Halt in diesem Wegpunkt
   aufgeht („zugleich Technischer Halt, empfohlen 30 min“) — derselbe Text wie in der Liste,
 - die **Bemerkung**, eine gesetzte [Ausnahme für die Zufahrt](#keine-route-gefunden-punkt-nicht-erreichbar),
-  einen Hinweis auf noch einzuordnende Halte-Vorschläge und die Koordinaten.
+  einen Hinweis auf noch einzuordnende Halte-Vorschläge und die Koordinaten,
+- unten die Knöpfe **Apple Karten** und **Google Maps** (auf Android nur Google Maps). Sie
+  öffnen den Punkt in der anderen App. Übergeben werden nur die Koordinaten, nicht der Name
+  und nicht die Route — die andere App kennt die Marschroute also nicht.
 
 Dieselbe Blase gibt es in der Tracking-Ansicht, im Fahrer- und Lese-Link, auf dem
 Share-Link und in der Karte der Begleit-App. Dort steht der Halte-Vermerk nur mit Art und
