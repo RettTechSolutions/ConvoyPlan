@@ -929,6 +929,22 @@ Spec `docs/superpowers/specs/2026-12-23-feste-abfahrtszeit-design.md`). Vier Din
 Tests: `tests/test_wegpunkt_abfahrt_fest.py`, `frontend/e2e/wegpunkt-abfahrtszeit.spec.ts`. Anwenderdoku:
 `wiki/Konvoi-Planung.md`, „Wegpunkte hinzufügen“.
 
+### Abmarschzeit erreicht: erinnert wird immer, aktiviert nur mit Schalter
+
+Die Startzeit allein ändert den Status nicht. `AbmarschHinweis.svelte` (Planung: **alle** Konvois der Liste, dazu die
+Tracking-Ansicht; Regeln `$lib/konvoi/abmarsch.ts`) erinnert `admin`/`planer` ab der Startzeit bis zu 24 h und fragt vorher den
+Stand beim Server nach. `convoys.auto_aktivieren` (Migration `0100`, Standard aus) lässt `services/auto_aktivierung.py`
+den Konvoi alle 15 s fällig aktivieren. Drei Regeln:
+
+- **Der Schalter gilt für eine Abfahrt**: Er geht aus, sobald der Konvoi die Planung verlässt (`update_convoy`, `durchlauf`).
+  Sonst machte „Zurück in Planung" ihn sofort wieder aktiv. Wer eine weitere Stelle baut, die den Status setzt, zieht das mit.
+- **Höchstens `NACHHOLEN` (1 h) zu spät**, verglichen in `Europe/Berlin`. Keine Lizenz oder abgelaufener Plan: keine Aktivierung.
+- **`durchlauf` setzt, was `update_convoy` beim Wechsel aus der Planung setzt** (`aktiv_seit`, `fahrtaufzeichnung.vergessen`,
+  Audit `convoy.automatisch_aktiviert` ohne Handelnden). Kommt dort etwas dazu, gehört es auch hierher.
+
+Tests: `tests/test_auto_aktivierung.py`, `frontend/e2e/abmarsch-erinnerung.spec.ts`. Anwenderdoku: `wiki/Konvoi-Planung.md`,
+„Konvoi aktivieren und abschließen".
+
 ### Durchfahrtshöhen und Gewichtsgrenzen: gesperrt wird beim Routing, gezeigt wird danach
 
 Das Custom Model in `services/routing.py` nimmt jede Kante mit `max_height` unter

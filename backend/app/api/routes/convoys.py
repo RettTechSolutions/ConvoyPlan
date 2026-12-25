@@ -25,7 +25,7 @@ from app.schemas.convoy import (
     UpdateVehicleInConvoyRequest,
 )
 from app.schemas.waypoint import WaypointCreate, WaypointReorderItem, WaypointResponse, WaypointUpdate
-from app.services import audit, fahrtaufzeichnung, halte_vorschlag, linksabbieger, zeitplan
+from app.services import audit, auto_aktivierung, fahrtaufzeichnung, halte_vorschlag, linksabbieger, zeitplan
 from app.services import geometry as geo_svc
 from app.services.tracking import tracking_manager
 
@@ -51,6 +51,12 @@ async def _gebiet_pruefen(db: AsyncSession, org_id: uuid.UUID, punkte) -> None:
     punkte = [(name, p.lat, p.lon) for name, p in punkte if p is not None]
     if punkte:
         await kartengebiet_routes.durchsetzen(db, org_id, punkte, streng=False)
+
+
+def _auto_aktivieren_pruefen(status_neu: str, start_time: datetime | None) -> None:
+    """422, wenn sich „zur Startzeit aktivieren“ hier nicht einschalten lässt."""
+    if grund := auto_aktivierung.ablehnung(status_neu, start_time, auto_aktivierung.ortszeit_jetzt()):
+        raise HTTPException(422, grund)
 
 
 async def _fahrt_vorhanden(db: AsyncSession, convoy_ids: list[uuid.UUID]) -> set[uuid.UUID]:
@@ -126,6 +132,7 @@ def _serialize_convoy(convoy: Convoy, *, fahrt_vorhanden: bool = False) -> dict:
         "unterschrift_name": convoy.unterschrift_name,
         "unterschrift_dienststellung": convoy.unterschrift_dienststellung,
         "fahrt_aufzeichnen": convoy.fahrt_aufzeichnen,
+        "auto_aktivieren": convoy.auto_aktivieren,
         "start_zufahrt_ausnahme": convoy.start_zufahrt_ausnahme,
         "ziel_zufahrt_ausnahme": convoy.ziel_zufahrt_ausnahme,
         "gemiedene_kreuzungen": convoy.gemiedene_kreuzungen or [],
@@ -171,6 +178,8 @@ async def create_convoy(
         raise HTTPException(403, "Insufficient role: requires planer")
 
     await _gebiet_pruefen(db, org.id, [("Der Startpunkt", data.start_point), ("Das Ziel", data.end_point)])
+    if data.auto_aktivieren:
+        _auto_aktivieren_pruefen("planning", data.start_time)
     convoy_data = data.model_dump(exclude={"start_point", "end_point", "organization_id"})
     convoy = Convoy(**convoy_data, owner_id=user.id, organization_id=org.id)
     if data.start_point:
@@ -234,6 +243,12 @@ async def update_convoy(
         # Zweimal derselbe Klick auf der Karte ist ein Punkt, nicht zwei Kreise.
         update_data["gemiedene_kreuzungen"] = linksabbieger.zusammenlegen(update_data["gemiedene_kreuzungen"])
     await _gebiet_pruefen(db, org.id, [("Der Startpunkt", data.start_point), ("Das Ziel", data.end_point)])
+    # Nur beim Einschalten: Ein Formular, das den gesetzten Haken mitschickt,
+    # scheitert nicht daran, dass die Startzeit inzwischen erreicht ist.
+    if update_data.get("auto_aktivieren") and not convoy.auto_aktivieren:
+        _auto_aktivieren_pruefen(
+            update_data.get("status", convoy.status), update_data.get("start_time", convoy.start_time)
+        )
     fahrt_vorher = convoy.fahrt_aufzeichnen
     status_vorher = convoy.status
     abmarsch_vorher = convoy.start_time
@@ -253,6 +268,9 @@ async def update_convoy(
             ))).all():
                 wp.abfahrt_fest += timedelta(days=tage)
         await zeitplan.nachziehen(db, convoy_id)
+    # Der Schalter gilt für eine Abfahrt (services/auto_aktivierung.py).
+    if convoy.status != "planning":
+        convoy.auto_aktivieren = False
     # Abschlusszeitpunkt der Fahrtaufzeichnung: gesetzt beim Wechsel nach
     # ``completed``, gelöscht beim Wechsel zurück.
     if convoy.status != status_vorher:
@@ -720,6 +738,8 @@ async def create_sub_convoy(
     if convoy.organization_id != org.id:
         raise HTTPException(status_code=404, detail="Convoy not found")
     await _gebiet_pruefen(db, org.id, [("Der Startpunkt", data.start_point), ("Das Ziel", data.end_point)])
+    if data.auto_aktivieren:
+        _auto_aktivieren_pruefen("planning", data.start_time)
     convoy_data = data.model_dump(exclude={"start_point", "end_point", "organization_id"})
     sub = Convoy(**convoy_data, owner_id=user.id, organization_id=org.id, parent_convoy_id=convoy_id)
     if data.start_point:

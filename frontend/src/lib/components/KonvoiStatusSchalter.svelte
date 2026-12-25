@@ -2,6 +2,7 @@
 	// Schaltet einen Konvoi aktiv bzw. schließt ihn ab. Was „aktiv" bewirkt,
 	// steht in `$lib/konvoi/status`.
 	import { convoysApi, type Convoy } from '$lib/api';
+	import { abmarschText, autoMoeglich } from '$lib/konvoi/abmarsch';
 	import { istAktiv, statusLabel, type KonvoiStatus } from '$lib/konvoi/status';
 
 	let {
@@ -34,6 +35,21 @@
 			busy = false;
 		}
 	}
+
+	async function autoSetzen(schalter: HTMLInputElement) {
+		const an = schalter.checked;
+		busy = true;
+		fehler = '';
+		try {
+			onchange?.(await convoysApi.update(convoy.id, { auto_aktivieren: an }));
+		} catch (e) {
+			// Der Haken zeigt, was gilt — nicht den abgelehnten Wunsch.
+			schalter.checked = !an;
+			fehler = e instanceof Error ? e.message : 'Automatik konnte nicht geändert werden';
+		} finally {
+			busy = false;
+		}
+	}
 </script>
 
 <div class="konvoi-status" data-testid="konvoi-status">
@@ -52,6 +68,19 @@
 			</button>
 			<p class="hint">Fest eingebaute Tracker senden erst, wenn der Konvoi aktiv ist.
 				{#if convoy.status === 'planning'}Auf einer öffentlichen Aktionsseite gilt er bis dahin als noch nicht losgefahren.{/if}</p>
+			{#if convoy.status === 'planning'}
+				{@const moeglich = autoMoeglich(convoy.start_time, Date.now())}
+				<label class="auto">
+					<input
+						type="checkbox"
+						checked={!!convoy.auto_aktivieren}
+						disabled={busy || (!moeglich && !convoy.auto_aktivieren)}
+						onchange={(e) => autoSetzen(e.currentTarget as HTMLInputElement)}
+					/>
+					<span>Zur Startzeit automatisch aktivieren
+						{#if !convoy.start_time}(erst mit Startzeit möglich){:else if moeglich}({abmarschText(convoy.start_time)}){:else}(Startzeit ist vorbei){/if}</span>
+				</label>
+			{/if}
 		{/if}
 		{#if convoy.status !== 'planning'}
 			<button class="btn-zurueck" onclick={() => setzen('planning')} disabled={busy}>↩ Zurück in Planung</button>
@@ -75,6 +104,8 @@
 	.btn-zurueck { align-self: flex-start; padding: .2rem 0; background: none; border: none; color: var(--text-muted); font-size: var(--text-xs); cursor: pointer; text-decoration: underline; }
 	.btn-zurueck:hover:not(:disabled) { color: var(--text-1); }
 	.btn-zurueck:disabled { opacity: .5; cursor: not-allowed; }
+	.auto { display: flex; align-items: flex-start; gap: .4rem; font-size: var(--text-sm); color: var(--text-2); line-height: 1.4; }
+	.auto input { margin-top: .2rem; flex: none; }
 	.hint { font-size: var(--text-xs); color: var(--text-muted); margin: 0; line-height: 1.4; }
 	.fehler { font-size: var(--text-xs); color: var(--hinweis-rot); margin: 0; }
 </style>
