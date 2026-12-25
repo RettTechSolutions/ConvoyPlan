@@ -20,6 +20,7 @@ const feld = (page: Page) => page.getByLabel('Wann war das?');
 const karte = (page: Page) => page.getByRole('dialog', { name: 'Wo war das?' });
 const marke = (page: Page) => karte(page).locator('.maplibregl-marker');
 const knopf = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const kartenknopf = (page: Page) => page.getByRole('button', { name: /^(Karte ansehen|Ort wählen)$/ });
 const KEIN_ORT = 'Kein Ort im Foto. Wir nehmen die Stelle, an der der Konvoi zu dieser Zeit war.';
 
 async function zeitSetzen(page: Page, wert: string) {
@@ -28,8 +29,8 @@ async function zeitSetzen(page: Page, wert: string) {
 	await knopf(page, 'Übernehmen').click();
 }
 /** Öffnet die Karte und wartet, bis sie bedienbar ist. */
-async function karteOeffnen(page: Page, name = 'Karte ansehen') {
-	await knopf(page, name).click();
+async function karteOeffnen(page: Page) {
+	await kartenknopf(page).click();
 	await expect(karte(page).locator('canvas')).toBeVisible();
 	await expect(karte(page).getByText('Karte lädt')).toHaveCount(0);
 }
@@ -48,6 +49,7 @@ test('Uhrzeit und Ort aus dem Foto stehen da', async ({ page }) => {
 	await galerie(page).setInputFiles([foto('a.jpg', 70, true)]);
 	await expect(zeit(page)).toContainText('27.12., 13:50 Uhr · aus dem Foto');
 	await expect(ort(page)).toContainText('Ort im Foto gefunden');
+	await expect(kartenknopf(page)).toHaveText('Karte ansehen');
 	await expect(page.getByRole('button', { name: 'Zurücksetzen' })).toHaveCount(0);
 	await expect(page.locator('main')).not.toContainText(/48[.,]5|11[.,]25/);
 	await senden(page);
@@ -60,6 +62,44 @@ test('fehlt beides, sagt die Seite, was stattdessen gilt', async ({ page }) => {
 	await galerie(page).setInputFiles([datei('IMG-WA0001.jpg', roh)]);
 	await expect(zeit(page)).toContainText('Uhrzeit fehlt. Es gilt der Moment des Abschickens.');
 	await expect(ort(page)).toContainText(KEIN_ORT);
+	await expect(kartenknopf(page)).toHaveText('Ort wählen');
+});
+
+test('Überschrift und Zeile einer Gruppe nennen dieselbe Uhrzeit', async ({ page }) => {
+	await oeffnen(page);
+	// Es gilt das Foto mit Ort, auch wenn es nicht das erste ist.
+	await galerie(page).setInputFiles([foto('a.jpg', 70), foto('b.jpg', 60, true), foto('c.jpg', 300)]);
+	await expect(page.getByRole('group').nth(1).locator('legend')).toHaveText('27.12., 14:00 Uhr');
+	await expect(zeit(page).nth(1)).toContainText('27.12., 14:00 Uhr · aus dem Foto');
+});
+
+test('kommt während der Kartenwahl ein früheres Foto dazu, gilt der Ort für die ganze Gruppe', async ({ page }) => {
+	await page.addInitScript(() => {
+		const echt = window.createImageBitmap.bind(window);
+		const w = Object.assign(window, { anhalten: false, weiter: () => {} });
+		window.createImageBitmap = (async (...a: Parameters<typeof echt>) => {
+			if (w.anhalten) await new Promise<void>((f) => { w.weiter = f; });
+			return echt(...a);
+		}) as typeof echt;
+	});
+	const { uploads } = await oeffnen(page);
+	await galerie(page).setInputFiles([foto('b.jpg', 30)]);
+	await expect(absenden(page)).toBeEnabled();
+	await page.evaluate(() => { Object.assign(window, { anhalten: true }); });
+	await galerie(page).setInputFiles([foto('a.jpg', 35)]);
+	await expect(page.getByText('Foto 1 von 1 wird vorbereitet')).toBeVisible();
+	await karteOeffnen(page);
+	await antippen(page, 10, 10);
+	await page.evaluate(() => { const w = window as unknown as { anhalten: boolean; weiter: () => void }; w.anhalten = false; w.weiter(); });
+	await expect(page.locator('.bilder img')).toHaveCount(2);
+	await knopf(page, 'Übernehmen').click();
+	await expect(ort(page)).toContainText('Ort von dir gesetzt');
+	await expect(kartenknopf(page)).toBeFocused();
+	// Hinge er nur am späteren Foto, ginge er mit ihm verloren.
+	await page.getByRole('button', { name: 'Foto 2 entfernen' }).click();
+	await expect(ort(page)).toContainText('Ort von dir gesetzt');
+	await senden(page);
+	expect(uploads[0].felder.ort_hand).toBe('1');
 });
 
 test('ein Kamerafoto heißt „gerade aufgenommen“, ein altes auch über diesen Knopf nicht', async ({ page }) => {
@@ -109,6 +149,9 @@ test('Zukunft, älter als 14 Tage und leer gehen nicht, Abbrechen ändert nichts
 	await knopf(page, 'Uhrzeit ändern').click();
 	await expect(feld(page)).toHaveAttribute('max', '2026-12-27T15:00');
 	await expect(feld(page)).toHaveAttribute('min', /^2026-12-13T15:0[01]$/);
+	// Bleibt das Feld offen, wandern die Grenzen mit.
+	await page.clock.runFor(5 * 60_000);
+	await expect(feld(page)).toHaveAttribute('max', '2026-12-27T15:05');
 	for (const [wert, satz] of [
 		['2026-12-27T15:30', 'Das liegt in der Zukunft.'],
 		['2026-12-13T14:00', 'Das ist länger als 14 Tage her.'],
@@ -143,6 +186,7 @@ test('Ort antippen und übernehmen, zurücksetzen, abbrechen', async ({ page }) 
 	await karteOeffnen(page);
 	await expect.poll(() => kartenteile().length).toBeGreaterThan(0);
 	await expect(marke(page)).toBeVisible();
+	await expect(marke(page)).toHaveAttribute('aria-label', 'Markierter Ort');
 	await antippen(page, -80, 60);
 	await knopf(page, 'Abbrechen').click();
 	await expect(karte(page)).toHaveCount(0);
@@ -293,7 +337,7 @@ test('lässt sich die Karte nicht laden, sagt die Seite es und bleibt benutzbar'
 	await galerie(page).setInputFiles([foto('a.jpg', 70)]);
 	await expect(absenden(page)).toBeEnabled();
 	await page.route('**/_app/**', (r) => r.abort('internetdisconnected'));
-	await knopf(page, 'Karte ansehen').click();
+	await kartenknopf(page).click();
 	await expect(karte(page).getByRole('alert')).toContainText('Die Karte lässt sich gerade nicht laden.');
 	await knopf(page, 'Schließen').click();
 	await expect(absenden(page)).toBeEnabled();
@@ -308,7 +352,7 @@ test('gesetzte Angaben gelten je Gruppe und bleiben, wenn Fotos dazukommen oder 
 	await spaet.getByRole('button', { name: 'Uhrzeit ändern' }).click();
 	await feld(page).fill('2026-12-27T11:00');
 	await knopf(page, 'Übernehmen').click();
-	await spaet.getByRole('button', { name: 'Karte ansehen' }).click();
+	await spaet.getByRole('button', { name: 'Ort wählen' }).click();
 	await expect(karte(page).locator('canvas')).toBeVisible();
 	await antippen(page, 10, 10);
 	await knopf(page, 'Übernehmen').click();
@@ -349,7 +393,7 @@ test('während des Sendens ist nichts zu ändern', async ({ page }) => {
 	await expect(stand(page)).toContainText('Wird gesendet');
 	await expect(zeit(page)).toContainText('13:50 Uhr');
 	await expect(knopf(page, 'Uhrzeit ändern')).toHaveCount(0);
-	await expect(knopf(page, 'Karte ansehen')).toHaveCount(0);
+	await expect(kartenknopf(page)).toHaveCount(0);
 });
 
 for (const breite of [320, 390]) {
@@ -379,6 +423,21 @@ for (const breite of [320, 390]) {
 		expect((await karte(page).locator('canvas').boundingBox())!.height).toBeGreaterThan(200);
 	});
 }
+
+test('quer gehalten bleibt genug Karte zum Zielen', async ({ page }) => {
+	await page.setViewportSize({ width: 667, height: 330 });
+	await oeffnen(page);
+	await galerie(page).setInputFiles([foto('a.jpg', 70, true)]);
+	await karteOeffnen(page);
+	expect((await karte(page).locator('canvas').boundingBox())!.height).toBeGreaterThanOrEqual(180);
+	const ziele = await Promise.all((await karte(page).locator('.paar button').all()).map((z) => z.boundingBox()));
+	expect(ziele).toHaveLength(4);
+	expect(new Set(ziele.map((k) => k!.y)).size).toBe(1);
+	for (const k of ziele) {
+		expect(k!.height).toBeGreaterThanOrEqual(44);
+		expect(k!.y + k!.height).toBeLessThanOrEqual(330);
+	}
+});
 
 for (const design of ['dark', 'light']) {
 	test(`Angaben und Karte sind lesbar, Design ${design}`, async ({ page }) => {

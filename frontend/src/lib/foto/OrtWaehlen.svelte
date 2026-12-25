@@ -109,7 +109,7 @@
 				dragRotate: false,
 				pitchWithRotate: false,
 				touchPitch: false,
-				locale: { 'NavigationControl.ZoomIn': 'Vergrößern', 'NavigationControl.ZoomOut': 'Verkleinern', 'Map.Title': 'Karte' },
+				locale: { 'NavigationControl.ZoomIn': 'Vergrößern', 'NavigationControl.ZoomOut': 'Verkleinern', 'Map.Title': 'Karte', 'Marker.Title': 'Markierter Ort' },
 			});
 		} catch {
 			// Kein WebGL: ältere Telefone, manche Energiesparmodi.
@@ -223,6 +223,15 @@
 		font: inherit;
 		font-weight: 600;
 		cursor: pointer;
+	}
+	/* Quer bleibt sonst kaum Karte übrig. */
+	@media (max-height: 480px) and (orientation: landscape) {
+		.oben { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1rem; padding-block: .35rem; }
+		.oben p { margin: 0; }
+		.unten { padding-block: .25rem .5rem; }
+		p[role='status'] { margin-bottom: .25rem; }
+		.paar { grid-template-columns: repeat(4, 1fr); }
+		.unten button { min-height: 44px; }
 	}
 	.unten button:disabled { color: var(--text-muted); }
 	.unten button:focus-visible { outline: 3px solid var(--marke-schrift); outline-offset: 2px; }

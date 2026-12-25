@@ -56,7 +56,8 @@
 	let ortHand = $state<Record<string, Gps>>({});
 	/** Offene Eingabe der Uhrzeit, gemerkt an einem Foto der Gruppe. */
 	let zeitEingabe = $state<{ foto: string; vorher: string; wert: string; fehler: string } | null>(null);
-	let karteFuer = $state.raw<{ gruppe: Foto[]; start: Gps | null } | null>(null);
+	/** Ebenso: Während die Karte offen ist, können vorbereitete Fotos dazukommen. */
+	let karteFuer = $state.raw<{ foto: string; start: Gps | null } | null>(null);
 	let name = $state('');
 	let vorbereitet = $state<{ nr: number; von: number } | null>(null);
 	let hinweise = $state<string[]>([]);
@@ -123,8 +124,18 @@
 	const gleich = (a: Gps | null, b: Gps | null) => a?.lat === b?.lat && a?.lon === b?.lon;
 	const zeitOffen = (g: Foto[]) => zeitEingabe !== null && g.some((f) => f.id === zeitEingabe!.foto);
 
+	/** Für die Grenzen des Felds. Geprüft wird beim Übernehmen, mit der Zeit von dann. */
+	let jetzt = $state(Date.now());
+	const zeitFeldOffen = $derived(zeitEingabe !== null);
+	$effect(() => {
+		if (!zeitFeldOffen) return;
+		const uhr = setInterval(() => { jetzt = Date.now(); }, 10_000);
+		return () => clearInterval(uhr);
+	});
+
 	async function zeitOeffnen(g: Foto[]) {
-		const wert = alsFeld(angaben(g).aufnahme ?? Date.now());
+		jetzt = Date.now();
+		const wert = alsFeld(angaben(g).aufnahme ?? jetzt);
 		zeitEingabe = { foto: g[0].id, vorher: angaben(g).aufnahme === null ? '' : wert, wert, fehler: '' };
 		await tick();
 		document.getElementById('foto-zeitfeld')?.focus();
@@ -155,7 +166,8 @@
 	}
 
 	function karteFertig(punkt: Gps | null) {
-		const { gruppe, start } = karteFuer!;
+		const { foto, start } = karteFuer!;
+		const gruppe = gruppen.find((g) => g.some((f) => f.id === foto))!;
 		if (punkt && !gleich(punkt, start)) handSetzen(ortHand, gruppe, punkt);
 		karteFuer = null;
 		zumKnopf('ort', gruppe);
@@ -497,10 +509,9 @@
 			{/if}
 			{#each gruppen as gruppe (gruppe[0].id)}
 				{const gilt = $derived(angaben(gruppe))}
-				{const ueberschrift = $derived(vonHand(zeitHand, gruppe) ?? gruppe[0].aufnahme)}
 				<fieldset disabled={unterwegs}>
 					<legend class={{ 'nur-vorlesen': gruppen.length === 1 }}>
-						{ueberschrift === null ? 'Ohne Uhrzeit' : uhrzeit(ueberschrift)}
+						{gilt.aufnahme === null ? 'Ohne Uhrzeit' : uhrzeit(gilt.aufnahme)}
 					</legend>
 					<ul class="bilder">
 						{#each gruppe as foto (foto.id)}
@@ -527,7 +538,7 @@
 						<form class="eingabe" novalidate onsubmit={(e) => { e.preventDefault(); zeitSchliessen(gruppe, true); }}>
 							<label class="feld">
 								Wann war das?
-								<input id="foto-zeitfeld" type="datetime-local" min={alsFeld(fruehestens(Date.now()))} max={alsFeld(Date.now())}
+								<input id="foto-zeitfeld" type="datetime-local" min={alsFeld(fruehestens(jetzt))} max={alsFeld(jetzt)}
 									aria-invalid={!!zeitEingabe.fehler} aria-describedby="foto-zeitfehler"
 									bind:value={zeitEingabe.wert} oninput={() => { zeitEingabe!.fehler = ''; }} />
 							</label>
@@ -541,7 +552,7 @@
 					<div class="angabe" data-testid="foto-ort">
 						<p aria-live="polite"><span aria-hidden="true">📍</span> <span>{ORT_TEXT[gilt.ortQuelle]}</span></p>
 						{#if phase === 'wahl'}
-							<button id="ort-{gruppe[0].id}" class="klein" onclick={() => { karteFuer = { gruppe, start: gilt.gps }; }}>Karte ansehen</button>
+							<button id="ort-{gruppe[0].id}" class="klein" onclick={() => { karteFuer = { foto: gruppe[0].id, start: gilt.gps }; }}>{gilt.gps ? 'Karte ansehen' : 'Ort wählen'}</button>
 							{#if gilt.ortQuelle === 'hand'}
 								<button class="klein" aria-label="Ort zurücksetzen" onclick={() => zuruecksetzen('ort', gruppe)}>Zurücksetzen</button>
 							{/if}
