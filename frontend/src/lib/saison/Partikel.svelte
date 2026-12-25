@@ -9,6 +9,7 @@
 	 */
 	import { onMount } from 'svelte';
 	import type { Partikel } from './kalender';
+	import { schneedecke } from './schneedecke';
 
 	let { art }: { art: Exclude<Partikel, null> } = $props();
 
@@ -17,6 +18,8 @@
 	type Teil = {
 		x: number; y: number; vx: number; vy: number;
 		r: number; dreh: number; vdreh: number; farbe: string; leben: number; phase: number;
+		/** Schnee: bleibt auf Kanten liegen, statt vor der Seite vorbeizufallen. */
+		haftet?: boolean;
 	};
 
 	const KONFETTI = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#a855f7', '#ec4899'];
@@ -32,6 +35,7 @@
 		let zuletzt = performance.now();
 		let laeuft = true;
 		let rahmen = 0;
+		const decke = art === 'schnee' ? schneedecke() : null;
 
 		const zufall = (a: number, b: number) => a + Math.random() * (b - a);
 
@@ -52,6 +56,8 @@
 				x: zufall(0, breite), y: oben ? zufall(-hoehe, 0) : zufall(0, hoehe),
 				vx: zufall(-10, 10), vy: zufall(15, 45), r: zufall(1, 3.2),
 				dreh: 0, vdreh: 0, farbe: '', leben: 1, phase: zufall(0, Math.PI * 2),
+				// Nur jede dritte: sonst schneite es unterhalb der obersten Karte nicht mehr.
+				haftet: Math.random() < 1 / 3,
 			};
 		}
 
@@ -100,12 +106,16 @@
 			if (art === 'schnee') {
 				// Weiß auf Weiß sähe niemand: im hellen Theme ein kühles Grau.
 				const hell = document.documentElement.dataset.theme === 'light';
+				decke!.vorbereiten(jetzt);
+				decke!.zeichnen(ctx!, jetzt, hell);
 				ctx!.fillStyle = hell ? 'rgba(148, 170, 200, .75)' : 'rgba(255, 255, 255, .8)';
 				for (const t of teile) {
 					t.phase += dt;
 					t.x += (t.vx + Math.sin(t.phase) * 12) * dt;
+					const vorher = t.y;
 					t.y += t.vy * dt;
-					if (t.y > hoehe + 5) Object.assign(t, flocke(true), { y: -5 });
+					const liegt = t.haftet && decke!.landet(t.x, vorher, t.y, t.r);
+					if (liegt || t.y > hoehe + 5) Object.assign(t, flocke(true), { y: -5 });
 					ctx!.beginPath();
 					ctx!.arc(t.x, t.y, t.r, 0, Math.PI * 2);
 					ctx!.fill();
@@ -190,6 +200,7 @@
 		return () => {
 			laeuft = false;
 			cancelAnimationFrame(rahmen);
+			decke?.stoppen();
 			window.removeEventListener('resize', neuGroesse);
 			document.removeEventListener('visibilitychange', sichtbarkeit);
 		};

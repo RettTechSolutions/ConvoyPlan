@@ -2120,6 +2120,12 @@ Drei Regeln, die `frontend/e2e/saison-easteregg.spec.ts` festhält:
 - **Reduzierte Bewegung heißt keine Partikel.** Die Leinwand (`Partikel.svelte`) wird
   per `import()` nachgeladen und liegt mit `pointer-events: none` über der Seite.
 
+**Schneedecke** (`$lib/saison/schneedecke.ts`, Kopie im Website-Repo): Bei Schneefall (Advent, Winter) bleibt
+Schnee auf waagrechten Oberkanten liegen — erste Schicht nach einer halben Minute, dann gut zehn Minuten weiter,
+gedeckelt. Gezeichnet nur auf der Partikel-Leinwand, die Seite wird nur gelesen. Gesucht wird alle 600 ms und beim
+Scrollen; `elementFromPoint` entscheidet je Abschnitt, ob die Kante zu sehen ist (Dialog, Rollbereich). Die Karte bleibt
+frei, sonst hält `data-ohne-schnee` ein Element schneefrei. Test: `e2e/schneedecke.spec.ts` (spult per Zeitstempel vor).
+
 Deko am Logo hängt an der Klasse `saison-deko`, nicht an `AppLogo` — das Logo steht auch
 auf öffentlichen Seiten. Tests: `e2e/saison-kalender.spec.ts` (Grenzen, Ostern, Wiesn),
 `e2e/saison-easteregg.spec.ts`.
