@@ -21,6 +21,26 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.20] – 2026-12-25
+
+### Neu
+
+- **Erinnerung zur Abmarschzeit.** Ist die Startzeit erreicht und der Konvoi noch in Planung, erscheint bei Admins und
+  Planern in der Planung und in der Tracking-Ansicht ein Hinweis mit Knopf zum Aktivieren. Wer das Aktivieren bisher
+  vergaß, merkte erst unterwegs, dass Tracker, Fahrtaufzeichnung und Aktionsseite schweigen.
+- **Konvoi zur Startzeit automatisch aktivieren.** Je Konvoi zuschaltbar, Standard aus; nach dem Update wird also kein
+  Konvoi von selbst aktiv. Der Schalter gilt für eine Abfahrt: Verschiebt sie sich, vorher die Startzeit ändern. Auch
+  über API und MCP (`auto_aktivieren`). Migration `0100`.
+- **Schnee bleibt liegen.** Schneit es (Advent und Winter), sammelt sich der Schnee in Planung, Org-Admin und
+  Admin-Bereich auf Karten, Knöpfen und Feldern und wird mit der Zeit höher. Bedienen lässt sich alles wie sonst, die
+  Landkarte bleibt frei. Auf Fahrer-Link, Tracking-Ansicht und Share-Link schneit es weiterhin nicht. Aus geht es wie
+  bisher über den Saison-Knopf; bei reduzierter Bewegung schneit es gar nicht.
+
+### Geändert
+
+- Medien-Container: `ffmpeg` 9.1. Frontend: `vite` 8.4.6. Beides keine Sicherheitsupdates.
+- Wiki: Kartenpunkte in Apple Karten und Google Maps öffnen.
+
 ## [2026.12.19] – 2026-12-24
 
 ### Neu
@@ -1692,7 +1712,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.19...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.20...HEAD
+[2026.12.20]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.19...v2026.12.20
 [2026.12.19]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.18...v2026.12.19
 [2026.12.18]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.17...v2026.12.18
 [2026.12.17]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.16...v2026.12.17
