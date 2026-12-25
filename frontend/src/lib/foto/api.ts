@@ -7,7 +7,7 @@
  * Fehlermeldung.
  */
 
-import type { Metadaten } from './exif';
+import type { Angaben } from './angaben';
 
 /** Antwort von `GET /api/foto`. */
 export interface FotoSeite {
@@ -25,9 +25,7 @@ export interface FotoBeitrag {
 	/** Bleibt bei jeder Wiederholung gleich, daran erkennt der Server sie. */
 	uploadId: string;
 	bilder: Blob[];
-	ort: Metadaten;
-	/** Die Zeit in `ort` stammt von einem eben aufgenommenen Foto. */
-	ausKamera: boolean;
+	angaben: Angaben;
 	text: string;
 	name: string;
 }
@@ -83,16 +81,20 @@ export function fotoApi(token: string) {
 			if (b.name) daten.set('name', b.name);
 			// Das Alter statt der Uhrzeit, und bei jedem Versuch neu: So zählt weder
 			// eine falsch gestellte Uhr noch die Wartezeit im Funkloch.
-			if (b.ort.aufnahme !== null) {
-				const alter = Math.round((Date.now() - b.ort.aufnahme) / 1000);
+			if (b.angaben.aufnahme !== null) {
+				const alter = Math.round((Date.now() - b.angaben.aufnahme) / 1000);
 				// Holt das Telefon seine Uhr dazwischen nach, läge ein eben gemachtes
-				// Foto in der Zukunft, und der Server lehnte es ab.
-				daten.set('alter_s', String(b.ausKamera ? Math.max(0, alter) : alter));
+				// Foto in der Zukunft, und der Server lehnte es ab. Ebenso eine Zeit,
+				// die beim Setzen noch vergangen war.
+				daten.set('alter_s', String(b.angaben.zeitQuelle === 'foto' ? alter : Math.max(0, alter)));
 			}
-			if (b.ort.gps) {
-				daten.set('lat', String(b.ort.gps.lat));
-				daten.set('lon', String(b.ort.gps.lon));
+			if (b.angaben.gps) {
+				daten.set('lat', String(b.angaben.gps.lat));
+				daten.set('lon', String(b.angaben.gps.lon));
 			}
+			// Für die Presse: Von Hand Gesetztes soll sie sich genauer ansehen.
+			if (b.angaben.zeitQuelle === 'hand') daten.set('zeit_hand', '1');
+			if (b.angaben.ortQuelle === 'hand') daten.set('ort_hand', '1');
 			// Der eigene Dateiname bleibt hier, er kann Namen oder Daten verraten.
 			b.bilder.forEach((bild, i) => daten.append('bilder', bild, `foto-${i + 1}.jpg`));
 			const antwort = (await abrufen(token, '/api/foto/beitraege', signal, {

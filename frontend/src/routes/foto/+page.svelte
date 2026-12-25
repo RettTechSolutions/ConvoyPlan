@@ -10,16 +10,17 @@
 	 */
 	import { onMount, tick } from 'svelte';
 	import { exifLesen } from '$lib/foto/exif';
-	import { gruppieren, gruppenOrt, type FotoInfo } from '$lib/foto/gruppen';
+	import { alsFeld, angabenVon, fruehestens, ORT_TEXT, uhrzeit, zeitLesen, zeitText, type AngabenFoto, type Gps } from '$lib/foto/angaben';
+	import { gruppieren } from '$lib/foto/gruppen';
+	import OrtWaehlen from '$lib/foto/OrtWaehlen.svelte';
 	import { istEndgueltig, wartezeit } from '$lib/foto/senden';
 	import { verkleinern } from '$lib/foto/bild';
 	import { FotoFehler, fotoApi, geraeteKennung, neueUploadId, type FotoSeite } from '$lib/foto/api';
 
-	interface Foto extends FotoInfo {
+	interface Foto extends AngabenFoto {
 		/** Verkleinert; das Original wird nach dem Einlesen nicht mehr gebraucht. */
 		bild: Blob;
 		vorschau: string;
-		ausKamera: boolean;
 	}
 
 	const HOECHSTENS = 30;
@@ -31,6 +32,11 @@
 	const LADEFRIST_MS = 15_000;
 	/** Ab hier bietet die Seite einen neuen Versuch an. Von selbst bricht sie nicht ab: Langsam ist nicht tot. */
 	const LANGSAM_MS = 20_000;
+	/** Manche Telefone öffnen trotz `capture` die Galerie. Älter heißt: nicht eben aufgenommen. */
+	const EBEN_MS = 5 * 60_000;
+
+	/** 402 kommt vom Lizenzwächter, sein Text richtet sich an den Betreiber. */
+	const OHNE_LIZENZ = 'Die Seite nimmt gerade keine Fotos an. Bitte sag deiner Organisation Bescheid.';
 
 	let api: ReturnType<typeof fotoApi>;
 	let seite = $state<FotoSeite | null>(null);
@@ -40,6 +46,12 @@
 	let fotos = $state.raw<Foto[]>([]);
 	/** Text je Foto statt je Gruppe: Gruppen ändern sich mit jedem Foto. */
 	let texte = $state<Record<string, string>>({});
+	/** Von Hand gesetzt, ebenfalls je Foto. Die Aufteilung bleibt bei den Zeiten aus den Fotos. */
+	let zeitHand = $state<Record<string, number>>({});
+	let ortHand = $state<Record<string, Gps>>({});
+	/** Offene Eingabe der Uhrzeit, gemerkt an einem Foto der Gruppe. */
+	let zeitEingabe = $state<{ foto: string; vorher: string; wert: string; fehler: string } | null>(null);
+	let karteFuer = $state.raw<{ gruppe: Foto[]; start: Gps | null } | null>(null);
 	let name = $state('');
 	let vorbereitet = $state<{ nr: number; von: number } | null>(null);
 	let hinweise = $state<string[]>([]);
@@ -48,10 +60,13 @@
 	let netzFehlt = $state(false);
 	let langsam = $state(false);
 	let angekommen = $state(0);
-	/** Der letzte Lauf hat Fotos übrig gelassen. */
-	let uebrig = $state(false);
-	/** Versucht, aber ohne Antwort geblieben: Sie könnten doch da sein. */
-	let ungewiss = $state.raw(new Set<string>());
+	/** Fotos, die der letzte Lauf übrig gelassen hat. Später gewählte gehören nicht dazu. */
+	let uebrig = $state.raw(new Set<string>());
+	/**
+	 * Beiträge ohne Antwort, je Kennung ihre Fotos: Sie könnten doch da sein. Das
+	 * gilt über neue Anläufe hinweg, bis der Server genau diese Kennung klärt.
+	 */
+	let ungewiss = $state.raw(new Map<string, string[]>());
 	/** Absage, die alles Weitere betrifft. */
 	let absage = $state('');
 	/** Absage zu einer Gruppe, nach der Kennung ihres ersten Fotos. */
@@ -67,9 +82,11 @@
 	const nFotos = (n: number) => (n === 1 ? '1 Foto' : `${n} Fotos`);
 	const angekommenText = $derived(`${nFotos(angekommen)} angekommen, ${angekommen === 1 ? 'liegt' : 'liegen'} bei der Presse`);
 
-	const vielleicht = $derived(fotos.filter((f) => ungewiss.has(f.id)).length);
 	const restText = $derived.by(() => {
-		const sicher = fotos.length - vielleicht;
+		const rest = fotos.filter((f) => uebrig.has(f.id));
+		const offen = new Set([...ungewiss.values()].flat());
+		const vielleicht = rest.filter((f) => offen.has(f.id)).length;
+		const sicher = rest.length - vielleicht;
 		return [
 			sicher && `${nFotos(sicher)} ${sicher === 1 ? 'wurde' : 'wurden'} nicht gesendet.`,
 			vielleicht && `${nFotos(vielleicht)} ${vielleicht === 1 ? 'ist' : 'sind'} vielleicht nicht angekommen.`,
@@ -78,13 +95,65 @@
 
 	const frist = (min: number) =>
 		min === 60 ? 'einer Stunde' : min % 60 === 0 ? `${min / 60} Stunden` : `${min} Minuten`;
-	const uhrzeit = (ms: number) =>
-		new Date(ms).toLocaleString('de-DE', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 	const gruppenText = (g: Foto[]) => g.map((f) => texte[f.id]).filter(Boolean).join('\n').slice(0, TEXT_MAX);
 	function textSetzen(g: Foto[], wert: string) {
 		for (const f of g) delete texte[f.id];
 		texte[g[0].id] = wert;
+	}
+
+	const angaben = (g: Foto[]) => angabenVon(g, vonHand(zeitHand, g), vonHand(ortHand, g));
+	/** Treffen zwei Gruppen mit eigener Angabe zusammen, gilt die des früheren Fotos. */
+	const vonHand = <T,>(werte: Record<string, T>, g: Foto[]) => g.map((f) => werte[f.id]).find((w) => w !== undefined);
+	function handSetzen<T>(werte: Record<string, T>, g: Foto[], wert: T | undefined) {
+		// Allen Fotos: So bleibt die Angabe, wenn eins geht oder die Gruppe sich teilt.
+		for (const f of g) {
+			if (wert === undefined) delete werte[f.id];
+			else werte[f.id] = wert;
+		}
+		// Die Absage galt der alten Angabe.
+		delete gruppenAbsage[g[0].id];
+	}
+
+	const gleich = (a: Gps | null, b: Gps | null) => a?.lat === b?.lat && a?.lon === b?.lon;
+	const zeitOffen = (g: Foto[]) => zeitEingabe !== null && g.some((f) => f.id === zeitEingabe!.foto);
+
+	async function zeitOeffnen(g: Foto[]) {
+		const wert = alsFeld(angaben(g).aufnahme ?? Date.now());
+		zeitEingabe = { foto: g[0].id, vorher: angaben(g).aufnahme === null ? '' : wert, wert, fehler: '' };
+		await tick();
+		document.getElementById('foto-zeitfeld')?.focus();
+	}
+
+	async function zeitSchliessen(g: Foto[], uebernehmen: boolean) {
+		if (uebernehmen && zeitEingabe!.wert !== zeitEingabe!.vorher) {
+			const ms = zeitLesen(zeitEingabe!.wert, Date.now());
+			if (typeof ms === 'string') {
+				zeitEingabe!.fehler = ms;
+				return;
+			}
+			handSetzen(zeitHand, g, ms);
+		}
+		zeitEingabe = null;
+		await zumKnopf('zeit', g);
+	}
+
+	/** Der gedrückte Knopf ist weg; die Tastatur soll an der Angabe bleiben. */
+	async function zumKnopf(art: 'zeit' | 'ort', g: Foto[]) {
+		await tick();
+		document.getElementById(`${art}-${g[0].id}`)?.focus();
+	}
+
+	function zuruecksetzen(art: 'zeit' | 'ort', g: Foto[]) {
+		handSetzen<unknown>(art === 'zeit' ? zeitHand : ortHand, g, undefined);
+		zumKnopf(art, g);
+	}
+
+	function karteFertig(punkt: Gps | null) {
+		const { gruppe, start } = karteFuer!;
+		if (punkt && !gleich(punkt, start)) handSetzen(ortHand, gruppe, punkt);
+		karteFuer = null;
+		zumKnopf('ort', gruppe);
 	}
 
 	async function hinzufuegen(feld: HTMLInputElement, kamera: boolean) {
@@ -109,7 +178,8 @@
 				const bild = await verkleinern(datei);
 				const vorschau = URL.createObjectURL(await verkleinern(bild, VORSCHAU_KANTE));
 				if (beendet) return URL.revokeObjectURL(vorschau);
-				fotos = [...fotos, { id: neueUploadId(), aufnahme: meta.aufnahme ?? (kamera ? moment : null), gps: meta.gps, bild, vorschau, ausKamera: kamera }];
+				const ausKamera = kamera && Math.abs(moment - (meta.aufnahme ?? moment)) < EBEN_MS;
+				fotos = [...fotos, { id: neueUploadId(), aufnahme: meta.aufnahme ?? (kamera ? moment : null), gps: meta.gps, bild, vorschau, ausKamera }];
 			} catch {
 				hinweise.push(`Foto ${i + 1} von ${dabei.length} (${datei.name}) kann dieses Telefon nicht lesen. Es wird nicht mitgeschickt.`);
 			}
@@ -122,6 +192,8 @@
 		for (const f of weg) {
 			URL.revokeObjectURL(f.vorschau);
 			delete texte[f.id];
+			delete zeitHand[f.id];
+			delete ortHand[f.id];
 		}
 		fotos = fotos.filter((f) => !weg.includes(f));
 	}
@@ -132,6 +204,10 @@
 		// dagegen galt der alten Zusammenstellung.
 		const text = gruppenText(gruppe);
 		const rest = gruppe.filter((f) => f !== foto);
+		// Später dazugekommene Fotos kennen die Angaben der Gruppe noch nicht.
+		handSetzen(zeitHand, gruppe, vonHand(zeitHand, gruppe));
+		handSetzen(ortHand, gruppe, vonHand(ortHand, gruppe));
+		if (zeitOffen(gruppe)) zeitEingabe = rest.length ? { ...zeitEingabe!, foto: rest[0].id } : null;
 		delete gruppenAbsage[gruppe[0].id];
 		wegnehmen([foto]);
 		if (rest.length && text) textSetzen(rest, text);
@@ -203,7 +279,7 @@
 					return;
 				}
 				if (istEndgueltig(status, grund)) {
-					ladefehler = meldung ?? `Die Seite lässt sich nicht laden (Fehler ${status}).`;
+					ladefehler = meldung ?? (status === 402 ? OHNE_LIZENZ : `Die Seite lässt sich nicht laden (Fehler ${status}).`);
 					return;
 				}
 				ladefehler = `${status === null ? 'Kein Netz.' : 'Der Server antwortet gerade nicht.'} Ich versuche es weiter.`;
@@ -224,19 +300,17 @@
 
 	/** Versucht es, bis der Server zusagt oder endgültig ablehnt. */
 	async function zustellen(gruppe: Foto[], geraet: string): Promise<number | FotoFehler> {
-		const ort = gruppenOrt(gruppe);
+		const gilt = angaben(gruppe);
 		const text = gruppenText(gruppe).trim();
 		const absender = seite?.name_erfragen ? name.trim() : '';
 		const beitrag = {
 			geraet,
-			uploadId: kennungFuer([gruppe.map((f) => f.id), text, absender]),
+			uploadId: kennungFuer([gruppe.map((f) => f.id), text, absender, vonHand(zeitHand, gruppe), vonHand(ortHand, gruppe)]),
 			bilder: gruppe.map((f) => f.bild),
-			ort,
-			ausKamera: gruppe.some((f) => f.ausKamera && f.aufnahme === ort.aufnahme),
+			angaben: gilt,
 			text,
 			name: absender,
 		};
-		let ohneAntwort = false;
 		for (let versuch = 1; ; versuch++) {
 			phase = 'sendet';
 			langsam = false;
@@ -249,12 +323,14 @@
 					// Ging vorher eine Antwort verloren, können die Fotos trotzdem da
 					// sein. Eine Absage mit Grund schließt das aus, denn eine
 					// Wiederholung erkennt der Server vorher, außer der Link gilt nicht mehr.
-					if (ohneAntwort && (fehler.status === 404 || !fehler.grund)) {
-						ungewiss = new Set([...ungewiss, ...gruppe.map((f) => f.id)]);
+					if (fehler.status !== 404 && fehler.grund) {
+						ungewiss = new Map([...ungewiss].filter(([id]) => id !== beitrag.uploadId));
 					}
 					return fehler;
 				}
-				if (fehler.status === null || fehler.status >= 500) ohneAntwort = true;
+				if (fehler.status === null || fehler.status >= 500) {
+					ungewiss = new Map(ungewiss).set(beitrag.uploadId, gruppe.map((f) => f.id));
+				}
 				netzFehlt = fehler.status === null;
 				phase = 'wartet';
 				await warten(versuch);
@@ -264,12 +340,11 @@
 	}
 
 	async function abschicken() {
-		if (phase !== 'wahl' || vorbereitet || !fotos.length) return;
+		if (phase !== 'wahl' || vorbereitet || zeitEingabe || !fotos.length) return;
 		absage = '';
 		gruppenAbsage = {};
 		angekommen = 0;
-		uebrig = false;
-		ungewiss = new Set();
+		uebrig = new Set(fotos.map((f) => f.id));
 		const geraet = geraeteKennung();
 		phase = 'sendet';
 		zeigen();
@@ -286,7 +361,7 @@
 				phase = 'wahl';
 				return;
 			}
-			const satz = ergebnis.meldung ?? `Der Server hat die Fotos nicht angenommen (Fehler ${ergebnis.status}).`;
+			const satz = ergebnis.meldung ?? (ergebnis.status === 402 ? OHNE_LIZENZ : `Der Server hat die Fotos nicht angenommen (Fehler ${ergebnis.status}).`);
 			// Diese Absagen gelten dem Beitrag. Alle anderen (Gerät, Link, Seite)
 			// träfen auch den nächsten, den zu senden kostete nur Datenvolumen.
 			if ([400, 413, 422].includes(ergebnis.status!)) {
@@ -296,8 +371,7 @@
 				break;
 			}
 		}
-		uebrig = fotos.length > 0;
-		phase = uebrig ? 'wahl' : 'fertig';
+		phase = fotos.length ? 'wahl' : 'fertig';
 		zeigen();
 	}
 
@@ -417,9 +491,11 @@
 				<p class="leise">Die Fotos sind nach Uhrzeit aufgeteilt. Zu jedem Teil kannst du etwas schreiben.</p>
 			{/if}
 			{#each gruppen as gruppe (gruppe[0].id)}
+				{const gilt = $derived(angaben(gruppe))}
+				{const ueberschrift = $derived(vonHand(zeitHand, gruppe) ?? gruppe[0].aufnahme)}
 				<fieldset disabled={unterwegs}>
 					<legend class={{ 'nur-vorlesen': gruppen.length === 1 }}>
-						{gruppe[0].aufnahme === null ? 'Ohne Uhrzeit' : `${uhrzeit(gruppe[0].aufnahme)} Uhr`}
+						{ueberschrift === null ? 'Ohne Uhrzeit' : uhrzeit(ueberschrift)}
 					</legend>
 					<ul class="bilder">
 						{#each gruppe as foto (foto.id)}
@@ -433,6 +509,39 @@
 							</li>
 						{/each}
 					</ul>
+					<div class="angabe" data-testid="foto-zeit">
+						<p aria-live="polite"><span aria-hidden="true">🕐</span> <span>{zeitText(gilt)}</span></p>
+						{#if phase === 'wahl' && !zeitOffen(gruppe)}
+							<button id="zeit-{gruppe[0].id}" class="klein" aria-label="Uhrzeit ändern" disabled={!!zeitEingabe} onclick={() => zeitOeffnen(gruppe)}>Ändern</button>
+							{#if gilt.zeitQuelle === 'hand'}
+								<button class="klein" aria-label="Uhrzeit zurücksetzen" onclick={() => zuruecksetzen('zeit', gruppe)}>Zurücksetzen</button>
+							{/if}
+						{/if}
+					</div>
+					{#if phase === 'wahl' && zeitEingabe && zeitOffen(gruppe)}
+						<form class="eingabe" novalidate onsubmit={(e) => { e.preventDefault(); zeitSchliessen(gruppe, true); }}>
+							<label class="feld">
+								Wann war das?
+								<input id="foto-zeitfeld" type="datetime-local" min={alsFeld(fruehestens(Date.now()))} max={alsFeld(Date.now())}
+									aria-invalid={!!zeitEingabe.fehler} aria-describedby="foto-zeitfehler"
+									bind:value={zeitEingabe.wert} oninput={() => { zeitEingabe!.fehler = ''; }} />
+							</label>
+							{#if zeitEingabe.fehler}<p class="fehler" id="foto-zeitfehler" role="alert">{zeitEingabe.fehler}</p>{/if}
+							<div class="paar">
+								<button class="klein" type="button" onclick={() => zeitSchliessen(gruppe, false)}>Abbrechen</button>
+								<button class="klein fertig" type="submit">Übernehmen</button>
+							</div>
+						</form>
+					{/if}
+					<div class="angabe" data-testid="foto-ort">
+						<p aria-live="polite"><span aria-hidden="true">📍</span> <span>{ORT_TEXT[gilt.ortQuelle]}</span></p>
+						{#if phase === 'wahl'}
+							<button id="ort-{gruppe[0].id}" class="klein" onclick={() => { karteFuer = { gruppe, start: gilt.gps }; }}>Karte ansehen</button>
+							{#if gilt.ortQuelle === 'hand'}
+								<button class="klein" aria-label="Ort zurücksetzen" onclick={() => zuruecksetzen('ort', gruppe)}>Zurücksetzen</button>
+							{/if}
+						{/if}
+					</div>
 					{#if gruppenAbsage[gruppe[0].id]}
 						<p class="kasten rot" role="alert">{gruppenAbsage[gruppe[0].id]}</p>
 					{/if}
@@ -465,7 +574,7 @@
 					<p class="kasten gelb">
 						{netzFehlt ? 'Kein Netz.' : 'Der Server nimmt gerade nichts an.'} Ich versuche es weiter, Seite offen lassen.
 					</p>
-				{:else if uebrig && restText}
+				{:else if restText}
 					<p>{restText}</p>
 				{/if}
 			</div>
@@ -475,7 +584,8 @@
 			{:else if phase === 'fertig'}
 				<button class="knopf" onclick={weitere}>Weitere schicken</button>
 			{:else if phase === 'wahl' && fotos.length}
-				<button class="knopf senden" disabled={!!vorbereitet} onclick={abschicken}>{nFotos(fotos.length)} abschicken</button>
+				{#if zeitEingabe}<p class="leise">Erst die Uhrzeit übernehmen oder abbrechen.</p>{/if}
+				<button class="knopf senden" disabled={!!vorbereitet || !!zeitEingabe} onclick={abschicken}>{nFotos(fotos.length)} abschicken</button>
 			{/if}
 
 			<p class="leise">
@@ -483,11 +593,15 @@
 				Schick nur, was alle sehen dürfen.
 			</p>
 			<p class="leise">
-				Ort und Uhrzeit aus dem Foto nutzen wir nur, um es an der Strecke einzuordnen.
+				Ort und Uhrzeit nutzen wir nur, um das Foto an der Strecke einzuordnen.
 			</p>
 		{/if}
 	{/if}
 </main>
+
+{#if karteFuer}
+	<OrtWaehlen start={karteFuer.start} fertig={karteFertig} />
+{/if}
 
 <style>
 	main {
@@ -572,6 +686,27 @@
 		line-height: 28px;
 	}
 
+	.angabe { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .25rem .5rem; margin-top: .5rem; }
+	.angabe p { display: flex; flex: 1 1 13rem; gap: .5rem; margin: 0; overflow-wrap: anywhere; }
+	.klein {
+		min-height: 44px;
+		padding: .25rem .9rem;
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		background: var(--surface-2);
+		color: var(--text-1);
+		font: inherit;
+		font-weight: 600;
+		cursor: pointer;
+	}
+	.klein:disabled { color: var(--text-muted); }
+	.klein:focus-visible { outline: 3px solid var(--marke-schrift); outline-offset: 2px; }
+	.fertig { background: var(--gruen-flaeche); border-color: transparent; color: #fff; }
+	.eingabe { margin: .25rem 0 .75rem; }
+	.fehler { margin: .5rem 0 0; color: var(--hinweis-rot); }
+	.paar { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-top: .75rem; }
+	.paar .klein { padding-inline: .25rem; }
+
 	.feld { display: block; margin-top: .75rem; font-weight: 600; }
 	.feld textarea, .feld input {
 		display: block;
@@ -588,5 +723,8 @@
 		font-weight: 400;
 		resize: vertical;
 	}
+	/* Sonst ist das Kalendersymbol im dunklen Design schwarz auf schwarz. */
+	input[type='datetime-local'] { color-scheme: dark; }
+	:global([data-theme='light']) input[type='datetime-local'] { color-scheme: light; }
 	.stand { outline: none; scroll-margin-bottom: 6rem; }
 </style>
