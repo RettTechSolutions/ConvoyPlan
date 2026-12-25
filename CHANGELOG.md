@@ -21,6 +21,16 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Sicherheit
+
+- `aiosmtplib` 5.1.5: STARTTLS prüft das Zertifikat immer gegen einen Hostnamen, und ein Anzeigename, der wie eine
+  Adresse aussieht, wird nicht mehr als Empfänger oder Absender gelesen. ConvoyPlan war nach Prüfung des Mailversands
+  von beidem nicht betroffen; das Update ist Vorsorge.
+
+### Geändert
+
+- Backend: `fastapi` 0.168.5.
+
 ## [2026.12.20] – 2026-12-25
 
 ### Neu
