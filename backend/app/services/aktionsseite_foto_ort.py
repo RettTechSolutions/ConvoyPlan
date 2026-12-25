@@ -16,7 +16,12 @@ import math
 from datetime import datetime, timedelta
 from typing import Literal
 
-from app.services.aktionsseite import BEITRAG_NAEHE, VERLAUF_FENSTER, Punkt
+from app.services.aktionsseite import (
+    BEITRAG_NAEHE,
+    STEHEN_RADIUS_M,
+    VERLAUF_FENSTER,
+    Punkt,
+)
 from app.services.positionsverlauf import abstand_m
 
 # So nah muss die Strecke am GPS des Fotos vorbeiführen. Weiter weg war es
@@ -31,25 +36,46 @@ class FotoZeitFehler(ValueError):
     """Das Foto kann nicht von unterwegs sein; der Text ist für den Fahrer."""
 
 
-def _vorbeifahrten(punkte: list[Punkt], gps: tuple[float, float]) -> list[Punkt]:
-    """Je Vorbeifahrt an ``gps`` der nächste Punkt.
+def _vorbeifahrten(
+    punkte: list[Punkt], gps: tuple[float, float]
+) -> list[list[tuple[float, Punkt]]]:
+    """Je Vorbeifahrt an ``gps`` ihre Punkte mit Abstand.
 
     Eine Vorbeifahrt sind aufeinanderfolgende Punkte in ``GPS_NAEHE_M``. Ohne
     diese Trennung gewänne auf einer doppelt befahrenen Straße, wessen Punkt
     zufällig ein paar Meter näher liegt."""
-    gefunden: list[Punkt] = []
-    beste = None  # Abstand des nächsten Punkts der laufenden Vorbeifahrt
+    gefunden: list[list[tuple[float, Punkt]]] = []
+    laufend = False
     for p in punkte:
         d = abstand_m(p.lat, p.lon, *gps)
         if not d <= GPS_NAEHE_M:
-            beste = None
-        elif beste is None:
-            gefunden.append(p)
-            beste = d
-        elif d < beste:
-            gefunden[-1] = p
-            beste = d
+            laufend = False
+            continue
+        if not laufend:
+            gefunden.append([])
+            laufend = True
+        gefunden[-1].append((d, p))
     return gefunden
+
+
+def _stelle(vorbei: list[list[tuple[float, Punkt]]], aufnahme: datetime | None) -> Punkt:
+    """Der Punkt, an den ein Foto mit GPS gehört.
+
+    Ohne Aufnahmezeit der räumlich nächste der letzten Vorbeifahrt. Mit ihr
+    entscheidet die Zeit, und zwar über **alle** Punkte: Ein Halt ist eine
+    einzige Vorbeifahrt über Stunden, deren nächster Fix zufällig irgendwann
+    liegt. Innerhalb der Vorbeifahrt zählt die Zeit nur unter den Punkten, die
+    räumlich so gut wie der nächste sind (``STEHEN_RADIUS_M``, die Streuung im
+    Stand) — in Fahrt bleibt es beim GPS, auch wenn die Uhr etwas abweicht."""
+    if aufnahme is None:
+        return min(vorbei[-1], key=lambda e: e[0])[1]
+
+    def abweichung(eintrag: tuple[float, Punkt]) -> timedelta:
+        return abs(eintrag[1].t - aufnahme)
+
+    fahrt = min(vorbei, key=lambda v: min(map(abweichung, v)))
+    grenze = min(d for d, _ in fahrt) + STEHEN_RADIUS_M
+    return min((e for e in fahrt if e[0] <= grenze), key=abweichung)[1]
 
 
 def ort_bestimmen(
@@ -89,9 +115,7 @@ def ort_bestimmen(
     unterwegs = sorted((p for p in punkte if ab <= p.t <= jetzt), key=lambda p: p.t)
 
     if gps is not None and (vorbei := _vorbeifahrten(unterwegs, gps)):
-        if aufnahme is None:
-            return vorbei[-1].t, "gps"
-        return min(vorbei, key=lambda p: abs(p.t - aufnahme)).t, "gps"
+        return _stelle(vorbei, aufnahme).t, "gps"
     if aufnahme is not None and any(abs(p.t - aufnahme) <= BEITRAG_NAEHE for p in unterwegs):
         return aufnahme, "aufnahme"
     # Auch wenn der Verlauf nur noch fehlt (Tracker liefert nach): kein Fehler,
