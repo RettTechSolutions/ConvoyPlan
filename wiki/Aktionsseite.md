@@ -29,9 +29,11 @@ Dazu fünf Regeln, die der Server durchsetzt — nicht die Seite im Browser:
   Stück bis zum gezeigten Ort gestrichelt aus der geplanten Route (höchstens
   60 Kilometer). Abstecher zu geplanten Halten werden dabei herausgeglättet; ein
   Umweg, der durch einen Ort führt statt umzukehren, bleibt erkennbar.
-- **Funklöcher.** Kommen unterwegs über mehr als fünf Kilometer keine Positionen
-  an, ergänzt die Seite das Stück ebenso gestrichelt aus der geplanten Route.
-  Passt die Route nicht zur Fahrt, bleibt dort eine gerade Linie.
+- **Funklöcher.** Kommen vom gezeigten Fahrzeug über mehr als fünf Kilometer
+  keine Positionen an, nimmt die Seite dort die eines anderen Fahrzeugs, das
+  mitgefahren ist. Je mehr Fahrzeuge senden, desto vollständiger werden Strecke
+  und Fotoorte. Hatte keines Empfang, ergänzt sie das Stück aus der geplanten
+  Route. Passt die nicht zur Fahrt, bleibt dort eine gerade Linie.
 - **In Planung heißt: noch nicht losgefahren.** Solange ein Konvoi in Planung
   ist, zeigt die Seite weder Position noch Strecke noch Fotos, auch wenn
   Fahrzeuge schon senden. **Zur Abfahrt den Konvoi aktivieren** („▶ Konvoi
@@ -336,6 +338,7 @@ Die Seite ist nur so gut wie die Positionen, die ankommen:
   Browser sendet nur bei eingeschaltetem Bildschirm.
 - Außerhalb der EU (z. B. Albanien, Bosnien und Herzegowina, Serbien) kostet
   mobiles Internet je nach Vertrag extra — vorher klären.
-- Fällt das Spitzenfahrzeug aus, nimmt die Seite das Fahrzeug mit der
-  frischesten Position. Stehen beide auf demselben Rastplatz (keine 2 km
+- Fällt das Spitzenfahrzeug aus oder liegt es weit zurück (die meisten anderen
+  sind mehr als 10 km voraus), zeigt die Seite das vorderste Fahrzeug der
+  Marschfolge, das gerade sendet. Stehen beide auf demselben Rastplatz (keine 2 km
   auseinander), bleibt der gezeigte Pausenort derselbe.

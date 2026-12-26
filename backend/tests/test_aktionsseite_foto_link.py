@@ -29,6 +29,7 @@ from app.models.public_tracker import (
     PublicTrackerPhotoData,
     PublicTrackerPost,
 )
+from app.models.route import Route
 from app.services import aktionsseite, aktionsseite_beitrag, aktionsseite_bild, org_module
 from app.services import aktionsseite_foto_link as fl
 from app.services import aktionsseite_freigabe as fg
@@ -417,7 +418,7 @@ def _spur(fahrzeug, ende, minuten, lat):
 @pytest.mark.parametrize("fall", [
     "ohne Verlauf", "Spitze frisch", "Spitze veraltet", "Spitze ohne Verlauf",
     "Schluss frischer", "erst ab Abfahrt", "Spitze nur vor der Abfahrt", "in Planung",
-    "Punkte aus der Zukunft", "uralt",
+    "Punkte aus der Zukunft", "uralt", "Spitze abgehängt",
 ])
 async def test_verlauf_ist_der_des_vertreters(sid, aktion, fall):
     """Dasselbe Fahrzeug und dieselben Punkte wie auf der Karte, nur ohne die
@@ -438,15 +439,27 @@ async def test_verlauf_ist_der_des_vertreters(sid, aktion, fall):
         ),
         "in Planung": (spitze(jetzt), {"status": "planning"}),
         "Punkte aus der Zukunft": ([*spitze(minuten(20)), *schluss(minuten(-40), 60)], {}),
+        "Spitze abgehängt": (
+            [*spitze(jetzt), *fahrt(aktion.schluss, jetzt, 30, LAT, LON0 + 0.5)], {}
+        ),
         "uralt": ([*spitze(minuten(15 * 1440)), *schluss(minuten(14 * 1440 - 10))], {}),
     }[fall]
     await verlauf(aktion, punkte)
+    async with AsyncSessionLocal() as db:
+        db.add(Route(
+            convoy_id=aktion.convoy_id, distance_m=150_000,
+            geometry=f"SRID=4326;LINESTRING({LON0} {LAT}, {LON0 + 2} {LAT})",
+        ))
+        await db.commit()
     if konvoi:
         await _setzen(Convoy, aktion.convoy_id, **konvoi)
     async with AsyncSessionLocal() as db:
         erwartet = aktionsseite.vertreter(
-            await aktionsseite._kandidaten(db, aktion.convoy_id, jetzt, jetzt)
+            await aktionsseite._kandidaten(db, aktion.convoy_id, jetzt, jetzt),
+            aktionsseite.strecke([(LON0, LAT), (LON0 + 2, LAT)]),
         )
+        if fall == "Spitze abgehängt":
+            assert not erwartet.spitze
         zeilen = await aktionsseite.verlauf_des_vertreters(db, aktion.convoy_id, jetzt)
     assert [aktionsseite.Punkt(*z) for z in zeilen] == (erwartet.punkte if erwartet else [])
     assert bool(zeilen) == (fall not in ("ohne Verlauf", "in Planung"))

@@ -37,14 +37,15 @@ import hashlib
 import hmac
 import math
 import uuid
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from geoalchemy2.shape import to_shape
 from shapely.geometry import LineString, Point
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from app.config import settings
 from app.models.convoy import Convoy, ConvoyVehicle
@@ -71,9 +72,14 @@ RASTER_GRAD = 0.1
 LINIE_ABSTAND_ZUM_HALT_M = 10_000.0
 # Ziel erreicht, wenn der Konvoi so nah am letzten Wegpunkt ist.
 ANKUNFT_RADIUS_M = 3_000.0
-# Das Spitzenfahrzeug vertritt den Konvoi, solange seine letzte Position nicht
-# deutlich älter ist als die frischeste im Konvoi.
+# Ein Fahrzeug, allen voran die Spitze, vertritt den Konvoi, solange seine
+# letzte Position nicht deutlich älter ist als die frischeste im Konvoi.
 SPITZE_TOLERANZ = timedelta(minutes=15)
+# Abgehängt: Mehr als die Hälfte der anderen ist auf der Route so viel weiter.
+# Wer so lange nicht mehr gesendet hat oder so weit neben der Route steht,
+# zählt dabei nicht mit.
+ABGEHAENGT_M = 10_000.0
+ABGEHAENGT_ALTER = timedelta(hours=2)
 # Wie weit zurück die Linie reicht. Eine Fahrt dauert Tage, nicht Wochen.
 VERLAUF_FENSTER = timedelta(days=14)
 # Douglas-Peucker in Grad (~50 m) — genug für eine Übersichtskarte.
@@ -108,6 +114,13 @@ LOCH_AB_M = 5_000.0
 # Ist die geplante Route so viel länger als die Luftlinie, ist der Konvoi
 # vermutlich anders gefahren.
 LOCH_UMWEG = 2.5
+# Ein Loch füllt, wer an beiden Enden vorbeikam: so nah, so weit vor oder
+# hinter dem gezeigten Fahrzeug, und mit so viel Unterschied zwischen den
+# Enden. Der muss unter ``STEHEN_AB`` bleiben, sonst wird aus einem Halt des
+# einen eine Fahrt des anderen.
+ANSCHLUSS_NAEHE_M = 2_000.0
+ANSCHLUSS_ABSTAND = timedelta(minutes=30)
+ANSCHLUSS_DRIFT = timedelta(minutes=10)
 
 
 @dataclass(frozen=True)
@@ -136,21 +149,134 @@ def bis(punkte: list[Punkt], stich: datetime) -> list[Punkt]:
     return sorted((p for p in punkte if p.t <= stich), key=lambda p: p.t)
 
 
-def vertreter(kandidaten: list[Kandidat]) -> Kandidat | None:
+def _nicht_abgehaengt(kandidaten: list[Kandidat], route: "Strecke | None") -> list[Kandidat]:
+    """Ohne die Fahrzeuge, denen die meisten anderen weit voraus sind.
+
+    Auch ein Vorausfahrendes, das gerade schweigt, zählt: Es ist nicht
+    zurückgefahren, und die Seite soll es ebenso wenig."""
+    if route is None or len(kandidaten) < 2:
+        return kandidaten
+    frischeste = max(k.punkte[-1].t for k in kandidaten)
+    ort = {}
+    for i, k in enumerate(kandidaten):
+        p = k.punkte[-1]
+        if (
+            frischeste - p.t <= ABGEHAENGT_ALTER
+            and route.linie.distance(route.meter(p.lat, p.lon)) <= ABGEHAENGT_M
+        ):
+            ort[i] = route.entlang(p.lat, p.lon)
+    raus = []
+    for i, k in enumerate(kandidaten):
+        voraus = sum(m - ort[i] > ABGEHAENGT_M for m in ort.values()) if i in ort else 0
+        if voraus * 2 <= len(ort) - 1:
+            raus.append(k)
+    return raus
+
+
+def vertreter(kandidaten: list[Kandidat], route: "Strecke | None" = None) -> Kandidat | None:
     """Das Fahrzeug, das den Konvoi auf der Karte vertritt.
 
-    Das Spitzenfahrzeug, solange es frisch meldet; fällt es aus, das mit der
-    frischesten Position, damit die Seite nicht stehen bleibt."""
-    mit_daten = [k for k in kandidaten if k.punkte]
+    Das Spitzenfahrzeug, solange es frisch meldet; fällt es aus, das vorderste
+    der Marschfolge, das frisch meldet — nicht das zuletzt sendende, das wäre
+    jede Minute ein anderes. Mit ``route``
+    keines, das abgehängt ist: Meldet sich die Spitze weit hinter den anderen
+    zurück, führe der Konvoi auf der Seite sonst rückwärts."""
+    mit_daten = _nicht_abgehaengt([k for k in kandidaten if k.punkte], route)
     if not mit_daten:
         return None
     frischeste = max(k.punkte[-1].t for k in mit_daten)
-    spitzen = [
-        k for k in mit_daten if k.spitze and frischeste - k.punkte[-1].t <= SPITZE_TOLERANZ
-    ]
-    if spitzen:
-        return min(spitzen, key=lambda k: k.reihenfolge)
-    return max(mit_daten, key=lambda k: (k.punkte[-1].t, -k.reihenfolge))
+    frisch = [k for k in mit_daten if frischeste - k.punkte[-1].t <= SPITZE_TOLERANZ]
+    return min(frisch, key=lambda k: (not k.spitze, k.reihenfolge))
+
+
+def _vorbei(punkte: list[Punkt], p: Punkt) -> tuple[timedelta, float] | None:
+    """Wann und wo in ``punkte`` ein Fahrzeug an ``p`` vorbeikam.
+
+    Zeitabstand (positiv: später) und Stelle als Index mit Nachkommastelle.
+    Zwischen zwei Punkten zählt die Verbindung, denn auch dieses Fahrzeug kann
+    Lücken haben; nicht aber über eine Funkstille, die ein Halt sein kann."""
+    von = max(bisect_left(punkte, p.t - ANSCHLUSS_ABSTAND, key=lambda q: q.t) - 1, 0)
+    bis_ = bisect_right(punkte, p.t + ANSCHLUSS_ABSTAND, key=lambda q: q.t)
+    kos = math.cos(math.radians(p.lat))
+
+    def meter(q: Punkt) -> tuple[float, float]:
+        return (q.lon - p.lon) * _M_JE_GRAD * kos, (q.lat - p.lat) * _M_JE_GRAD
+
+    nah: dict[int, list[tuple[float, float, datetime]]] = {}
+    for i in range(von, min(bis_, len(punkte) - 1)):
+        a, b = punkte[i], punkte[i + 1]
+        (ax, ay), (bx, by) = meter(a), meter(b)
+        dx, dy = bx - ax, by - ay
+        laenge = math.hypot(dx, dy)
+        f = min(max(-(ax * dx + ay * dy) / laenge**2, 0.0), 1.0) if laenge else 0.0
+        still = b.t - a.t >= STEHEN_AB
+        # Eine lange Verbindung schneidet Kurven, die Straße liegt daneben.
+        naehe = ANSCHLUSS_NAEHE_M if still else max(ANSCHLUSS_NAEHE_M, laenge / 4)
+        for g in (0.0, 1.0) if still else (f,):
+            d, t = math.hypot(ax + g * dx, ay + g * dy), a.t + g * (b.t - a.t)
+            if d <= naehe and abs(t - p.t) <= ANSCHLUSS_ABSTAND:
+                nah.setdefault(i, []).append((d, i + g, t))
+    if not nah:
+        return None
+    # Die Zeit vom zeitlich nächsten Mal, die Stelle vom nächsten Punkt dieser
+    # Vorbeifahrt: So bleibt ein gemeinsamer Halt erhalten, und die Linie
+    # läuft nicht erst ein Stück zurück.
+    i, t = min(((i, t) for i, xs in nah.items() for _, _, t in xs), key=lambda x: abs(x[1] - p.t))
+    erster = letzter = i
+    while erster - 1 in nah:
+        erster -= 1
+    while letzter + 1 in nah:
+        letzter += 1
+    stelle = min(x for j in range(erster, letzter + 1) for x in nah[j])[1]
+    return t - p.t, stelle
+
+
+def _im_loch(punkte: list[Punkt], a: Punkt, b: Punkt) -> tuple[list[Punkt], timedelta] | None:
+    """Was ein anderes Fahrzeug zwischen ``a`` und ``b`` meldete, auf die Zeit
+    des gezeigten umgerechnet, und sein Zeitabstand. ``None``: fuhr nicht mit."""
+    am_anfang, am_ende = _vorbei(punkte, a), _vorbei(punkte, b)
+    if am_anfang is None or am_ende is None:
+        return None
+    abstand, von = am_anfang
+    if abs(am_ende[0] - abstand) > ANSCHLUSS_DRIFT:
+        return None
+    # Verschoben, nicht gestaucht: Ein Halt behält seine Dauer.
+    return [
+        Punkt(min(max(p.t - abstand, a.t), b.t), p.lat, p.lon)
+        for p in punkte[math.floor(von) + 1 : math.ceil(am_ende[1])]
+    ], abstand
+
+
+def _fehlt(punkte: list[Punkt]) -> float:
+    """Meter Luftlinie in Löchern."""
+    d = (abstand_m(a.lat, a.lon, b.lat, b.lon) for a, b in zip(punkte, punkte[1:]))
+    return sum(x for x in d if x > LOCH_AB_M)
+
+
+def auffuellen(punkte: list[Punkt], andere: list[list[Punkt]]) -> list[Punkt]:
+    """``punkte`` mit den Verläufen der ``andere`` in den Funklöchern.
+
+    Alles muss schon bis zur Stichzeit gekürzt sein. Ein Loch, das dann noch
+    offen ist, hat kein Ende und bleibt eines: Wo der Konvoi gerade ist,
+    entscheidet allein das Fahrzeug, das ihn vertritt."""
+    raus = punkte[:1]
+    for a, b in zip(punkte, punkte[1:]):
+        if abstand_m(a.lat, a.lon, b.lat, b.lon) > LOCH_AB_M:
+            wahl = None
+            for i, verlauf in enumerate(andere):
+                stueck = _im_loch(verlauf, a, b)
+                if stueck is None or not stueck[0]:
+                    continue
+                rang = (_fehlt([a, *stueck[0], b]), abs(stueck[1]))
+                if rang[0] < _fehlt([a, b]) and (wahl is None or rang < wahl[0]):
+                    wahl = rang, i, stueck[0]
+            if wahl is not None:
+                _, i, stueck = wahl
+                # Was auch ihm fehlt, hat vielleicht ein drittes.
+                raus += auffuellen([a, *stueck, b], andere[:i] + andere[i + 1 :])[1:]
+                continue
+        raus.append(b)
+    return raus
 
 
 def steht(punkte: list[Punkt], stich: datetime) -> bool:
@@ -500,11 +626,25 @@ class Haltung:
 
 
 def haltungen(
-    punkte: list[Punkt], staende: list[Stand], datenende: datetime, schluessel: bytes
+    punkte: list[Punkt],
+    staende: list[Stand],
+    datenende: datetime,
+    schluessel: bytes,
+    ergaenzt: set[Punkt] = frozenset(),
 ) -> list[Haltung]:
     raus = []
     for h in halte(punkte, datenende):
-        g = gemeinsamer_stand(_stand(punkte, h, datenende), staende)
+        eigener = _stand(punkte, h, datenende)
+        if punkte[h.anfang] in ergaenzt:
+            # Seine Zeit ist umgerechnet (``auffuellen``) und hinge am Fahrzeug,
+            # das gerade vertritt. Es gilt der echte Stand an diesem Ort.
+            eigener = min(
+                (s for s in staende
+                 if abstand_m(s.lat, s.lon, h.lat, h.lon) <= STEHEN_RADIUS_M
+                 and abs(s.ab - eigener.ab) <= ANSCHLUSS_ABSTAND),
+                key=lambda s: abs(s.ab - eigener.ab), default=eigener,
+            )
+        g = gemeinsamer_stand(eigener, staende)
         raus.append(Haltung(h, g, *schutzbereich(punkte, h, g.ab, schluessel)))
     return raus
 
@@ -517,7 +657,7 @@ class Lage:
     beides aus derselben Rechnung, damit ein Foto nie mehr zeigt als die
     Karte daneben."""
 
-    punkte: list[Punkt]  # des Vertreters, bis zur Stichzeit
+    punkte: list[Punkt]  # des Vertreters, bis zur Stichzeit, Löcher aufgefüllt
     alle: list[Punkt]  # des Vertreters, bis jetzt (Indizes von ``halt``)
     angekommen: bool
     halt: Halt | None = None
@@ -544,11 +684,13 @@ def lage(
     zuletzt sendenden (Bilanz); die Halte kommen weiter von allen."""
     jetzt = jetzt or stich
     gekuerzt = [Kandidat(k.spitze, k.reihenfolge, bis(k.punkte, stich)) for k in kandidaten]
-    v = vertreter(gekuerzt) if fuer is None else gekuerzt[kandidaten.index(fuer)]
+    v = vertreter(gekuerzt, route) if fuer is None else gekuerzt[kandidaten.index(fuer)]
     if v is None or not v.punkte:
         return None
-    alle = bis(kandidaten[gekuerzt.index(v)].punkte, jetzt)
-    punkte = v.punkte
+    eigene = set(v.punkte)
+    punkte = auffuellen(v.punkte, [k.punkte for k in gekuerzt if k is not v and k.punkte])
+    ergaenzt = set(punkte) - eigene
+    alle = punkte + [p for p in bis(kandidaten[gekuerzt.index(v)].punkte, jetzt) if p.t > stich]
     letzter = punkte[-1]
     angekommen = ziel is not None and abstand_m(letzter.lat, letzter.lon, *ziel) <= ANKUNFT_RADIUS_M
 
@@ -557,13 +699,13 @@ def lage(
         for p in (bis(k.punkte, jetzt) for k in kandidaten)
         for h in halte(p, jetzt)
     ]
-    alle_h = haltungen(alle, staende, jetzt, schluessel)
+    alle_h = haltungen(alle, staende, jetzt, schluessel, ergaenzt)
     hg = next((x for x in alle_h if x.von <= stich and (x.bis is None or stich < x.bis)), None)
     # Was der Verlauf bis zur Stichzeit allein sagt, gilt weiter — auch wenn
     # die Punkte danach (noch) keinen Halt ergeben.
     if hg is None and steht(punkte, stich):
         alle = punkte
-        alle_h = haltungen(alle, staende, jetzt, schluessel)
+        alle_h = haltungen(alle, staende, jetzt, schluessel, ergaenzt)
         # Der letzte Halt, nicht der letzte Punkt: Beim Rangieren kommt alle
         # paar Minuten einer dazu, und der Parkplatz spränge mit.
         if alle_h and alle_h[-1].halt.ende == len(alle) - 1:
@@ -789,33 +931,44 @@ async def verlauf_des_vertreters(
     if ab is None:
         return []
 
-    def im_fenster(fahrzeug):
+    def im_fenster(tabelle, fahrzeug):
         return (
-            VehiclePositionTrail.convoy_id == convoy_id,
-            VehiclePositionTrail.vehicle_id == fahrzeug,
-            VehiclePositionTrail.recorded_at.between(ab, jetzt),
+            tabelle.convoy_id == convoy_id,
+            tabelle.vehicle_id == fahrzeug,
+            tabelle.recorded_at.between(ab, jetzt),
         )
 
+    verlauf = aliased(VehiclePositionTrail)
+
     letzter = (
-        select(func.max(VehiclePositionTrail.recorded_at))
-        .where(*im_fenster(ConvoyVehicle.vehicle_id))
+        select(func.max(verlauf.recorded_at))
+        .where(*im_fenster(verlauf, ConvoyVehicle.vehicle_id))
         .correlate(ConvoyVehicle)
         .scalar_subquery()
     )
-    # ``vertreter`` sieht nur auf den letzten Punkt; die Koordinate ist ihm egal.
+    # ``vertreter`` sieht nur auf den letzten Punkt.
     fahrzeuge = [
         (z.vehicle_id, Kandidat(
             spitze=z.sonderfunktion == "spitzenführer", reihenfolge=z.position,
-            punkte=[Punkt(z.letzter, 0.0, 0.0)] if z.letzter else [],
+            punkte=[Punkt(z.recorded_at, z.lat, z.lon)] if z.recorded_at else [],
         ))
         for z in await db.execute(
             select(
                 ConvoyVehicle.vehicle_id, ConvoyVehicle.sonderfunktion, ConvoyVehicle.position,
-                letzter.label("letzter"),
-            ).where(ConvoyVehicle.convoy_id == convoy_id)
+                VehiclePositionTrail.recorded_at, VehiclePositionTrail.lat, VehiclePositionTrail.lon,
+            )
+            .outerjoin(VehiclePositionTrail, and_(
+                VehiclePositionTrail.convoy_id == convoy_id,
+                VehiclePositionTrail.vehicle_id == ConvoyVehicle.vehicle_id,
+                VehiclePositionTrail.recorded_at == letzter,
+            ))
+            .where(ConvoyVehicle.convoy_id == convoy_id)
         )
     ]
-    v = vertreter([k for _, k in fahrzeuge])
+    geometrie = (
+        await db.execute(select(Route.geometry).where(Route.convoy_id == convoy_id))
+    ).scalar_one_or_none()
+    v = vertreter([k for _, k in fahrzeuge], _strecke(geometrie))
     if v is None:
         return []
     fahrzeug = next(vid for vid, k in fahrzeuge if k is v)
@@ -826,7 +979,7 @@ async def verlauf_des_vertreters(
                 VehiclePositionTrail.recorded_at, VehiclePositionTrail.lat,
                 VehiclePositionTrail.lon,
             )
-            .where(*im_fenster(fahrzeug))
+            .where(*im_fenster(VehiclePositionTrail, fahrzeug))
             .order_by(VehiclePositionTrail.recorded_at)
         )
     ]

@@ -21,6 +21,22 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.27] – 2026-12-26
+
+### Geändert
+
+- **Aktionsseite: Funklöcher füllen die anderen Fahrzeuge.** Die Seite zeigt den Verlauf eines Fahrzeugs. Riss dessen
+  Empfang ab, fehlten Teile der Strecke, und Fotos aus dieser Zeit lagen am letzten bekannten Ort, zum Teil weit
+  daneben. Jetzt kommen dort die Positionen der Fahrzeuge hinein, die an beiden Enden der Lücke mitgefahren sind; die
+  geplante Route ergänzt nur noch, wo keines Empfang hatte. Verzögerung und Schutz der Halte bleiben unverändert.
+
+### Behoben
+
+- **Aktionsseite: Der Konvoi fährt nicht mehr rückwärts.** Meldete sich ein Spitzenfahrzeug weit hinter den anderen
+  zurück, sprang der ganze Konvoi zu ihm. Jetzt vertritt es ihn erst wieder, wenn nicht mehr als die Hälfte der anderen
+  über 10 km voraus ist. Fällt es aus, übernimmt das vorderste der Marschfolge statt des zuletzt sendenden, das bisher
+  jede Minute ein anderes sein konnte.
+
 ### Security
 
 - **`docker-socket-proxy` auf den gepflegten Stand der Reihe 3.4 gehoben.** Das bisherige Image v0.5.0 trug zwölf bereits behobene CVEs der Stufe HIGH (OpenSSL, musl, busybox, pcre2, zlib) und HAProxy 3.4.2; das neue bringt HAProxy 3.4.10 und keine davon. Umgebungsvariablen und Freigaben bleiben gleich. Festgelegt per Digest, weil es keine neueren Versionstags gibt.
@@ -1791,7 +1807,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.26...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.27...HEAD
+[2026.12.27]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.26...v2026.12.27
 [2026.12.26]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.25...v2026.12.26
 [2026.12.25]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.24...v2026.12.25
 [2026.12.24]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.23...v2026.12.24
