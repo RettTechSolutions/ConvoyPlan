@@ -41,7 +41,7 @@ async def test_eintragen_legt_die_befehle_je_ort_ab(aktion, client, telegram):
     r = await client.put("/api/org/aktionsseiten/telegram", json={"token": TOKEN}, headers=h(aktion.admin))
     assert r.status_code == 200, r.text
     assert _befehle(telegram) == {
-        "all_private_chats": ["anleitung", "presse"],
+        "all_private_chats": ["anleitung", "presse", "karten"],
         "all_group_chats": ["verbinden", "ab"],
     }
 

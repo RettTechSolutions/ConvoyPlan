@@ -28,7 +28,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import httpx
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -139,6 +139,16 @@ TEXT_PRESSE_EINGETRAGEN = (
     "Grenzbeamte, Empfänger)? Verrät der Text, wo der Konvoi gerade steht oder übernachtet? "
     "Papiere oder Bildschirme im Bild? Videos mit Ton vorher anhören."
 )
+# Nur an Seiten mit eingeschaltetem Schalter, hinter TEXT_PRESSE_EINGETRAGEN.
+TEXT_PRESSE_KARTEN = (
+    "\n\n🔔 Ausnahme: Fotos aus Foto-Link und WhatsApp kommen hier privat als Karte zu dir "
+    "(abstellen: /karten aus)."
+)
+TEXT_KARTEN = (
+    "Private Karten sind für dich {stand}. Sie zeigen wartende Fotos aus Foto-Link und WhatsApp, "
+    "wenn die Organisation das für ihre Aktionsseite eingeschaltet hat.\n\n"
+    "/karten an — Karten bekommen\n/karten aus — keine Karten"
+)
 TEXT_CODE_UNBEKANNT = "Der Code ist unbekannt oder abgelaufen. Einen neuen gibt es im Org-Admin."
 TEXT_SCHON_ANDERS = "Diese Gruppe (oder dieses Thema) ist schon mit einem anderen Konvoi verbunden."
 TEXT_NUR_PRESSE = "Freigeben darf nur die Presse."
@@ -223,6 +233,9 @@ KNOPF_ANLEITUNG = "📖 Anleitung privat lesen"
 # Startparameter (Deep Link): nur A–Z a–z 0–9 _ -, höchstens 64 Zeichen.
 START_ANLEITUNG = "anleitung"
 START_PRESSE = "presse-"
+START_KARTEN = "karten"
+# Für Eintragungen außerhalb des Privatchats; dort darf der Bot nicht schreiben.
+KNOPF_KARTEN = "🔔 Karten privat bekommen"
 
 
 # Was Telegram beim Tippen von „/“ anbietet. Getrennt nach Ort, weil jeder
@@ -231,6 +244,7 @@ BEFEHLE: dict[str, list[tuple[str, str]]] = {
     "all_private_chats": [
         ("anleitung", "So postest du Fotos, Videos und Links für die Aktionsseite"),
         ("presse", "Als Presse eintragen: /presse CODE (Code aus dem Org-Admin)"),
+        ("karten", "Nur Presse: private Freigabekarten ein- oder ausschalten (/karten an, /karten aus)"),
     ],
     "all_group_chats": [
         ("verbinden", "Gruppe oder Thema mit einem Konvoi verbinden: /verbinden CODE"),
@@ -530,10 +544,14 @@ async def _privat(lauf: _Lauf, nachricht: dict) -> None:
     if b is None:
         return
     name, arg = b
+    # Wer schreibt, hat den Privatchat offen: Ab jetzt darf der Bot ihm schreiben.
+    await _privat_gestartet(lauf, nachricht["from"]["id"])
     if name == "start":
         # Über einen Startlink: ``/start anleitung`` oder ``/start presse-CODE``.
         if arg.lower().startswith(START_PRESSE):
             await _presse_eintragen(lauf, nachricht, arg[len(START_PRESSE):])
+        elif arg.lower() == START_KARTEN:
+            await _karten(lauf, nachricht, "")
         elif arg.lower() == START_ANLEITUNG:
             await lauf.antworten(nachricht, TEXT_ANLEITUNG)
         else:
@@ -542,10 +560,68 @@ async def _privat(lauf: _Lauf, nachricht: dict) -> None:
     if name == "anleitung":
         await lauf.antworten(nachricht, TEXT_ANLEITUNG)
         return
+    if name == "karten":
+        await _karten(lauf, nachricht, arg)
+        return
     if name != "presse":
         await lauf.antworten(nachricht, TEXT_HILFE)
         return
     await _presse_eintragen(lauf, nachricht, arg)
+
+
+# ── Presse im Privatchat ───────────────────────────────────────────────────
+# Gemerkt wird je Seite, die Person entscheidet aber für alle Seiten der
+# Organisation — nur die ihres Bots, eine andere Organisation geht ihn nichts an.
+
+
+def _eintraege(lauf: _Lauf, user_id: int):
+    """Bedingung: alle Presse-Einträge dieser Person an Seiten dieser Organisation."""
+    return (
+        PublicTrackerPresse.telegram_user_id == user_id,
+        PublicTrackerPresse.tracker_id.in_(
+            select(PublicTracker.id).where(PublicTracker.organization_id == lauf.bot.organization_id)
+        ),
+    )
+
+
+async def _privat_gestartet(lauf: _Lauf, user_id: int) -> None:
+    await lauf.db.execute(
+        update(PublicTrackerPresse)
+        .where(*_eintraege(lauf, user_id), PublicTrackerPresse.privat_seit.is_(None))
+        .values(privat_seit=lauf.jetzt)
+    )
+    await lauf.db.commit()
+
+
+async def _karten(lauf: _Lauf, nachricht: dict, arg: str) -> None:
+    """``/karten``, ``/karten an``, ``/karten aus``."""
+    von = nachricht["from"]["id"]
+    eintraege = list((await lauf.db.execute(
+        select(PublicTrackerPresse).where(*_eintraege(lauf, von))
+    )).scalars())
+    if not eintraege:
+        await lauf.antworten(nachricht, TEXT_NUR_PRESSE)
+        return
+    wahl = arg.strip().lower()
+    if wahl in ("an", "aus"):
+        for e in eintraege:
+            e.karten_aus = wahl == "aus"
+        await lauf.db.commit()
+    stand = "aus" if all(e.karten_aus for e in eintraege) else "an"
+    await lauf.antworten(nachricht, TEXT_KARTEN.format(stand=stand))
+
+
+async def _ich_privat(lauf: _Lauf, mitglied: dict) -> None:
+    """Blockiert oder wieder freigegeben. Die Kennung des Privatchats ist die der Person."""
+    user_id = mitglied["chat"]["id"]
+    status = (mitglied.get("new_chat_member") or {}).get("status")
+    if status == "member":
+        await _privat_gestartet(lauf, user_id)
+    elif status == "kicked":
+        await lauf.db.execute(
+            update(PublicTrackerPresse).where(*_eintraege(lauf, user_id)).values(privat_seit=None)
+        )
+        await lauf.db.commit()
 
 
 async def _presse_eintragen(lauf: _Lauf, nachricht: dict, roh: str) -> None:
@@ -556,8 +632,17 @@ async def _presse_eintragen(lauf: _Lauf, nachricht: dict, roh: str) -> None:
     von = nachricht["from"]
     eintrag = await lauf.db.get(PublicTrackerPresse, (code.tracker_id, von["id"]))
     if eintrag is None:
-        eintrag = PublicTrackerPresse(tracker_id=code.tracker_id, telegram_user_id=von["id"])
+        # „/karten aus“ gilt der Person, also auch für eine weitere Seite.
+        abbestellt = (await lauf.db.execute(
+            select(PublicTrackerPresse.tracker_id)
+            .where(*_eintraege(lauf, von["id"]), PublicTrackerPresse.karten_aus)
+            .limit(1)
+        )).first() is not None
+        eintrag = PublicTrackerPresse(
+            tracker_id=code.tracker_id, telegram_user_id=von["id"], karten_aus=abbestellt
+        )
         lauf.db.add(eintrag)
+    eintrag.privat_seit = eintrag.privat_seit or lauf.jetzt
     eintrag.display_name = _name(von)
     eintrag.username = (von.get("username") or None)
     seite = await lauf.db.get(PublicTracker, code.tracker_id)
@@ -567,7 +652,10 @@ async def _presse_eintragen(lauf: _Lauf, nachricht: dict, roh: str) -> None:
         target_type="aktionsseite", target_id=str(code.tracker_id),
         detail={"telegram_user_id": von["id"], "name": eintrag.display_name},
     )
-    await lauf.antworten(nachricht, TEXT_PRESSE_EINGETRAGEN.format(seite=seite.title))
+    text_ = TEXT_PRESSE_EINGETRAGEN.format(seite=seite.title)
+    if seite.presse_karten_privat:
+        text_ += TEXT_PRESSE_KARTEN
+    await lauf.antworten(nachricht, text_)
 
 
 async def _code(lauf: _Lauf, roh: str, art: str) -> PublicTrackerCode | None:
@@ -718,6 +806,9 @@ async def _einrichten(
 async def _ich_in_gruppe(lauf: _Lauf, mitglied: dict) -> None:
     """Der Bot kommt in eine Gruppe oder wird dort Admin."""
     chat = mitglied.get("chat") or {}
+    if chat.get("type") == "private":
+        await _ich_privat(lauf, mitglied)
+        return
     if chat.get("type") not in ("group", "supergroup"):
         return
     vorher = (mitglied.get("old_chat_member") or {}).get("status")

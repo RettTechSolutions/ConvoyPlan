@@ -128,7 +128,7 @@ NICHT_EXPORTIERT = frozenset({
     # Codes leben Minuten, Presse und Gruppen sind Telegram-Kennungen Dritter.
     # Die Bilder selbst gehen als Dateien hinaus (``beitraege/``), nicht als Zeilen.
     "public_tracker_telegram", "public_tracker_codes", "public_tracker_chats",
-    "public_tracker_presse", "public_tracker_photo_data",
+    "public_tracker_presse", "public_tracker_presse_karten", "public_tracker_photo_data",
     # Freigabe-Links der Presse: das Token öffnet die Freigabe, Adressen gehören Dritten.
     "public_tracker_presse_links",
     # WhatsApp: Token und Secret sind Geheimnisse, Absender sind Nummern Dritter

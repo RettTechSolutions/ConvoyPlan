@@ -95,6 +95,9 @@ class PresseZeile(BaseModel):
     display_name: str
     username: str | None
     added_at: datetime
+    # Private Freigabekarten: bekommt sie, hat sie abbestellt, oder der Bot darf
+    # nicht schreiben (nie gestartet oder blockiert).
+    karten: Literal["an", "aus", "nicht_gestartet"]
 
 
 class SeiteTelegram(BaseModel):
@@ -112,6 +115,12 @@ def _stand(bot: PublicTrackerTelegram | None) -> dict:
         "last_error": bot.last_error,
         "checked_at": bot.checked_at,
     }
+
+
+def _karten(p: PublicTrackerPresse) -> str:
+    if p.privat_seit is None:
+        return "nicht_gestartet"
+    return "aus" if p.karten_aus else "an"
 
 
 @router.get("/telegram", response_model=BotStand)
@@ -202,7 +211,7 @@ async def seite_lesen(
         ],
         "presse": [
             {"telegram_user_id": p.telegram_user_id, "display_name": p.display_name,
-             "username": p.username, "added_at": p.added_at}
+             "username": p.username, "added_at": p.added_at, "karten": _karten(p)}
             for p in presse
         ],
     }
