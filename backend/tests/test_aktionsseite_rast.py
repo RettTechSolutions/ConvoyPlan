@@ -251,6 +251,70 @@ def test_ohne_route_bleibt_es_beim_raster():
     assert (stand["position"]["lat"], stand["position"]["lon"]) == a.vergroebern(halt.lat, halt.lon)
 
 
+# ── Die Lücke zwischen Linie und Parkplatz ─────────────────────────────────
+
+
+def test_luecke_verbindet_linie_und_parkplatz_entlang_der_route():
+    punkte, halt = _halt_fahrt()
+    for k in range(8):
+        stand = _zeig(punkte, halt.t + timedelta(minutes=45), schluessel=f"s{k}".encode())
+        pos = stand["position"]
+        assert stand["gap"][0] == stand["trail"][-1]
+        assert stand["gap"][-1] == [pos["lon"], pos["lat"]]
+        assert all(abs(lat - 48.5) < 0.001 for _, lat in stand["gap"])
+
+
+def test_luecke_folgt_den_kurven_der_route():
+    """Keine Gerade quer durchs Gelände: dafür ist sie da."""
+    route = a.strecke([(12.0, 48.5), (12.5, 48.5), (12.5, 48.8)])
+    luecke = a.luecke([12.4, 48.5], (48.7, 12.5), route)
+    assert min(abstand_m(lat, lon, 48.5, 12.5) for lon, lat in luecke) < 300
+
+
+def test_luecke_nur_waehrend_der_pause():
+    punkte, halt = _halt_fahrt()
+    assert _zeig(punkte, halt.t - timedelta(minutes=60))["gap"] == []
+    am_ziel = a.konvoi(
+        [a.Kandidat(True, 0, punkte)], halt.t + timedelta(minutes=45), (halt.lat, halt.lon),
+        jetzt=halt.t + timedelta(minutes=80), route=ROUTE, schluessel=SCHLUESSEL,
+    )
+    assert am_ziel["status"] == "angekommen"
+    assert am_ziel["gap"] == []
+
+
+def test_ohne_route_oder_ohne_linie_keine_luecke():
+    punkte, halt = _halt_fahrt()
+    assert _zeig(punkte, halt.t + timedelta(minutes=45), route=None)["gap"] == []
+    # Halt kurz nach dem Start: Es gibt keine Linie, an die sie anschließt.
+    kurz, halt = _halt_fahrt(vorher=8)
+    stand = _zeig(kurz, halt.t + timedelta(minutes=45))
+    assert (stand["trail"], stand["gap"]) == ([], [])
+
+
+def test_luecke_verraet_keinen_abstecher_zum_geplanten_halt():
+    """Der Halt ist oft ein Wegpunkt: Die Route fährt von der Autobahn ab, zum
+    Autohof und zurück. Dieser Zacken wäre der Rastplatz auf der Karte."""
+    for tiefe in (0.002, 0.01, 0.03):  # ~200 m, 1 km, 3 km
+        hof = (12.4, 48.5 + tiefe)
+        route = a.strecke([(12.0, 48.5), (12.4, 48.5), hof, (12.401, 48.5), (13.0, 48.5)])
+        luecke = a.luecke([12.2, 48.5], (48.5, 12.6), route)
+        assert len(luecke) >= 2
+        assert max(lat for _, lat in luecke) < 48.5 + 0.0005, tiefe
+
+
+def test_luecke_nur_wo_der_konvoi_auf_der_route_faehrt():
+    """Fährt er eine andere Strecke als geplant, wäre das Stück gelogen."""
+    assert a.luecke([12.2, 48.6], (48.5, 12.5), ROUTE) == []
+
+
+def test_luecke_gibt_nie_ein_langes_stueck_der_route_preis():
+    """Hin und zurück auf derselben Straße: Der Parkplatz kann auf dem Rückweg
+    liegen, und dazwischen steht die ganze restliche Route."""
+    assert a.luecke([12.1, 48.5], (48.5, 13.9), ROUTE) == []
+    # Und nie rückwärts.
+    assert a.luecke([12.6, 48.5], (48.5, 12.4), ROUTE) == []
+
+
 # ── Wer den Konvoi vertritt ────────────────────────────────────────────────
 
 
@@ -268,7 +332,7 @@ def test_faellt_die_spitze_aus_nimmt_die_seite_das_frischeste_fahrzeug():
 
 def test_ohne_jede_position_vor_abfahrt():
     stand = a.konvoi([a.Kandidat(True, 0, [])], T0, None)
-    assert stand == {"status": "vor_abfahrt", "position": None, "trail": [], "driven_km": 0.0}
+    assert stand == {"status": "vor_abfahrt", "position": None, "trail": [], "gap": [], "driven_km": 0.0}
 
 
 def test_am_ziel_angekommen():

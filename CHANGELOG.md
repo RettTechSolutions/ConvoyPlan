@@ -29,6 +29,9 @@ ursprünglichen SemVer-Nummern.
 
 ### Geändert
 
+- **Aktionsseite: Strecke ohne Lücke während der Pause.** Hält ein Konvoi, endet die gefahrene Linie zum Schutz vor dem
+  Halt. Das Stück bis zum gezeigten Ort liefert ConvoyPlan jetzt aus der geplanten Route mit, geglättet und ohne
+  Abstecher zu geplanten Halten. Zu sehen ab EventTracker 1.8.0.
 - Backend: `fastapi` 0.168.5.
 
 ## [2026.12.22] – 2026-12-26

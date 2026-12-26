@@ -1486,6 +1486,12 @@ Filter beim Empfänger ließe sich mit den Entwicklertools aushebeln:
   nach der Stichzeit liegt, geht nur der Parkplatz eines Halts hinaus, der
   bis jetzt begonnen hat — nie eine Position in Fahrt. Ohne Route bleibt es
   beim Raster von etwa 10 km.
+- **Lücke in der Pause** (`gap`, `luecke`): die geplante Route vom Linienende
+  bis zum Parkplatz, höchstens 60 km, nicht am Ziel. Gerechnet nur aus
+  öffentlichen Werten und der Route, nie aus dem Halt. Geplante Halte sind
+  Wegpunkte: Der Abstecher zum Autohof stünde sonst als Zacken auf der Karte,
+  deshalb `_ohne_abstecher` und 250 m Toleranz. Wer das genauer macht, zeigt
+  den Rastplatz. Test: `tests/test_aktionsseite_rast.py`.
 - **In Planung = noch nicht losgefahren**: keine Punkte, keine Beiträge, nur die
   Zahl der Fahrzeuge. Nach dem Aktivieren zählt der Verlauf erst ab
   `convoys.aktiv_seit` (Migration `0097`, gesetzt beim Wechsel aus `planning`,
