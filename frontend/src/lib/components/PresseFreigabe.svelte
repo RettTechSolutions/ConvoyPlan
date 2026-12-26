@@ -123,7 +123,7 @@
 	/** Hinaus geht der ganze Beitrag, also auch das Bild, das keiner aufgedeckt hat. */
 	async function freigeben(b: AktionsseiteBeitrag) {
 		const n = b.photos.filter((f) => verdeckt(b, f.id)).length;
-		if (n && !confirm(`${n === 1 ? '1 Foto ist' : `${n} Fotos sind`} noch verdeckt.\n\nTrotzdem den ganzen Beitrag freigeben?`)) return;
+		if (n && !confirm(`${b.video ? 'Das Video ist' : n === 1 ? '1 Foto ist' : `${n} Fotos sind`} noch verdeckt.\n\nTrotzdem den ganzen Beitrag freigeben?`)) return;
 		await aendernUndMerken(b, { aktion: 'frei' });
 		// Damit ist das Gerät bekannt; das gilt auch für seine anderen Beiträge.
 		if (b.neues_geraet && !fehler) await ladeListe();
@@ -265,16 +265,22 @@
 						<span>{DIENSTNAME[b.link_dienst ?? ''] ?? 'Link'}</span>
 					</a>
 				{:else if b.video && b.photos[0]}
+					{@const zu = verdeckt(b, b.photos[0].id)}
 					<!-- Das Video öffnet zum Anhören: der Ton geht mit hinaus. -->
 					<button
 						type="button"
 						class="vorschau"
-						title={b.video.sound ? 'Video ansehen — mit Ton, vor dem Freigeben anhören' : 'Video ansehen'}
+						title={zu ? 'Ansehen' : b.video.sound ? 'Video ansehen — mit Ton, vor dem Freigeben anhören' : 'Video ansehen'}
 						data-testid="beitrag-video"
-						onclick={() => videoOeffnen(b.video!.id)}
+						aria-label={zu ? 'Verdeckt: Video von einem neuen Gerät. Zum Ansehen antippen.' : undefined}
+						onclick={() => (zu ? (aufgedeckt[b.photos[0].id] = true) : videoOeffnen(b.video!.id))}
 					>
-						<img loading="lazy" use:geschuetzt={b.photos[0].id} alt={b.text_public ?? `Video von ${konvoiName(b.convoy_id)}`} />
-						<span class="spielen" aria-hidden="true">▶</span>
+						{#if zu}
+							<span class="decke">Verdeckt<br />Ansehen</span>
+						{:else}
+							<img loading="lazy" use:geschuetzt={b.photos[0].id} alt={b.text_public ?? `Video von ${konvoiName(b.convoy_id)}`} />
+							<span class="spielen" aria-hidden="true">▶</span>
+						{/if}
 						<span class="dauer">{dauer(b.video.seconds)}{b.video.sound ? ' · 🔊' : ''}</span>
 					</button>
 				{:else if (presse || b.quelle === 'foto_link') && b.photos.length > 0}

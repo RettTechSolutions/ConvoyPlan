@@ -100,6 +100,7 @@ export const SEITE = {
 	title: 'Grenzkonvoi 2026', konvoi: 'Konvoi Albanien', verzoegerung_min: 120,
 	name_erfragen: false, annahme: true, meldung: null as string | null,
 	pruefung_telegram: false as boolean | undefined,
+	videos: false as boolean | undefined,
 };
 
 /**

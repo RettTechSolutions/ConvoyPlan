@@ -208,13 +208,13 @@ async def test_vom_qr_code_bis_auf_die_karte(client, aktion, seite, token):
 # ── Was der Link verrät ────────────────────────────────────────────────────
 
 
-async def test_seite_nennt_nur_sieben_dinge(client, token):
+async def test_seite_nennt_nur_acht_dinge(client, token):
     r = await client.get("/api/foto", headers=h(token))
     j = r.json()
     assert isinstance(j.pop("name_erfragen"), bool)
     assert j == {
         "title": "Weihnachtskonvois 2026", "konvoi": "Konvoi Bosnien", "verzoegerung_min": 120,
-        "annahme": True, "meldung": None, "pruefung_telegram": False,
+        "annahme": True, "meldung": None, "pruefung_telegram": False, "videos": True,
     }
     assert GEHEIMER_KONVOINAME not in r.text
     for name, wert in KOPF.items():
@@ -1059,7 +1059,7 @@ async def test_presse_sperrt_aber_entsperrt_nicht(client, aktion, seite, token):
     r = await client.get(f"/api/presse/{presse}/beitraege")
     [b] = r.json()
     assert (b["neues_geraet"], b["geraet_gesperrt"]) == (True, False)
-    for geheim in (geraet, fl._hash(geraet), token, fl._hash(token), str(post.foto_geraet_id),
+    for geheim in (geraet, fl.hash_von(geraet), token, fl.hash_von(token), str(post.foto_geraet_id),
                    str(post.foto_link_id), str(post.upload_id)):
         assert geheim not in r.text
 
@@ -1104,5 +1104,5 @@ async def test_nichts_geheimes_in_audit_und_log(client, aktion, seite, caplog):
         [r.getMessage() for r in caplog.records]
         + [f"{a.action} {a.target_id} {a.detail}" for a in audit]
     )
-    for geheim in (token, geraet, fl._hash(token), fl._hash(geraet), "50017", "30023"):
+    for geheim in (token, geraet, fl.hash_von(token), fl.hash_von(geraet), "50017", "30023"):
         assert geheim not in text

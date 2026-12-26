@@ -1,8 +1,8 @@
 # Fotos aus dem Konvoi posten (Foto-Link)
 
-Mit dem **Foto-Link** schicken Fahrer Fotos im Browser: QR-Code scannen, Fotos
-auswählen, abschicken. Ohne App, ohne Konto, ohne Telefonnummer. Die Pressestelle
-prüft jedes Foto, danach erscheint es verzögert auf der öffentlichen
+Mit dem **Foto-Link** schicken Fahrer Fotos und kurze Videos im Browser: QR-Code
+scannen, auswählen, abschicken. Ohne App, ohne Konto, ohne Telefonnummer. Die Pressestelle
+prüft alles, danach erscheint es verzögert auf der öffentlichen
 [Aktionsseite](Aktionsseite).
 
 Die Seite hat drei Teile:
@@ -11,7 +11,7 @@ Die Seite hat drei Teile:
 - [Für die Organisation](#für-die-organisation)
 - [Für die Presse](#für-die-presse)
 
-Der Foto-Link nimmt nur Fotos an. Für Videos und Links gibt es
+Links zu Instagram, YouTube und Co. nimmt der Foto-Link nicht an. Dafür gibt es
 [Telegram](Telegram-Fotos-posten) und [WhatsApp](WhatsApp-Fotos-posten). Alle drei
 Wege laufen nebeneinander, auch im selben Konvoi.
 
@@ -43,6 +43,24 @@ zu jedem etwas anderes schreiben.
 
 Schreibt, **was** passiert („Grenze nach Kroatien geschafft“), nicht **wo** ihr gerade
 steht oder übernachtet. Die Karte zeigt euren Ort absichtlich ungenau.
+
+### Videos
+
+Mit **Video aufnehmen** oder aus der Galerie gehen auch Videos, **bis 60 Sekunden und
+200 MB**. Längere kürzt ihr vorher auf dem Telefon.
+
+- **Der Ton geht mit.** Achtet auf Gespräche, Funk und Durchsagen: Sie verraten Orte und
+  Namen, die im Bild nicht zu sehen sind.
+- **Nehmt für große Videos ein WLAN.** Die Seite kann Videos nicht verkleinern. Eine
+  Minute vom Telefon hat oft 60 bis 150 MB, und die gehen vom Datenvolumen ab, im Ausland
+  womöglich teuer.
+- **Reißt das Netz ab, geht es dort weiter, wo es aufgehört hat**, solange die Seite offen
+  bleibt. Ein Balken zeigt, wie viel schon da ist.
+- **Danach wird das Video noch umgewandelt**, das kann ein paar Minuten dauern. Lasst die
+  Seite offen, bis „angekommen“ dasteht.
+- Jedes Video ist ein eigener Beitrag mit eigenem Text.
+
+Fehlt der Knopf, ist die Umwandlung auf eurem Server abgeschaltet. Dann gehen nur Fotos.
 
 ### Uhrzeit und Ort prüfen
 
@@ -106,12 +124,16 @@ noch einmal aus. Durch die wiederholten Versuche kommt nichts doppelt an.
 |---|---|
 | „Wird gesendet … Seite offen lassen“ | Warten. |
 | „Das dauert länger. Seite offen lassen.“ | Warten oder **Jetzt versuchen**. |
+| „Video ist da und wird umgewandelt“ | Seite offen lassen, das kann ein paar Minuten dauern. |
 | „Kein Netz. Ich versuche es weiter“ | Warten. Es geht von selbst weiter, sobald Netz da ist. |
 | „3 Fotos angekommen, liegen bei der Presse“ | Fertig. Mit **Weitere schicken** geht es von vorn los. |
 | „1 Foto ist vielleicht nicht angekommen“ | Noch einmal abschicken, ohne vorher etwas zu ändern. War es schon da, zählt es nicht doppelt. |
 | „Deine ersten Fotos liegen bei der Presse …“ | Auf die erste Freigabe warten und dann weitere schicken. |
 | „Gerade warten sehr viele Fotos auf die Presse“ | Später noch einmal versuchen. |
 | „Für heute sind genug Fotos da“ | Morgen weitere schicken. |
+| „Für heute sind genug Videos da“ | Morgen weitere schicken. Fotos gehen noch. |
+| „Gerade werden viele Videos hochgeladen“ oder „Der Server nimmt gerade nichts an“ | Warten, die Seite versucht es weiter. Dauert es lange, der Organisation Bescheid geben: Vielleicht ist der Speicher des Servers voll. |
+| „Das Video … ist zu groß“ oder „… Minuten lang“ | Auf dem Telefon kürzen und neu auswählen. |
 | „Der Konvoi ist noch nicht losgefahren“ | Fotos gehen erst ab der Abfahrt. |
 | „Das Foto ist von vor der Abfahrt“ | Dieses Foto weglassen. Stimmt nur die Uhrzeit nicht, **Ändern**. |
 | „Das Foto ist zu alt für diese Karte“ | Es ist älter als 14 Tage. Ist die Uhrzeit falsch, **Ändern**. |
@@ -210,6 +232,8 @@ zählt wieder als neues Gerät. Gegen hartnäckige Störer hilft nur ein neuer L
 | Grenze | Wert |
 |---|---|
 | Fotos je Beitrag | 10 |
+| Videos | je 60 Sekunden, 200 MB, ein Video je Beitrag |
+| Videos je Konvoi in 24 Stunden | 50, gezählt wie die Fotos |
 | Wartende Beiträge eines neuen Geräts | 2 |
 | Wartende Beiträge aller neuen Geräte je Link | 20 |
 | Fotos je Konvoi in 24 Stunden | 300 von schon freigegebenen Geräten; neue Geräte nur, solange es insgesamt weniger als 300 sind |
@@ -232,6 +256,7 @@ Was anders ist als bei Beiträgen aus Telegram und WhatsApp:
 - **Abzeichen „neues Gerät“**: Von diesem Telefon wurde noch nichts freigegeben. Seine
   Bilder sind **verdeckt**, damit niemand unvorbereitet etwas Schlimmes sieht. Einmal
   antippen zeigt das Bild, noch einmal macht es groß.
+- **Videos ganz ansehen und anhören.** Der Ton geht mit hinaus.
 - **Alle Bilder ansehen, bevor ihr freigebt.** Hinaus geht der ganze Beitrag. Sind noch
   Bilder verdeckt, fragt ConvoyPlan nach.
 - **Neue Telefone bald entscheiden.** Bis zur ersten Freigabe kann der Fahrer nur zwei

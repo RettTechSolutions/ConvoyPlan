@@ -315,7 +315,7 @@ diesen Beiträgen weder Bild noch Text an Telegram.
 
 ## Foto-Link: Fotos von unterwegs
 
-Über den [Foto-Link](Foto-Link) laden Fahrer Fotos im Browser hoch, direkt zur eigenen
+Über den [Foto-Link](Foto-Link) laden Fahrer Fotos und Videos im Browser hoch, direkt zur eigenen
 Instanz. Ein Messenger oder ein anderer Dienst ist nur beteiligt, wenn die Organisation
 die [privaten Freigabekarten](#private-freigabekarten-in-telegram) eingeschaltet hat.
 
@@ -327,6 +327,11 @@ die [privaten Freigabekarten](#private-freigabekarten-in-telegram) eingeschaltet
 - **Metadaten:** Der Browser verkleinert die Fotos und kodiert sie dabei neu, der Server
   tut es noch einmal. EXIF-Daten wie GPS, Gerät und Aufnahmezeit sind danach weg, das
   Original wird nicht aufbewahrt. Der Dateiname bleibt auf dem Telefon.
+- **Videos** kann der Browser nicht neu kodieren. Das Original kommt deshalb **mit** seinen
+  Metadaten (Ort, Gerät, Aufnahmezeit) auf dem Server an. Dort wird es neu kodiert, danach
+  sind sie weg, und das Original wird sofort gelöscht. Abgebrochene Uploads verfallen nach
+  24 Stunden. Beides liegt im Cache-Volume und kommt nicht ins Backup; ausgeliefert wird es
+  nie. Der **Ton** bleibt erhalten, die Presse muss ihn vor der Freigabe anhören.
 - **Karte zum Ort wählen:** Sie öffnet sich nur auf Knopfdruck und lädt ihre Kacheln
   über die eigene Instanz ([siehe oben](#kartenkacheln-über-die-eigene-instanz)). In
   deren Zugriffsprotokoll steht deshalb wie bei jeder Karte in ConvoyPlan, welcher

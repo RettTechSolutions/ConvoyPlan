@@ -1,4 +1,5 @@
-"""Foto-Link: Fahrer laden Fotos für die Aktionsseite im Browser hoch.
+"""Foto-Link: Fahrer laden Fotos für die Aktionsseite im Browser hoch. Wie Videos
+in Stücken ankommen, steht in ``aktionsseite_foto_video``.
 
 Ein Link gehört einem Konvoi einer Seite und kann nur hochladen. Das Token steht
 nur als SHA-256 in der Datenbank, ebenso die Kennung, die sich jeder Browser
@@ -22,6 +23,7 @@ import secrets
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+from typing import Literal
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -36,8 +38,9 @@ from app.models.public_tracker import (
     PublicTrackerFotoLink,
     PublicTrackerPhoto,
     PublicTrackerPost,
+    PublicTrackerVideo,
 )
-from app.services import aktionsseite, aktionsseite_bild, org_module
+from app.services import aktionsseite, aktionsseite_bild, aktionsseite_video, org_module
 from app.services import aktionsseite_beitrag as beitrag
 from app.services import aktionsseite_freigabe as freigabe
 from app.services.aktionsseite_foto_ort import FotoZeitFehler, ort_bestimmen
@@ -76,6 +79,7 @@ GRUENDE: dict[str, tuple[int, str]] = {
         "Bei Fragen melde dich bei deiner Organisation.",
     ),
     "tagesgrenze": (429, "Für heute sind genug Fotos da. Morgen geht es weiter."),
+    "tagesgrenze_video": (429, "Für heute sind genug Videos da. Fotos gehen noch."),
     "abgelaufen": (409, "Die Aktionsseite ist abgelaufen. Verlängere sie zuerst."),
     "schon_gesperrt": (409, "Dieser Link ist schon gesperrt. Lege einen neuen an."),
     "kein_geraet": (409, "Zu diesem Beitrag ist kein Gerät bekannt."),
@@ -99,7 +103,7 @@ class Abgelehnt(Exception):
         self.meldung = meldung
 
 
-def _hash(wert: str) -> str:
+def hash_von(wert: str) -> str:
     return hashlib.sha256(wert.encode()).hexdigest()
 
 
@@ -125,7 +129,7 @@ async def anlegen(
         tracker_id=seite.id,
         convoy_id=convoy_id,
         name=name.strip()[:80] or NAME_VORGABE,
-        token_hash=_hash(token),
+        token_hash=hash_von(token),
         expires_at=seite.valid_until or jetzt + FOTO_LINK_OHNE_ENDE,
         created_by_id=von,
     )
@@ -147,7 +151,7 @@ async def gueltig(
     heraus, fällt der Link mit (CASCADE)."""
     if not token:
         return None
-    gesucht = _hash(token)
+    gesucht = hash_von(token)
     link = (
         await db.execute(
             select(PublicTrackerFotoLink).where(PublicTrackerFotoLink.token_hash == gesucht)
@@ -223,21 +227,24 @@ async def ist_gesperrt(db: AsyncSession, link: PublicTrackerFotoLink, geraet: st
     return bool(await db.scalar(
         select(PublicTrackerFotoGeraet.gesperrt_at.is_not(None)).where(
             PublicTrackerFotoGeraet.link_id == link.id,
-            PublicTrackerFotoGeraet.kennung_hash == _hash(geraet),
+            PublicTrackerFotoGeraet.kennung_hash == hash_von(geraet),
         )
     ))
 
 
 async def _heute_von_bekannten(
-    db: AsyncSession, link: PublicTrackerFotoLink, jetzt: datetime
+    db: AsyncSession, link: PublicTrackerFotoLink, art: Literal["bild", "video"], jetzt: datetime
 ) -> int:
-    """Bilder bekannter Geräte dieses Konvois in den letzten 24 Stunden, über alle
-    Links. Ohne Gerät (Link aufgeräumt) gilt ein Beitrag als unbekannt."""
+    """Bilder oder Videos bekannter Geräte dieses Konvois in den letzten 24 Stunden,
+    über alle Links. Ohne Gerät (Link aufgeräumt) gilt ein Beitrag als unbekannt."""
+    # Das Standbild eines Videos ist kein Foto.
+    was = PublicTrackerPhoto if art == "bild" else PublicTrackerVideo
+    nur = [~PublicTrackerPost.video.has()] if art == "bild" else []
     return (
         await db.execute(
             select(func.count())
-            .select_from(PublicTrackerPhoto)
-            .join(PublicTrackerPost, PublicTrackerPost.id == PublicTrackerPhoto.post_id)
+            .select_from(was)
+            .join(PublicTrackerPost, PublicTrackerPost.id == was.post_id)
             .join(
                 PublicTrackerFotoGeraet,
                 PublicTrackerFotoGeraet.id == PublicTrackerPost.foto_geraet_id,
@@ -248,6 +255,7 @@ async def _heute_von_bekannten(
                 PublicTrackerPost.quelle == QUELLE,
                 PublicTrackerPost.created_at > jetzt - timedelta(days=1),
                 PublicTrackerFotoGeraet.freigegeben_at.is_not(None),
+                *nur,
             )
         )
     ).scalar_one()
@@ -296,13 +304,14 @@ async def volle_konvois(
     ).scalars())
 
 
-async def _grenzen(
+async def grenzen(
     db: AsyncSession,
     link: PublicTrackerFotoLink,
     seite: PublicTracker,
     kennung: str,
-    bilder: int,
+    anzahl: int,
     jetzt: datetime,
+    art: Literal["bild", "video"] = "bild",
 ) -> PublicTrackerFotoGeraet | None:
     """Wirft ``Abgelehnt`` oder gibt das Gerät zurück; None heißt noch keins.
     Verlässlich nur unter ``_sperren``, davor eine billige Vorprüfung."""
@@ -325,11 +334,11 @@ async def _grenzen(
     # abfotografiertem QR-Code die Fahrer aus, auch mit lauter Abgelehntem.
     bekannt = geraet is not None and geraet.freigegeben_at is not None
     if bekannt:
-        schon = await _heute_von_bekannten(db, link, jetzt)
+        schon = await _heute_von_bekannten(db, link, art, jetzt)
     else:
-        schon = await beitrag.heute(db, link.tracker_id, link.convoy_id, QUELLE, "bild", jetzt)
-    if schon + bilder > beitrag.BILDER_JE_TAG:
-        raise Abgelehnt("tagesgrenze")
+        schon = await beitrag.heute(db, link.tracker_id, link.convoy_id, QUELLE, art, jetzt)
+    if schon + anzahl > (beitrag.BILDER_JE_TAG if art == "bild" else beitrag.VIDEOS_JE_TAG):
+        raise Abgelehnt("tagesgrenze" if art == "bild" else "tagesgrenze_video")
     if bekannt:
         return geraet
     if geraet is not None and (
@@ -380,7 +389,7 @@ async def _bilder_verarbeiten(bilder: list[bytes]) -> list[aktionsseite_bild.Bil
     return fertig
 
 
-def _text(roh: str | None) -> str | None:
+def text_von(roh: str | None) -> str | None:
     # NUL nimmt PostgreSQL nicht an. Gekürzt wird auch der Rohtext: Anders als
     # bei WhatsApp begrenzt ihn vorher niemand.
     return beitrag.kuerzen(roh.replace("\x00", "")) if roh else None
@@ -397,13 +406,18 @@ def _koordinate(gps: tuple[float, float] | None) -> tuple[float, float] | None:
     return gps
 
 
-async def _ort(
+async def ort(
     db: AsyncSession,
     convoy_id: uuid.UUID,
     alter_s: float | None,
     gps: tuple[float, float] | None,
     jetzt: datetime,
+    *,
+    zeit_von_hand: bool = False,
+    ort_von_hand: bool = False,
 ) -> tuple[datetime, str]:
+    """Platz auf der Strecke und woher er kommt; wirft ``Abgelehnt`` bei einer
+    unmöglichen Uhrzeit."""
     alter_s, gps = _alter(alter_s), _koordinate(gps)
     if alter_s is None and gps is None:
         return jetzt, "eingang"
@@ -421,9 +435,14 @@ async def _ort(
     try:
         # Zwei Wochen Verlauf sind bis zu 20 000 Punkte; in der Event-Loop
         # stünde derweil das Live-Tracking.
-        return await asyncio.to_thread(rechnen)
+        taken_at, quelle = await asyncio.to_thread(rechnen)
     except FotoZeitFehler as e:
         raise Abgelehnt("zeit", str(e)) from e
+    # Von Hand heißt nur, was den Platz auch bestimmt hat: Die gesetzte Uhrzeit
+    # neben dem GPS des Fotos wählt bloß zwischen Vorbeifahrten.
+    if (quelle == "gps" and ort_von_hand) or (quelle == "aufnahme" and zeit_von_hand):
+        quelle = "hand"
+    return taken_at, quelle
 
 
 async def annehmen(
@@ -467,22 +486,21 @@ async def annehmen(
         return schon
     if not 1 <= len(bilder) <= BILDER_JE_BEITRAG:
         raise Abgelehnt("bild", f"Bitte 1 bis {BILDER_JE_BEITRAG} Bilder auf einmal schicken.")
-    kennung = _hash(geraet)
-    await _grenzen(db, link, seite, kennung, len(bilder), jetzt)
-    taken_at, ort_quelle = await _ort(db, link.convoy_id, alter_s, gps, jetzt)
-    # Von Hand heißt nur, was den Platz auch bestimmt hat: Die gesetzte Uhrzeit
-    # neben dem GPS des Fotos wählt bloß zwischen Vorbeifahrten.
-    if (ort_quelle == "gps" and ort_von_hand) or (ort_quelle == "aufnahme" and zeit_von_hand):
-        ort_quelle = "hand"
+    kennung = hash_von(geraet)
+    await grenzen(db, link, seite, kennung, len(bilder), jetzt)
+    taken_at, ort_quelle = await ort(
+        db, link.convoy_id, alter_s, gps, jetzt,
+        zeit_von_hand=zeit_von_hand, ort_von_hand=ort_von_hand,
+    )
     # Verbindung zurückgeben: Die Bilder dauern Sekunden, und wer viele zugleich
     # schickt, hielte sonst den ganzen Pool.
     await db.commit()
     fertig = await _bilder_verarbeiten(bilder)
 
     try:
-        return await _anlegen_unter_sperre(
+        return await anlegen_unter_sperre(
             db, link, seite, kennung, upload_id, fertig, jetzt,
-            taken_at=taken_at, ort_quelle=ort_quelle, text_=_text(text), name=name,
+            taken_at=taken_at, ort_quelle=ort_quelle, text_=text_von(text), name=name,
             ohne_telegram=ohne_telegram,
         )
     except Abgelehnt:
@@ -492,7 +510,7 @@ async def annehmen(
         raise
 
 
-async def _anlegen_unter_sperre(
+async def anlegen_unter_sperre(
     db: AsyncSession,
     link: PublicTrackerFotoLink,
     seite: PublicTracker,
@@ -506,9 +524,11 @@ async def _anlegen_unter_sperre(
     text_: str | None,
     name: str | None,
     ohne_telegram: bool,
+    video: aktionsseite_video.Video | None = None,
 ) -> int:
     """Prüft unter der Sperre alles noch einmal: Seit der Vorprüfung sind
-    Sekunden vergangen, und andere senden gleichzeitig."""
+    Sekunden vergangen, und andere senden gleichzeitig. Mit ``video`` ist
+    ``bilder`` leer: Das Standbild ist dann das einzige Bild."""
     link_id = link.id
     gesperrt = await _sperren(db, link.tracker_id, link.convoy_id, link_id)
     if gesperrt is None:
@@ -520,7 +540,9 @@ async def _anlegen_unter_sperre(
     if not _offen(gesperrt, jetzt):
         raise Abgelehnt("link_ungueltig")
     await db.refresh(seite, ["enabled", "valid_until", "show_sender"])
-    geraet = await _grenzen(db, gesperrt, seite, kennung, len(bilder), jetzt)
+    geraet = await grenzen(
+        db, gesperrt, seite, kennung, len(bilder) or 1, jetzt, "bild" if video is None else "video"
+    )
     try:
         async with db.begin_nested():
             if geraet is None:
@@ -538,6 +560,8 @@ async def _anlegen_unter_sperre(
             db.add(post)
             for bild in bilder:
                 await beitrag.bild_anhaengen(db, post, bild)
+            if video is not None:
+                await beitrag.video_anhaengen(db, post, video)
     except IntegrityError:
         # Unter der Sperre dürfte das nicht vorkommen; der eindeutige Index ist
         # das Netz darunter.
@@ -547,7 +571,7 @@ async def _anlegen_unter_sperre(
         await db.commit()
         return schon
     await db.commit()
-    return len(bilder)
+    return len(bilder) or 1
 
 
 # ── Gerät sperren, Link ersetzen ───────────────────────────────────────────

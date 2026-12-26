@@ -10,16 +10,20 @@
 	 */
 	import { onMount, tick } from 'svelte';
 	import { exifLesen } from '$lib/foto/exif';
-	import { alsFeld, angabenVon, fruehestens, ORT_TEXT, uhrzeit, zeitLesen, zeitText, type AngabenFoto, type Gps } from '$lib/foto/angaben';
+	import { alsFeld, angabenVon, fruehestens, ortText, uhrzeit, zeitLesen, zeitText, type AngabenFoto, type Gps } from '$lib/foto/angaben';
 	import { gruppieren } from '$lib/foto/gruppen';
 	import OrtWaehlen from '$lib/foto/OrtWaehlen.svelte';
-	import { istEndgueltig, wartezeit } from '$lib/foto/senden';
+	import { istEndgueltig, NACHFRAGE_MS, STUECK, wartezeit } from '$lib/foto/senden';
+	import { VIDEO_BYTES, VIDEO_SEKUNDEN, videoLesen } from '$lib/foto/video';
 	import { verkleinern } from '$lib/foto/bild';
-	import { FotoFehler, fotoApi, geraeteKennung, neueUploadId, type FotoSeite } from '$lib/foto/api';
+	import { FotoFehler, fotoApi, geraeteKennung, neueUploadId, type FotoBeitrag, type FotoSeite } from '$lib/foto/api';
 
 	interface Foto extends AngabenFoto {
-		/** Verkleinert; das Original wird nach dem Einlesen nicht mehr gebraucht. */
-		bild: Blob;
+		/** Verkleinert; das Original wird nach dem Einlesen nicht mehr gebraucht. Fehlt beim Video. */
+		bild?: Blob;
+		/** Unverändert, kleiner machen kann es der Browser nicht. */
+		video?: File;
+		sekunden?: number;
 		vorschau: string;
 	}
 
@@ -65,7 +69,9 @@
 	let phase = $state<'wahl' | 'sendet' | 'wartet' | 'fertig'>('wahl');
 	let netzFehlt = $state(false);
 	let langsam = $state(false);
-	let angekommen = $state(0);
+	let angekommen = $state.raw({ fotos: 0, videos: 0 });
+	/** Anteil des Videos, der schon am Server liegt; 100 heißt: Er wandelt es um. */
+	let videoProzent = $state<number | null>(null);
 	/** Fotos, die der letzte Lauf übrig gelassen hat. Später gewählte gehören nicht dazu. */
 	let uebrig = $state.raw(new Set<string>());
 	/**
@@ -83,19 +89,28 @@
 
 	const gruppen = $derived(gruppieren(fotos) as Foto[][]);
 	const reihenfolge = $derived(gruppen.flat());
-	const bezeichnung = (f: Foto) => `Foto ${reihenfolge.indexOf(f) + 1}`;
+	const bezeichnung = (f: Foto) => `${f.video ? 'Video' : 'Foto'} ${reihenfolge.indexOf(f) + 1}`;
 	const unterwegs = $derived(phase === 'sendet' || phase === 'wartet');
 	const nFotos = (n: number) => (n === 1 ? '1 Foto' : `${n} Fotos`);
-	const angekommenText = $derived(`${nFotos(angekommen)} angekommen, ${angekommen === 1 ? 'liegt' : 'liegen'} bei der Presse`);
+	const nVideos = (n: number) => (n === 1 ? '1 Video' : `${n} Videos`);
+	const zaehlen = (liste: Foto[]) => {
+		const videos = liste.filter((f) => f.video).length;
+		return { fotos: liste.length - videos, videos };
+	};
+	const menge = ({ fotos, videos }: { fotos: number; videos: number }) =>
+		[fotos && nFotos(fotos), videos && nVideos(videos)].filter(Boolean).join(' und ');
+	const summe = $derived(angekommen.fotos + angekommen.videos);
+	const angekommenText = $derived(`${menge(angekommen)} angekommen, ${summe === 1 ? 'liegt' : 'liegen'} bei der Presse`);
+	const minuten = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 	const restText = $derived.by(() => {
 		const rest = fotos.filter((f) => uebrig.has(f.id));
 		const offen = new Set([...ungewiss.values()].flat());
-		const vielleicht = rest.filter((f) => offen.has(f.id)).length;
-		const sicher = rest.length - vielleicht;
+		const vielleicht = rest.filter((f) => offen.has(f.id));
+		const sicher = rest.filter((f) => !offen.has(f.id));
 		return [
-			sicher && `${nFotos(sicher)} ${sicher === 1 ? 'wurde' : 'wurden'} nicht gesendet.`,
-			vielleicht && `${nFotos(vielleicht)} ${vielleicht === 1 ? 'ist' : 'sind'} vielleicht nicht angekommen.`,
+			sicher.length && `${menge(zaehlen(sicher))} ${sicher.length === 1 ? 'wurde' : 'wurden'} nicht gesendet.`,
+			vielleicht.length && `${menge(zaehlen(vielleicht))} ${vielleicht.length === 1 ? 'ist' : 'sind'} vielleicht nicht angekommen.`,
 		].filter(Boolean).join(' ');
 	});
 
@@ -186,10 +201,15 @@
 		const dabei = auswahl.slice(0, platz);
 		if (auswahl.length > platz) {
 			const zuViel = auswahl.length - platz;
-			hinweise.push(`Höchstens ${HOECHSTENS} auf einmal. ${nFotos(zuViel)} ${zuViel === 1 ? 'ist' : 'sind'} nicht dabei, schick ${zuViel === 1 ? 'es' : 'sie'} danach.`);
+			hinweise.push(`Höchstens ${HOECHSTENS} auf einmal. ${seite?.videos ? zuViel : nFotos(zuViel)} ${zuViel === 1 ? 'ist' : 'sind'} nicht dabei, schick ${zuViel === 1 ? 'es' : 'sie'} danach.`);
 		}
 		for (const [i, datei] of dabei.entries()) {
 			vorbereitet = { nr: i + 1, von: dabei.length };
+			if (istVideo(datei)) {
+				await videoHinzufuegen(datei, kamera, moment);
+				if (beendet) return;
+				continue;
+			}
 			try {
 				const meta = exifLesen(await datei.slice(0, KOPF_BYTES).arrayBuffer());
 				const bild = await verkleinern(datei);
@@ -202,6 +222,32 @@
 			}
 		}
 		vorbereitet = null;
+	}
+
+	const istVideo = (datei: File) => datei.type.startsWith('video/') || /\.(mp4|mov|m4v|3gp)$/i.test(datei.name);
+
+	/** Zu Langes und zu Großes sagt die Seite gleich, nicht erst nach Minuten im Mobilfunk. */
+	async function videoHinzufuegen(datei: File, kamera: boolean, moment: number) {
+		const nicht = (warum: string) => hinweise.push(`Das Video (${datei.name}) ${warum}`);
+		if (!seite?.videos) return nicht('geht hier nicht, nur Fotos.');
+		if (datei.size > VIDEO_BYTES) {
+			return nicht(`ist mit ${Math.ceil(datei.size / 1024 / 1024)} MB zu groß, höchstens ${VIDEO_BYTES / 1024 / 1024} MB. Kürze es und wähle es noch einmal.`);
+		}
+		try {
+			const info = await videoLesen(datei);
+			if (info.sekunden > VIDEO_SEKUNDEN + 0.5) {
+				return nicht(`ist ${minuten(info.sekunden)} Minuten lang, höchstens ${VIDEO_SEKUNDEN} Sekunden. Kürze es und wähle es noch einmal.`);
+			}
+			if (beendet) return;
+			// Die Zeit der Datei kann Beginn oder Ende sein; für „eben“ reicht beides.
+			const ausKamera = kamera && Math.abs(moment - (info.aufnahme ?? moment)) < EBEN_MS;
+			fotos = [...fotos, {
+				id: neueUploadId(), aufnahme: info.aufnahme ?? (kamera ? moment : null), gps: info.gps,
+				video: datei, sekunden: info.sekunden, vorschau: URL.createObjectURL(datei), ausKamera,
+			}];
+		} catch {
+			nicht('kann die Seite nicht lesen. Es wird nicht mitgeschickt.');
+		}
 	}
 
 	/** Nimmt Fotos aus der Auswahl und gibt ihre Vorschaubilder frei. */
@@ -257,10 +303,12 @@
 		}
 	}
 
-	function warten(versuch: number): Promise<void> {
-		if (ohnePause) return Promise.resolve();
+	const warten = (versuch: number) => pause(wartezeit(versuch) * 1000);
+
+	function pause(ms: number): Promise<void> {
+		if (ohnePause || beendet) return Promise.resolve();
 		return new Promise((fertig) => {
-			const uhr = setTimeout(() => weiter?.(), wartezeit(versuch) * 1000);
+			const uhr = setTimeout(() => weiter?.(), ms);
 			weiter = () => {
 				clearTimeout(uhr);
 				weiter = null;
@@ -315,25 +363,65 @@
 		return da;
 	}
 
+	/**
+	 * Ein Video, Stück für Stück. Fragt zuerst nach dem Stand: Nach einem Abriss
+	 * geht es dort weiter, und eine Absage kommt vor dem ersten Megabyte.
+	 * `voran` läuft, wenn etwas angekommen ist, `komplett`, wenn alles da ist.
+	 */
+	async function videoSenden(beitrag: FotoBeitrag, video: File, voran: () => void, komplett: () => void): Promise<void> {
+		const versuch = <T,>(aufruf: (signal: AbortSignal) => Promise<T>) => {
+			langsam = false;
+			return versuchen(aufruf, SENDEFRIST_MS, () => { langsam = true; });
+		};
+		const zeigenAb = (stand: number) => { videoProzent = Math.floor((stand / video.size) * 100); };
+		let stand = await versuch((s) => api.stueck(beitrag, video.size, 0, null, s));
+		zeigenAb(stand);
+		while (!beendet) {
+			if (stand < video.size) {
+				const neu = await versuch((s) => api.stueck(beitrag, video.size, stand, video.slice(stand, stand + STUECK), s));
+				if (neu > stand) voran();
+				stand = neu;
+				zeigenAb(stand);
+				continue;
+			}
+			komplett();
+			const antwort = await versuch((s) => api.videoFertig(beitrag, video.size, s));
+			langsam = false;
+			if (antwort === true) return;
+			stand = antwort;
+			zeigenAb(stand);
+			if (stand === video.size) await pause(NACHFRAGE_MS);
+		}
+		throw new FotoFehler(null);
+	}
+
 	/** Versucht es, bis der Server zusagt oder endgültig ablehnt. */
-	async function zustellen(gruppe: Foto[], geraet: string, pruefungTelegram: boolean): Promise<number | FotoFehler> {
+	async function zustellen(gruppe: Foto[], geraet: string, pruefungTelegram: boolean): Promise<true | FotoFehler> {
 		const gilt = angaben(gruppe);
 		const text = gruppenText(gruppe).trim();
 		const absender = seite?.name_erfragen ? name.trim() : '';
 		const beitrag = {
 			geraet,
 			uploadId: kennungFuer([gruppe.map((f) => f.id), text, absender, vonHand(zeitHand, gruppe), vonHand(ortHand, gruppe)]),
-			bilder: gruppe.map((f) => f.bild),
+			bilder: gruppe.flatMap((f) => f.bild ?? []),
 			angaben: gilt,
 			text,
 			name: absender,
 			pruefungTelegram,
 		};
+		const { video } = gruppe[0];
+		// Solange Stücke fehlen, kann der Beitrag nicht angekommen sein.
+		let komplett = !video;
 		for (let versuch = 1; ; versuch++) {
 			phase = 'sendet';
 			langsam = false;
 			try {
-				return await versuchen((s) => api.senden(beitrag, s), SENDEFRIST_MS, () => { langsam = true; });
+				if (video) {
+					await videoSenden(beitrag, video, () => { versuch = 1; }, () => { komplett = true; });
+				} else {
+					await versuchen((s) => api.senden(beitrag, s), SENDEFRIST_MS, () => { langsam = true; });
+				}
+				return true;
 			} catch (e) {
 				const fehler = e as FotoFehler;
 				if (beendet) return fehler;
@@ -346,7 +434,7 @@
 					}
 					return fehler;
 				}
-				if (fehler.status === null || fehler.status >= 500) {
+				if (komplett && (fehler.status === null || fehler.status >= 500)) {
 					ungewiss = new Map(ungewiss).set(beitrag.uploadId, gruppe.map((f) => f.id));
 				}
 				netzFehlt = fehler.status === null;
@@ -361,18 +449,55 @@
 		if (phase !== 'wahl' || vorbereitet || zeitEingabe || !fotos.length) return;
 		absage = '';
 		gruppenAbsage = {};
-		angekommen = 0;
+		angekommen = { fotos: 0, videos: 0 };
 		uebrig = new Set(fotos.map((f) => f.id));
 		const geraet = geraeteKennung();
 		// Es zählt, was beim Drücken dastand, auch für spätere Versuche.
 		const hinweisGesehen = !!seite?.pruefung_telegram;
 		phase = 'sendet';
 		zeigen();
+		const wach = fotos.some((f) => f.video) ? wachHalten() : null;
+		try {
+			await alleSenden(geraet, hinweisGesehen);
+		} finally {
+			wach?.();
+		}
+	}
+
+	/**
+	 * Hält den Bildschirm an: Geht er aus, hält das Telefon die Seite an, und ein
+	 * Video braucht Minuten. Nicht jeder Browser kann das, deshalb nur eine Zugabe.
+	 */
+	function wachHalten(): () => void {
+		let sperre: WakeLockSentinel | undefined;
+		let vorbei = false;
+		const holen = async () => {
+			if (document.visibilityState !== 'visible') return;
+			try {
+				sperre = await navigator.wakeLock?.request('screen');
+				if (vorbei) sperre?.release();
+			} catch {
+				/* Etwa im Energiesparmodus. */
+			}
+		};
+		holen();
+		// Beim Wechsel in eine andere App verfällt die Sperre.
+		document.addEventListener('visibilitychange', holen);
+		return () => {
+			vorbei = true;
+			document.removeEventListener('visibilitychange', holen);
+			sperre?.release();
+		};
+	}
+
+	async function alleSenden(geraet: string, hinweisGesehen: boolean) {
 		for (const gruppe of [...gruppen]) {
 			const ergebnis = await zustellen(gruppe, geraet, hinweisGesehen);
+			videoProzent = null;
 			if (beendet) return;
-			if (typeof ergebnis === 'number') {
-				angekommen += ergebnis;
+			if (ergebnis === true) {
+				const neu = zaehlen(gruppe);
+				angekommen = { fotos: angekommen.fotos + neu.fotos, videos: angekommen.videos + neu.videos };
 				wegnehmen(gruppe);
 				continue;
 			}
@@ -381,10 +506,10 @@
 				phase = 'wahl';
 				return;
 			}
-			const satz = ergebnis.meldung ?? (ergebnis.status === 402 ? OHNE_LIZENZ : `Der Server hat die Fotos nicht angenommen (Fehler ${ergebnis.status}).`);
+			const satz = ergebnis.meldung ?? (ergebnis.status === 402 ? OHNE_LIZENZ : `Der Server hat ${gruppe[0].video ? 'das Video' : 'die Fotos'} nicht angenommen (Fehler ${ergebnis.status}).`);
 			// Diese Absagen gelten dem Beitrag. Alle anderen (Gerät, Link, Seite)
 			// träfen auch den nächsten, den zu senden kostete nur Datenvolumen.
-			if ([400, 413, 422].includes(ergebnis.status!)) {
+			if ([400, 413, 422].includes(ergebnis.status!) || ['tagesgrenze_video', 'ohne_video'].includes(ergebnis.grund!)) {
 				gruppenAbsage[gruppe[0].id] = satz;
 			} else {
 				absage = satz;
@@ -403,7 +528,7 @@
 
 	async function weitere() {
 		phase = 'wahl';
-		angekommen = 0;
+		angekommen = { fotos: 0, videos: 0 };
 		hinweise = [];
 		await tick();
 		galerieFeld?.focus();
@@ -465,7 +590,7 @@
 	{#if ungueltig}
 		<div class="kasten" role="alert">
 			<p>Dieser Link gilt nicht mehr. Bitte bei deiner Organisation einen neuen holen.</p>
-			{#if angekommen}<p>{angekommenText}.</p>{/if}
+			{#if summe}<p>{angekommenText}.</p>{/if}
 			{#if restText}<p>{restText}</p>{/if}
 		</div>
 	{:else if ladefehler}
@@ -490,16 +615,26 @@
 							onchange={(e) => hinzufuegen(e.currentTarget, true)} />
 						<span aria-hidden="true">📷</span> Foto aufnehmen
 					</label>
+					{#if seite.videos}
+						<label class={{ wahl: true, gesperrt: vorbereitet }}>
+							<input type="file" accept="video/*" capture="environment" disabled={!!vorbereitet}
+								onchange={(e) => hinzufuegen(e.currentTarget, true)} />
+							<span aria-hidden="true">🎬</span> Video aufnehmen
+						</label>
+					{/if}
 					<label class={{ wahl: true, gesperrt: vorbereitet }}>
-						<input type="file" accept="image/*" multiple disabled={!!vorbereitet} bind:this={galerieFeld}
+						<input type="file" accept={seite.videos ? 'image/*,video/*' : 'image/*'} multiple disabled={!!vorbereitet} bind:this={galerieFeld}
 							onchange={(e) => hinzufuegen(e.currentTarget, false)} />
 						<span aria-hidden="true">🖼️</span> Aus Galerie wählen
 					</label>
 				</div>
+				{#if seite.videos}
+					<p class="leise">Videos bis {VIDEO_SEKUNDEN} Sekunden, mit Ton. Schick große am besten im WLAN.</p>
+				{/if}
 			{/if}
 
 			<div role="status">
-				{#if vorbereitet}<p class="leise">Foto {vorbereitet.nr} von {vorbereitet.von} wird vorbereitet …</p>{/if}
+				{#if vorbereitet}<p class="leise">{seite.videos ? 'Datei' : 'Foto'} {vorbereitet.nr} von {vorbereitet.von} wird vorbereitet …</p>{/if}
 				{#if hinweise.length}
 					<ul class="kasten gelb" data-testid="foto-hinweis">
 						{#each hinweise as h (h)}<li>{h}</li>{/each}
@@ -508,7 +643,7 @@
 			</div>
 
 			{#if gruppen.length > 1 && phase === 'wahl'}
-				<p class="leise">Die Fotos sind nach Uhrzeit aufgeteilt. Zu jedem Teil kannst du etwas schreiben.</p>
+				<p class="leise">{seite.videos ? 'Alles ist' : 'Die Fotos sind'} nach Uhrzeit aufgeteilt. Zu jedem Teil kannst du etwas schreiben.</p>
 			{/if}
 			{#each gruppen as gruppe (gruppe[0].id)}
 				{const gilt = $derived(angaben(gruppe))}
@@ -519,7 +654,13 @@
 					<ul class="bilder">
 						{#each gruppe as foto (foto.id)}
 							<li>
-								<img src={foto.vorschau} alt={bezeichnung(foto)} />
+								{#if foto.video}
+									<!-- Der Sprung zeigt am iPhone ein Bild statt einer schwarzen Fläche. -->
+									<video src="{foto.vorschau}#t=0.1" aria-label={bezeichnung(foto)} muted playsinline preload="metadata"></video>
+									<span class="dauer"><span aria-hidden="true">▶</span> {minuten(foto.sekunden!)}</span>
+								{:else}
+									<img src={foto.vorschau} alt={bezeichnung(foto)} />
+								{/if}
 								{#if phase === 'wahl'}
 									<button class="weg" aria-label="{bezeichnung(foto)} entfernen" onclick={() => entfernen(foto, gruppe)}>
 										<span aria-hidden="true">✕</span>
@@ -529,7 +670,7 @@
 						{/each}
 					</ul>
 					<div class="angabe" data-testid="foto-zeit">
-						<p aria-live="polite"><span aria-hidden="true">🕐</span> <span>{zeitText(gilt)}</span></p>
+						<p aria-live="polite"><span aria-hidden="true">🕐</span> <span>{zeitText(gilt, !!gruppe[0].video)}</span></p>
 						{#if phase === 'wahl' && !zeitOffen(gruppe)}
 							<button id="zeit-{gruppe[0].id}" class="klein" aria-label="Uhrzeit ändern" disabled={!!zeitEingabe} onclick={() => zeitOeffnen(gruppe)}>Ändern</button>
 							{#if gilt.zeitQuelle === 'hand'}
@@ -553,7 +694,7 @@
 						</form>
 					{/if}
 					<div class="angabe" data-testid="foto-ort">
-						<p aria-live="polite"><span aria-hidden="true">📍</span> <span>{ORT_TEXT[gilt.ortQuelle]}</span></p>
+						<p aria-live="polite"><span aria-hidden="true">📍</span> <span>{ortText(gilt, !!gruppe[0].video)}</span></p>
 						{#if phase === 'wahl'}
 							<button id="ort-{gruppe[0].id}" class="klein" onclick={() => { karteFuer = { foto: gruppe[0].id, start: gilt.gps }; }}>{gilt.gps ? 'Karte ansehen' : 'Ort wählen'}</button>
 							{#if gilt.ortQuelle === 'hand'}
@@ -582,13 +723,23 @@
 			{#if absage}<p class="kasten rot" role="alert">{absage}</p>{/if}
 
 			<div class="stand" role="status" tabindex="-1" data-testid="foto-stand" bind:this={standZeile}>
-				{#if angekommen}
+				{#if summe}
 					<p class="kasten gruen"><span aria-hidden="true">✓</span> {angekommenText}</p>
 				{/if}
 				{#if phase === 'sendet'}
 					<p class={['kasten', langsam && 'gelb']}>
-						{langsam ? 'Das dauert länger. Seite offen lassen.' : 'Wird gesendet … Seite offen lassen'}
+						{#if langsam}
+							Das dauert länger. Seite offen lassen.
+						{:else if videoProzent === 100}
+							Video ist da und wird umgewandelt, das kann ein paar Minuten dauern. Seite offen lassen
+						{:else}
+							{videoProzent === null ? 'Wird gesendet' : 'Video wird gesendet'} … Seite offen lassen
+						{/if}
 					</p>
+					{#if videoProzent !== null && videoProzent < 100}
+						<!-- Kein Text im Status: Sonst läse der Vorleser jedes Prozent vor. -->
+						<progress max="100" value={videoProzent} aria-label="Video gesendet" aria-live="off"></progress>
+					{/if}
 				{:else if phase === 'wartet'}
 					<p class="kasten gelb">
 						{netzFehlt ? 'Kein Netz.' : 'Der Server nimmt gerade nichts an.'} Ich versuche es weiter, Seite offen lassen.
@@ -599,7 +750,7 @@
 			</div>
 
 			{#if seite.pruefung_telegram}
-				<p class="kasten">Zur Prüfung geht das Foto über Telegram an die Pressestelle.</p>
+				<p class="kasten">Zur Prüfung {zaehlen(fotos).videos ? 'geht alles' : 'geht das Foto'} über Telegram an die Pressestelle.</p>
 			{/if}
 
 			{#if phase === 'wartet' || (phase === 'sendet' && langsam)}
@@ -608,15 +759,15 @@
 				<button class="knopf" onclick={weitere}>Weitere schicken</button>
 			{:else if phase === 'wahl' && fotos.length}
 				{#if zeitEingabe}<p class="leise">Erst die Uhrzeit übernehmen oder abbrechen.</p>{/if}
-				<button class="knopf senden" disabled={!!vorbereitet || !!zeitEingabe} onclick={abschicken}>{nFotos(fotos.length)} abschicken</button>
+				<button class="knopf senden" disabled={!!vorbereitet || !!zeitEingabe} onclick={abschicken}>{menge(zaehlen(fotos))} abschicken</button>
 			{/if}
 
 			<p class="leise">
-				Die Pressestelle prüft jedes Foto. Öffentlich wird es frühestens nach {frist(seite.verzoegerung_min)}.
+				Die Pressestelle prüft jedes Foto{seite.videos ? ' und Video' : ''}. Öffentlich wird es frühestens nach {frist(seite.verzoegerung_min)}.
 				Schick nur, was alle sehen dürfen.
 			</p>
 			<p class="leise">
-				Ort und Uhrzeit nutzen wir nur, um das Foto an der Strecke einzuordnen.
+				Ort und Uhrzeit nutzen wir nur, um {seite.videos ? 'Fotos und Videos' : 'das Foto'} an der Strecke einzuordnen.
 			</p>
 		{/if}
 	{/if}
@@ -694,7 +845,9 @@
 	.nur-vorlesen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 	.bilder { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: .5rem; margin: 0; padding: 0; list-style: none; }
 	.bilder li { position: relative; aspect-ratio: 1; }
-	.bilder img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 8px; background: var(--surface-2); }
+	.bilder img, .bilder video { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 8px; background: var(--surface-2); }
+	.dauer { position: absolute; left: 4px; bottom: 4px; padding: 0 .4rem; border-radius: 6px; background: rgba(0, 0, 0, .75); color: #fff; font-size: .85rem; pointer-events: none; }
+	progress { display: block; width: 100%; height: 12px; accent-color: var(--gruen-flaeche); }
 	/* Zum Treffen groß, zu sehen nur der kleine Kreis. */
 	.weg { position: absolute; top: 0; right: 0; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 8px; background: none; cursor: pointer; }
 	.weg span {

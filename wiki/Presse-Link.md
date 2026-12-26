@@ -103,7 +103,7 @@ Zurückziehen nimmt einen Beitrag sofort von der Seite.
 Den [Foto-Link](Foto-Link) kann jeder benutzen, der den QR-Code hat. Deshalb seht ihr
 an diesen Beiträgen mehr:
 
-- **„neues Gerät“**: Von diesem Telefon wurde noch nichts freigegeben. Seine Bilder sind
+- **„neues Gerät“**: Von diesem Telefon wurde noch nichts freigegeben. Seine Bilder und Videos sind
   verdeckt, bis ihr sie antippt. Gebt ihr frei, solange noch eins verdeckt ist, fragt
   ConvoyPlan vorher nach.
 - **Woher der Ort kommt**, etwa „Ort aus GPS“. Bei „Ort aus Sendezeit, bitte prüfen“ und

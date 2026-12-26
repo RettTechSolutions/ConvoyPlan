@@ -21,7 +21,7 @@ aufraeumen() { docker rm -f "$NAME" >/dev/null 2>&1 || true; rm -rf "$ARBEIT"; }
 trap aufraeumen EXIT
 
 # Wie in compose: nur /tmp beschreibbar, kein Netz nach draußen nötig.
-docker run -d --name "$NAME" --read-only --tmpfs /tmp:size=200m \
+docker run -d --name "$NAME" --read-only --tmpfs /tmp:size=256m --memory 1g \
   -p "127.0.0.1:${PORT}:8090" "$IMAGE" >/dev/null
 for _ in $(seq 1 30); do
   curl -fsS "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1 && break
@@ -98,6 +98,26 @@ b=$(feld "$ARBEIT/gross-stumm.mp4.json" breite); h=$(feld "$ARBEIT/gross-stumm.m
 auspacken gross-stumm.mp4
 fps=$(probe gross-stumm.mp4.aus.mp4 | python3 -c "import json,sys; v=[s for s in json.load(sys.stdin)['streams'] if s['codec_type']=='video'][0]; n,d=v['avg_frame_rate'].split('/'); print(round(int(n)/int(d)))")
 [ "$fps" -le 30 ] && ok "${fps} Bilder/s" || nein "${fps} Bilder/s"
+
+# ── An der Obergrenze von 200 MB ────────────────────────────────────────────
+# Dieselbe Aufnahme mit Füllung: passt ins tmpfs und bleibt aus dem Speicher.
+python3 - "$PROBEN/gps.mov" "$ARBEIT/dick.mov" <<'PY'
+import sys
+b = open(sys.argv[1], "rb").read()
+n = 200 * 1024 * 1024 - len(b)
+with open(sys.argv[2], "wb") as f:
+    f.write(b + n.to_bytes(4, "big") + b"free")
+    f.truncate(200 * 1024 * 1024)
+PY
+senden() { curl -sS -o "$1" -w '%{http_code}' -X POST -T "$2" "http://127.0.0.1:${PORT}/video"; }
+# Zwei zugleich: Das zweite wartet, statt das tmpfs zu sprengen.
+senden "$ARBEIT/dick1.json" "$ARBEIT/dick.mov" > "$ARBEIT/code1" & zweites=$!
+code=$(senden "$ARBEIT/dick2.json" "$ARBEIT/dick.mov")
+wait "$zweites"
+[ "$code" = 200 ] && [ "$(cat "$ARBEIT/code1")" = 200 ] && ok "zweimal 200 MB zugleich" || nein "200 MB: HTTP $(cat "$ARBEIT/code1") und $code"
+printf x >> "$ARBEIT/dick.mov"
+code=$(senden "$ARBEIT/dick.json" "$ARBEIT/dick.mov")
+[ "$code" = 422 ] && ok "ein Byte mehr abgelehnt" || nein "über 200 MB: HTTP $code"
 
 # ── Abgelehnt ───────────────────────────────────────────────────────────────
 code=$(umwandeln lang.mp4)

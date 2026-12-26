@@ -1680,7 +1680,16 @@ Zugriffslog. Unbekannt, gesperrt, abgelaufen: dieselbe 404 ohne Drossel — eine
 Deadlock. **Gedrosselt wird je Link und Gerät**, die Adresse ist nur eine weite Obergrenze: Hinter dem Tunnel haben alle
 Fahrer dieselbe. **Fristen gekoppelt**: `SENDEFRIST_MS` im Browser (11 min) liegt über `LESEN_GESAMT_S` am Server
 (10 min), sonst bricht der Browser einen Versuch ab, der noch gelingt — beide zusammen ändern. Der Ablauf eines
-Links steht beim Anlegen fest; eine verlängerte Seite braucht *Ersetzen*. Tests: `tests/test_aktionsseite_foto_link*.py`
+Links steht beim Anlegen fest; eine verlängerte Seite braucht *Ersetzen*.
+**Videos am Foto-Link** (`services/aktionsseite_foto_video.py`, `$lib/foto/video.ts`, Spec „Zweite Stufe“): in
+Stücken (`PUT /api/foto/videos/stueck`), der Stand ist die **Länge der Datei**; ein Stück an falscher Stelle ändert nichts
+und bekommt den Stand zurück. Umgewandelt wird im Hintergrund, `POST …/fertig` antwortet 202, bis der Beitrag steht —
+die Aufträge sind nur im Speicher, nach einem Neustart beginnt die nächste Nachfrage neu (`upload_id` hält doppelte ab).
+Originale tragen GPS und liegen deshalb unter `tile_cache/video-eingang`, **nie unter `/uploads`** (Backup, und `tar`
+scheitert an wachsenden Dateien). Die Grenze von 200 MB steht dreimal: `MAX_DATEI`, `MAX_BYTES` in `docker/medien`
+(muss ins tmpfs passen), `VIDEO_BYTES` im Browser. Der Medien-Container liest den Körper erst, wenn er dran ist, und
+nie ganz in den Speicher. `VideoSpaeter` heißt wiederholen (503, Datei bleibt), jeder andere `VideoFehler` ist endgültig.
+Tests: `tests/test_aktionsseite_foto_link_video.py`, `frontend/e2e/foto-video.spec.ts`. Tests zum Rest: `tests/test_aktionsseite_foto_link*.py`
 (`…_schutz.py`: beide Zeitpunkte), `tests/test_aktionsseite_foto_ort.py`, `frontend/e2e/foto-link.spec.ts`,
 `foto-angaben.spec.ts`, `foto-logik.spec.ts`, `foto-link-verwaltung.spec.ts`.
 **Private Freigabekarte** (Entwurf `docs/superpowers/specs/2026-12-26-private-presse-karte-design.md`, Migration

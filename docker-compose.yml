@@ -73,7 +73,7 @@ services:
       # Frist einer Routenanfrage in Sekunden. Ohne CH rechnet GraphHopper
       # lange Routen über mehrere Länder deutlich länger als die früheren 30 s.
       GRAPHHOPPER_TIMEOUT_S: ${GRAPHHOPPER_TIMEOUT_S:-180}
-      # Medien-Container (Dienst `medien` unten): kodiert Videos aus Telegram
+      # Medien-Container (Dienst `medien` unten): kodiert Videos der Aktionsseite
       # neu. Bewusst kein depends_on — Videos sind optional, ohne ihn startet
       # das Backend trotzdem und nimmt dann nur keine Videos an.
       MEDIEN_URL: ${MEDIEN_URL:-http://medien:8090}
@@ -328,7 +328,7 @@ services:
       - overpass_db:/db
 
   medien:
-    # Kodiert Videos aus Telegram mit ffmpeg neu (Metadaten weg, aufrecht,
+    # Kodiert Videos der Aktionsseite mit ffmpeg neu (Metadaten weg, aufrecht,
     # höchstens 720p), bevor das Backend sie speichert. Eigener Container,
     # weil ffmpeg mit x264 unter der GPL steht und ConvoyPlan auch kommerziell
     # lizenziert wird: ein getrenntes Programm, über HTTP angesprochen, statt
@@ -339,6 +339,7 @@ services:
     image: ${MEDIEN_IMAGE:-ghcr.io/retttechsolutions/convoyplan/medien:latest}
     restart: unless-stopped
     read_only: true
+    # Ein Original bis 200 MB samt Ergebnis muss hineinpassen (medien.py, MAX_BYTES).
     tmpfs:
       - /tmp:size=256m
     cpus: "2"

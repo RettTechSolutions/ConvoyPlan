@@ -1774,6 +1774,10 @@ async def telegram_schleife(intervall: float = 30.0) -> None:
             if time.monotonic() - zuletzt_aufgeraeumt > AUFRAEUMEN_ALLE:
                 zuletzt_aufgeraeumt = time.monotonic()
                 try:
+                    await asyncio.to_thread(aktionsseite_video.eingang_aufraeumen)
+                except Exception:
+                    logger.exception("Telegram-Schleife: Angefangene Videos nicht aufgeräumt")
+                try:
                     async with AsyncSessionLocal() as db:
                         await aktionsseite_video.aufraeumen(db)
                 except Exception:

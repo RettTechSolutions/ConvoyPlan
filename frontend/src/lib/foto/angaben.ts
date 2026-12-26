@@ -41,17 +41,20 @@ export function angabenVon(gruppe: AngabenFoto[], zeitHand?: number, ortHand?: G
 export const uhrzeit = (ms: number) =>
 	`${new Date(ms).toLocaleString('de-DE', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })} Uhr`;
 
-export function zeitText(a: Angaben): string {
+export function zeitText(a: Angaben, video = false): string {
 	if (a.aufnahme === null) return 'Uhrzeit fehlt. Es gilt der Moment des Abschickens.';
-	const woher = { foto: 'aus dem Foto', kamera: 'gerade aufgenommen', hand: 'von dir gesetzt', fehlt: '' };
+	const woher = { foto: video ? 'aus dem Video' : 'aus dem Foto', kamera: 'gerade aufgenommen', hand: 'von dir gesetzt', fehlt: '' };
 	return `${uhrzeit(a.aufnahme)} · ${woher[a.zeitQuelle]}`;
 }
 
-export const ORT_TEXT: Record<Angaben['ortQuelle'], string> = {
-	foto: 'Ort im Foto gefunden',
-	hand: 'Ort von dir gesetzt',
-	fehlt: 'Kein Ort im Foto. Wir nehmen die Stelle, an der der Konvoi zu dieser Zeit war.',
-};
+export function ortText(a: Angaben, video = false): string {
+	const worin = video ? 'Video' : 'Foto';
+	return {
+		foto: `Ort im ${worin} gefunden`,
+		hand: 'Ort von dir gesetzt',
+		fehlt: `Kein Ort im ${worin}. Wir nehmen die Stelle, an der der Konvoi zu dieser Zeit war.`,
+	}[a.ortQuelle];
+}
 
 /** Wert für `datetime-local`: Ortszeit des Telefons, auf die Minute. */
 export function alsFeld(ms: number): string {
