@@ -87,6 +87,7 @@ Retention-Container → periodischer Daten-Purge
 ### Planung und Routing
 - Interaktive OSM-Karte mit Wegpunkten, Kontrollpunkten und technischen Halten
 - Halte über Haltezeit oder feste Abfahrtszeit; der Zeitplan zieht sofort nach
+- Erinnerung zur Abmarschzeit, auf Wunsch wird der Konvoi zur Startzeit automatisch aktiviert ([Details](Konvoi-Planung#konvoi-aktivieren-und-abschließen))
 - Automatische Zeitplanung anhand von Startzeit und Marschgeschwindigkeiten
 - Separate innerörtliche und außerörtliche Marschgeschwindigkeit
 - Kraftstoffplanung mit Tankstellenabfrage entlang der Route

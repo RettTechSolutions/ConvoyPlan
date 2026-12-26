@@ -65,7 +65,9 @@ umstellen — sonst bleibt die öffentliche Seite leer.
 ## Im Betrieb
 
 - **Zur Abfahrt: „▶ Konvoi aktivieren"** ([wo der Knopf steht](Konvoi-Planung#konvoi-aktivieren-und-abschließen)).
-  Vorher bleibt der Konvoi auf der Seite „noch nicht los".
+  Vorher bleibt der Konvoi auf der Seite „noch nicht los". Damit es niemand vergisst,
+  lässt sich je Konvoi **Zur Startzeit automatisch aktivieren** einschalten; verschiebt
+  sich die Abfahrt, vorher die Startzeit ändern.
 - **Vorschau** zeigt genau das, was gerade hinausgeht, mit derselben Verzögerung.
 - **Token erneuern** macht das alte sofort ungültig; der EventTracker zeigt die
   Seite erst wieder, wenn dort das neue eingetragen ist.
