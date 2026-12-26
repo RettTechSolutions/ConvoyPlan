@@ -1479,7 +1479,11 @@ Filter beim Empfänger ließe sich mit den Entwicklertools aushebeln:
   keinen parkenden Lkw — ohne diese Regel stünde der Autohof die ganze Nacht
   metergenau auf der Seite. Der Versatz ist fest je Halt (HMAC aus
   `jwt_secret`, Seite, Konvoi und Haltbeginn), weil sich ein Versatz je Abruf
-  herausmitteln ließe. Den Halt erkennt `konvoi` mit den Punkten **bis jetzt**,
+  herausmitteln ließe — je Halt des **Konvois**, nicht des Fahrzeugs, das ihn
+  gerade vertritt: `gemeinsamer_stand` nimmt den frühesten Stand aller
+  Fahrzeuge, die gleichzeitig keine 2 km auseinander stehen. Sonst springt der
+  Parkplatz beim Wechsel des Vertreters, und zwei Plätze grenzen den Halt ein.
+  Den Halt erkennt `konvoi` mit den Punkten **bis jetzt**,
   nicht bis zur Stichzeit: Schon auf der Anfahrt und noch nach der Abfahrt
   (Radius 12–30 km, je Halt zufällig) gilt er als haltend. Sonst verrieten die
   letzte genaue Position davor oder die erste danach den Ort. Von dem, was

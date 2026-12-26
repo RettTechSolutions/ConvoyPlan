@@ -80,7 +80,8 @@ VERLAUF_FENSTER = timedelta(days=14)
 LINIE_TOLERANZ_GRAD = 0.0005
 # Wo ein haltender Konvoi erscheint: so weit vor oder hinter dem Halt, auf
 # seiner Route. Fest je Halt, nicht je Abruf — ein Versatz, der sich ändert,
-# ließe sich herausmitteln.
+# ließe sich herausmitteln. Je Halt des Konvois, nicht des Fahrzeugs, das ihn
+# gerade vertritt (``gemeinsamer_stand``).
 PARKEN_MIN_M = 10_000.0
 PARKEN_MAX_M = 25_000.0
 # Schutzbereich um einen Halt: Wer darin ist, gilt als haltend — auf der
@@ -89,6 +90,9 @@ PARKEN_MAX_M = 25_000.0
 # ersten genauen Position nach der Pause.
 SCHUTZ_MIN_M = 12_000.0
 SCHUTZ_MAX_M = 30_000.0
+# Fahrzeuge, die gleichzeitig so nah beieinander stehen, halten gemeinsam. Klein
+# gegen ``PARKEN_MIN_M``: Der Parkplatz rechnet ab dem ersten von ihnen.
+GEMEINSAM_M = 2_000.0
 # Das Stück geplanter Route zwischen Linie und Parkplatz (``luecke``): nur, wo
 # die Linie auf der Route endet, und nie mehr als so viel davon.
 LUECKE_NAEHE_M = 2_000.0
@@ -171,6 +175,16 @@ class Halt:
     lon: float
 
 
+@dataclass(frozen=True)
+class Stand:
+    """Wann und wo ein Fahrzeug hielt — über den ganzen Konvoi vergleichbar."""
+
+    ab: datetime
+    bis: datetime
+    lat: float
+    lon: float
+
+
 def halte(punkte: list[Punkt], datenende: datetime) -> list[Halt]:
     """Alle Halte im Verlauf.
 
@@ -193,6 +207,29 @@ def halte(punkte: list[Punkt], datenende: datetime) -> list[Halt]:
     return gefunden
 
 
+def _stand(punkte: list[Punkt], halt: Halt, datenende: datetime) -> Stand:
+    danach = punkte[halt.ende + 1].t if halt.ende + 1 < len(punkte) else datenende
+    return Stand(punkte[halt.anfang].t, danach, halt.lat, halt.lon)
+
+
+def gemeinsamer_stand(stand: Stand, alle: list[Stand]) -> Stand:
+    """Der früheste Stand unter denen, die mit ``stand`` gemeinsam halten:
+    gleichzeitig und in der Nähe, auch über Fahrzeuge dazwischen.
+
+    An ihm hängt der Versatz. Hinge er am Fahrzeug, das den Konvoi gerade
+    vertritt, spränge der Parkplatz bei jedem Wechsel — und zwei Plätze für
+    denselben Halt grenzen ihn ein."""
+    gruppe, offen = [stand], [s for s in alle if s != stand]
+    for a in gruppe:  # wächst beim Durchlaufen
+        nah = [
+            s for s in offen
+            if s.ab <= a.bis and a.ab <= s.bis and abstand_m(s.lat, s.lon, a.lat, a.lon) <= GEMEINSAM_M
+        ]
+        gruppe += nah
+        offen = [s for s in offen if s not in nah]
+    return min(gruppe, key=lambda s: (s.ab, s.lat, s.lon))
+
+
 def _zufall(schluessel: bytes, halt_t: datetime) -> tuple[float, float, float, float]:
     """Vier feste Zahlen in [0, 1) je Halt: geheim, aber bei jedem Abruf gleich."""
     d = hmac.new(schluessel, halt_t.isoformat().encode(), hashlib.sha256).digest()
@@ -200,13 +237,14 @@ def _zufall(schluessel: bytes, halt_t: datetime) -> tuple[float, float, float, f
 
 
 def schutzbereich(
-    punkte: list[Punkt], halt: Halt, schluessel: bytes
+    punkte: list[Punkt], halt: Halt, seit: datetime, schluessel: bytes
 ) -> tuple[datetime, datetime | None]:
     """Von wann bis wann der Konvoi wegen dieses Halts als haltend gilt.
 
     Ab dem ersten Punkt im Anfahrtsradius bis vor den ersten außerhalb des
-    Abfahrtsradius; ``None``, solange er den noch nicht verlassen hat."""
-    _, _, u_an, u_ab = _zufall(schluessel, punkte[halt.anfang].t)
+    Abfahrtsradius; ``None``, solange er den noch nicht verlassen hat.
+    ``seit`` ist der Beginn des gemeinsamen Stands."""
+    _, _, u_an, u_ab = _zufall(schluessel, seit)
     r_an = SCHUTZ_MIN_M + u_an * (SCHUTZ_MAX_M - SCHUTZ_MIN_M)
     r_ab = SCHUTZ_MIN_M + u_ab * (SCHUTZ_MAX_M - SCHUTZ_MIN_M)
     von = halt.anfang
@@ -273,6 +311,13 @@ def parkplatz(
     s = max(0.0, min(s_halt + versatz, route.linie.length))
     lat, lon = route.bei(s)
     return round(lat, 4), round(lon, 4), s - s_halt
+
+
+def _parkplatz_von(
+    hg: "Haltung", route: Strecke | None, schluessel: bytes
+) -> tuple[float, float, float]:
+    u_weit, u_richtung, _, _ = _zufall(schluessel, hg.gemeinsam.ab)
+    return parkplatz(hg.gemeinsam.lat, hg.gemeinsam.lon, route, u_weit, u_richtung)
 
 
 def vergroebern(lat: float, lon: float) -> tuple[float, float]:
@@ -398,6 +443,26 @@ def strecke_km(punkte: list[Punkt]) -> float:
 
 
 @dataclass(frozen=True)
+class Haltung:
+    """Ein Halt des Vertreters mit dem, was für den ganzen Konvoi gilt."""
+
+    halt: Halt
+    gemeinsam: Stand
+    von: datetime
+    bis: datetime | None  # ``None``: Schutzbereich noch nicht verlassen
+
+
+def haltungen(
+    punkte: list[Punkt], staende: list[Stand], datenende: datetime, schluessel: bytes
+) -> list[Haltung]:
+    raus = []
+    for h in halte(punkte, datenende):
+        g = gemeinsamer_stand(_stand(punkte, h, datenende), staende)
+        raus.append(Haltung(h, g, *schutzbereich(punkte, h, g.ab, schluessel)))
+    return raus
+
+
+@dataclass(frozen=True)
 class Lage:
     """Was zur Stichzeit über einen Konvoi entschieden ist.
 
@@ -413,6 +478,7 @@ class Lage:
     lon: float = 0.0
     versatz: float = 0.0
     linie_bis: int = 0  # so viele aus ``punkte`` trägt die Linie
+    haltungen: list[Haltung] = field(default_factory=list)  # alle, bis jetzt
 
 
 def lage(
@@ -435,30 +501,41 @@ def lage(
     letzter = punkte[-1]
     angekommen = ziel is not None and abstand_m(letzter.lat, letzter.lon, *ziel) <= ANKUNFT_RADIUS_M
 
-    aktuell = None
-    for h in halte(alle, jetzt):
-        von, bis_ = schutzbereich(alle, h, schluessel)
-        if von <= stich and (bis_ is None or stich < bis_):
-            aktuell = h
-            break
+    staende = [
+        _stand(p, h, jetzt)
+        for p in (bis(k.punkte, jetzt) for k in kandidaten)
+        for h in halte(p, jetzt)
+    ]
+    alle_h = haltungen(alle, staende, jetzt, schluessel)
+    hg = next((x for x in alle_h if x.von <= stich and (x.bis is None or stich < x.bis)), None)
     # Was der Verlauf bis zur Stichzeit allein sagt, gilt weiter — auch wenn
     # die Punkte danach (noch) keinen Halt ergeben.
-    if aktuell is None and steht(punkte, stich):
-        aktuell = Halt(len(punkte) - 1, len(punkte) - 1, letzter.lat, letzter.lon)
+    if hg is None and steht(punkte, stich):
         alle = punkte
+        alle_h = haltungen(alle, staende, jetzt, schluessel)
+        # Der letzte Halt, nicht der letzte Punkt: Beim Rangieren kommt alle
+        # paar Minuten einer dazu, und der Parkplatz spränge mit.
+        if alle_h and alle_h[-1].halt.ende == len(alle) - 1:
+            hg = alle_h[-1]
+        else:
+            h = Halt(len(punkte) - 1, len(punkte) - 1, letzter.lat, letzter.lon)
+            hg = Haltung(h, _stand(alle, h, jetzt), letzter.t, None)
 
-    if aktuell is None:
-        return Lage(punkte, alle, angekommen, linie_bis=len(punkte))
+    if hg is None:
+        return Lage(punkte, alle, angekommen, linie_bis=len(punkte), haltungen=alle_h)
 
+    aktuell = hg.halt
+    s_halt = route.entlang(aktuell.lat, aktuell.lon) if route else None
     if angekommen:
         # Am Ziel kein Versatz die Route zurück: Die Lagerhalle steht nicht
         # auf der Seite, ein Parkplatz 20 km davor wäre aber falsch.
-        lat, lon = vergroebern(aktuell.lat, aktuell.lon)
+        lat, lon = vergroebern(hg.gemeinsam.lat, hg.gemeinsam.lon)
         versatz = 0.0
     else:
-        u_weit, u_richtung, _, _ = _zufall(schluessel, alle[aktuell.anfang].t)
-        lat, lon, versatz = parkplatz(aktuell.lat, aktuell.lon, route, u_weit, u_richtung)
-    s_halt = route.entlang(aktuell.lat, aktuell.lon) if route else None
+        lat, lon, versatz = _parkplatz_von(hg, route, schluessel)
+        if route is not None:
+            # Ab dem eigenen Halt gemessen, nicht ab dem gemeinsamen Stand.
+            versatz += route.entlang(hg.gemeinsam.lat, hg.gemeinsam.lon) - s_halt
     # Nur bis zum Halt: Nach der Abfahrt zeigte die Linie sonst die genaue
     # Spitze, während der Konvoi noch als haltend gilt.
     ende = linie_ende(
@@ -468,7 +545,7 @@ def lage(
         route,
         None if s_halt is None else s_halt + min(versatz, 0.0),
     )
-    return Lage(punkte, alle, angekommen, aktuell, lat, lon, versatz, ende)
+    return Lage(punkte, alle, angekommen, aktuell, lat, lon, versatz, ende, alle_h)
 
 
 def konvoi(
@@ -529,16 +606,11 @@ def konvoi(
 BEITRAG_NAEHE = timedelta(minutes=15)
 
 
-def halt_bei(
-    alle: list[Punkt], t: datetime, jetzt: datetime, schluessel: bytes
-) -> tuple[Halt, datetime | None] | None:
-    """Der Halt, in dessen Schutzbereich ``t`` fällt, mit dem Ende des
-    Bereichs (``None``: noch nicht verlassen)."""
-    for h in halte(alle, jetzt):
-        von, bis_ = schutzbereich(alle, h, schluessel)
-        if von <= t and (bis_ is None or t < bis_):
-            return h, bis_
-    return None
+def halt_bei(lg: Lage, t: datetime) -> Haltung | None:
+    """Der Halt, in dessen Schutzbereich ``t`` fällt."""
+    return next(
+        (x for x in lg.haltungen if x.von <= t and (x.bis is None or t < x.bis)), None
+    )
 
 
 def beitrag_position(
@@ -566,14 +638,13 @@ def beitrag_position(
     if lg is None:
         return None
     alle = lg.alle
-    im_halt = halt_bei(alle, t, jetzt, schluessel)
+    im_halt = halt_bei(lg, t)
     if im_halt is not None:
-        h, _ = im_halt
+        h = im_halt.halt
         if ziel is not None and abstand_m(h.lat, h.lon, *ziel) <= ANKUNFT_RADIUS_M:
-            lat, lon = vergroebern(h.lat, h.lon)
+            lat, lon = vergroebern(im_halt.gemeinsam.lat, im_halt.gemeinsam.lon)
         else:
-            u_weit, u_richtung, _, _ = _zufall(schluessel, alle[h.anfang].t)
-            lat, lon, _ = parkplatz(h.lat, h.lon, route, u_weit, u_richtung)
+            lat, lon, _ = _parkplatz_von(im_halt, route, schluessel)
         return {"lat": lat, "lon": lon, "coarse": True}
 
     davor = [p for p in alle if p.t <= t and t - p.t <= BEITRAG_NAEHE]
@@ -619,11 +690,9 @@ def beitrag_sichtbar(
     lg = lg or lage(kandidaten, stich, ziel, jetzt=jetzt, route=route, schluessel=schluessel)
     if lg is None:
         return False
-    im_halt = halt_bei(lg.alle, t, jetzt, schluessel)
-    if im_halt is not None:
-        h, bis_ = im_halt
-        if bis_ is None or stich < bis_:
-            return lg.angekommen and lg.halt == h
+    im_halt = halt_bei(lg, t)
+    if im_halt is not None and (im_halt.bis is None or stich < im_halt.bis):
+        return lg.angekommen and lg.halt == im_halt.halt
     if lg.halt is None:
         return True
     if lg.linie_bis == 0:
