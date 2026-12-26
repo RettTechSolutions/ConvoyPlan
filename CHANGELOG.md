@@ -21,6 +21,8 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.29] – 2026-12-26
+
 ### Behoben
 
 - **Aktionsseite: Die Strecke wird nach einem Funkloch nicht mehr zeitweise gerade.** Meldete sich das Spitzenfahrzeug
@@ -1828,7 +1830,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.28...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.29...HEAD
+[2026.12.29]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.28...v2026.12.29
 [2026.12.28]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.27...v2026.12.28
 [2026.12.27]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.26...v2026.12.27
 [2026.12.26]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.25...v2026.12.26
