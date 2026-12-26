@@ -30,6 +30,13 @@ ursprünglichen SemVer-Nummern.
   daneben. Jetzt kommen dort die Positionen der Fahrzeuge hinein, die an beiden Enden der Lücke mitgefahren sind; die
   geplante Route ergänzt nur noch, wo keines Empfang hatte. Verzögerung und Schutz der Halte bleiben unverändert.
 
+### Behoben
+
+- **Aktionsseite: Der Konvoi fährt nicht mehr rückwärts.** Meldete sich ein Spitzenfahrzeug weit hinter den anderen
+  zurück, sprang der ganze Konvoi zu ihm. Jetzt vertritt es ihn erst wieder, wenn nicht mehr als die Hälfte der anderen
+  über 10 km voraus ist. Fällt es aus, übernimmt das vorderste der Marschfolge statt des zuletzt sendenden, das bisher
+  jede Minute ein anderes sein konnte.
+
 ### Security
 
 - **`docker-socket-proxy` auf den gepflegten Stand der Reihe 3.4 gehoben.** Das bisherige Image v0.5.0 trug zwölf bereits behobene CVEs der Stufe HIGH (OpenSSL, musl, busybox, pcre2, zlib) und HAProxy 3.4.2; das neue bringt HAProxy 3.4.10 und keine davon. Umgebungsvariablen und Freigaben bleiben gleich. Festgelegt per Digest, weil es keine neueren Versionstags gibt.

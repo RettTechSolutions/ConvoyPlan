@@ -43,9 +43,9 @@ from datetime import datetime, timedelta, timezone
 
 from geoalchemy2.shape import to_shape
 from shapely.geometry import LineString, Point
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from app.config import settings
 from app.models.convoy import Convoy, ConvoyVehicle
@@ -72,9 +72,14 @@ RASTER_GRAD = 0.1
 LINIE_ABSTAND_ZUM_HALT_M = 10_000.0
 # Ziel erreicht, wenn der Konvoi so nah am letzten Wegpunkt ist.
 ANKUNFT_RADIUS_M = 3_000.0
-# Das Spitzenfahrzeug vertritt den Konvoi, solange seine letzte Position nicht
-# deutlich älter ist als die frischeste im Konvoi.
+# Ein Fahrzeug, allen voran die Spitze, vertritt den Konvoi, solange seine
+# letzte Position nicht deutlich älter ist als die frischeste im Konvoi.
 SPITZE_TOLERANZ = timedelta(minutes=15)
+# Abgehängt: Mehr als die Hälfte der anderen ist auf der Route so viel weiter.
+# Wer so lange nicht mehr gesendet hat oder so weit neben der Route steht,
+# zählt dabei nicht mit.
+ABGEHAENGT_M = 10_000.0
+ABGEHAENGT_ALTER = timedelta(hours=2)
 # Wie weit zurück die Linie reicht. Eine Fahrt dauert Tage, nicht Wochen.
 VERLAUF_FENSTER = timedelta(days=14)
 # Douglas-Peucker in Grad (~50 m) — genug für eine Übersichtskarte.
@@ -144,21 +149,44 @@ def bis(punkte: list[Punkt], stich: datetime) -> list[Punkt]:
     return sorted((p for p in punkte if p.t <= stich), key=lambda p: p.t)
 
 
-def vertreter(kandidaten: list[Kandidat]) -> Kandidat | None:
+def _nicht_abgehaengt(kandidaten: list[Kandidat], route: "Strecke | None") -> list[Kandidat]:
+    """Ohne die Fahrzeuge, denen die meisten anderen weit voraus sind.
+
+    Auch ein Vorausfahrendes, das gerade schweigt, zählt: Es ist nicht
+    zurückgefahren, und die Seite soll es ebenso wenig."""
+    if route is None or len(kandidaten) < 2:
+        return kandidaten
+    frischeste = max(k.punkte[-1].t for k in kandidaten)
+    ort = {}
+    for i, k in enumerate(kandidaten):
+        p = k.punkte[-1]
+        if (
+            frischeste - p.t <= ABGEHAENGT_ALTER
+            and route.linie.distance(route.meter(p.lat, p.lon)) <= ABGEHAENGT_M
+        ):
+            ort[i] = route.entlang(p.lat, p.lon)
+    raus = []
+    for i, k in enumerate(kandidaten):
+        voraus = sum(m - ort[i] > ABGEHAENGT_M for m in ort.values()) if i in ort else 0
+        if voraus * 2 <= len(ort) - 1:
+            raus.append(k)
+    return raus
+
+
+def vertreter(kandidaten: list[Kandidat], route: "Strecke | None" = None) -> Kandidat | None:
     """Das Fahrzeug, das den Konvoi auf der Karte vertritt.
 
-    Das Spitzenfahrzeug, solange es frisch meldet; fällt es aus, das mit der
-    frischesten Position, damit die Seite nicht stehen bleibt."""
-    mit_daten = [k for k in kandidaten if k.punkte]
+    Das Spitzenfahrzeug, solange es frisch meldet; fällt es aus, das vorderste
+    der Marschfolge, das frisch meldet — nicht das zuletzt sendende, das wäre
+    jede Minute ein anderes. Mit ``route``
+    keines, das abgehängt ist: Meldet sich die Spitze weit hinter den anderen
+    zurück, führe der Konvoi auf der Seite sonst rückwärts."""
+    mit_daten = _nicht_abgehaengt([k for k in kandidaten if k.punkte], route)
     if not mit_daten:
         return None
     frischeste = max(k.punkte[-1].t for k in mit_daten)
-    spitzen = [
-        k for k in mit_daten if k.spitze and frischeste - k.punkte[-1].t <= SPITZE_TOLERANZ
-    ]
-    if spitzen:
-        return min(spitzen, key=lambda k: k.reihenfolge)
-    return max(mit_daten, key=lambda k: (k.punkte[-1].t, -k.reihenfolge))
+    frisch = [k for k in mit_daten if frischeste - k.punkte[-1].t <= SPITZE_TOLERANZ]
+    return min(frisch, key=lambda k: (not k.spitze, k.reihenfolge))
 
 
 def _vorbei(punkte: list[Punkt], p: Punkt) -> tuple[timedelta, float] | None:
@@ -656,7 +684,7 @@ def lage(
     zuletzt sendenden (Bilanz); die Halte kommen weiter von allen."""
     jetzt = jetzt or stich
     gekuerzt = [Kandidat(k.spitze, k.reihenfolge, bis(k.punkte, stich)) for k in kandidaten]
-    v = vertreter(gekuerzt) if fuer is None else gekuerzt[kandidaten.index(fuer)]
+    v = vertreter(gekuerzt, route) if fuer is None else gekuerzt[kandidaten.index(fuer)]
     if v is None or not v.punkte:
         return None
     eigene = set(v.punkte)
@@ -903,33 +931,44 @@ async def verlauf_des_vertreters(
     if ab is None:
         return []
 
-    def im_fenster(fahrzeug):
+    def im_fenster(tabelle, fahrzeug):
         return (
-            VehiclePositionTrail.convoy_id == convoy_id,
-            VehiclePositionTrail.vehicle_id == fahrzeug,
-            VehiclePositionTrail.recorded_at.between(ab, jetzt),
+            tabelle.convoy_id == convoy_id,
+            tabelle.vehicle_id == fahrzeug,
+            tabelle.recorded_at.between(ab, jetzt),
         )
 
+    verlauf = aliased(VehiclePositionTrail)
+
     letzter = (
-        select(func.max(VehiclePositionTrail.recorded_at))
-        .where(*im_fenster(ConvoyVehicle.vehicle_id))
+        select(func.max(verlauf.recorded_at))
+        .where(*im_fenster(verlauf, ConvoyVehicle.vehicle_id))
         .correlate(ConvoyVehicle)
         .scalar_subquery()
     )
-    # ``vertreter`` sieht nur auf den letzten Punkt; die Koordinate ist ihm egal.
+    # ``vertreter`` sieht nur auf den letzten Punkt.
     fahrzeuge = [
         (z.vehicle_id, Kandidat(
             spitze=z.sonderfunktion == "spitzenführer", reihenfolge=z.position,
-            punkte=[Punkt(z.letzter, 0.0, 0.0)] if z.letzter else [],
+            punkte=[Punkt(z.recorded_at, z.lat, z.lon)] if z.recorded_at else [],
         ))
         for z in await db.execute(
             select(
                 ConvoyVehicle.vehicle_id, ConvoyVehicle.sonderfunktion, ConvoyVehicle.position,
-                letzter.label("letzter"),
-            ).where(ConvoyVehicle.convoy_id == convoy_id)
+                VehiclePositionTrail.recorded_at, VehiclePositionTrail.lat, VehiclePositionTrail.lon,
+            )
+            .outerjoin(VehiclePositionTrail, and_(
+                VehiclePositionTrail.convoy_id == convoy_id,
+                VehiclePositionTrail.vehicle_id == ConvoyVehicle.vehicle_id,
+                VehiclePositionTrail.recorded_at == letzter,
+            ))
+            .where(ConvoyVehicle.convoy_id == convoy_id)
         )
     ]
-    v = vertreter([k for _, k in fahrzeuge])
+    geometrie = (
+        await db.execute(select(Route.geometry).where(Route.convoy_id == convoy_id))
+    ).scalar_one_or_none()
+    v = vertreter([k for _, k in fahrzeuge], _strecke(geometrie))
     if v is None:
         return []
     fahrzeug = next(vid for vid, k in fahrzeuge if k is v)
@@ -940,7 +979,7 @@ async def verlauf_des_vertreters(
                 VehiclePositionTrail.recorded_at, VehiclePositionTrail.lat,
                 VehiclePositionTrail.lon,
             )
-            .where(*im_fenster(fahrzeug))
+            .where(*im_fenster(VehiclePositionTrail, fahrzeug))
             .order_by(VehiclePositionTrail.recorded_at)
         )
     ]

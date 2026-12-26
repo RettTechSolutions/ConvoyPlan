@@ -338,6 +338,7 @@ Die Seite ist nur so gut wie die Positionen, die ankommen:
   Browser sendet nur bei eingeschaltetem Bildschirm.
 - Außerhalb der EU (z. B. Albanien, Bosnien und Herzegowina, Serbien) kostet
   mobiles Internet je nach Vertrag extra — vorher klären.
-- Fällt das Spitzenfahrzeug aus, nimmt die Seite das Fahrzeug mit der
-  frischesten Position. Stehen beide auf demselben Rastplatz (keine 2 km
+- Fällt das Spitzenfahrzeug aus oder liegt es weit zurück (die meisten anderen
+  sind mehr als 10 km voraus), zeigt die Seite das vorderste Fahrzeug der
+  Marschfolge, das gerade sendet. Stehen beide auf demselben Rastplatz (keine 2 km
   auseinander), bleibt der gezeigte Pausenort derselbe.

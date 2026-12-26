@@ -1496,6 +1496,12 @@ Filter beim Empfänger ließe sich mit den Entwicklertools aushebeln:
   Wegpunkte: Der Abstecher zum Autohof stünde sonst als Zacken auf der Karte,
   deshalb `_ohne_abstecher` und 250 m Toleranz. Wer das genauer macht, zeigt
   den Rastplatz. Test: `tests/test_aktionsseite_rast.py`.
+- **Wer den Konvoi vertritt** (`vertreter`): die Spitze, sonst das vorderste der
+  Marschfolge, jeweils solange es frisch sendet (15 min) — aber keines, dem mehr als
+  die Hälfte der anderen auf der Route über 10 km voraus ist. Dafür zählen auch
+  Vorausfahrende, die bis zu 2 h schweigen; sonst führe der Konvoi auf der Seite
+  rückwärts, sobald sich eine abgehängte Spitze zurückmeldet. Test:
+  `tests/test_aktionsseite_rast.py`.
 - **Funklöcher füllen die anderen Fahrzeuge** (`auffuellen`, in `lage`): Fehlen im
   Verlauf des Vertreters über 5 km, kommen die Punkte eines Fahrzeugs hinein, das
   an beiden Enden vorbeikam — höchstens 30 min davor oder dahinter und an beiden

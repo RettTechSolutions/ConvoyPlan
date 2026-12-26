@@ -505,6 +505,58 @@ def test_faellt_die_spitze_aus_nimmt_die_seite_das_frischeste_fahrzeug():
     assert a.vertreter([spitze, hinten]) is hinten
 
 
+def _bei(km: float, vor_min: int = 0, spitze=False, nr=1) -> a.Kandidat:
+    """Ein Fahrzeug, das zuletzt ``km`` weit auf ``ROUTE`` war."""
+    lat, lon = ROUTE.bei(km * 1000)
+    return a.Kandidat(spitze, nr, [a.Punkt(T0 - timedelta(minutes=vor_min), lat, lon)])
+
+
+def test_ohne_spitze_das_vorderste_der_marschfolge_nicht_das_zuletzt_sendende():
+    """Sonst wechselte die Seite jede Minute das Fahrzeug."""
+    zwei, drei = _bei(50, vor_min=3, nr=2), _bei(48, nr=3)
+    assert a.vertreter([drei, zwei], ROUTE) is zwei
+    assert a.vertreter([_bei(52, vor_min=16, nr=2), drei], ROUTE) is drei
+
+
+def test_abgehaengte_spitze_vertritt_den_konvoi_nicht():
+    """Live am 2026-12-26: Die Spitze meldete sich 35 km hinter den anderen
+    zurück, und der Konvoi fuhr auf der Seite rückwärts."""
+    spitze = _bei(40, spitze=True, nr=0)
+    vorn = [_bei(75, vor_min=2, nr=1), _bei(74, nr=2)]
+    assert a.vertreter([spitze, *vorn], ROUTE) is vorn[0]
+    # Auch wenn die vorderen gerade schweigen; irgendwann zählt es nicht mehr.
+    still = [_bei(75, vor_min=60, nr=1), _bei(74, vor_min=70, nr=2)]
+    assert a.vertreter([spitze, *still], ROUTE) is still[0]
+    lange_still = [_bei(75, vor_min=130, nr=1), _bei(74, vor_min=140, nr=2)]
+    assert a.vertreter([spitze, *lange_still], ROUTE) is spitze
+
+
+def test_ein_voraustrupp_haengt_die_spitze_nicht_ab():
+    spitze = _bei(40, spitze=True, nr=0)
+    assert a.vertreter([spitze, _bei(90, nr=1), _bei(38, nr=2), _bei(37, nr=3)], ROUTE) is spitze
+    # Wer weit neben der Route steht, sagt nichts darüber, wo der Konvoi ist.
+    daneben = a.Kandidat(False, 1, [a.Punkt(T0, 49.5, 13.5)])
+    assert a.vertreter([spitze, daneben], ROUTE) is spitze
+    assert a.vertreter([spitze, _bei(49, nr=1), _bei(48, nr=2)], ROUTE) is spitze
+
+
+def test_der_konvoi_faehrt_nicht_rueckwaerts_wenn_die_spitze_zurueckkommt():
+    """Die ganze Antwort: Die Spitze steht mit Panne, die anderen fahren weiter;
+    ihr Gerät meldet sich erst nach einer Stunde wieder."""
+    panne = _fahrt(50)
+    wieder = _stand(panne[-1], panne[-1].t + timedelta(minutes=60), 60)
+    kand = [
+        a.Kandidat(True, 0, panne + wieder),
+        a.Kandidat(False, 1, [a.Punkt(p.t + timedelta(minutes=2), p.lat, p.lon) for p in _fahrt(190)]),
+    ]
+    weit = [
+        a.konvoi(kand, T0 + timedelta(minutes=m), None, jetzt=T0 + timedelta(minutes=m + 60), route=ROUTE,
+                 schluessel=SCHLUESSEL)["position"]["lon"]
+        for m in range(90, 170, 5)
+    ]
+    assert weit == sorted(weit)
+
+
 def test_ohne_jede_position_vor_abfahrt():
     stand = a.konvoi([a.Kandidat(True, 0, [])], T0, None)
     assert stand == {"status": "vor_abfahrt", "position": None, "trail": [], "holes": [], "gap": [], "driven_km": 0.0}
