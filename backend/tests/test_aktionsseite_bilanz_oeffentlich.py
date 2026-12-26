@@ -68,7 +68,7 @@ async def test_mit_freigabe_stehen_die_summen_da(aktion, client, seite):
     assert datetime.fromisoformat(b.pop("released_at")) <= datetime.now(timezone.utc)
     assert b == {
         "thanks": "Danke an alle!", "km_together": 440, "vehicles": 2, "convoys": 1,
-        "countries": ["Deutschland"], "days": 6,
+        "countries": 1, "days": 6,
         "figures": [{"wert": "68.000", "bezeichnung": "Päckchen"}],
     }
     k = a["convoys"][0]

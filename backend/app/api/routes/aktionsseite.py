@@ -173,7 +173,8 @@ class OeffentlicheBilanz(_Streng):
     km_together: int
     vehicles: int
     convoys: int
-    countries: list[str]
+    # Wie viele; welche, steht je Konvoi.
+    countries: int
     days: int
     figures: list[OeffentlicheZahl]
 

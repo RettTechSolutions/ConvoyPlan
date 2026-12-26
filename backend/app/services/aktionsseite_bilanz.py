@@ -401,7 +401,7 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime) ->
             "km_together": summen["km"],
             "vehicles": summen["fahrzeuge"],
             "convoys": summen["konvois"],
-            "countries": summen["laender"],
+            "countries": len(summen["laender"]),
             "days": tracker.bilanz["tage"],
             "figures": tracker.bilanz["zahlen"],
         },
