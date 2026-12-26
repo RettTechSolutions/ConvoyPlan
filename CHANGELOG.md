@@ -21,12 +21,19 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.28] – 2026-12-26
+
 ### Hinzugefügt
 
 - **Foto-Link: auch Videos.** Fahrer schicken im Browser jetzt Videos bis 60 Sekunden und 200 MB. Sie gehen in Stücken
   hinaus: Reißt das Netz ab, geht es dort weiter, wo es aufgehört hat. Wie bei Telegram und WhatsApp werden sie neu
   kodiert, ohne Ort und Gerät, und erscheinen erst nach Freigabe und Verzögerung. Braucht den Dienst `medien`; ohne ihn
   bietet die Seite nur Fotos an.
+
+### Behoben
+
+- **Presse-Ansicht: Videos von neuen Geräten sind verdeckt**, wie schon Fotos. Bisher stand ihr Standbild offen da, und
+  die Freigabe fragte nicht nach.
 
 ## [2026.12.27] – 2026-12-26
 
@@ -1814,7 +1821,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.27...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.28...HEAD
+[2026.12.28]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.27...v2026.12.28
 [2026.12.27]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.26...v2026.12.27
 [2026.12.26]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.25...v2026.12.26
 [2026.12.25]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.24...v2026.12.25
