@@ -387,6 +387,9 @@ async def _verbinden(lauf: _Lauf, n: _Nachricht, absender: PublicTrackerWaAbsend
         db.add(absender)
     absender.tracker_id, absender.convoy_id = code.tracker_id, code.convoy_id
     absender.ansage_grund = absender.ansage_at = None
+    # Jedes „verbinden“ neu: Damit hat die Nummer die Antwort von heute gelesen
+    # (``_ohne_telegram``).
+    absender.created_at = lauf.jetzt
     _gesehen(absender, n, lauf.jetzt)
     await db.commit()
     lauf.verbunden.add(n.wa_hash)
@@ -422,6 +425,13 @@ def _gesehen(absender: PublicTrackerWaAbsender, n: _Nachricht, jetzt: datetime) 
 
 def _sender_name(seite: PublicTracker, absender: PublicTrackerWaAbsender) -> str | None:
     return aktionsseite_beitrag.absender(seite, absender.profil_name)
+
+
+def _ohne_telegram(seite: PublicTracker, absender: PublicTrackerWaAbsender, n: _Nachricht) -> bool:
+    """Darf nie als Karte nach Telegram: Beim letzten „verbinden“ stand der Satz
+    darüber noch nicht in der Antwort, oder die Nachricht ist älter als der Schalter."""
+    seit = seite.presse_karten_seit
+    return seit is None or min(absender.created_at, n.zeit) < seit
 
 
 async def _album(lauf: _Lauf, n: _Nachricht, absender: PublicTrackerWaAbsender) -> PublicTrackerPost | None:
@@ -474,6 +484,7 @@ async def _bild(
             tracker_id=absender.tracker_id, convoy_id=absender.convoy_id, quelle="whatsapp",
             taken_at=n.zeit, text_=unterschrift, sender_name=_sender_name(seite, absender),
             wa_message_id=n.wamid, sender_wa_id=absender.id,
+            ohne_telegram=_ohne_telegram(seite, absender, n),
         )
         lauf.db.add(post)
     elif unterschrift and not post.text_raw:
@@ -517,6 +528,7 @@ async def _video(
             lauf.db, tracker_id=absender.tracker_id, convoy_id=absender.convoy_id, quelle="whatsapp",
             taken_at=n.zeit, text_=unterschrift, sender_name=_sender_name(seite, absender), roh=roh,
             wa_message_id=n.wamid, sender_wa_id=absender.id,
+            ohne_telegram=_ohne_telegram(seite, absender, n),
         )
     except aktionsseite_video.VideoFehler as e:
         logger.info("WhatsApp: Video nicht übernommen (%s, Absender %s)", e, n.kurz)
@@ -555,6 +567,7 @@ async def _link(
         lauf.db, tracker_id=absender.tracker_id, convoy_id=absender.convoy_id, quelle="whatsapp",
         taken_at=zeit, text_=text_, sender_name=_sender_name(seite, absender), link=link, vorschau=vorschau,
         wa_message_id=n.wamid, sender_wa_id=absender.id,
+        ohne_telegram=_ohne_telegram(seite, absender, n),
     )
     if post is not None:
         lauf.zaehlen(n, "link")

@@ -259,6 +259,50 @@ async def test_verbinden_nennt_den_weg_ueber_telegram(aktion, seite, graph):
     assert graph.an()[-1] == aw.TEXT_WA_HILFE
 
 
+# ── Wessen Beiträge als Karte nach Telegram dürfen ─────────────────────────
+
+
+async def _karten(seite_id, seit: datetime | None) -> None:
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(PublicTracker).where(PublicTracker.id == seite_id)
+                         .values(presse_karten_privat=seit is not None, presse_karten_seit=seit))
+        await db.commit()
+
+
+async def test_vor_dem_schalter_verbunden_bleibt_ohne_telegram(aktion, seite, graph):
+    """Wer den Satz nie gelesen hat, dessen Beiträge gehen nicht an Telegram —
+    bis er sich neu verbindet."""
+    await _verbunden(aktion, seite)
+    await _karten(seite, datetime.now(timezone.utc))
+    await _lauf(aktion, _bild(graph, sek=600))
+    [vorher] = await _beitraege(seite)
+    assert vorher.ohne_telegram is True
+
+    await _verbunden(aktion, seite)
+    # Mit Abstand zum ersten Bild, sonst gehörte es zu dessen Schwung.
+    await _lauf(aktion, _bild(graph, sek=900))
+    assert sorted(p.ohne_telegram for p in await _beitraege(seite)) == [False, True]
+
+
+async def test_nach_dem_schalter_verbunden_darf_nach_telegram(aktion, seite, graph, medien):
+    await _karten(seite, T0 - timedelta(minutes=1))
+    await _verbunden(aktion, seite)
+    video = _nachricht("video", {"id": "v1", "mime_type": "video/mp4"}, sek=60)
+    graph.medien["v1"] = (MP4, "video/mp4")
+    await _lauf(aktion, _bild(graph), video, _text("https://youtu.be/dQw4w9WgXcQ", sek=120))
+    assert [p.ohne_telegram for p in await _beitraege(seite)] == [False, False, False]
+
+
+async def test_vor_dem_schalter_abgeschickt_bleibt_ohne_telegram(aktion, seite, graph):
+    """Ein Bild, das erst nach dem neuen „verbinden“ verarbeitet wird, aber
+    älter ist als der Schalter."""
+    await _karten(seite, T0 - timedelta(minutes=1))
+    await _verbunden(aktion, seite)
+    await _lauf(aktion, _bild(graph, sek=-600))
+    [post] = await _beitraege(seite)
+    assert post.ohne_telegram is True
+
+
 async def test_telegram_code_gilt_nicht(aktion, seite, graph):
     code = await _code(seite, aktion.convoy_id, art="verbinden")
     await _lauf(aktion, _text(f"verbinden {code}"))
