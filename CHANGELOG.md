@@ -21,6 +21,15 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.24] – 2026-12-26
+
+### Behoben
+
+- **Aktionsseite: Der gezeigte Pausenort springt nicht mehr.** Hörte das Spitzenfahrzeug während einer Pause auf zu
+  senden, rückte ein anderes Fahrzeug nach, und der versetzte Ort wurde neu ausgewürfelt: Der Konvoi sprang um bis zu
+  50 km, und zwei Orte für denselben Halt grenzten ihn ein. Fahrzeuge, die gemeinsam halten, teilen sich jetzt einen
+  Pausenort. Auch langsames Umparken auf dem Rastplatz verschiebt ihn nicht mehr.
+
 ## [2026.12.23] – 2026-12-26
 
 ### Sicherheit
@@ -1761,7 +1770,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.23...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.24...HEAD
+[2026.12.24]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.23...v2026.12.24
 [2026.12.23]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.22...v2026.12.23
 [2026.12.22]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.21...v2026.12.22
 [2026.12.21]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.20...v2026.12.21
