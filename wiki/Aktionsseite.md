@@ -290,6 +290,41 @@ jedes Einsatzes entsteht nicht. Die Fahrerinnen und Fahrer sollten vorher
 wissen, dass die Position ihres Konvois verzögert und vergröbert öffentlich
 gezeigt wird.
 
+## Bilanz nach der Rückkehr
+
+Ist die Aktion vorbei, zeigt dieselbe Adresse, was zusammengekommen ist: gemeinsame Kilometer, Lkw, Länder, Tage,
+eigene Zahlen wie Päckchen, die Strecken und ausgewählte Fotos. Dazu gibt es ein Bild zum Teilen.
+
+**Vor der Abfahrt:** Am Konvoi **Fahrt aufzeichnen** einschalten. Die Kilometer werden damit genauer, vor allem wenn
+die Aktionsseite erst später angelegt wurde.
+
+**Nach der Rückkehr:** Jeden Konvoi auf **abgeschlossen** setzen, dann in *Org-Admin → Aktionsseiten* den Abschnitt
+**Bilanz nach der Rückkehr** aufklappen. ConvoyPlan schlägt vor, Sie prüfen und veröffentlichen:
+
+| Angabe | Woher sie kommt |
+|---|---|
+| Kilometer je Konvoi | Strecke des Fahrzeugs, das den Konvoi auf der Karte vertritt, auf 10 km gerundet. Die Karte nennt die Quelle. |
+| Gemeinsam gefahren | Kilometer mal Lkw, über alle Konvois. Auf der Seite mit „rund“, weil nicht jeder Lkw seine Position sendet. |
+| Länder | Aus der Strecke, ab 25 km je Land. Bitte prüfen, eine Fahrt entlang der Grenze kann ein Land zu viel ergeben. |
+| Tage | Vom ersten bis zum letzten Tag mit Positionen |
+| Eigene Zahlen, Dank | Tragen Sie ein, bis zu sechs Zahlen |
+| Fotos | Freigegebene Beiträge. Was nicht in die Bilanz soll, abwählen. Ausgewählte bleiben über die 45 Tage hinaus. |
+
+Alles außer Strecke und Lkw-Zahl lässt sich ändern, auch nach der Veröffentlichung. Öffentlich werden nur Summen je
+Konvoi und gesamt, keine einzelnen Fahrzeuge, Halte oder Fahrzeiten.
+
+Vier Dinge vorab:
+
+- **Bald veröffentlichen.** Der Positionsverlauf wird nach 45 Tagen gelöscht. Der Abschnitt nennt das Datum, bis zu
+  dem die Fahrt vollständig ist. Nach der Veröffentlichung sind Strecke und Fotos gesichert.
+- **„Gültig bis“ gilt weiter.** Endet die Seite, ist auch die Bilanz weg. Soll sie stehen bleiben, das Datum leeren.
+- **Zurücknehmen** bringt den Live-Stand zurück. Ist der Verlauf dann schon gelöscht, lässt sich die Strecke nicht
+  wiederherstellen. Zum Ändern reicht *Änderungen veröffentlichen*.
+- **Konvois nicht löschen.** Mit einem gelöschten Konvoi verschwinden seine Zahlen, Strecke und Fotos aus der Bilanz.
+
+Gesperrt ist die Veröffentlichung, solange ein Konvoi der Seite nicht abgeschlossen ist oder seine letzten Positionen
+jünger sind als die Verzögerung der Seite.
+
 ## Was die Seite zuverlässig macht
 
 Die Seite ist nur so gut wie die Positionen, die ankommen:

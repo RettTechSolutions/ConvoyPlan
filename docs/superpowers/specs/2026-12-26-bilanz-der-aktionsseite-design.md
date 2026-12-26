@@ -49,12 +49,13 @@ Adresse, die sie schon kennen.
   Grenze ragen. Nur ein Vorschlag, änderbar. Index nicht erreichbar: leerer Vorschlag mit Hinweis, kein Fehler.
 - **Tage**: Kalendertage in Europe/Berlin vom ersten bis zum letzten Punkt, über alle Konvois.
 - **Zeitraum**: ab `aktiv_seit`, nicht das 14-Tage-Fenster der Live-Seite.
-- **Strecke**: genau die Linie, die `aktionsseite.konvoi` öffentlich zeigen würde, mit ihren Schutzregeln.
-- **Fotos**: Auswahl aus freigegebenen Beiträgen, die nach den Regeln der Seite schon sichtbar sind; höchstens 100
-  je Konvoi. Ihr Ort wird bei der Freigabe gespeichert, weil er sich ohne Verlauf nicht mehr bestimmen lässt.
+- **Strecke**: die Linie, die `aktionsseite.konvoi` öffentlich zeigen würde, mit ihren Schutzregeln, gerechnet aus der
+  längeren der beiden Quellen. Dazu die Funklöcher.
+- **Fotos**: Auswahl aus freigegebenen Beiträgen, deren Verzögerung und „ab“-Zeit vorbei sind; höchstens 100 je Konvoi.
+  Der Schutzbereich um Halte hält sie nicht mehr zurück, weil die Fahrt vorbei ist; ihr Ort bleibt vergröbert. Ihr Ort wird bei der Freigabe gespeichert, weil er sich ohne Verlauf nicht mehr bestimmen lässt.
 - **Eigene Zahlen**: höchstens 6, Wert ≤ 20 Zeichen, Bezeichnung ≤ 40. Danktext ≤ 500.
 - **Nach der Freigabe** wird für die Seite kein Verlauf mehr geschrieben. Ändern bleibt möglich; die gespeicherte
-  Strecke bleibt, solange der Admin nicht ausdrücklich neu rechnen lässt. Zurücknehmen führt zur Live-Ansicht zurück.
+  Strecke bleibt. Zurücknehmen führt zur Live-Ansicht zurück, eine neue Freigabe rechnet dann neu.
 - **Gültig bis** gilt weiter. Ist es gesetzt, nennt die Freigabe das Datum, ab dem die Bilanz verschwindet.
 
 ## Offen für den Bau

@@ -1778,6 +1778,16 @@ neuer Weg, der `sender_name` setzt, geht über `_absender`. Tests: `tests/test_a
 `beitraege/`); Absender und alle Telegram-Kennungen in `_GEHEIM`. Presse, Gruppen, Codes, Bot bleiben
 draußen (`NICHT_EXPORTIERT`).
 
+**Bilanz nach der Rückkehr** (`services/aktionsseite_bilanz.py`, Migration `0103`, `AktionsseiteBilanz.svelte`, Spec
+`docs/superpowers/specs/2026-12-26-bilanz-der-aktionsseite-design.md`): Nach der Freigabe liefert derselbe Endpunkt eine
+**gespeicherte** Fassung mit `bilanz` (sonst `null`), nie aus dem Verlauf, denn der ist nach 45 Tagen weg. Strecke,
+Löcher und Lkw-Zahl kommen aus `aktionsseite.konvoi` bzw. der Einplanung, nie vom Client, und bleiben beim Ändern stehen
+(neu nur über Zurücknehmen und Freigeben). Ein neues Feld in `konvoi()` gehört auch in die Fassung und in
+`aktionsseite_bilanz.nutzlast`. Gesperrt, solange ein Konvoi nicht `completed` ist oder Punkte jünger als die
+Verzögerung hat. Freigegebene Seiten schreiben keinen Verlauf mehr (`aktive_konvois`); `purge_old_beitraege` behält
+`in_bilanz`, ein zurückgezogener Beitrag fällt trotzdem heraus. Tests: `tests/test_aktionsseite_bilanz*.py`,
+`frontend/e2e/aktionsseite-bilanz.spec.ts`.
+
 ### Fahrtaufzeichnung: die gefahrene Strecke neben dem Plan zur Fahrt
 
 Pro Konvoi zuschaltbar (`convoys.fahrt_aufzeichnen`, Standard aus, Migration `0093`): die Strecke jedes
