@@ -315,6 +315,109 @@ def test_luecke_gibt_nie_ein_langes_stueck_der_route_preis():
     assert a.luecke([12.6, 48.5], (48.5, 12.4), ROUTE) == []
 
 
+# ── Ein Halt, mehrere Fahrzeuge ────────────────────────────────────────────
+
+
+def _kolonne_haelt():
+    """Alle auf demselben Rastplatz: Die Spitze kommt an, 25 Minuten später
+    geht ihr Handy aus. Das Schlussfahrzeug kam drei Minuten danach 150 m
+    dahinter zum Stehen und sendet weiter."""
+    fahrt = _fahrt(120)
+    halt = fahrt[-1]
+    spitze = a.Kandidat(True, 0, fahrt + _stand(halt, halt.t, 25))
+    dahinter = [a.Punkt(p.t + timedelta(minutes=3), p.lat, p.lon - 0.002) for p in fahrt]
+    schluss = a.Kandidat(False, 1, dahinter + _stand(dahinter[-1], dahinter[-1].t, 300))
+    return [spitze, schluss], halt
+
+
+def _kolonne_zeig(kandidaten, stich, schluessel, route=ROUTE):
+    return a.konvoi(
+        kandidaten, stich, None, jetzt=stich + timedelta(hours=1), route=route, schluessel=schluessel
+    )
+
+
+def test_der_parkplatz_springt_nicht_wenn_ein_anderes_fahrzeug_uebernimmt():
+    """Zwei Plätze für denselben Halt grenzten ihn ein — und die Seite zeigte
+    einen Konvoi, der rückwärts fährt (live am 2026-12-26, 24 km)."""
+    kandidaten, halt = _kolonne_haelt()
+    vorher, nachher = halt.t + timedelta(minutes=30), halt.t + timedelta(minutes=60)
+    # Der Wechsel findet wirklich statt.
+    for stich, spitze in ((vorher, True), (nachher, False)):
+        bis_stich = [a.Kandidat(k.spitze, k.reihenfolge, a.bis(k.punkte, stich)) for k in kandidaten]
+        assert a.vertreter(bis_stich).spitze is spitze
+    for route in (ROUTE, None):
+        for k in range(12):
+            eins = _kolonne_zeig(kandidaten, vorher, f"s{k}".encode(), route)
+            zwei = _kolonne_zeig(kandidaten, nachher, f"s{k}".encode(), route)
+            for feld in ("lat", "lon"):
+                assert eins["position"][feld] == zwei["position"][feld], k
+            assert abs(eins["driven_km"] - zwei["driven_km"]) <= 1, k
+
+
+def test_auch_ein_foto_vom_halt_bleibt_beim_fahrzeugwechsel_liegen():
+    kandidaten, halt = _kolonne_haelt()
+    aufnahme = halt.t + timedelta(minutes=10)
+    for k in range(12):
+        orte = [
+            a.beitrag_position(
+                kandidaten, aufnahme, stich, None, jetzt=stich + timedelta(hours=1),
+                route=ROUTE, schluessel=f"s{k}".encode(),
+            )
+            for stich in (halt.t + timedelta(minutes=30), halt.t + timedelta(minutes=60))
+        ]
+        assert orte[0] == orte[1], k
+
+
+def test_wer_woanders_haelt_hat_seinen_eigenen_parkplatz():
+    """15 km weiter hinten ist nicht derselbe Halt: Der Abstand muss dort
+    zum Fahrzeug stimmen, das gezeigt wird."""
+    kandidaten, halt = _kolonne_haelt()
+    allein = [kandidaten[0]]
+    hinten = _fahrt(100)
+    kandidaten[1] = a.Kandidat(False, 1, hinten + _stand(hinten[-1], hinten[-1].t, 300))
+    stich = halt.t + timedelta(minutes=30)
+    for k in range(12):
+        s = f"s{k}".encode()
+        assert _kolonne_zeig(kandidaten, stich, s)["position"] == _kolonne_zeig(allein, stich, s)["position"]
+
+
+def test_derselbe_ort_an_einem_anderen_tag_ist_ein_anderer_halt():
+    t = T0
+    gestern = a.Stand(t, t + timedelta(hours=2), 48.5, 12.1)
+    heute = a.Stand(t + timedelta(days=1), t + timedelta(days=1, hours=1), 48.5, 12.1)
+    assert a.gemeinsamer_stand(heute, [gestern, heute]) == heute
+
+
+def test_wer_nacheinander_ankommt_haelt_gemeinsam():
+    """Auch über ein Fahrzeug dazwischen: Sonst nähme jedes ein anderes zum
+    Maßstab, und der Platz spränge doch."""
+    staende = [
+        a.Stand(T0 + timedelta(minutes=5 * i), T0 + timedelta(hours=2), 48.5, 12.1 + i * 0.02)
+        for i in range(3)
+    ]
+    assert {a.gemeinsamer_stand(s, staende) for s in staende} == {staende[0]}
+
+
+def test_wer_auf_dem_rastplatz_umparkt_springt_nicht():
+    """Langsames Rangieren: Kein Punkt ist zwanzig Minuten lang der alte,
+    trotzdem steht der Konvoi — an einem Platz, nicht an jedem Punkt einem
+    neuen."""
+    fahrt = _fahrt(120)
+    h = fahrt[-1]
+    versatz = {5: 0.0, 10: 0.0033, 15: 0.0033, 20: 0.0066, 25: 0.0066, 30: 0.0066, 35: 0.0066}
+    rangiert = [a.Punkt(h.t + timedelta(minutes=m), h.lat, h.lon + d) for m, d in versatz.items()]
+    los = rangiert[-1]
+    weiter = [a.Punkt(los.t + timedelta(minutes=i), h.lat, los.lon + i * 0.01) for i in range(1, 91)]
+    punkte = fahrt + rangiert + weiter
+    orte = {
+        (s["position"]["lon"])
+        for m in range(30, 38)
+        for s in [_zeig(punkte, h.t + timedelta(minutes=m))]
+        if s["status"] == "pause"
+    }
+    assert len(orte) == 1
+
+
 # ── Wer den Konvoi vertritt ────────────────────────────────────────────────
 
 
