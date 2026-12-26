@@ -168,3 +168,69 @@ def test_ohne_loch_bleibt_alles_wie_es_ist():
     wahr = _fahrt(150)
     lg = a.lage(_kand(wahr, _fahrt(150, versatz=4)), wahr[-1].t, None)
     assert lg.punkte == wahr
+
+
+# ── Loch, das zeitlich nicht passt: Der gefahrene Weg der anderen ──────────
+
+
+def _neben_der_karte(stand, wahr):
+    """Wie weit die gefahrene Strecke höchstens neben der gezeichneten liegt."""
+    weg = {x["after"]: x["route"] for x in stand["holes"]}
+    trail = stand["trail"]
+    karte = a.strecke([
+        p for i in range(len(trail) - 1) for p in weg.get(i, [trail[i], trail[i + 1]])
+    ])
+    return max(karte.linie.distance(karte.meter(p.lat, p.lon)) for p in wahr)
+
+
+def test_linie_wird_nicht_gerade_wenn_die_spitze_vor_den_anderen_zurueckkommt():
+    """Gemeldet: Eben war die Strecke richtig, nach dem Neuladen gerade. Die
+    Spitze meldet sich zurück, die anderen sind zur Stichzeit noch nicht dort."""
+    for versatz in (5, 12, 20):
+        kand = _kand(_ohne(_fahrt(200), 30, 100), _fahrt(200, versatz=versatz))
+        for minute in range(90, 150):
+            stich = T0 + minute * MIN
+            stand = a.konvoi(kand, stich, None, jetzt=stich + 30 * MIN, schluessel=SCHLUESSEL)
+            # Gerade ist nur das Stück vom letzten Fahrzeug zur Spitze; eine
+            # Gerade über das ganze Loch läge über 10 km daneben.
+            fertig = [p for p in _fahrt(200) if p.lon <= stand["position"]["lon"]]
+            assert _neben_der_karte(stand, fertig) < 1_000 + versatz * 350, (versatz, minute)
+
+
+def test_weg_der_anderen_gilt_auch_wenn_ihre_zeit_nicht_passt():
+    """Unterwegs auseinandergezogen: für die Zeiten unbrauchbar, für die Straße nicht."""
+    kand = _kand(_ohne(_fahrt(200), 30, 100), _fahrt(200, versatz=2, halt_bei=60, halt_min=15))
+    stich = T0 + 145 * MIN
+    lg = a.lage(kand, stich, None, jetzt=stich)
+    stand = a.konvoi(kand, stich, None, jetzt=stich)
+    assert a.linie_mit_loechern(lg.punkte)[1]  # Zeiten bleiben unangetastet
+    [loch] = stand["holes"]
+    assert loch["route"][0] == stand["trail"][loch["after"]]
+    assert loch["route"][-1] == stand["trail"][loch["after"] + 1]
+    wahr = _fahrt(1000)
+    assert max(min(abstand_m(y, x, w.lat, w.lon) for w in wahr) for x, y in loch["route"]) < 1_500
+
+
+def test_wer_woanders_fuhr_zeigt_keinen_weg():
+    wahr = _fahrt(200)
+    spitze = _ohne(wahr, 30, 100)
+    stich = T0 + 110 * MIN
+    parallel = [a.Punkt(p.t, p.lat + 1.0, p.lon) for p in wahr]
+    abgebogen = [p if p.lon < 12.4 else a.Punkt(p.t, p.lat + (p.lon - 12.4) * 2, 12.4) for p in wahr]
+    tags_zuvor = [a.Punkt(p.t - timedelta(days=1), p.lat, p.lon) for p in wahr]
+    for fremd in (parallel, abgebogen, tags_zuvor):
+        kand = [a.Kandidat(True, 0, spitze), a.Kandidat(False, 1, fremd)]
+        assert a.konvoi(kand, stich, None, jetzt=stich)["holes"] == []
+
+
+def test_weg_endet_nicht_an_einem_fahrzeug_das_haelt():
+    """Das zweite steht noch auf dem Rastplatz oder fährt ihn gleich an. Endete
+    das Stück dort, zeigte der Knick den Platz."""
+    kand = _kand(_ohne(_fahrt(300), 30, 100), _fahrt(300, versatz=2, halt_bei=80, halt_min=90))
+    halt = _fahrt(300)[80]
+    for minute in range(101, 170):
+        stich = T0 + minute * MIN
+        for jetzt in (stich + 60 * MIN, stich + 120 * MIN):
+            stand = a.konvoi(kand, stich, None, jetzt=jetzt, schluessel=SCHLUESSEL)
+            for loch in stand["holes"]:
+                assert min(abstand_m(y, x, halt.lat, halt.lon) for x, y in loch["route"][1:-1]) > 1_000

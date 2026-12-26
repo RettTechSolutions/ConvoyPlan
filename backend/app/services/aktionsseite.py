@@ -121,6 +121,11 @@ LOCH_UMWEG = 2.5
 ANSCHLUSS_NAEHE_M = 2_000.0
 ANSCHLUSS_ABSTAND = timedelta(minutes=30)
 ANSCHLUSS_DRIFT = timedelta(minutes=10)
+# Passt die Zeit nicht, zeigt der Weg der anderen noch die Straße (``_spur``):
+# so lange vor und nach dem Loch. Ist einer noch nicht hindurch, darf ihm bis
+# zu dessen Ende so viel fehlen.
+SPUR_FENSTER = timedelta(hours=2)
+SPUR_REST_M = 40_000.0
 
 
 @dataclass(frozen=True)
@@ -567,16 +572,65 @@ def luecke(
     return _routenstueck(linie_letzter, [platz[1], platz[0]], route, LUECKE_MAX_M)
 
 
-def loecher(trail: list[list[float]], nach: list[int], route: Strecke | None) -> list[dict]:
-    """Zu jedem Funkloch das Stück geplanter Route, statt einer Geraden.
+def _spur(
+    a: Punkt, b: Punkt, verlaeufe: list[list[Punkt]], stich: datetime, jetzt: datetime
+) -> Strecke | None:
+    """Der Weg, den ein anderes Fahrzeug zwischen ``a`` und ``b`` nahm.
 
-    ``after`` ist der Punkt der Linie davor. Wie ``luecke`` nur aus der
-    öffentlichen Linie und der Route gerechnet. Ein Loch fehlt, wo die Route
-    nicht passt oder ohnehin gerade verläuft; dann bleibt die Linie, wie sie ist."""
+    Nur die Straße, keine Zeiten — anders als bei ``auffuellen`` darf der
+    Abstand sich also geändert haben. Vor allem darf es noch unterwegs sein:
+    Kommt die Spitze aus dem Funkloch zurück, hat dahinter noch keiner diese
+    Stelle erreicht, und die Linie wäre so lange eine Gerade. Dann reicht der
+    Weg bis zu ihm. ``verlaeufe`` gehen bis ``jetzt``; was nach ``stich`` liegt,
+    sagt nur, ob es einen Halt anfährt. Dann zeigte das Ende des Stücks ihn."""
+    luftlinie = abstand_m(a.lat, a.lon, b.lat, b.lon)
+    wahl = None
+    for verlauf in verlaeufe:
+        fenster = [p for p in verlauf if p.t >= a.t - SPUR_FENSTER]
+        punkte = [p for p in fenster if p.t <= min(stich, b.t + SPUR_FENSTER)]
+        weg = strecke([(p.lon, p.lat) for p in punkte])
+        if weg is None or weg.linie.distance(weg.meter(a.lat, a.lon)) > LUECKE_NAEHE_M:
+            continue
+        if weg.linie.distance(weg.meter(b.lat, b.lon)) > LUECKE_NAEHE_M:
+            letzter = punkte[-1]
+            rest = abstand_m(letzter.lat, letzter.lon, b.lat, b.lon)
+            if rest > min(SPUR_REST_M, luftlinie * 2 / 3) or any(
+                fenster[h.ende].t >= letzter.t
+                and abstand_m(h.lat, h.lon, letzter.lat, letzter.lon) <= SCHUTZ_MAX_M
+                for h in halte(fenster, jetzt)
+            ):
+                continue
+            punkte = [*punkte, b]
+            weg = strecke([(p.lon, p.lat) for p in punkte])
+        # Nur was in diesem Loch fehlt, nicht was davor oder danach fehlte.
+        von, bis_ = weg.entlang(a.lat, a.lon), weg.entlang(b.lat, b.lon)
+        fehlt = _fehlt([a, *(p for p in punkte if von < weg.entlang(p.lat, p.lon) < bis_), b])
+        if fehlt < luftlinie and (wahl is None or fehlt < wahl[0]):
+            wahl = fehlt, weg
+            if not fehlt:
+                break
+    return wahl[1] if wahl else None
+
+
+def loecher(
+    trail: list[list[float]],
+    nach: list[int],
+    route: Strecke | None,
+    spuren: list[Strecke | None] = (),
+) -> list[dict]:
+    """Zu jedem Funkloch das Stück Straße, statt einer Geraden.
+
+    ``after`` ist der Punkt der Linie davor. Zuerst der Weg eines anderen
+    Fahrzeugs (``spuren``, je Loch einer), sonst die geplante Route; beide
+    geglättet und ohne Abstecher wie bei ``luecke``. Ein Loch fehlt, wo nichts
+    passt oder es ohnehin gerade verläuft; dann bleibt die Linie, wie sie ist."""
     raus = []
-    for i in nach:
+    for n, i in enumerate(nach):
         a, b = trail[i], trail[i + 1]
-        stueck = _routenstueck(a, b, route, LOCH_UMWEG * abstand_m(a[1], a[0], b[1], b[0]))
+        hoechstens = LOCH_UMWEG * abstand_m(a[1], a[0], b[1], b[0])
+        stueck = _routenstueck(a, b, spuren[n] if spuren else None, hoechstens)
+        if not stueck:
+            stueck = _routenstueck(a, b, route, hoechstens)
         if len(stueck) > 2:
             raus.append({"after": i, "route": stueck})
     return raus
@@ -760,7 +814,16 @@ def konvoi(
     if lg is None:
         return {"status": "vor_abfahrt", "position": None, "trail": [], "holes": [], "gap": [], "driven_km": 0.0}
     letzter = lg.punkte[-1]
-    trail, nach = linie_mit_loechern(lg.punkte[: lg.linie_bis])
+    gezeigt = lg.punkte[: lg.linie_bis]
+    trail, nach = linie_mit_loechern(gezeigt)
+    ende = jetzt or stich
+    verlaeufe = [bis(k.punkte, ende) for k in kandidaten] if nach else []
+    # Dieselben Löcher in derselben Reihenfolge wie ``nach``.
+    spuren = [
+        _spur(p, q, verlaeufe, stich, ende)
+        for p, q in zip(gezeigt, gezeigt[1:])
+        if abstand_m(p.lat, p.lon, q.lat, q.lon) > LOCH_AB_M
+    ] if nach else []
     if lg.halt is None:
         return {
             "status": "angekommen" if lg.angekommen else "unterwegs",
@@ -771,7 +834,7 @@ def konvoi(
                 "at": letzter.t,
             },
             "trail": trail,
-            "holes": loecher(trail, nach, route),
+            "holes": loecher(trail, nach, route, spuren),
             "gap": [],
             "driven_km": strecke_km(lg.punkte),
         }
@@ -780,7 +843,7 @@ def konvoi(
         "status": "angekommen" if lg.angekommen else "pause",
         "position": {"lat": lg.lat, "lon": lg.lon, "coarse": True, "at": letzter.t},
         "trail": trail,
-        "holes": loecher(trail, nach, route),
+        "holes": loecher(trail, nach, route, spuren),
         # Nicht am Ziel: Dort führte das Stück zur Lagerhalle.
         "gap": luecke(trail[-1], (lg.lat, lg.lon), route) if trail and not lg.angekommen else [],
         # Ganze Kilometer, passend zum Parkplatz — der genaue Stand verriete

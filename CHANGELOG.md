@@ -21,6 +21,13 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Behoben
+
+- **Aktionsseite: Die Strecke wird nach einem Funkloch nicht mehr zeitweise gerade.** Meldete sich das Spitzenfahrzeug
+  zurück, bevor die anderen dieselbe Stelle erreicht hatten, zog die Karte eine Gerade über das ganze Funkloch, bis das
+  nächste Fahrzeug dort vorbeikam. Jetzt folgt die Linie sofort dem Weg der anderen Fahrzeuge, auch wenn der Konvoi
+  unterwegs auseinandergezogen wurde oder anders fuhr als geplant.
+
 ## [2026.12.28] – 2026-12-26
 
 ### Hinzugefügt

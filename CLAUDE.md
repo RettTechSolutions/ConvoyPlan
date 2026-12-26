@@ -1511,8 +1511,13 @@ Filter beim Empfänger ließe sich mit den Entwicklertools aushebeln:
   bleiben geschützt, Fotos liegen richtig. Nur mit Punkten bis zur Stichzeit; ein
   dann noch offenes Loch bleibt offen. Test: `tests/test_aktionsseite_auffuellen.py`.
 - **Funklöcher** (`holes`, `loecher`): Fehlen danach noch über 5 km,
-  kommt dazu die geplante Route zwischen den beiden Punkten, gerechnet und
-  geglättet wie `gap`. Nur, wo beide an der Route liegen und sie höchstens
+  kommt dazu der Weg eines anderen Fahrzeugs (`_spur`), sonst die geplante
+  Route zwischen den beiden Punkten, beides geglättet wie `gap`. `_spur` nimmt
+  nur die Straße, keine Zeiten: Kommt die Spitze aus dem Loch zurück, war
+  dahinter zur Stichzeit noch keiner dort, `auffuellen` greift nicht, und die
+  Linie sprang für Minuten auf eine Gerade. Reicht der Weg erst bis zu einem
+  Fahrzeug, darf das keinen Halt haben oder anfahren — das Ende zeigte ihn.
+  Test: `tests/test_aktionsseite_auffuellen.py`. Für die Route gilt: Nur, wo beide an der Route liegen und sie höchstens
   2,5-mal so lang ist wie die Luftlinie; sonst bleibt es bei der Geraden.
   `trail` enthält weiter nur gemessene Punkte, auch die eines anderen Fahrzeugs.
 - **In Planung = noch nicht losgefahren**: keine Punkte, keine Beiträge, nur die
