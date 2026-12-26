@@ -68,6 +68,7 @@ BOOKS = [
             ("Installation & Architektur", [W+"Installation-und-Setup.md", W+"Systemuebersicht.md",
                                             W+"Multi-Tenancy.md", W+"Verkehrsdaten.md"]),
             ("Laufender Betrieb", [W+"Auto-Updater.md", "ConvoyPlan/docs/backup-restore.md",
+                                   W+"E-Mail-Versand.md",
                                    W+"Lizenz-und-Demo-Modus.md", W+"Sicherheit-und-Datenschutz.md"]),
             ("Schnittstellen", [W+"API-Dokumentation.md", W+"MCP-Server.md", W+"ChatGPT-verbinden.md",
                                 W+"Agenten-Auskunft.md"]),

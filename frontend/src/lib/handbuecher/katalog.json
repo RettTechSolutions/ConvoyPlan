@@ -5,7 +5,7 @@
 		"beschreibung": "Konvois planen, Fahrzeuge führen, live verfolgen — für Planer, Fahrer und Beobachter",
 		"fuer": "Planer, Fahrer und Beobachter",
 		"seiten": 134,
-		"bytes": 9216605,
+		"bytes": 9222913,
 		"stand": "2026-12-26"
 	},
 	{
@@ -13,8 +13,8 @@
 		"titel": "ConvoyPlan – Betriebs- und Administrationshandbuch",
 		"beschreibung": "Installation, Betrieb, Sicherheit, Lizenz und Schnittstellen einer ConvoyPlan-Instanz",
 		"fuer": "Betreiber und Administratoren einer Instanz",
-		"seiten": 129,
-		"bytes": 3227263,
+		"seiten": 131,
+		"bytes": 3254837,
 		"stand": "2026-12-26"
 	},
 	{
@@ -22,8 +22,8 @@
 		"titel": "ConvoyPlan Companion – Begleit-App",
 		"beschreibung": "ConvoyPlan Companion für iOS und Android — anmelden, mitfahren, melden, am Autodisplay",
 		"fuer": "Besatzungen und Planer unterwegs",
-		"seiten": 17,
-		"bytes": 1532925,
-		"stand": "2026-12-23"
+		"seiten": 18,
+		"bytes": 1536966,
+		"stand": "2026-12-26"
 	}
 ]
