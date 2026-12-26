@@ -6,14 +6,17 @@ speichert, darf eine spätere Änderung nicht stillschweigend verlieren: Den
 Verlauf, aus dem es stammt, gibt es dann vielleicht nicht mehr.
 """
 import uuid
+from datetime import timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.database import AsyncSessionLocal
+from app.models.convoy import Convoy
 from app.models.fahrtaufzeichnung import FahrtPunkt
 from app.models.public_tracker import PublicTracker, PublicTrackerConvoy, PublicTrackerPost
-from app.services import geofabrik
+from app.models.route import Route
+from app.services import aktionsseite, geofabrik
 from tests.aktionsseite_bilanz_fixtures import (  # noqa: F401 — Fixture, per Import aktiviert
     beitrag,
     eingabe,
@@ -51,6 +54,19 @@ async def _gespeichert(convoy_id) -> dict | None:
         )).scalar_one()
 
 
+async def _aufgezeichnet(aktion, punkte) -> None:
+    """Dieselben Punkte wie ``verlauf``, aber in der Fahrtaufzeichnung."""
+    async with AsyncSessionLocal() as db:
+        db.add_all([
+            FahrtPunkt(
+                convoy_id=aktion.convoy_id, vehicle_id=v, fahrzeug_name="LKW 1",
+                recorded_at=t, lat=lat, lon=lon,
+            )
+            for v, t, lat, lon in punkte
+        ])
+        await db.commit()
+
+
 async def _holen(client, aktion, seite) -> dict:
     r = await client.get(pfad(seite), headers=h(aktion.admin))
     assert r.status_code == 200, r.text
@@ -68,15 +84,7 @@ async def test_vorschlag_rechnet_aus_dem_verlauf(aktion, client, seite):
 
 
 async def test_fahrtaufzeichnung_zaehlt_wenn_sie_mehr_hat(aktion, client, seite):
-    async with AsyncSessionLocal() as db:
-        db.add_all([
-            FahrtPunkt(
-                convoy_id=aktion.convoy_id, vehicle_id=v, fahrzeug_name="LKW 1",
-                recorded_at=t, lat=lat, lon=lon,
-            )
-            for v, t, lat, lon in fahrt(aktion.spitze, vor(days=1), 600)
-        ])
-        await db.commit()
+    await _aufgezeichnet(aktion, fahrt(aktion.spitze, vor(days=1), 600, lon0=9.1))
     k = (await _holen(client, aktion, seite))["konvois"][0]
     assert (k["km"], k["km_quelle"]) == (440, "fahrt")
 
@@ -85,18 +93,103 @@ async def test_strecke_aus_der_fahrtaufzeichnung_wenn_die_seite_spaeter_kam(akti
     s = await seite_anlegen(client, aktion)
     ganz = fahrt(aktion.spitze, vor(days=1), 300)
     await verlauf(aktion, ganz[200:])
-    async with AsyncSessionLocal() as db:
-        db.add_all([
-            FahrtPunkt(
-                convoy_id=aktion.convoy_id, vehicle_id=v, fahrzeug_name="LKW 1",
-                recorded_at=t, lat=lat, lon=lon,
-            )
-            for v, t, lat, lon in ganz
-        ])
-        await db.commit()
+    await _aufgezeichnet(aktion, ganz)
     await status(aktion.convoy_id, "completed")
     await freigeben(client, aktion, s)
     assert (await _gespeichert(aktion.convoy_id))["trail"][0] == [12.1, 48.5]
+
+
+async def test_probefahrt_vor_dem_aktivieren_geht_nie_hinaus(aktion, client):
+    s = await seite_anlegen(client, aktion)
+    alles = fahrt(aktion.spitze, vor(days=10), 60, lon0=8.0) + fahrt(aktion.spitze, vor(days=1), 300)
+    await verlauf(aktion, alles)
+    await _aufgezeichnet(aktion, alles)
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(Convoy).where(Convoy.id == aktion.convoy_id)
+                         .values(status="completed", aktiv_seit=vor(days=2)))
+        await db.commit()
+    v = await _holen(client, aktion, s)
+    assert (v["konvois"][0]["km"], v["tage"] <= 2) == (220, True)
+    await freigeben(client, aktion, s)
+    assert (await _gespeichert(aktion.convoy_id))["trail"][0] == [12.1, 48.5]
+
+
+async def test_strecke_vom_lkw_der_gefahren_ist_nicht_vom_letzten_der_sendet(aktion, client):
+    s = await seite_anlegen(client, aktion)
+    await verlauf(aktion, fahrt(aktion.spitze, vor(days=1, minutes=20), 600)
+                  + fahrt(aktion.schluss, vor(days=1), 40, lon0=18.0))
+    await status(aktion.convoy_id, "completed")
+    assert (await _holen(client, aktion, s))["konvois"][0]["km"] == 440
+    await freigeben(client, aktion, s)
+    assert (await _gespeichert(aktion.convoy_id))["trail"][0] == [12.1, 48.5]
+
+
+async def test_faellt_die_spitze_frueh_aus_gilt_der_laengste_lkw(aktion, client):
+    s = await seite_anlegen(client, aktion)
+    await verlauf(aktion, fahrt(aktion.spitze, vor(days=2), 40)
+                  + fahrt(aktion.schluss, vor(days=1), 300))
+    await status(aktion.convoy_id, "completed")
+    assert (await _holen(client, aktion, s))["konvois"][0]["km"] == 220
+
+
+async def test_nur_aufgezeichnet_reicht(aktion, client):
+    # Die Seite kam erst nach der Fahrt, oder der Verlauf ist schon gelöscht.
+    s = await seite_anlegen(client, aktion)
+    await _aufgezeichnet(aktion, fahrt(aktion.spitze, vor(days=50), 300))
+    await status(aktion.convoy_id, "completed")
+    k = (await _holen(client, aktion, s))["konvois"][0]
+    assert (k["km"], k["km_quelle"]) == (220, "fahrt")
+    await freigeben(client, aktion, s)
+    assert (await _gespeichert(aktion.convoy_id))["trail"][0] == [12.1, 48.5]
+
+
+async def test_verzoegerung_gilt_auch_fuer_die_fahrtaufzeichnung(aktion, client):
+    s = await seite_anlegen(client, aktion)
+    await _aufgezeichnet(aktion, fahrt(aktion.spitze, vor(minutes=30), 300))
+    await status(aktion.convoy_id, "completed")
+    r = await client.put(pfad(s), json=eingabe(aktion), headers=h(aktion.admin))
+    assert r.status_code == 409
+
+
+async def test_foto_am_halt_liegt_wo_die_live_seite_es_zeigte(aktion, client):
+    """Zwei Plätze für denselben Halt grenzen ihn ein — also genau einer, auch
+    wenn ein anderer Lkw zuerst dort stand und die Aufzeichnung feiner ist."""
+    s = await seite_anlegen(client, aktion)
+
+    def tour(fahrzeug, ab):
+        hin = [(fahrzeug, ab + timedelta(minutes=i), 48.5, 11 + i * 0.01) for i in range(200)]
+        steht = [(fahrzeug, ab + timedelta(minutes=200 + 5 * i), 48.5, 12.99) for i in range(12)]
+        weiter = [(fahrzeug, ab + timedelta(minutes=260 + i), 48.5, 13 + i * 0.01) for i in range(200)]
+        return hin + steht + weiter
+
+    async with AsyncSessionLocal() as db:
+        # Mit Route liegt der Parkplatz versetzt auf ihr; ohne nur im groben Raster.
+        db.add(Route(convoy_id=aktion.convoy_id, distance_m=400_000,
+                     geometry="SRID=4326;LINESTRING(10.5 48.5, 16.0 48.5)"))
+        await db.commit()
+    ab = vor(days=1)
+    spitze = tour(aktion.spitze, ab)
+    await verlauf(aktion, spitze + tour(aktion.schluss, ab - timedelta(minutes=1)))
+    await _aufgezeichnet(aktion, [(v, t + timedelta(seconds=s_), lat, lon)
+                                  for v, t, lat, lon in spitze for s_ in (-20, 0)])
+    await status(aktion.convoy_id, "completed")
+    b, _ = await beitrag(s, aktion.convoy_id, ab + timedelta(minutes=230))
+    seite_live = await client.get(f"/api/public/aktion/{s['slug']}", headers=h(s["fetch_token"]))
+    live = seite_live.json()["convoys"][0]["posts"][0]["position"]
+    await freigeben(client, aktion, s, beitraege=[b])
+    async with AsyncSessionLocal() as db:
+        ort = (await db.execute(select(PublicTrackerPost.bilanz_position)
+                                .where(PublicTrackerPost.public_id == b))).scalar_one()
+    assert live is not None and {k: ort[k] for k in ("lat", "lon")} == live
+
+
+async def test_viele_fotos_rechnen_die_lage_nur_einmal(aktion, client, seite, monkeypatch):
+    # Die Seite ist dabei gesperrt; je Foto eine Sekunde wären Minuten.
+    ids = [(await beitrag(seite, aktion.convoy_id, vor(days=1, hours=2)))[0] for _ in range(4)]
+    aufrufe, echt = [], aktionsseite.lage
+    monkeypatch.setattr(aktionsseite, "lage", lambda *a, **k: aufrufe.append(1) or echt(*a, **k))
+    await freigeben(client, aktion, seite, beitraege=ids)
+    assert len(aufrufe) == 1
 
 
 async def test_freigabe_gesperrt_solange_ein_konvoi_laeuft(aktion, client, seite):

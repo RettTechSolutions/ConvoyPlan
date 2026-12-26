@@ -112,9 +112,18 @@ test('zurücknehmen warnt vor verlorener Strecke und führt zurück', async ({ p
 	await expect(bilanz.getByRole('button', { name: 'Änderungen veröffentlichen' })).toBeVisible();
 	await bilanz.getByRole('button', { name: 'Bilanz zurücknehmen' }).click();
 	expect(fragen[0]).toContain('Strecke');
+	expect(fragen[0]).toContain('Fotos');
 	await expect(bilanz.getByRole('button', { name: 'Bilanz veröffentlichen' })).toBeVisible();
 	await expect(bilanz.locator('summary')).not.toContainText('veröffentlicht');
 	expect((await aufrufe(page)).map((a) => a[0])).toEqual(['bilanz', 'bilanzZuruecknehmen', 'bilanz']);
+});
+
+test('ein veröffentlichtes Foto abzuwählen warnt, dass es gelöscht werden kann', async ({ page }) => {
+	const bilanz = await oeffnen(page, '&bilanz_frei=1');
+	const warnung = bilanz.getByText('endgültig gelöscht');
+	await expect(warnung).toHaveCount(0);
+	await bilanz.getByRole('checkbox', { name: /Grenze geschafft/ }).uncheck();
+	await expect(warnung).toBeVisible();
 });
 
 test('am Telefon ohne seitliches Scrollen, in beiden Designs lesbar', async ({ page }) => {

@@ -118,33 +118,111 @@ class UngueltigeEingabe(ValueError):
 
 @dataclass(frozen=True)
 class _Fahrt:
-    """Die Fahrt eines Konvois, gesehen vom Fahrzeug, das ihn auf der Karte vertritt."""
+    """Die Fahrt eines Konvois, gesehen von einem seiner Fahrzeuge.
 
-    verlauf: list[Punkt]
-    aufgezeichnet: list[Punkt]
+    ``strecke`` ist dessen Positionsverlauf, vorn und hinten ergänzt um die
+    Fahrtaufzeichnung: Der Verlauf beginnt erst mit der Aktionsseite. Wo es ihn
+    gibt, gilt er, denn aus ihm rechnete die Live-Seite die Halte — zwei
+    verschiedene Parkplätze für denselben Halt grenzten ihn ein."""
 
-    @property
-    def laengere(self) -> list[Punkt]:
-        return max(self.verlauf, self.aufgezeichnet, key=strecke_km)
+    strecke: list[Punkt]
+    km: int
+    quelle: str
+    # Alle Fahrzeuge, für die gemeinsamen Halte; ``wer`` ist das mit ``strecke``.
+    kandidaten: list[Kandidat]
+    wer: Kandidat | None
+    verlauf_ab: datetime | None
 
-    @property
-    def kandidaten(self) -> list[Kandidat]:
-        return [Kandidat(spitze=True, reihenfolge=0, punkte=self.laengere)]
+
+# So viel der längsten Strecke muss das Spitzenfahrzeug haben, um den Konvoi zu
+# vertreten. Sonst hat sein Gerät unterwegs aufgehört, und es gilt das längste.
+SPITZE_ANTEIL = 0.8
 
 
-def _punkte(zeilen) -> list[Punkt]:
-    return [Punkt(t, lat, lon) for t, lat, lon in zeilen]
+def _waehlen(km: dict[uuid.UUID, float], spitzen: list[uuid.UUID]) -> uuid.UUID | None:
+    """Wessen Strecke für den Konvoi steht: Spitzenfahrzeug vor längster Strecke.
+
+    Nicht ``aktionsseite.vertreter``: Der nimmt das zuletzt sendende, und nach
+    der Rückkehr ist das der, der sein Telefon als Letzter ausschaltet."""
+    laengste = max(km.values(), default=0.0)
+    if not laengste:
+        return None
+    for v in spitzen:
+        if km.get(v, 0.0) >= SPITZE_ANTEIL * laengste:
+            return v
+    return max(km, key=lambda v: km[v])
 
 
 async def _fahrt(db: AsyncSession, convoy_id: uuid.UUID, jetzt: datetime) -> _Fahrt:
-    fahrzeug, zeilen = await aktionsseite.vertreter_mit_verlauf(db, convoy_id, jetzt, fenster=None)
-    wahl = select(FahrtPunkt.recorded_at, FahrtPunkt.lat, FahrtPunkt.lon).where(
-        FahrtPunkt.convoy_id == convoy_id, FahrtPunkt.vehicle_id == fahrzeug
-    )
-    aufgezeichnet = [] if fahrzeug is None else (
-        await db.execute(wahl.order_by(FahrtPunkt.recorded_at))
-    ).all()
-    return await asyncio.to_thread(lambda: _Fahrt(_punkte(zeilen), _punkte(aufgezeichnet)))
+    # Dieselbe Grenze für beide Quellen: Hof und Probefahrt vor dem Aktivieren
+    # gehen nie hinaus.
+    ab = await aktionsseite.verlauf_ab(db, convoy_id, jetzt, fenster=None)
+    plan = (await db.execute(
+        select(ConvoyVehicle.vehicle_id, ConvoyVehicle.sonderfunktion, ConvoyVehicle.position)
+        .where(ConvoyVehicle.convoy_id == convoy_id).order_by(ConvoyVehicle.position)
+    )).all() if ab is not None else []
+    dabei = [z.vehicle_id for z in plan]
+
+    def zeilen(tabelle, fahrzeuge):
+        return (
+            select(tabelle.vehicle_id, tabelle.recorded_at, tabelle.lat, tabelle.lon)
+            .where(tabelle.convoy_id == convoy_id, tabelle.vehicle_id.in_(fahrzeuge),
+                   tabelle.recorded_at.between(ab, jetzt))
+        )
+
+    verlauf = (await db.execute(
+        zeilen(VehiclePositionTrail, dabei).order_by(VehiclePositionTrail.recorded_at)
+    )).all() if dabei else []
+    # Zum Auswählen genügt ein Punkt je Minute; aufgezeichnet wird bis alle fünf Sekunden.
+    minute = func.date_trunc("minute", FahrtPunkt.recorded_at)
+    grob = (await db.execute(
+        zeilen(FahrtPunkt, dabei).distinct(FahrtPunkt.vehicle_id, minute)
+        .order_by(FahrtPunkt.vehicle_id, minute, FahrtPunkt.recorded_at)
+    )).all() if dabei else []
+
+    def gruppiert(rohe) -> dict[uuid.UUID, list[Punkt]]:
+        je: dict[uuid.UUID, list[Punkt]] = {}
+        for v, t, lat, lon in rohe:
+            je.setdefault(v, []).append(Punkt(t, lat, lon))
+        return je
+
+    def auswaehlen():
+        a, b = gruppiert(verlauf), gruppiert(grob)
+        km = {v: max(strecke_km(a.get(v, [])), strecke_km(b.get(v, []))) for v in dabei}
+        spitzen = [z.vehicle_id for z in plan if z.sonderfunktion == "spitzenführer"]
+        return a, _waehlen(km, spitzen)
+
+    je_fahrzeug, wer = await asyncio.to_thread(auswaehlen)
+    fein = (await db.execute(
+        zeilen(FahrtPunkt, [wer]).order_by(FahrtPunkt.recorded_at)
+    )).all() if wer else []
+
+    def bauen() -> _Fahrt:
+        eigen = je_fahrzeug.get(wer, [])
+        aufgezeichnet = gruppiert(fein).get(wer, [])
+        davor = [p for p in aufgezeichnet if not eigen or p.t < eigen[0].t]
+        danach = [p for p in aufgezeichnet if eigen and p.t > eigen[-1].t]
+        strecke = davor + eigen + danach
+        verlaengert = strecke_km(strecke) > strecke_km(eigen)
+        kandidaten = [
+            Kandidat(
+                spitze=z.sonderfunktion == "spitzenführer", reihenfolge=z.position,
+                punkte=strecke if z.vehicle_id == wer else je_fahrzeug.get(z.vehicle_id, []),
+            )
+            for z in plan
+        ]
+        return _Fahrt(
+            strecke=strecke,
+            km=kilometer(strecke, aufgezeichnet),
+            quelle="keine" if not strecke
+            else "fahrt" if verlaengert or strecke_km(aufgezeichnet) > strecke_km(strecke)
+            else "verlauf",
+            kandidaten=kandidaten,
+            wer=next((k for k, z in zip(kandidaten, plan) if z.vehicle_id == wer), None),
+            verlauf_ab=min((p[0].t for p in je_fahrzeug.values()), default=None),
+        )
+
+    return await asyncio.to_thread(bauen)
 
 
 async def _fahrzeugzahl(db: AsyncSession, convoy_id: uuid.UUID) -> int:
@@ -167,10 +245,12 @@ async def sperre(db: AsyncSession, tracker: PublicTracker, jetzt: datetime) -> s
     unterwegs = [name for i, name in offen.items() if zustand.get(i) != "completed"]
     if unterwegs:
         return f"Noch nicht abgeschlossen: {', '.join(unterwegs)}."
-    letzter = (await db.execute(
-        select(func.max(VehiclePositionTrail.recorded_at))
-        .where(VehiclePositionTrail.convoy_id.in_(offen))
-    )).scalar_one()
+    letzter = max((t for t in [
+        (await db.execute(
+            select(func.max(tabelle.recorded_at)).where(tabelle.convoy_id.in_(offen))
+        )).scalar_one()
+        for tabelle in (VehiclePositionTrail, FahrtPunkt)
+    ] if t is not None), default=None)
     if letzter is None or letzter <= aktionsseite.stichzeit(jetzt, tracker.delay_minutes):
         return None
     ab = (letzter + (jetzt - aktionsseite.stichzeit(jetzt, tracker.delay_minutes))).astimezone(BERLIN)
@@ -217,7 +297,7 @@ async def vorschlag(db: AsyncSession, tracker: PublicTracker, jetzt: datetime) -
         c.convoy_id: await _fahrt(db, c.convoy_id, jetzt)
         for c in tracker.convoys if c.bilanz is None
     }
-    umrisse = await _umrisse(hinweise) if any(f.laengere for f in fahrten.values()) else []
+    umrisse = await _umrisse(hinweise) if any(f.strecke for f in fahrten.values()) else []
     konvois = []
     for c in tracker.convoys:
         zeile = {"convoy_id": c.convoy_id, "name": c.display_name}
@@ -229,13 +309,9 @@ async def vorschlag(db: AsyncSession, tracker: PublicTracker, jetzt: datetime) -
         else:
             f = fahrten[c.convoy_id]
             zeile |= {
-                "km": await asyncio.to_thread(kilometer, f.verlauf, f.aufgezeichnet),
-                "km_quelle": (
-                    "keine" if not f.laengere
-                    else "verlauf" if f.laengere is f.verlauf else "fahrt"
-                ),
+                "km": f.km, "km_quelle": f.quelle,
                 "fahrzeuge": await _fahrzeugzahl(db, c.convoy_id),
-                "laender": await asyncio.to_thread(laender, f.laengere, umrisse),
+                "laender": await asyncio.to_thread(laender, f.strecke, umrisse),
             }
         konvois.append(zeile)
 
@@ -252,10 +328,7 @@ async def vorschlag(db: AsyncSession, tracker: PublicTracker, jetzt: datetime) -
             "in_bilanz": p.in_bilanz if frei
             else je_konvoi[p.convoy_id] <= aktionsseite.BEITRAEGE_JE_KONVOI,
         })
-    erster = (await db.execute(
-        select(func.min(VehiclePositionTrail.recorded_at))
-        .where(VehiclePositionTrail.convoy_id.in_([c.convoy_id for c in tracker.convoys]))
-    )).scalar_one()
+    erster = min((f.verlauf_ab for f in fahrten.values() if f.verlauf_ab), default=None)
     return {
         "freigegeben_at": tracker.bilanz_freigegeben_at,
         "valid_until": tracker.valid_until,
@@ -265,7 +338,7 @@ async def vorschlag(db: AsyncSession, tracker: PublicTracker, jetzt: datetime) -
         "dank": gespeichert.get("dank"),
         "zahlen": gespeichert.get("zahlen", []),
         "tage": gespeichert["tage"] if gespeichert
-        else tage(p for f in fahrten.values() for p in f.laengere),
+        else tage(p for f in fahrten.values() for p in f.strecke),
         "konvois": konvois,
         "beitraege": beitraege,
     }
@@ -299,12 +372,17 @@ async def freigeben(
         ohne_ort = [p for p in gewaehlt if not p.in_bilanz]
         fassung = dict(c.bilanz or {})
         if not fassung or ohne_ort:
-            kandidaten = (await _fahrt(db, c.convoy_id, jetzt)).kandidaten
+            f = await _fahrt(db, c.convoy_id, jetzt)
             r = await aktionsseite.rahmen(db, tracker, c)
             wie = {"jetzt": jetzt, "route": r.strecke, "schluessel": r.schluessel}
+            # Einmal für alle Fotos: Die Seite ist hier gesperrt, und bei einer
+            # langen Aufzeichnung kostet das eine Sekunde.
+            lg = await asyncio.to_thread(
+                lambda: aktionsseite.lage(f.kandidaten, stich, r.ziel, fuer=f.wer, **wie)
+            ) if f.wer else None
             if not fassung:
                 stand = await asyncio.to_thread(
-                    lambda: aktionsseite.konvoi(kandidaten, stich, r.ziel, **wie)
+                    lambda: aktionsseite.konvoi(f.kandidaten if lg else [], stich, r.ziel, lg=lg, **wie)
                 )
                 fassung = {
                     "fahrzeuge": await _fahrzeugzahl(db, c.convoy_id), "trail": stand["trail"],
@@ -312,9 +390,9 @@ async def freigeben(
                 }
             for p in ohne_ort:
                 p.bilanz_position = await asyncio.to_thread(
-                    lambda t: aktionsseite.beitrag_position(kandidaten, t, stich, r.ziel, **wie),
+                    lambda t: aktionsseite.beitrag_position(f.kandidaten, t, stich, r.ziel, lg=lg, **wie),
                     p.taken_at,
-                )
+                ) if lg else None
         c.bilanz = {**fassung, **konvois[c.convoy_id]}
     for p in waehlbar:
         p.in_bilanz = p.public_id in beitraege

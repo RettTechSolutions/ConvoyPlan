@@ -536,12 +536,16 @@ def lage(
     jetzt: datetime | None = None,
     route: Strecke | None = None,
     schluessel: bytes = b"",
+    fuer: Kandidat | None = None,
 ) -> Lage | None:
-    """Die Entscheidungen hinter ``konvoi``; ``None`` ohne jede Position."""
+    """Die Entscheidungen hinter ``konvoi``; ``None`` ohne jede Position.
+
+    ``fuer`` ist einer der ``kandidaten`` und vertritt den Konvoi statt des
+    zuletzt sendenden (Bilanz); die Halte kommen weiter von allen."""
     jetzt = jetzt or stich
     gekuerzt = [Kandidat(k.spitze, k.reihenfolge, bis(k.punkte, stich)) for k in kandidaten]
-    v = vertreter(gekuerzt)
-    if v is None:
+    v = vertreter(gekuerzt) if fuer is None else gekuerzt[kandidaten.index(fuer)]
+    if v is None or not v.punkte:
         return None
     alle = bis(kandidaten[gekuerzt.index(v)].punkte, jetzt)
     punkte = v.punkte
@@ -603,13 +607,14 @@ def konvoi(
     jetzt: datetime | None = None,
     route: Strecke | None = None,
     schluessel: bytes = b"",
+    lg: Lage | None = None,
 ) -> dict:
     """Öffentlicher Stand eines Konvois (ohne Namen, die setzt der Aufrufer).
 
     Die Kandidaten dürfen Punkte bis ``jetzt`` tragen. Was danach kam, sagt
     nur, ob der Konvoi zur Stichzeit schon auf einen Halt zufährt; hinaus geht
     davon allein der Parkplatz dieses Halts, nie eine Position in Fahrt."""
-    lg = lage(kandidaten, stich, ziel, jetzt=jetzt, route=route, schluessel=schluessel)
+    lg = lg or lage(kandidaten, stich, ziel, jetzt=jetzt, route=route, schluessel=schluessel)
     if lg is None:
         return {"status": "vor_abfahrt", "position": None, "trail": [], "holes": [], "gap": [], "driven_km": 0.0}
     letzter = lg.punkte[-1]
@@ -756,7 +761,7 @@ def ist_aktiv(tracker: PublicTracker, jetzt: datetime) -> bool:
     return tracker.enabled and (tracker.valid_until is None or tracker.valid_until > jetzt)
 
 
-async def _verlauf_ab(
+async def verlauf_ab(
     db: AsyncSession, convoy_id: uuid.UUID, stich: datetime,
     fenster: timedelta | None = VERLAUF_FENSTER,
 ) -> datetime | None:
@@ -776,21 +781,13 @@ async def _verlauf_ab(
 async def verlauf_des_vertreters(
     db: AsyncSession, convoy_id: uuid.UUID, jetzt: datetime
 ) -> list[tuple[datetime, float, float]]:
-    """Der Verlauf aus ``vertreter_mit_verlauf`` im Fenster der Live-Seite."""
-    return (await vertreter_mit_verlauf(db, convoy_id, jetzt))[1]
-
-
-async def vertreter_mit_verlauf(
-    db: AsyncSession, convoy_id: uuid.UUID, jetzt: datetime,
-    fenster: timedelta | None = VERLAUF_FENSTER,
-) -> tuple[uuid.UUID | None, list[tuple[datetime, float, float]]]:
-    """Kennung sowie Zeit, Breite und Länge des Fahrzeugs, das ``vertreter`` aus
+    """Zeit, Breite und Länge des Fahrzeugs, das ``vertreter`` aus
     ``_kandidaten`` wählte — ohne die Verläufe der übrigen zu laden (zwei Wochen
     und dreißig Fahrzeuge sind Hunderttausende Zeilen). Rohe Zeilen, damit der
     Aufrufer ``Punkt`` abseits der Event-Loop bauen kann."""
-    ab = await _verlauf_ab(db, convoy_id, jetzt, fenster)
+    ab = await verlauf_ab(db, convoy_id, jetzt)
     if ab is None:
-        return None, []
+        return []
 
     def im_fenster(fahrzeug):
         return (
@@ -820,9 +817,9 @@ async def vertreter_mit_verlauf(
     ]
     v = vertreter([k for _, k in fahrzeuge])
     if v is None:
-        return None, []
+        return []
     fahrzeug = next(vid for vid, k in fahrzeuge if k is v)
-    return fahrzeug, [
+    return [
         tuple(z)
         for z in await db.execute(
             select(
@@ -841,7 +838,7 @@ async def _kandidaten(
     fahrzeuge = (
         await db.execute(select(ConvoyVehicle).where(ConvoyVehicle.convoy_id == convoy_id))
     ).scalars().all()
-    fruehestens = await _verlauf_ab(db, convoy_id, stich)
+    fruehestens = await verlauf_ab(db, convoy_id, stich)
     # In Planung ohne Punkte, aber mit den Fahrzeugen: Ihre Zahl ist öffentlich.
     zeilen = [] if fruehestens is None else (
         await db.execute(

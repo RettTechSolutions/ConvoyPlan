@@ -54,6 +54,8 @@
 			zahlen.every((z) => z.wert.trim() && z.bezeichnung.trim())
 	);
 
+	const abgewaehlt = $derived(!!seit && !!stand?.beitraege.some((p) => p.in_bilanz && !gewaehlt[p.id]));
+
 	function uebernehmen(b: AktionsseiteBilanz) {
 		stand = b;
 		veroeffentlicht = b.freigegeben_at;
@@ -110,7 +112,7 @@
 	}
 
 	async function zuruecknehmen() {
-		if (!confirm('Bilanz zurücknehmen?\n\nDie Seite zeigt wieder den Live-Stand. Ist der Positionsverlauf inzwischen nach Ablauf der Aufbewahrungsfrist gelöscht, lässt sich die Strecke danach nicht wiederherstellen.'))
+		if (!confirm('Bilanz zurücknehmen?\n\nDie Seite zeigt wieder den Live-Stand. Nach Ablauf der Aufbewahrungsfrist (45 Tage, wenn nicht anders eingestellt) gehen dabei Strecke und Fotos endgültig verloren. Zum Ändern reicht „Änderungen veröffentlichen".'))
 			return;
 		sendet = true;
 		fehler = '';
@@ -199,6 +201,9 @@
 							</li>
 						{/each}
 					</ul>
+					{#if abgewaehlt}
+						<p class="achtung">Abgewählte Fotos, deren Aufbewahrungsfrist vorbei ist, werden endgültig gelöscht.</p>
+					{/if}
 				</fieldset>
 			{/if}
 

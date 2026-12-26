@@ -41,7 +41,7 @@ Adresse, die sie schon kennen.
 
 ## Regeln
 
-- **Kilometer je Konvoi**: Strecke des Fahrzeugs, das den Konvoi auf der Karte vertritt, aus dem Positionsverlauf
+- **Kilometer je Konvoi**: Strecke des Spitzenfahrzeugs (hat es unter 80 % der längsten: das mit der längsten), aus dem Positionsverlauf
   und aus der Fahrtaufzeichnung desselben Fahrzeugs; es gilt der **größere** Wert, weil die Fahrtaufzeichnung mitten
   in der Fahrt eingeschaltet worden sein kann. Gerundet auf 10 km, änderbar.
 - **Gemeinsam gefahren** = Summe aus Kilometer × Fahrzeugzahl, angezeigt mit „rund“. Nicht jeder Lkw sendet.
@@ -49,8 +49,9 @@ Adresse, die sie schon kennen.
   Grenze ragen. Nur ein Vorschlag, änderbar. Index nicht erreichbar: leerer Vorschlag mit Hinweis, kein Fehler.
 - **Tage**: Kalendertage in Europe/Berlin vom ersten bis zum letzten Punkt, über alle Konvois.
 - **Zeitraum**: ab `aktiv_seit`, nicht das 14-Tage-Fenster der Live-Seite.
-- **Strecke**: die Linie, die `aktionsseite.konvoi` öffentlich zeigen würde, mit ihren Schutzregeln, gerechnet aus der
-  längeren der beiden Quellen. Dazu die Funklöcher.
+- **Strecke**: die Linie, die `aktionsseite.konvoi` öffentlich zeigen würde, mit ihren Schutzregeln, gerechnet aus dem
+  Verlauf, vorn und hinten um die Fahrtaufzeichnung ergänzt. Dazu die Funklöcher. Halte rechnen wie live mit allen
+  Fahrzeugen, sonst läge derselbe Halt an zwei Stellen.
 - **Fotos**: Auswahl aus freigegebenen Beiträgen, deren Verzögerung und „ab“-Zeit vorbei sind; höchstens 100 je Konvoi.
   Der Schutzbereich um Halte hält sie nicht mehr zurück, weil die Fahrt vorbei ist; ihr Ort bleibt vergröbert. Ihr Ort wird bei der Freigabe gespeichert, weil er sich ohne Verlauf nicht mehr bestimmen lässt.
 - **Eigene Zahlen**: höchstens 6, Wert ≤ 20 Zeichen, Bezeichnung ≤ 40. Danktext ≤ 500.

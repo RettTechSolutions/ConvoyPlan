@@ -306,7 +306,7 @@ die Aktionsseite erst später angelegt wurde.
 
 | Angabe | Woher sie kommt |
 |---|---|
-| Kilometer je Konvoi | Strecke des Fahrzeugs, das den Konvoi auf der Karte vertritt, auf 10 km gerundet. Die Karte nennt die Quelle. |
+| Kilometer je Konvoi | Strecke des Spitzenfahrzeugs, auf 10 km gerundet. Fiel es unterwegs aus, die des Fahrzeugs mit der längsten Strecke. Gezählt wird ab dem Aktivieren. Die Karte nennt die Quelle. |
 | Gemeinsam gefahren | Kilometer mal Lkw, über alle Konvois. Auf der Seite mit „rund“, weil nicht jeder Lkw seine Position sendet. |
 | Länder | Aus der Strecke, ab 25 km je Land. Bitte prüfen, eine Fahrt entlang der Grenze kann ein Land zu viel ergeben. |
 | Tage | Vom ersten bis zum letzten Tag mit Positionen |
@@ -321,8 +321,8 @@ Vier Dinge vorab:
 - **Bald veröffentlichen.** Der Positionsverlauf wird nach 45 Tagen gelöscht. Der Abschnitt nennt das Datum, bis zu
   dem die Fahrt vollständig ist. Nach der Veröffentlichung sind Strecke und Fotos gesichert.
 - **„Gültig bis“ gilt weiter.** Endet die Seite, ist auch die Bilanz weg. Soll sie stehen bleiben, das Datum leeren.
-- **Zurücknehmen** bringt den Live-Stand zurück. Ist der Verlauf dann schon gelöscht, lässt sich die Strecke nicht
-  wiederherstellen. Zum Ändern reicht *Änderungen veröffentlichen*.
+- **Zurücknehmen** bringt den Live-Stand zurück. Nach den 45 Tagen gehen dabei Strecke und Fotos verloren,
+  ebenso Fotos, die Sie dann noch abwählen. Zum Ändern reicht *Änderungen veröffentlichen*.
 - **Konvois nicht löschen.** Mit einem gelöschten Konvoi verschwinden seine Zahlen, Strecke und Fotos aus der Bilanz.
 
 Gesperrt ist die Veröffentlichung, solange ein Konvoi der Seite nicht abgeschlossen ist oder seine letzten Positionen
