@@ -32,8 +32,9 @@ POSITIVLISTE = {
     },
     "OeffentlicherKonvoi": {
         "key", "name", "destination", "destination_point", "color", "status",
-        "position", "trail", "gap", "driven_km", "total_km", "vehicles", "posts",
+        "position", "trail", "holes", "gap", "driven_km", "total_km", "vehicles", "posts",
     },
+    "OeffentlichesLoch": {"after", "route"},
     "OeffentlichePosition": {"lat", "lon", "coarse", "at"},
     "OeffentlicherPunkt": {"lat", "lon"},
     # Beiträge (Fotos aus Telegram): kein Absender, kein Prüfer, nicht die

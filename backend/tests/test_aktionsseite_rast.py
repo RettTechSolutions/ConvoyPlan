@@ -315,6 +315,78 @@ def test_luecke_gibt_nie_ein_langes_stueck_der_route_preis():
     assert a.luecke([12.6, 48.5], (48.5, 12.4), ROUTE) == []
 
 
+# ── Funklöcher in der gefahrenen Linie ─────────────────────────────────────
+
+# Statt geradeaus biegt die Straße zwischen 12,5 und 12,8 nach Norden aus.
+BOGEN = a.strecke([(12.0, 48.5), (12.5, 48.5), (12.65, 48.6), (12.8, 48.5), (14.5, 48.5)])
+
+
+MITTEN = T0 + timedelta(minutes=150)
+
+
+def _mit_funkloch():
+    """Fahrt mit einem Punkt je Minute, aber keinem zwischen 12,5 und 12,8.
+    Danach weit genug, dass die Stille nicht mehr als Halt gilt."""
+    return [p for p in _fahrt(230) if not 12.501 < p.lon < 12.799]
+
+
+def test_funkloch_folgt_der_route_statt_einer_geraden():
+    punkte = _mit_funkloch()
+    stand = _zeig(punkte, MITTEN, route=BOGEN)
+    assert stand["status"] == "unterwegs"
+    [loch] = stand["holes"]
+    i, weg = loch["after"], loch["route"]
+    assert [weg[0], weg[-1]] == stand["trail"][i : i + 2] == [[12.5, 48.5], [12.8, 48.5]]
+    assert max(lat for _, lat in weg) > 48.59
+
+
+def test_funkloch_bleibt_auch_in_der_pause_gefuellt():
+    fahrt = _mit_funkloch()
+    halt = fahrt[-1]
+    stand = _zeig(fahrt + _stand(halt, halt.t, 90), halt.t + timedelta(minutes=45), route=BOGEN)
+    assert stand["status"] == "pause"
+    assert [stand["trail"][x["after"]] for x in stand["holes"]] == [[12.5, 48.5]]
+
+
+def test_ohne_funkloch_oder_passende_route_wird_nichts_ergaenzt():
+    voll, punkte = _fahrt(230), _mit_funkloch()
+    assert _zeig(voll, MITTEN, route=BOGEN)["holes"] == []
+    assert _zeig(punkte, MITTEN, route=None)["holes"] == []
+    # Woanders gefahren, in Gegenrichtung geplant, oder mit einem Umweg, den
+    # niemand in der Zeit gefahren wäre.
+    for route in (
+        [(12.0, 48.9), (14.5, 48.9)],
+        [(14.5, 48.5), (12.8, 48.5), (12.65, 48.6), (12.5, 48.5), (12.0, 48.5)],
+        [(12.0, 48.5), (12.5, 48.5), (12.65, 49.5), (12.8, 48.5), (14.5, 48.5)],
+    ):
+        stand = _zeig(punkte, MITTEN, route=a.strecke(route))
+        assert stand["holes"] == []
+        assert len(stand["trail"]) >= 2
+
+
+def test_funkloch_zeigt_keinen_abstecher_zum_geplanten_halt():
+    hof = (12.65, 48.62)
+    route = a.strecke(
+        [(12.0, 48.5), (12.5, 48.5), (12.65, 48.6), hof, (12.651, 48.6), (12.8, 48.5), (14.5, 48.5)]
+    )
+    punkte = _mit_funkloch()
+    [loch] = _zeig(punkte, MITTEN, route=route)["holes"]
+    assert min(abstand_m(lat, lon, hof[1], hof[0]) for lon, lat in loch["route"]) > 1_500
+
+
+def test_mehrere_loecher_nacheinander_behalten_ihre_stelle():
+    """Auch ein einzelner Punkt zwischen zwei Löchern bleibt stehen."""
+    punkte = [p for p in _fahrt(230) if not (12.501 < p.lon < 12.799 and abs(p.lon - 12.65) > 0.001)]
+    punkte = [a.Punkt(p.t, 48.6 if abs(p.lon - 12.65) < 0.001 else p.lat, p.lon) for p in punkte]
+    kurven = a.strecke(
+        [(12.0, 48.5), (12.5, 48.5), (12.53, 48.58), (12.65, 48.6), (12.77, 48.58), (12.8, 48.5), (14.5, 48.5)]
+    )
+    stand = _zeig(punkte, MITTEN, route=kurven)
+    assert len(stand["holes"]) == 2
+    for x in stand["holes"]:
+        assert [x["route"][0], x["route"][-1]] == stand["trail"][x["after"] : x["after"] + 2]
+
+
 # ── Ein Halt, mehrere Fahrzeuge ────────────────────────────────────────────
 
 
@@ -435,7 +507,7 @@ def test_faellt_die_spitze_aus_nimmt_die_seite_das_frischeste_fahrzeug():
 
 def test_ohne_jede_position_vor_abfahrt():
     stand = a.konvoi([a.Kandidat(True, 0, [])], T0, None)
-    assert stand == {"status": "vor_abfahrt", "position": None, "trail": [], "gap": [], "driven_km": 0.0}
+    assert stand == {"status": "vor_abfahrt", "position": None, "trail": [], "holes": [], "gap": [], "driven_km": 0.0}
 
 
 def test_am_ziel_angekommen():
