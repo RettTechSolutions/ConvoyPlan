@@ -228,7 +228,7 @@ async def test_hinweis_ohne_foto_name_knoepfe(aktion, seite, graph, telegram):
     assert await _hinweis(aktion) == 1
     [zeile] = _zeilen(telegram)
     assert zeile["chat_id"] == GRUPPE
-    assert zeile["text"] == "📱 2 Beiträge per WhatsApp warten auf Presse — freigeben im Presse-Link."
+    assert zeile["text"] == "📷 2 Beiträge warten auf Presse — freigeben im Presse-Link."
     assert "reply_markup" not in zeile
     assert "message_thread_id" not in zeile
     assert "Fritz" not in zeile["text"] and "Geheim" not in zeile["text"] and "Passau" not in zeile["text"]
@@ -241,7 +241,7 @@ async def test_hinweis_einzahl(aktion, seite, graph, telegram):
     await _beitrag(seite, aktion.convoy_id, a, status="wartet")
     await _hinweis(aktion)
     [zeile] = _zeilen(telegram)
-    assert zeile["text"] == "📱 1 Beitrag per WhatsApp wartet auf Presse — freigeben im Presse-Link."
+    assert zeile["text"] == "📷 1 Beitrag wartet auf Presse — freigeben im Presse-Link."
 
 
 async def _hinweis(aktion, jetzt=None) -> int:
@@ -262,7 +262,7 @@ async def test_hinweis_gebuendelt(aktion, seite, graph, telegram):
     assert len(_zeilen(telegram)) == 1
     # … und danach kommt sie mit der vollen Zahl.
     assert await _hinweis(aktion, jetzt + aw.PRESSE_HINWEIS_PAUSE + timedelta(seconds=1)) == 1
-    assert _zeilen(telegram)[-1]["text"].startswith("📱 3 Beiträge per WhatsApp warten")
+    assert _zeilen(telegram)[-1]["text"].startswith("📷 3 Beiträge warten")
     # Nichts Neues seit der Zeile: keine Wiederholung für dieselben Beiträge.
     assert await _hinweis(aktion, jetzt + 3 * aw.PRESSE_HINWEIS_PAUSE) == 0
     assert len(_zeilen(telegram)) == 2
@@ -345,11 +345,11 @@ async def test_schleife_ruft_hinweis_nach_der_verarbeitung(aktion, seite, graph,
     await _beitrag(seite, aktion.convoy_id, a, status="wartet")
     await aw.schleifen_runde(0.0)
     assert len(_zeilen(telegram)) == 1
-    # Ist WhatsApp abgeschaltet, schreibt die Schleife nichts.
+    # Auch mit abgeschaltetem WhatsApp: Die Zeile zählt, was wartet, ob angenommen wird oder nicht.
     await _beitrag(seite, aktion.convoy_id, a, status="wartet")
     monkeypatch.setattr(aw.settings, "whatsapp_enabled", False)
     async with AsyncSessionLocal() as db:
         await db.execute(update(PublicTrackerChat).values(wa_hinweis_at=None))
         await db.commit()
     await aw.schleifen_runde(0.0)
-    assert len(_zeilen(telegram)) == 1
+    assert len(_zeilen(telegram)) == 2

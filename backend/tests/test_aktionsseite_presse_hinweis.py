@@ -261,3 +261,32 @@ async def test_schleife_sendet_nach_einmaligem_fehler(monkeypatch):
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
+
+
+async def test_foto_link_waehrend_der_bildverarbeitung_nicht_verschluckt(client, aktion, versand):
+    gesendet, _ = versand
+    seite = await seite_anlegen(client, aktion)
+    await _link(seite["id"])
+    await _beitrag(seite["id"], aktion.convoy_id, T0 - timedelta(minutes=10))
+    assert await presse.hinweise_senden(T0) == 1
+    # Eingang vor der Mail, sichtbar erst danach.
+    await _beitrag(seite["id"], aktion.convoy_id, T0 - timedelta(minutes=1), quelle="foto_link")
+    assert await presse.hinweise_senden(T0 + timedelta(minutes=16)) == 1
+    assert "„2 Beiträge" in gesendet[1][1]
+
+
+async def test_foto_link_marge_wiederholt_nicht_endlos(client, aktion, versand):
+    seite = await seite_anlegen(client, aktion)
+    await _link(seite["id"])
+    await _beitrag(seite["id"], aktion.convoy_id, T0 - timedelta(seconds=30), quelle="foto_link")
+    verschickt = [await presse.hinweise_senden(T0 + timedelta(minutes=16 * i)) for i in range(5)]
+    # Einmal die Mail, höchstens eine zusätzliche wegen der Marge, dann Ruhe.
+    assert verschickt == [1, 1, 0, 0, 0]
+
+
+async def test_marge_gilt_nur_fuer_foto_link(client, aktion, versand):
+    seite = await seite_anlegen(client, aktion)
+    await _link(seite["id"])
+    await _beitrag(seite["id"], aktion.convoy_id, T0 - timedelta(seconds=30))
+    assert await presse.hinweise_senden(T0) == 1
+    assert await presse.hinweise_senden(T0 + timedelta(minutes=16)) == 0

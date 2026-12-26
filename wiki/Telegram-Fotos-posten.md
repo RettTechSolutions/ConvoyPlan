@@ -4,7 +4,8 @@ Diese Anleitung ist für alle, die in der Telegram-Gruppe eines Konvois sind:
 Fahrerinnen, Fahrer, Beifahrer, Begleitung. Wer die Gruppe einrichtet, findet
 das unter [Aktionsseite](Aktionsseite#fotos-von-unterwegs-telegram); wer
 freigibt, unter [Presse: Beiträge freigeben](Telegram-Presse-Freigabe). Ohne Telegram
-geht es auch per WhatsApp: [Fotos aus dem Konvoi posten (WhatsApp)](WhatsApp-Fotos-posten).
+geht es auch im Browser, nur mit einem QR-Code: [Fotos aus dem Konvoi posten (Foto-Link)](Foto-Link).
+Oder per WhatsApp: [Fotos aus dem Konvoi posten (WhatsApp)](WhatsApp-Fotos-posten).
 
 ## Worum es geht
 
@@ -65,7 +66,9 @@ Gespräch in der Gruppe. Damit macht der Bot nichts.
 - **Ort**: Das Foto erscheint dort, wo der Konvoi laut seiner eigenen Ortung zu
   der Zeit war — **nicht** aus den GPS-Daten im Foto. Die werden beim Eingang
   entfernt, ebenso Gerät und Aufnahmezeit. Das Bild wird neu gespeichert.
-- **Zeit**: Es zählt, wann ihr es geschickt habt. Fotos von einer Rast oder
+- **Zeit**: Es zählt, wann ihr es geschickt habt. Für Fotos, die schon Stunden alt
+  sind, nehmt besser den [Foto-Link](Foto-Link): Er kann sie nach Aufnahmezeit oder
+  Ort einordnen. Fotos von einer Rast oder
   Übernachtung erscheinen erst, wenn ihr dort wieder weg seid. Vor der Abfahrt,
   solange der Konvoi noch in Planung ist, erscheint nichts.
 - **Euer Name** steht nicht auf der Seite. Die Presse sieht intern, von wem ein

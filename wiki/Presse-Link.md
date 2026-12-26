@@ -3,11 +3,13 @@
 Diese Anleitung ist für die Pressestelle — und für alle, die ihr den Zugang
 geben. Mit dem **Presse-Link** gebt ihr Beiträge einer Aktionsseite frei,
 ohne Konto und ohne Telegram: Link öffnen, Beiträge ansehen, freigeben.
-Beiträge kommen aus jedem Kanal (Telegram, WhatsApp); wie sie entstehen, steht
-in [Fotos aus dem Konvoi posten (Telegram)](Telegram-Fotos-posten) und
-[(WhatsApp)](WhatsApp-Fotos-posten). **Beiträge aus WhatsApp gebt ihr nur hier
-oder im Org-Admin frei** — in WhatsApp selbst gibt es keine Freigabe. Die Freigabe in
-Telegram selbst beschreibt [Presse: Beiträge aus Telegram freigeben](Telegram-Presse-Freigabe).
+Beiträge kommen aus jedem Kanal (Foto-Link, Telegram, WhatsApp); wie sie entstehen, steht
+in [Fotos aus dem Konvoi posten (Foto-Link)](Foto-Link),
+[(Telegram)](Telegram-Fotos-posten) und
+[(WhatsApp)](WhatsApp-Fotos-posten). Beiträge aus Foto-Link und WhatsApp gebt ihr hier oder
+im Org-Admin frei, und wenn die Organisation es eingeschaltet hat auch über
+[private Karten in Telegram](Telegram-Presse-Freigabe#private-karten-foto-link-und-whatsapp). Die Freigabe in
+Telegram beschreibt [Presse: Beiträge aus Telegram freigeben](Telegram-Presse-Freigabe).
 
 ## Was ihr entscheidet — und was nicht
 
@@ -74,8 +76,8 @@ Telefon: eine Spalte, große Knöpfe, Videos mit Bedienelementen, ohne Autoplay.
 Oben steht, wie viele Beiträge warten; darunter ein Filter nach Zustand
 (zuerst „wartend“) und Konvoi.
 
-Zu jedem Beitrag seht ihr Bilder, Video oder Link, ein Abzeichen **Telegram**
-oder **WhatsApp** (woher er kam), den **Originaltext** und —
+Zu jedem Beitrag seht ihr Bilder, Video oder Link, ein Abzeichen **Telegram**,
+**WhatsApp** oder **Foto-Link** (woher er kam), den **Originaltext** und —
 nur wenn die Organisation *Absender auf den Beiträgen nennen* eingeschaltet hat
 — den **Namen des Absenders**. Telefonnummern und Telegram-Kennungen seht ihr
 nie — auch nicht bei Beiträgen aus WhatsApp. Entschiedene Beiträge tragen „geprüft von …“: der Name des Presse-Links, bei
@@ -95,6 +97,23 @@ wer zuerst entscheidet, gilt. Zum Text ändern (höchstens 500 Zeichen, `-` hei�
 als die Verzögerung wird zu der, die ohnehin gilt) und zum **Zurückziehen**
 steht Näheres in [Presse: Beiträge aus Telegram freigeben](Telegram-Presse-Freigabe#der-ablauf-eines-beitrags).
 Zurückziehen nimmt einen Beitrag sofort von der Seite.
+
+### Beiträge aus dem Foto-Link
+
+Den [Foto-Link](Foto-Link) kann jeder benutzen, der den QR-Code hat. Deshalb seht ihr
+an diesen Beiträgen mehr:
+
+- **„neues Gerät“**: Von diesem Telefon wurde noch nichts freigegeben. Seine Bilder sind
+  verdeckt, bis ihr sie antippt. Gebt ihr frei, solange noch eins verdeckt ist, fragt
+  ConvoyPlan vorher nach.
+- **Woher der Ort kommt**, etwa „Ort aus GPS“. Bei „Ort aus Sendezeit, bitte prüfen“ und
+  „Ort von Hand gesetzt“ lohnt ein genauer Blick, ob Bild und Stelle zusammenpassen.
+- **Gerät sperren** lehnt ab, was von diesem Telefon wartet, und nimmt nichts mehr von
+  ihm an. Aufheben kann das nur der Org-Admin.
+- Oben steht **„Viele Beiträge neuer Geräte warten. Bitte aufräumen.“**, wenn der Link
+  von neuen Telefonen nichts mehr annimmt. Freigeben oder ablehnen schafft Platz.
+
+Was die Angaben zum Ort bedeuten, steht unter [Foto-Link: Für die Presse](Foto-Link#für-die-presse).
 
 Beim ersten Öffnen steht die Prüfung (siehe unten) oben **ausgeklappt**, später
 zugeklappt.

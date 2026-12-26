@@ -93,6 +93,8 @@ _GEHEIM: dict[str, frozenset[str]] = {
         "sender_telegram_id", "sender_name", "reviewed_by_telegram_id",
         "reviewed_by_presse_link_id", "wa_message_id", "sender_wa_id",
         "chat_id", "message_id", "card_message_id", "media_group_id",
+        # Foto-Link: Kennungen von Fahrern und ihren Sendungen.
+        "foto_link_id", "foto_geraet_id", "upload_id",
     }),
     # Kein Geheimnis, aber Bytes: die Vorlage geht als Datei hinaus
     # (``vorlagen/marschbefehl.docx``), nicht als Zahlenkolonne im JSON.
@@ -126,12 +128,14 @@ NICHT_EXPORTIERT = frozenset({
     # Codes leben Minuten, Presse und Gruppen sind Telegram-Kennungen Dritter.
     # Die Bilder selbst gehen als Dateien hinaus (``beitraege/``), nicht als Zeilen.
     "public_tracker_telegram", "public_tracker_codes", "public_tracker_chats",
-    "public_tracker_presse", "public_tracker_photo_data",
+    "public_tracker_presse", "public_tracker_presse_karten", "public_tracker_photo_data",
     # Freigabe-Links der Presse: das Token öffnet die Freigabe, Adressen gehören Dritten.
     "public_tracker_presse_links",
     # WhatsApp: Token und Secret sind Geheimnisse, Absender sind Nummern Dritter
     # (nur als Hash und verschlüsselt), der Eingang lebt Minuten.
     "public_tracker_whatsapp", "public_tracker_wa_absender", "public_tracker_wa_eingang",
+    # Foto-Link: das Token öffnet den Upload, die Geräte sind Browser der Fahrer.
+    "public_tracker_foto_links", "public_tracker_foto_geraete",
 })
 
 # Schlüssel im Branding-JSON, die auf eine Datei in LOGOS_DIR zeigen.

@@ -41,7 +41,7 @@ from datetime import datetime, timedelta, timezone
 
 from geoalchemy2.shape import to_shape
 from shapely.geometry import LineString, Point
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -565,20 +565,80 @@ def ist_aktiv(tracker: PublicTracker, jetzt: datetime) -> bool:
     return tracker.enabled and (tracker.valid_until is None or tracker.valid_until > jetzt)
 
 
+async def _verlauf_ab(db: AsyncSession, convoy_id: uuid.UUID, stich: datetime) -> datetime | None:
+    """Ab wann der Verlauf zählt; None in Planung, dann zählt keiner."""
+    status, aktiv_seit = (
+        await db.execute(select(Convoy.status, Convoy.aktiv_seit).where(Convoy.id == convoy_id))
+    ).one()
+    if status == "planning":
+        return None
+    fruehestens = stich - VERLAUF_FENSTER
+    return fruehestens if aktiv_seit is None else max(fruehestens, aktiv_seit)
+
+
+async def verlauf_des_vertreters(
+    db: AsyncSession, convoy_id: uuid.UUID, jetzt: datetime
+) -> list[tuple[datetime, float, float]]:
+    """Zeit, Breite und Länge des Fahrzeugs, das ``vertreter`` aus
+    ``_kandidaten`` wählte — ohne die Verläufe der übrigen zu laden (zwei Wochen
+    und dreißig Fahrzeuge sind Hunderttausende Zeilen). Rohe Zeilen, damit der
+    Aufrufer ``Punkt`` abseits der Event-Loop bauen kann."""
+    ab = await _verlauf_ab(db, convoy_id, jetzt)
+    if ab is None:
+        return []
+
+    def im_fenster(fahrzeug):
+        return (
+            VehiclePositionTrail.convoy_id == convoy_id,
+            VehiclePositionTrail.vehicle_id == fahrzeug,
+            VehiclePositionTrail.recorded_at.between(ab, jetzt),
+        )
+
+    letzter = (
+        select(func.max(VehiclePositionTrail.recorded_at))
+        .where(*im_fenster(ConvoyVehicle.vehicle_id))
+        .correlate(ConvoyVehicle)
+        .scalar_subquery()
+    )
+    # ``vertreter`` sieht nur auf den letzten Punkt; die Koordinate ist ihm egal.
+    fahrzeuge = [
+        (z.vehicle_id, Kandidat(
+            spitze=z.sonderfunktion == "spitzenführer", reihenfolge=z.position,
+            punkte=[Punkt(z.letzter, 0.0, 0.0)] if z.letzter else [],
+        ))
+        for z in await db.execute(
+            select(
+                ConvoyVehicle.vehicle_id, ConvoyVehicle.sonderfunktion, ConvoyVehicle.position,
+                letzter.label("letzter"),
+            ).where(ConvoyVehicle.convoy_id == convoy_id)
+        )
+    ]
+    v = vertreter([k for _, k in fahrzeuge])
+    if v is None:
+        return []
+    fahrzeug = next(vid for vid, k in fahrzeuge if k is v)
+    return [
+        tuple(z)
+        for z in await db.execute(
+            select(
+                VehiclePositionTrail.recorded_at, VehiclePositionTrail.lat,
+                VehiclePositionTrail.lon,
+            )
+            .where(*im_fenster(fahrzeug))
+            .order_by(VehiclePositionTrail.recorded_at)
+        )
+    ]
+
+
 async def _kandidaten(
     db: AsyncSession, convoy_id: uuid.UUID, stich: datetime, jetzt: datetime
 ) -> list[Kandidat]:
     fahrzeuge = (
         await db.execute(select(ConvoyVehicle).where(ConvoyVehicle.convoy_id == convoy_id))
     ).scalars().all()
-    status, aktiv_seit = (
-        await db.execute(select(Convoy.status, Convoy.aktiv_seit).where(Convoy.id == convoy_id))
-    ).one()
-    fruehestens = stich - VERLAUF_FENSTER
-    if aktiv_seit is not None:
-        fruehestens = max(fruehestens, aktiv_seit)
+    fruehestens = await _verlauf_ab(db, convoy_id, stich)
     # In Planung ohne Punkte, aber mit den Fahrzeugen: Ihre Zahl ist öffentlich.
-    zeilen = [] if status == "planning" else (
+    zeilen = [] if fruehestens is None else (
         await db.execute(
             select(VehiclePositionTrail)
             .where(
@@ -677,9 +737,16 @@ async def _beitraege(
     lg = lage(kandidaten, stich, ziel, jetzt=jetzt, route=route, schluessel=schluessel)
     raus = []
     for p in posts:
-        if not (p.photos or p.link_url or p.video) or not beitrag_sichtbar(
-            kandidaten, p.taken_at, stich, ziel, jetzt=jetzt, route=route,
-            schluessel=schluessel, ab=p.not_before, lg=lg,
+        # Am Foto-Link nennt das Telefon die Aufnahmezeit, und die kann falsch
+        # sein: Ein Foto vom jetzigen Halt mit der Zeit von mittags erschiene
+        # sofort. Deshalb muss dort auch der Eingang am Server sichtbar sein.
+        zeiten = (p.taken_at, p.created_at) if p.quelle == "foto_link" else (p.taken_at,)
+        if not (p.photos or p.link_url or p.video) or not all(
+            beitrag_sichtbar(
+                kandidaten, t, stich, ziel, jetzt=jetzt, route=route,
+                schluessel=schluessel, ab=p.not_before, lg=lg,
+            )
+            for t in zeiten
         ):
             continue
         pos = beitrag_position(

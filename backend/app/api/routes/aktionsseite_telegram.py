@@ -28,6 +28,7 @@ from app.models.public_tracker import (
     PublicTrackerChat,
     PublicTrackerCode,
     BEITRAG_TEXT_MAX,
+    PublicTracker,
     PublicTrackerConvoy,
     PublicTrackerPhoto,
     PublicTrackerPhotoData,
@@ -36,11 +37,14 @@ from app.models.public_tracker import (
     PublicTrackerTelegram,
     PublicTrackerVideo,
 )
+from app.services import aktionsseite_presse_karte as presse_karte
 from app.services import aktionsseite_telegram as tg
+from app.services import aktionsseite_foto_link as foto
 from app.services import aktionsseite_freigabe as freigabe
 from app.services import aktionsseite_video, audit, org_module
-from app.services.crypto import encrypt_secret
+from app.services.crypto import decrypt_secret, encrypt_secret
 from app.models.user import User
+from app.services.aktionsseite_freigabe import ereignisse_vermerken
 from app.services.telegram import TelegramFehler
 
 router = APIRouter(
@@ -54,6 +58,8 @@ BOT_ENTFERNT = "org.aktionsseite.telegram_bot_entfernt"
 CODE_ERZEUGT = "org.aktionsseite.telegram_code"
 GRUPPE_GETRENNT = "org.aktionsseite.telegram_getrennt"
 PRESSE_ENTFERNT = "org.aktionsseite.presse_entfernt"
+GERAET_GESPERRT = freigabe.AUDIT_GERAET_GESPERRT
+GERAET_ENTSPERRT = "org.aktionsseite.foto_geraet_entsperrt"
 
 
 class BotStand(BaseModel):
@@ -91,6 +97,9 @@ class PresseZeile(BaseModel):
     display_name: str
     username: str | None
     added_at: datetime
+    # Private Freigabekarten: bekommt sie, hat sie abbestellt, oder der Bot darf
+    # nicht schreiben (nie gestartet oder blockiert).
+    karten: Literal["an", "aus", "nicht_gestartet"]
 
 
 class SeiteTelegram(BaseModel):
@@ -108,6 +117,12 @@ def _stand(bot: PublicTrackerTelegram | None) -> dict:
         "last_error": bot.last_error,
         "checked_at": bot.checked_at,
     }
+
+
+def _karten(p: PublicTrackerPresse) -> str:
+    if p.privat_seit is None:
+        return "nicht_gestartet"
+    return "aus" if p.karten_aus else "an"
 
 
 @router.get("/telegram", response_model=BotStand)
@@ -134,10 +149,15 @@ async def bot_setzen(
             raise HTTPException(status_code=422, detail="Telegram kennt diesen Token nicht.") from None
         raise HTTPException(status_code=502, detail="Telegram ist gerade nicht erreichbar.") from None
     bot = await db.get(PublicTrackerTelegram, org.id)
-    neu = bot is None
-    if neu:
+    alter_token, karten = None, []
+    if bot is None:
         bot = PublicTrackerTelegram(organization_id=org.id)
         db.add(bot)
+    elif bot.bot_username != ich.username:
+        # Den neuen Bot hat noch niemand gestartet, und an die Karten des alten
+        # kommt nur dessen Token.
+        alter_token = decrypt_secret(bot.bot_token_enc)
+        karten = await presse_karte.bot_abloesen(db, org.id)
     bot.bot_token_enc = encrypt_secret(data.token)
     bot.bot_username = ich.username
     bot.status = "bereit" if ich.liest_alles else "privat"
@@ -153,6 +173,8 @@ async def bot_setzen(
         org_id=org.id, target_type="organization", target_id=str(org.id),
         detail={"bot": ich.username, "liest_alles": ich.liest_alles},
     )
+    if alter_token is not None:
+        await presse_karte.einziehen(alter_token, karten)
     return _stand(bot)
 
 
@@ -165,12 +187,15 @@ async def bot_entfernen(
     _require_admin(role)
     bot = await db.get(PublicTrackerTelegram, org.id)
     if bot is not None:
+        token = decrypt_secret(bot.bot_token_enc)
+        karten = await presse_karte.bot_abloesen(db, org.id)
         await db.delete(bot)
         await db.commit()
         await audit.record(
             db, BOT_ENTFERNT, request=request, actor_id=user.id, actor_email=user.email,
             org_id=org.id, target_type="organization", target_id=str(org.id),
         )
+        await presse_karte.einziehen(token, karten)
     return Response(status_code=204)
 
 
@@ -198,7 +223,7 @@ async def seite_lesen(
         ],
         "presse": [
             {"telegram_user_id": p.telegram_user_id, "display_name": p.display_name,
-             "username": p.username, "added_at": p.added_at}
+             "username": p.username, "added_at": p.added_at, "karten": _karten(p)}
             for p in presse
         ],
     }
@@ -359,8 +384,13 @@ class BeitragZeile(BaseModel):
     not_before: datetime | None = None
     # Wer entschieden hat: Name des Presse-Links, des Kontos oder „Telegram“.
     geprueft_von: str | None = None
-    # Woher er kam („telegram“ oder „whatsapp“) — nur für Admin und Presse, geht nie hinaus.
-    quelle: Literal["telegram", "whatsapp"] = "telegram"
+    # Woher er kam — nur für Admin und Presse, geht nie hinaus.
+    quelle: Literal["telegram", "whatsapp", "foto_link"] = "telegram"
+    # Foto-Link: woher der Ort stammt; „eingang“ (Sendezeit) sollte die Presse prüfen.
+    ort_quelle: Literal["gps", "aufnahme", "eingang", "hand"] | None = None
+    # Von diesem Gerät hat die Presse noch nie etwas freigegeben.
+    neues_geraet: bool = False
+    geraet_gesperrt: bool = False
 
 
 class BeitragAenderung(BaseModel):
@@ -416,6 +446,9 @@ async def zeilen(
             z.geprueft_von = nutzer_namen.get(p.reviewed_by_user_id)
         elif p.reviewed_by_telegram_id is not None:
             z.geprueft_von = "Presse" if fuer_presse else "Telegram"
+        if p.foto_geraet is not None:
+            z.neues_geraet = p.foto_geraet.freigegeben_at is None
+            z.geraet_gesperrt = p.foto_geraet.gesperrt_at is not None
         ergebnis.append(z)
     return ergebnis
 
@@ -513,6 +546,7 @@ async def beitrag_aendern(
         select(PublicTrackerPost)
         .where(PublicTrackerPost.id == post_id, PublicTrackerPost.tracker_id == tracker_id)
         .options(selectinload(PublicTrackerPost.photos), selectinload(PublicTrackerPost.video))
+        .with_for_update(of=PublicTrackerPost)  # siehe ``freigabe.aendern``
     )).scalar_one_or_none()
     if post is None:
         raise HTTPException(status_code=404, detail="Beitrag nicht gefunden")
@@ -537,3 +571,81 @@ async def beitrag_aendern(
         )
     await freigabe.nachziehen(db, org.id, seite.slug, post, jetzt)
     return (await zeilen(db, [post]))[0]
+
+
+# ── Foto-Link: Gerät sperren (Org-Admin und Presse-Link) ───────────────────
+
+
+def abgelehnt(e: foto.Abgelehnt) -> HTTPException:
+    return HTTPException(status_code=e.status, detail={"grund": e.grund, "meldung": e.meldung})
+
+
+async def _beitrag_der_seite(
+    db: AsyncSession, seite: PublicTracker, post_id: uuid.UUID
+) -> PublicTrackerPost:
+    post = await db.get(PublicTrackerPost, post_id)
+    if post is None or post.tracker_id != seite.id:
+        raise HTTPException(status_code=404, detail="Beitrag nicht gefunden")
+    return post
+
+
+async def geraet_des_beitrags_sperren(
+    db: AsyncSession,
+    request: Request,
+    seite: PublicTracker,
+    post_id: uuid.UUID,
+    *,
+    wer: freigabe.Pruefer,
+    nutzer: User | None = None,
+    zusatz: dict | None = None,
+) -> None:
+    post = await _beitrag_der_seite(db, seite, post_id)
+    try:
+        await freigabe.geraet_sperren(
+            db, seite, post, wer=wer, jetzt=datetime.now(timezone.utc),
+            request=request, nutzer=nutzer, zusatz=zusatz,
+        )
+    except foto.Abgelehnt as e:
+        raise abgelehnt(e) from e
+
+
+@router.post("/{tracker_id}/beitraege/{post_id}/geraet-sperre", status_code=204)
+async def geraet_sperren(
+    tracker_id: uuid.UUID,
+    post_id: uuid.UUID,
+    request: Request,
+    ctx: OrgCtx = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+):
+    """Vom Gerät dieses Beitrags nichts mehr annehmen, Wartendes ablehnen."""
+    user, org, role = ctx
+    _require_admin(role)
+    seite = await _laden(db, org.id, tracker_id)
+    await geraet_des_beitrags_sperren(
+        db, request, seite, post_id, wer=freigabe.Pruefer(user_id=user.id), nutzer=user
+    )
+    return Response(status_code=204)
+
+
+@router.delete("/{tracker_id}/beitraege/{post_id}/geraet-sperre", status_code=204)
+async def geraet_entsperren(
+    tracker_id: uuid.UUID,
+    post_id: uuid.UUID,
+    request: Request,
+    ctx: OrgCtx = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+):
+    user, org, role = ctx
+    _require_admin(role)
+    seite = await _laden(db, org.id, tracker_id)
+    post = await _beitrag_der_seite(db, seite, post_id)
+    try:
+        war_gesperrt = await foto.geraet_entsperren(db, post)
+    except foto.Abgelehnt as e:
+        raise abgelehnt(e) from e
+    await db.commit()
+    if war_gesperrt:
+        await ereignisse_vermerken(
+            db, request, org.id, [(post_id, GERAET_ENTSPERRT, {})], nutzer=user
+        )
+    return Response(status_code=204)

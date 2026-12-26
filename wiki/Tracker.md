@@ -22,7 +22,8 @@ keine Ortung rund um die Uhr, sondern Tracking für den Marsch.
 
 Aktiv geschaltet wird der Konvoi mit **▶ Konvoi aktivieren** — in der
 Tracking-Ansicht oben in der Seitenleiste oder in der Planung im Reiter
-**Export** unter *Live-Tracking* (ab der Rolle **Planer**). **⏹ Konvoi
+**Export** unter *Live-Tracking* (ab der Rolle **Planer**), oder auf Wunsch
+[automatisch zur Startzeit](Konvoi-Planung#konvoi-aktivieren-und-abschließen). **⏹ Konvoi
 abschließen** beendet das Senden wieder; ein abgeschlossener Konvoi lässt sich
 erneut aktivieren. **↩ Zurück in Planung** setzt ihn aus beiden Zuständen
 wieder auf *In Planung*.

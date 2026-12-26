@@ -28,7 +28,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import httpx
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -139,6 +139,20 @@ TEXT_PRESSE_EINGETRAGEN = (
     "Grenzbeamte, Empfänger)? Verrät der Text, wo der Konvoi gerade steht oder übernachtet? "
     "Papiere oder Bildschirme im Bild? Videos mit Ton vorher anhören."
 )
+# Nur an Seiten mit eingeschaltetem Schalter, hinter TEXT_PRESSE_EINGETRAGEN.
+TEXT_PRESSE_KARTEN = (
+    "\n\n🔔 Ausnahme: Fotos aus Foto-Link und WhatsApp kommen hier privat als Karte zu dir "
+    "(abstellen: /karten aus)."
+)
+TEXT_PRESSE_KARTEN_AUS = (
+    "\n\n🔕 Fotos aus Foto-Link und WhatsApp kämen hier privat als Karte zu dir, du hast sie aber "
+    "abgestellt (wieder einschalten: /karten an)."
+)
+TEXT_KARTEN = (
+    "Private Karten sind für dich {stand}. Sie zeigen wartende Fotos aus Foto-Link und WhatsApp, "
+    "wenn die Organisation das für ihre Aktionsseite eingeschaltet hat.\n\n"
+    "/karten an — Karten bekommen\n/karten aus — keine Karten"
+)
 TEXT_CODE_UNBEKANNT = "Der Code ist unbekannt oder abgelaufen. Einen neuen gibt es im Org-Admin."
 TEXT_SCHON_ANDERS = "Diese Gruppe (oder dieses Thema) ist schon mit einem anderen Konvoi verbunden."
 TEXT_NUR_PRESSE = "Freigeben darf nur die Presse."
@@ -231,6 +245,7 @@ BEFEHLE: dict[str, list[tuple[str, str]]] = {
     "all_private_chats": [
         ("anleitung", "So postest du Fotos, Videos und Links für die Aktionsseite"),
         ("presse", "Als Presse eintragen: /presse CODE (Code aus dem Org-Admin)"),
+        ("karten", "Nur Presse: private Freigabekarten ein- oder ausschalten (/karten an, /karten aus)"),
     ],
     "all_group_chats": [
         ("verbinden", "Gruppe oder Thema mit einem Konvoi verbinden: /verbinden CODE"),
@@ -342,8 +357,12 @@ def termin_lesen(arg: str, jetzt: datetime) -> datetime | None:
 
 def regelzeit(post: PublicTrackerPost, verzoegerung_min: int) -> datetime:
     """Frühestens dann darf ein Beitrag nach der Verzögerung hinaus. Halte
-    können ihn länger zurückhalten — das weiß erst ``beitrag_sichtbar``."""
-    return post.taken_at + timedelta(minutes=max(verzoegerung_min, aktionsseite.MIN_VERZOEGERUNG_MIN))
+    können ihn länger zurückhalten — das weiß erst ``beitrag_sichtbar``.
+
+    Am Foto-Link zählt auch der Eingang, wie in ``aktionsseite._beitraege``:
+    Sonst läse die Presse eine Zeit, zu der er noch gar nicht hinausgeht."""
+    ab = max(post.taken_at, post.created_at) if post.quelle == "foto_link" else post.taken_at
+    return ab + timedelta(minutes=max(verzoegerung_min, aktionsseite.MIN_VERZOEGERUNG_MIN))
 
 
 def callback(post_id: uuid.UUID, aktion: str) -> str:
@@ -449,19 +468,28 @@ UEBERGAENGE: dict[str, tuple[frozenset[str], str]] = {
     "zurueck": (frozenset({"freigegeben"}), "zurueckgezogen"),
 }
 
+QUITTUNG = {
+    "frei": "Freigegeben — erscheint nach der Verzögerung.",
+    "ablehnen": "Abgelehnt.",
+    "zurueck": "Zurückgezogen.",
+}
+SCHON_ERLEDIGT = "Schon erledigt."
+
 
 # ── Aufforderungen „Neuer Text" ────────────────────────────────────────────
 # Im Speicher, wie Belegungen und Passkey-Challenges: Nach einem Neustart
 # drückt die Presse eben noch einmal auf „Text ändern".
 
-_texteingaben: dict[tuple[int, int], tuple[uuid.UUID, int, float]] = {}
+# Je Organisation: Ein Privatchat hat bei jedem Bot dieselbe Kennung, und jeder
+# Bot zählt seine Nachrichten dort selbst.
+_texteingaben: dict[tuple[uuid.UUID, int, int], tuple[uuid.UUID, int, float]] = {}
 
 
-def _eingabe_merken(chat_id: int, prompt_id: int, post_id: uuid.UUID, user_id: int) -> None:
+def _eingabe_merken(org_id: uuid.UUID, chat_id: int, prompt_id: int, post_id: uuid.UUID, user_id: int) -> None:
     jetzt = time.monotonic()
     for k in [k for k, (_, _, bis) in _texteingaben.items() if bis < jetzt]:
         del _texteingaben[k]
-    _texteingaben[(chat_id, prompt_id)] = (post_id, user_id, jetzt + TEXTEINGABE_GUELTIG.total_seconds())
+    _texteingaben[(org_id, chat_id, prompt_id)] = (post_id, user_id, jetzt + TEXTEINGABE_GUELTIG.total_seconds())
 
 
 # Gruppe → (Zeitpunkt, Nachricht) der letzten Begrüßung. Im Speicher: Nach
@@ -521,11 +549,27 @@ async def verarbeiten(
         await _ich_in_gruppe(lauf, mitglied)
 
 
+def _eingabe_schluessel(lauf: _Lauf, nachricht: dict) -> tuple[uuid.UUID, int, int | None]:
+    antwort_auf = (nachricht.get("reply_to_message") or {}).get("message_id")
+    return lauf.bot.organization_id, nachricht["chat"]["id"], antwort_auf
+
+
+def _ist_eingabe(lauf: _Lauf, nachricht: dict) -> bool:
+    """Antwort auf eine Aufforderung „Neuer Text"."""
+    return bool(nachricht.get("text")) and _eingabe_schluessel(lauf, nachricht) in _texteingaben
+
+
 async def _privat(lauf: _Lauf, nachricht: dict) -> None:
+    # Vor den Befehlen: Ein neuer Text darf mit „/“ beginnen.
+    if _ist_eingabe(lauf, nachricht):
+        await _neuer_text(lauf, nachricht)
+        return
     b = befehl(nachricht.get("text"), lauf.ich.username)
     if b is None:
         return
     name, arg = b
+    # Wer schreibt, hat den Privatchat offen: Ab jetzt darf der Bot ihm schreiben.
+    await _privat_gestartet(lauf, nachricht["from"]["id"])
     if name == "start":
         # Über einen Startlink: ``/start anleitung`` oder ``/start presse-CODE``.
         if arg.lower().startswith(START_PRESSE):
@@ -538,10 +582,68 @@ async def _privat(lauf: _Lauf, nachricht: dict) -> None:
     if name == "anleitung":
         await lauf.antworten(nachricht, TEXT_ANLEITUNG)
         return
+    if name == "karten":
+        await _karten(lauf, nachricht, arg)
+        return
     if name != "presse":
         await lauf.antworten(nachricht, TEXT_HILFE)
         return
     await _presse_eintragen(lauf, nachricht, arg)
+
+
+# ── Presse im Privatchat ───────────────────────────────────────────────────
+# Gemerkt wird je Seite, die Person entscheidet aber für alle Seiten der
+# Organisation — nur die ihres Bots, eine andere Organisation geht ihn nichts an.
+
+
+def _eintraege(lauf: _Lauf, user_id: int):
+    """Bedingung: alle Presse-Einträge dieser Person an Seiten dieser Organisation."""
+    return (
+        PublicTrackerPresse.telegram_user_id == user_id,
+        PublicTrackerPresse.tracker_id.in_(
+            select(PublicTracker.id).where(PublicTracker.organization_id == lauf.bot.organization_id)
+        ),
+    )
+
+
+async def _privat_gestartet(lauf: _Lauf, user_id: int) -> None:
+    await lauf.db.execute(
+        update(PublicTrackerPresse)
+        .where(*_eintraege(lauf, user_id), PublicTrackerPresse.privat_seit.is_(None))
+        .values(privat_seit=lauf.jetzt)
+    )
+    await lauf.db.commit()
+
+
+async def _karten(lauf: _Lauf, nachricht: dict, arg: str) -> None:
+    """``/karten``, ``/karten an``, ``/karten aus``."""
+    von = nachricht["from"]["id"]
+    eintraege = list((await lauf.db.execute(
+        select(PublicTrackerPresse).where(*_eintraege(lauf, von))
+    )).scalars())
+    if not eintraege:
+        await lauf.antworten(nachricht, TEXT_NUR_PRESSE)
+        return
+    wahl = arg.strip().lower()
+    if wahl in ("an", "aus"):
+        for e in eintraege:
+            e.karten_aus = wahl == "aus"
+        await lauf.db.commit()
+    stand = "aus" if all(e.karten_aus for e in eintraege) else "an"
+    await lauf.antworten(nachricht, TEXT_KARTEN.format(stand=stand))
+
+
+async def _ich_privat(lauf: _Lauf, mitglied: dict) -> None:
+    """Blockiert oder wieder freigegeben. Die Kennung des Privatchats ist die der Person."""
+    user_id = mitglied["chat"]["id"]
+    status = (mitglied.get("new_chat_member") or {}).get("status")
+    if status == "member":
+        await _privat_gestartet(lauf, user_id)
+    elif status == "kicked":
+        await lauf.db.execute(
+            update(PublicTrackerPresse).where(*_eintraege(lauf, user_id)).values(privat_seit=None)
+        )
+        await lauf.db.commit()
 
 
 async def _presse_eintragen(lauf: _Lauf, nachricht: dict, roh: str) -> None:
@@ -552,8 +654,17 @@ async def _presse_eintragen(lauf: _Lauf, nachricht: dict, roh: str) -> None:
     von = nachricht["from"]
     eintrag = await lauf.db.get(PublicTrackerPresse, (code.tracker_id, von["id"]))
     if eintrag is None:
-        eintrag = PublicTrackerPresse(tracker_id=code.tracker_id, telegram_user_id=von["id"])
+        # „/karten aus“ gilt der Person, also auch für eine weitere Seite.
+        abbestellt = (await lauf.db.execute(
+            select(PublicTrackerPresse.tracker_id)
+            .where(*_eintraege(lauf, von["id"]), PublicTrackerPresse.karten_aus)
+            .limit(1)
+        )).first() is not None
+        eintrag = PublicTrackerPresse(
+            tracker_id=code.tracker_id, telegram_user_id=von["id"], karten_aus=abbestellt
+        )
         lauf.db.add(eintrag)
+    eintrag.privat_seit = eintrag.privat_seit or lauf.jetzt
     eintrag.display_name = _name(von)
     eintrag.username = (von.get("username") or None)
     seite = await lauf.db.get(PublicTracker, code.tracker_id)
@@ -563,7 +674,10 @@ async def _presse_eintragen(lauf: _Lauf, nachricht: dict, roh: str) -> None:
         target_type="aktionsseite", target_id=str(code.tracker_id),
         detail={"telegram_user_id": von["id"], "name": eintrag.display_name},
     )
-    await lauf.antworten(nachricht, TEXT_PRESSE_EINGETRAGEN.format(seite=seite.title))
+    text_ = TEXT_PRESSE_EINGETRAGEN.format(seite=seite.title)
+    if seite.presse_karten_privat:
+        text_ += TEXT_PRESSE_KARTEN_AUS if eintrag.karten_aus else TEXT_PRESSE_KARTEN
+    await lauf.antworten(nachricht, text_)
 
 
 async def _code(lauf: _Lauf, roh: str, art: str) -> PublicTrackerCode | None:
@@ -605,8 +719,7 @@ async def _gruppe(lauf: _Lauf, nachricht: dict) -> None:
     if b is not None and b[0] == "ab":
         await _ab(lauf, nachricht, b[1])
         return
-    antwort_auf = nachricht.get("reply_to_message") or {}
-    if nachricht.get("text") and (nachricht["chat"]["id"], antwort_auf.get("message_id")) in _texteingaben:
+    if _ist_eingabe(lauf, nachricht):
         await _neuer_text(lauf, nachricht)
         return
     if nachricht.get("video") or (nachricht.get("document") or {}).get("mime_type", "").startswith("video/"):
@@ -714,6 +827,9 @@ async def _einrichten(
 async def _ich_in_gruppe(lauf: _Lauf, mitglied: dict) -> None:
     """Der Bot kommt in eine Gruppe oder wird dort Admin."""
     chat = mitglied.get("chat") or {}
+    if chat.get("type") == "private":
+        await _ich_privat(lauf, mitglied)
+        return
     if chat.get("type") not in ("group", "supergroup"):
         return
     vorher = (mitglied.get("old_chat_member") or {}).get("status")
@@ -774,6 +890,19 @@ async def _seite_offen(lauf: _Lauf, seite: PublicTracker) -> bool:
     )
 
 
+async def _albumbeitrag(
+    lauf: _Lauf, chat_id: int, gruppe_id: str, *, sperren: bool = False
+) -> PublicTrackerPost | None:
+    stmt = (
+        select(PublicTrackerPost)
+        .where(PublicTrackerPost.chat_id == chat_id, PublicTrackerPost.media_group_id == gruppe_id)
+        .options(selectinload(PublicTrackerPost.photos))
+    )
+    if sperren:
+        stmt = stmt.with_for_update(of=PublicTrackerPost).execution_options(populate_existing=True)
+    return (await lauf.db.execute(stmt)).scalar_one_or_none()
+
+
 async def _beitrag(lauf: _Lauf, nachricht: dict) -> None:
     chat_id = nachricht["chat"]["id"]
     chat, seite = await _bindung(lauf, chat_id, _thema(nachricht))
@@ -786,16 +915,14 @@ async def _beitrag(lauf: _Lauf, nachricht: dict) -> None:
     if nachricht.get("forward_origin") or nachricht.get("forward_date"):
         return
     gruppe_id = nachricht.get("media_group_id")
-    post = None
-    if gruppe_id:
-        post = (await lauf.db.execute(
-            select(PublicTrackerPost)
-            .where(PublicTrackerPost.chat_id == chat_id, PublicTrackerPost.media_group_id == gruppe_id)
-            .options(selectinload(PublicTrackerPost.photos))
-        )).scalar_one_or_none()
-        if post is not None and post.tracker_id != chat.tracker_id:
-            return
-    if post is not None and len(post.photos) >= BILDER_JE_BEITRAG:
+
+    def _passt_nicht(album: PublicTrackerPost | None) -> bool:
+        return album is not None and (
+            album.tracker_id != chat.tracker_id
+            or album.status == "wartet" and len(album.photos) >= BILDER_JE_BEITRAG
+        )
+
+    if gruppe_id and _passt_nicht(await _albumbeitrag(lauf, chat_id, gruppe_id)):
         return
     if await aktionsseite_beitrag.heute(
         lauf.db, chat.tracker_id, chat.convoy_id, "telegram", "bild", lauf.jetzt
@@ -814,6 +941,15 @@ async def _beitrag(lauf: _Lauf, nachricht: dict) -> None:
         return
 
     unterschrift = nachricht.get("caption")
+    # Jetzt erst gesperrt: Holen und Umwandeln dauern.
+    post = await _albumbeitrag(lauf, chat_id, gruppe_id, sperren=True) if gruppe_id else None
+    if _passt_nicht(post):
+        await lauf.db.commit()
+        return
+    if post is not None and post.status != "wartet":
+        # Schon entschieden: Dieses Bild hat dabei niemand gesehen, also wird es
+        # ein eigener Beitrag. Das Album bleibt beim ersten.
+        post = gruppe_id = None
     neu = post is None
     if neu:
         von = nachricht.get("from") or {}
@@ -830,7 +966,7 @@ async def _beitrag(lauf: _Lauf, nachricht: dict) -> None:
     elif unterschrift and not post.text_raw:
         # Im Album trägt nur eine Nachricht die Unterschrift, nicht unbedingt die erste.
         post.text_raw = unterschrift
-        if post.status == "wartet" and not post.text_edited_by_presse:
+        if not post.text_edited_by_presse:
             post.text_public = kuerzen(unterschrift)
     await aktionsseite_beitrag.bild_anhaengen(lauf.db, post, bild)
     try:
@@ -1004,19 +1140,24 @@ async def _ansagen(lauf: _Lauf, nachricht: dict, chat: PublicTrackerChat, grund:
         logger.info("Telegram: Ansage nicht gesendet (%s)", e.beschreibung)
 
 
+async def pruefer_name(db: AsyncSession, post: PublicTrackerPost) -> str | None:
+    """Wer in Telegram oder angemeldet entschieden hat, wie es auf der Karte steht."""
+    if post.reviewed_by_telegram_id is not None:
+        p = await db.get(PublicTrackerPresse, (post.tracker_id, post.reviewed_by_telegram_id))
+        return p.display_name if p else None
+    if post.reviewed_by_user_id is not None:
+        # Nur der Vorname: Die Gruppe sieht die Karte, die Adresse geht sie nichts an.
+        u = await db.get(User, post.reviewed_by_user_id)
+        return f"{u.first_name} (ConvoyPlan)" if u and u.first_name else "ConvoyPlan"
+    return None
+
+
 async def _karte(lauf_or_db, post: PublicTrackerPost, jetzt: datetime | None = None):
     db = lauf_or_db.db if isinstance(lauf_or_db, _Lauf) else lauf_or_db
     jetzt = jetzt or (lauf_or_db.jetzt if isinstance(lauf_or_db, _Lauf) else datetime.now(timezone.utc))
     seite = await db.get(PublicTracker, post.tracker_id)
     konvoi = await db.get(PublicTrackerConvoy, (post.tracker_id, post.convoy_id))
-    pruefer = None
-    if post.reviewed_by_telegram_id is not None:
-        p = await db.get(PublicTrackerPresse, (post.tracker_id, post.reviewed_by_telegram_id))
-        pruefer = p.display_name if p else None
-    elif post.reviewed_by_user_id is not None:
-        # Nur der Vorname: Die Gruppe sieht die Karte, die Adresse geht sie nichts an.
-        u = await db.get(User, post.reviewed_by_user_id)
-        pruefer = f"{u.first_name} (ConvoyPlan)" if u and u.first_name else "ConvoyPlan"
+    pruefer = await pruefer_name(db, post)
     bilder = (await db.execute(
         select(func.count()).select_from(PublicTrackerPhoto).where(PublicTrackerPhoto.post_id == post.id)
     )).scalar_one()
@@ -1159,7 +1300,34 @@ async def anleitungen_nachziehen(db: AsyncSession, api: TelegramApi, org_id: uui
     return erledigt
 
 
+async def _aufforderung(
+    lauf: _Lauf, chat_id: int, name: str, post_id: uuid.UUID, user_id: int, *,
+    antwort_auf: int | None, thread_id: int | None = None,
+) -> None:
+    frage = await lauf.api.senden(
+        chat_id,
+        f"✏️ {name}: neuer Text für diesen Beitrag — antworte auf diese Nachricht "
+        f"(höchstens {BEITRAG_TEXT_MAX} Zeichen, „-“ für ohne Text).",
+        thread_id=thread_id, antwort_auf=antwort_auf, erzwinge_antwort=True,
+    )
+    _eingabe_merken(lauf.bot.organization_id, chat_id, frage["message_id"], post_id, user_id)
+
+
+async def _karte_nachziehen(lauf: _Lauf, post_id: uuid.UUID) -> None:
+    """Nach dem Protokoll: Scheitert es, rollt es zurück, und der Beitrag von
+    vorher ist nicht mehr lesbar. ``get`` lädt ihn dann neu."""
+    post = await lauf.db.get(PublicTrackerPost, post_id)
+    if post is not None:
+        await karte_aktualisieren(lauf.db, lauf.api, post, lauf.jetzt)
+
+
 async def _knopf(lauf: _Lauf, cq: dict) -> None:
+    if (cq.get("data") or "").startswith("k:"):
+        # Erst hier: Das Modul baut auf diesem auf.
+        from app.services import aktionsseite_presse_karte
+
+        await aktionsseite_presse_karte.knopf(lauf, cq)
+        return
     gelesen = callback_lesen(cq.get("data"))
     nachricht = cq.get("message") or {}
     post = await lauf.db.get(PublicTrackerPost, gelesen[0]) if gelesen else None
@@ -1180,22 +1348,28 @@ async def _knopf(lauf: _Lauf, cq: dict) -> None:
 
     if aktion == "text":
         if post.status not in ("wartet", "freigegeben"):
-            await lauf.api.quittieren(cq["id"], "Schon erledigt.")
+            await lauf.api.quittieren(cq["id"], SCHON_ERLEDIGT)
             return
-        frage = await lauf.api.senden(
-            post.chat_id,
-            f"✏️ {presse.display_name}: neuer Text für diesen Beitrag — antworte auf diese Nachricht "
-            f"(höchstens {BEITRAG_TEXT_MAX} Zeichen, „-“ für ohne Text).",
-            thread_id=nachricht.get("message_thread_id") if nachricht.get("is_topic_message") else None,
-            antwort_auf=post.card_message_id, erzwinge_antwort=True,
+        await _aufforderung(
+            lauf, post.chat_id, presse.display_name, post.id, von["id"],
+            antwort_auf=post.card_message_id, thread_id=_thema(nachricht),
         )
-        _eingabe_merken(post.chat_id, frage["message_id"], post.id, von["id"])
         await lauf.api.quittieren(cq["id"])
         return
 
+    # Gesperrt neu gelesen: Im Browser kann im selben Moment jemand entscheiden.
+    from app.services import aktionsseite_freigabe
+
+    post_id, slug = post.id, seite.slug
+    post = await aktionsseite_freigabe.gesperrt_laden(lauf.db, post_id)
+    if post is None:
+        await lauf.db.commit()
+        await lauf.api.quittieren(cq["id"], "Diesen Beitrag gibt es nicht mehr.")
+        return
     uebergang = UEBERGAENGE.get(aktion)
     if uebergang is None or post.status not in uebergang[0]:
-        await lauf.api.quittieren(cq["id"], "Schon erledigt.")
+        await lauf.db.commit()  # gibt die Sperre frei, bevor Telegram antwortet
+        await lauf.api.quittieren(cq["id"], SCHON_ERLEDIGT)
         await karte_aktualisieren(lauf.db, lauf.api, post, lauf.jetzt)
         return
     vorher = post.status
@@ -1209,19 +1383,15 @@ async def _knopf(lauf: _Lauf, cq: dict) -> None:
     await lauf.db.commit()
     await audit.record(
         lauf.db, AUDIT_BEITRAG[aktion], org_id=seite.organization_id,
-        target_type="aktionsseite_beitrag", target_id=str(post.id),
+        target_type="aktionsseite_beitrag", target_id=str(post_id),
         detail={"von": vorher, "telegram_user_id": von["id"], "name": presse.display_name},
     )
     # Zurückziehen soll sofort wirken, nicht erst nach dem Zwischenspeicher.
     from app.api.routes.aktionsseite import _vergessen
 
-    _vergessen(seite.slug)
-    await lauf.api.quittieren(cq["id"], {
-        "frei": "Freigegeben — erscheint nach der Verzögerung.",
-        "ablehnen": "Abgelehnt.",
-        "zurueck": "Zurückgezogen.",
-    }[aktion])
-    await karte_aktualisieren(lauf.db, lauf.api, post, lauf.jetzt)
+    _vergessen(slug)
+    await lauf.api.quittieren(cq["id"], QUITTUNG[aktion])
+    await _karte_nachziehen(lauf, post_id)
 
 
 async def _ab(lauf: _Lauf, nachricht: dict, arg: str) -> None:
@@ -1286,7 +1456,8 @@ async def _ab(lauf: _Lauf, nachricht: dict, arg: str) -> None:
 
 
 async def _neuer_text(lauf: _Lauf, nachricht: dict) -> None:
-    schluessel = (nachricht["chat"]["id"], nachricht["reply_to_message"]["message_id"])
+    schluessel = _eingabe_schluessel(lauf, nachricht)
+    org_id = schluessel[0]
     post_id, wer, _ = _texteingaben[schluessel]
     von = nachricht.get("from") or {}
     if von.get("id") != wer:
@@ -1299,6 +1470,16 @@ async def _neuer_text(lauf: _Lauf, nachricht: dict) -> None:
     if await lauf.db.get(PublicTrackerPresse, (post.tracker_id, wer)) is None:
         _texteingaben.pop(schluessel, None)
         return
+    karte_id = None
+    if nachricht["chat"].get("type") == "private":
+        # Erst hier: Das Modul baut auf diesem auf.
+        from app.services import aktionsseite_presse_karte
+
+        karte_id = await aktionsseite_presse_karte.karte_fuer(lauf.db, post_id, wer)
+        if karte_id is None:
+            _texteingaben.pop(schluessel, None)
+            await lauf.antworten(nachricht, aktionsseite_presse_karte.TEXT_ENTFERNT)
+            return
     roh = nachricht["text"].strip()
     if len(roh) > BEITRAG_TEXT_MAX:
         await lauf.antworten(nachricht, f"Zu lang — höchstens {BEITRAG_TEXT_MAX} Zeichen.")
@@ -1308,11 +1489,14 @@ async def _neuer_text(lauf: _Lauf, nachricht: dict) -> None:
     await lauf.db.commit()
     _texteingaben.pop(schluessel, None)
     await audit.record(
-        lauf.db, AUDIT_TEXT, org_id=lauf.bot.organization_id,
-        target_type="aktionsseite_beitrag", target_id=str(post.id),
+        lauf.db, AUDIT_TEXT, org_id=org_id,
+        target_type="aktionsseite_beitrag", target_id=str(post_id),
         detail={"telegram_user_id": wer},
     )
-    await karte_aktualisieren(lauf.db, lauf.api, post, lauf.jetzt)
+    if karte_id is not None:
+        await aktionsseite_presse_karte.abgleichen(lauf.db, lauf.api, org_id, nur=karte_id)
+        return
+    await _karte_nachziehen(lauf, post_id)
 
 
 async def _bearbeitet(lauf: _Lauf, nachricht: dict) -> None:
@@ -1333,6 +1517,13 @@ async def _bearbeitet(lauf: _Lauf, nachricht: dict) -> None:
             )
         )).scalar_one_or_none()
     if post is None or "caption" not in nachricht and "text" not in nachricht:
+        return
+    from app.services import aktionsseite_freigabe
+
+    # Gesperrt: Eine Freigabe im selben Moment gilt dem alten Text.
+    post = await aktionsseite_freigabe.gesperrt_laden(lauf.db, post.id)
+    if post is None:
+        await lauf.db.commit()
         return
     if post.link_url is not None:
         # Der Link steht fest; bearbeitet wird nur der Text drumherum.
@@ -1502,6 +1693,14 @@ async def einmal_abholen(org_id: uuid.UUID, warten: int = 25, pause_bei_fehler: 
             await karten_nachholen(db, api, org_id)
         except Exception:
             logger.exception("Telegram: Karten nicht nachgeholt")
+            await db.rollback()
+        # Erst hier: Das Modul baut auf diesem auf.
+        from app.services import aktionsseite_presse_karte
+
+        try:
+            await aktionsseite_presse_karte.abgleichen(db, api, org_id)
+        except Exception:
+            logger.exception("Telegram: private Karten nicht nachgezogen")
             await db.rollback()
         try:
             await anleitungen_nachziehen(db, api, org_id, ich.username)

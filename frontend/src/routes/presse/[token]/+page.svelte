@@ -37,6 +37,16 @@
 		}
 	}
 
+	/** Ein voller Konvoi kann nach jeder Entscheidung wieder Platz haben; das weiß nur der Server. */
+	async function mitStand<T>(aufruf: Promise<T>): Promise<T> {
+		const ergebnis = await aufruf;
+		if (seite?.konvois.some((k) => k.voll)) {
+			// Beiwerk: Scheitert es, bleibt der Hinweis stehen, die Entscheidung gilt.
+			presseApi.seite(token).then((s) => (seite = s)).catch(() => {});
+		}
+		return ergebnis;
+	}
+
 	onMount(() => {
 		// Beim ersten Besuch offen, danach zugeklappt — gemerkt wird schon das Öffnen.
 		try {
@@ -85,9 +95,16 @@
 				<li><strong>Das Bild verrät keinen Ort, wo es nicht soll</strong>: Ortsschilder sind meist unkritisch, weil Fotos von einer Rast erst nach der Weiterfahrt erscheinen. Kritisch sind Adressen von Empfängern, Lagern, Unterkünften.</li>
 				<li><strong>Papiere und Bildschirme</strong>: Ladelisten, Ausweise, Kennzeichen privater Fahrzeuge, Tablets mit Einsatzdaten.</li>
 				<li><strong>Videos anhören</strong> („🔊 mit Ton"): Funk, Telefonate und Durchsagen verraten, was das Bild nicht zeigt.</li>
+				<li><strong>„neues Gerät"</strong>: Von diesem Telefon wurde noch nichts freigegeben. Seine Bilder sind verdeckt, bis ihr sie antippt. Kommt von dort Unsinn, sperrt das Gerät.</li>
 				<li><strong>Links</strong>: Kurz öffnen, ob der verlinkte Beitrag passt — er gehört nicht euch und kann sich ändern.</li>
 			</ul>
 		</details>
+
+		{#each seite.konvois.filter((k) => k.voll) as k (k.id)}
+			<p class="voll" data-testid="konvoi-voll">
+				<strong>{k.display_name}</strong>: Viele Beiträge neuer Geräte warten. Bitte aufräumen.
+			</p>
+		{/each}
 
 		<PresseFreigabe
 			bind:beitraege
@@ -97,7 +114,8 @@
 				listeDa = true;
 				return liste;
 			}}
-			aendern={(id, a) => presseApi.aendern(token, id, a)}
+			aendern={(id, a) => mitStand(presseApi.aendern(token, id, a))}
+			geraetSperren={(id) => mitStand(presseApi.geraetSperren(token, id))}
 			bildUrl={(photoId, groesse) => presseApi.bildUrl(token, photoId, groesse)}
 			videoUrl={(videoId) => presseApi.videoUrl(token, videoId)}
 			konvois={seite.konvois}
@@ -114,6 +132,7 @@
 	h1 { margin: 0; font-size: 1.25rem; overflow-wrap: anywhere; }
 	.wartend { color: var(--text-muted); white-space: nowrap; }
 	.auffaellig { color: var(--hinweis-gelb); font-weight: 700; }
+	.voll { color: var(--hinweis-gelb); }
 	.hinweise { margin: .75rem 0; padding: .5rem .75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); font-size: var(--text-sm); }
 	.hinweise summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
 	.hinweise ul { margin: .25rem 0; padding-left: 1.2rem; }

@@ -55,6 +55,9 @@
 		show_destination: boolean;
 		show_sender: boolean;
 		welcome_note: string;
+		presse_karten_privat: boolean;
+		/** Stand beim Öffnen des Formulars. */
+		karten_war_an: boolean;
 		valid_until: string;
 		enabled: boolean;
 		konvois: Record<string, KonvoiWahl>;
@@ -115,6 +118,8 @@
 			show_destination: false,
 			show_sender: true,
 			welcome_note: '',
+			presse_karten_privat: false,
+			karten_war_an: false,
 			valid_until: '',
 			enabled: true,
 			konvois: leereWahl()
@@ -143,6 +148,8 @@
 			show_destination: s.show_destination,
 			show_sender: s.show_sender,
 			welcome_note: s.welcome_note ?? '',
+			presse_karten_privat: s.presse_karten_privat,
+			karten_war_an: s.presse_karten_privat,
 			valid_until: zuLokal(s.valid_until),
 			enabled: s.enabled,
 			konvois: wahl
@@ -152,6 +159,11 @@
 	const gewaehlte = $derived(
 		formular ? konvois.filter((k) => formular!.konvois[k.id]?.gewaehlt) : []
 	);
+	/**
+	 * Ohne Bot lässt sich nur ein gespeicherter Schalter bedienen. Am Stand beim
+	 * Öffnen, nicht am Haken: Sonst sperrte er sich beim Abwählen und verlöre den Fokus.
+	 */
+	const ohneBot = $derived(!botBereit && !formular?.karten_war_an);
 	const fehlenNamen = $derived(
 		formular ? gewaehlte.some((k) => !formular!.konvois[k.id].display_name.trim()) : false
 	);
@@ -167,6 +179,7 @@
 			show_destination: f.show_destination,
 			show_sender: f.show_sender,
 			welcome_note: leer(f.welcome_note),
+			presse_karten_privat: f.presse_karten_privat,
 			valid_until: f.valid_until ? new Date(f.valid_until).toISOString() : null,
 			enabled: f.enabled,
 			convoys: gewaehlte.map((k) => {
@@ -393,6 +406,22 @@
 				nicht gespeichert, vorhandene gelöscht</span
 			>
 		</label>
+		<!-- Ausschalten geht auch ohne Bot: Sonst bliebe die Zusage an die Fahrer stehen. -->
+		<label class="haken">
+			<input
+				type="checkbox"
+				bind:checked={formular.presse_karten_privat}
+				disabled={ohneBot}
+				aria-describedby="karten-hinweis"
+			/>
+			<span class={{ gesperrt: ohneBot }}>Fotos aus Foto-Link und WhatsApp der Presse privat in Telegram zeigen</span>
+		</label>
+		<p class="hint unter-haken" id="karten-hinweis">
+			Auch ungeprüfte Fotos gehen dann über Telegram. Die Fahrer sehen das vor dem Abschicken.
+			{#if ohneBot}
+				<span data-testid="karten-ohne-bot">Erst oben einen Telegram-Bot eintragen.</span>
+			{/if}
+		</p>
 		<label class="haken">
 			<input type="checkbox" bind:checked={formular.enabled} />
 			<span>Eingeschaltet — ausgeschaltet zeigt die öffentliche Seite nichts</span>
@@ -576,6 +605,8 @@
 	.zeile { display: flex; gap: .75rem; flex-wrap: wrap; }
 	.zeile label { flex: 1 1 10rem; }
 	.formular label.haken { flex-direction: row; align-items: center; gap: .5rem; font-weight: 400; max-width: none; }
+	.gesperrt { color: var(--text-muted); }
+	.unter-haken { margin: -.5rem 0 0 1.6rem; }
 	fieldset { border: 1px solid var(--border); border-radius: 6px; padding: .5rem .75rem .75rem; margin: 0; }
 	legend { font-size: var(--text-sm); font-weight: 600; color: var(--text-2); padding: 0 .25rem; }
 	.konvoi { padding: .4rem 0; border-top: 1px solid var(--border); }

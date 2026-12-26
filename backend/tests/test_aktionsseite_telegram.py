@@ -6,6 +6,8 @@ Weitergeleitetes nicht; ein Album ist ein Beitrag; freigeben darf nur die Presse
 **dieser** Seite; „Text ändern“ zählt nur die Antwort dessen, der gedrückt hat;
 und ein Fahrer kann einen freigegebenen Text nicht nachträglich austauschen.
 """
+import asyncio
+import email
 import io
 import json
 import uuid
@@ -14,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 from PIL import Image
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 
 from app.database import AsyncSessionLocal
@@ -52,14 +54,38 @@ def _jpeg_mit_gps() -> bytes:
     return puffer.getvalue()
 
 
+def _formular(request: httpx.Request) -> dict:
+    """Felder eines multipart-Körpers wie bei JSON; Dateien unter ``_dateien``."""
+    kopf = b"Content-Type: " + request.headers["content-type"].encode() + b"\r\n\r\n"
+    felder: dict = {"_dateien": {}}
+    for teil in email.message_from_bytes(kopf + request.content).get_payload():
+        name = teil.get_param("name", header="content-disposition")
+        roh = teil.get_payload(decode=True)
+        if teil.get_filename():
+            felder["_dateien"][name] = roh
+            continue
+        text_ = roh.decode()
+        try:
+            felder[name] = json.loads(text_)
+        except ValueError:
+            felder[name] = text_
+    return felder
+
+
 class FalscheBotApi:
     """Was der Bot an Telegram schickt, und was Telegram antwortet."""
 
     def __init__(self):
         self.aufrufe: list[tuple[str, dict]] = []
+        # Dasselbe mit dem Token, das der Aufruf trug.
+        self.mit_token: list[tuple[str, str, dict]] = []
         self.naechste_id = 5000
         self.updates: list[dict] = []
-        self.fehler: dict[str, tuple[int, str]] = {}
+        # Code, Text und bei 429 ``retry_after``. Code 0: Die Antwort bleibt aus,
+        # obwohl Telegram den Aufruf bekommen hat.
+        self.fehler: dict[str, tuple] = {}
+        # Fehler nur in einem Chat, gleich welche Methode.
+        self.fehler_chat: dict[int, tuple] = {}
         self.liest_alles = True
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -68,19 +94,31 @@ class FalscheBotApi:
             return httpx.Response(200, content=_jpeg_mit_gps())
         methode = pfad.rsplit("/", 1)[-1]
         if request.headers.get("content-type", "").startswith("multipart/"):
-            daten = {"multipart": request.content}  # hochgeladene Datei, roh
+            daten = {"multipart": request.content, **_formular(request)}  # Datei roh und zerlegt
         else:
             daten = json.loads(request.content or b"{}")
         self.aufrufe.append((methode, daten))
-        if methode in self.fehler:
-            code, text_ = self.fehler[methode]
-            return httpx.Response(code, json={"ok": False, "error_code": code, "description": text_})
+        self.mit_token.append((pfad.split("/")[1].removeprefix("bot"), methode, daten))
+        gestellt = self.fehler.get(methode) or self.fehler_chat.get(daten.get("chat_id"))
+        if gestellt:
+            code, text_, *warten = gestellt
+            if code == 0:
+                raise httpx.ReadTimeout(text_, request=request)
+            return httpx.Response(code, json={
+                "ok": False, "error_code": code, "description": text_,
+                **({"parameters": {"retry_after": warten[0]}} if warten else {}),
+            })
         if methode == "getMe":
             r = {"id": 42, "is_bot": True, "username": BOT,
                  "can_read_all_group_messages": self.liest_alles}
         elif methode == "getUpdates":
             r = [u for u in self.updates if u["update_id"] >= daten.get("offset", 0)]
-        elif methode == "sendMessage":
+        elif methode == "sendMediaGroup":
+            r = []
+            for _ in daten["media"]:
+                self.naechste_id += 1
+                r.append({"message_id": self.naechste_id, "chat": {"id": daten["chat_id"]}})
+        elif methode in ("sendMessage", "sendPhoto", "sendVideo"):
             self.naechste_id += 1
             r = {"message_id": self.naechste_id, "chat": {"id": daten["chat_id"]}}
         elif methode == "getFile":
@@ -271,6 +309,42 @@ async def test_album_ist_ein_beitrag(aktion, seite, telegram):
     assert post.text_public == "Drei Bilder vom Zoll"
     assert len(telegram.gesendet("sendMessage")) == 2  # Verbunden + eine Karte
     assert "3 Bilder" in telegram.gesendet("editMessageText")[-1]["text"]
+
+
+async def _waehrend_der_freigabe(seite_id, aufgabe) -> None:
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(PublicTrackerPost).where(PublicTrackerPost.tracker_id == seite_id)
+                         .values(status="freigegeben"))
+        spaet = asyncio.create_task(aufgabe)
+        await asyncio.sleep(0.7)
+        await db.commit()
+    await asyncio.wait_for(spaet, 20)
+
+
+async def test_albumbild_nach_der_freigabe_ist_ein_eigener_beitrag(aktion, seite, telegram):
+    """Was die Presse nicht gesehen hat, darf nicht mit dem Beitrag hinausgehen."""
+    await _verbunden(aktion, seite)
+    await _update("message", _foto(media_group_id="alb2"))
+    await _waehrend_der_freigabe(
+        seite, _update("message", _foto(media_group_id="alb2", caption="Halt in Tuzla"))
+    )
+    await _update("message", _foto(media_group_id="alb2"))
+    posts = await _beitraege(seite)
+    assert [(p.status, len(p.photos), p.text_public) for p in posts] == [
+        ("freigegeben", 1, None), ("wartet", 1, "Halt in Tuzla"), ("wartet", 1, None),
+    ]
+    assert len({p.card_message_id for p in posts}) == 3
+
+
+async def test_bearbeitete_unterschrift_waehrend_der_freigabe(aktion, seite, telegram):
+    await _verbunden(aktion, seite)
+    foto = _foto(caption="Grenze geschafft")
+    await _update("message", foto)
+    await _waehrend_der_freigabe(seite, _update("edited_message", {**foto, "caption": "Halt in Tuzla"}))
+    [post] = await _beitraege(seite)
+    assert (post.status, post.text_public, post.text_raw) == (
+        "freigegeben", "Grenze geschafft", "Halt in Tuzla"
+    )
 
 
 # ── Presse und Knöpfe ──────────────────────────────────────────────────────

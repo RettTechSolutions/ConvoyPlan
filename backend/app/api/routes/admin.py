@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import uuid
+from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
@@ -36,6 +37,7 @@ from app.schemas.api_key import (
 )
 from app.models.vehicle import Vehicle
 from app.schemas.user import AdminUserCreate, AdminUserResponse, AdminUserUpdate, AdminUserOrgInfo
+from app.services import aktionsseite_presse_karte
 from app.services import api_key as api_key_svc
 from app.services import audit
 from app.services import onedrive
@@ -224,6 +226,11 @@ async def update_user(
                              created_at=user.created_at, orgs=orgs)
 
 
+async def _eigene_orgs(db: AsyncSession, user_id: uuid.UUID) -> Sequence[uuid.UUID]:
+    """Fallen mit ihrem Inhaber weg (``ON DELETE CASCADE``)."""
+    return (await db.execute(select(Organization.id).where(Organization.owner_id == user_id))).scalars().all()
+
+
 @router.delete("/users/{user_id}", status_code=204)
 async def delete_user(
     user_id: uuid.UUID,
@@ -238,6 +245,7 @@ async def delete_user(
     if not user:
         raise HTTPException(404, "User not found")
     deleted_email = user.email
+    karten = await aktionsseite_presse_karte.vor_dem_loeschen(db, await _eigene_orgs(db, user_id))
     await db.delete(user)
     await db.commit()
     await audit.record(
@@ -245,6 +253,7 @@ async def delete_user(
         actor_email=current.email, target_type="user", target_id=user_id,
         detail={"email": deleted_email},
     )
+    await aktionsseite_presse_karte.nach_dem_loeschen(karten)
 
 
 @router.get("/update-status")
@@ -846,6 +855,7 @@ async def terminate_demo_session(
     # Vor dem Löschen: Für die Nachfrage endet die Sitzung jetzt. Danach wäre
     # die Zuordnung weg (org_id fällt beim Löschen auf NULL).
     await demo_svc.sync_lead_expiry(db, org_id, datetime.now(timezone.utc))
+    karten = await aktionsseite_presse_karte.vor_dem_loeschen(db, [org_id])
     await db.execute(delete(Convoy).where(Convoy.organization_id == org_id))
     await db.execute(delete(Organization).where(Organization.id == org_id))
     # Guard on is_demo so a (mis)assigned regular account can never be deleted here.
@@ -857,6 +867,7 @@ async def terminate_demo_session(
         actor_email=current.email, org_id=org_id, target_type="organization",
         target_id=org_id, detail=detail,
     )
+    await aktionsseite_presse_karte.nach_dem_loeschen(karten)
 
 
 class DemoLeadInfo(BaseModel):
@@ -1265,6 +1276,7 @@ async def admin_delete_organization(
     if not org:
         raise HTTPException(404, "Organization not found")
     deleted = {"name": org.name, "slug": org.slug}
+    karten = await aktionsseite_presse_karte.vor_dem_loeschen(db, [org_id])
     await db.delete(org)
     await db.commit()
     await audit.record(
@@ -1272,6 +1284,7 @@ async def admin_delete_organization(
         actor_email=current.email, org_id=org_id, target_type="organization",
         target_id=org_id, detail=deleted,
     )
+    await aktionsseite_presse_karte.nach_dem_loeschen(karten)
 
 
 # ── Organization-scoped API keys ───────────────────────────────────────────────
@@ -2199,6 +2212,7 @@ async def erase_user_data(
         .where(AuditLog.actor_id == user_id)
         .values(actor_email=None, ip=None, user_agent=None)
     )
+    karten = await aktionsseite_presse_karte.vor_dem_loeschen(db, await _eigene_orgs(db, user_id))
     await db.delete(user)
     await db.commit()
 
@@ -2207,6 +2221,7 @@ async def erase_user_data(
         actor_email=current.email, target_type="user", target_id=user_id,
         detail={"audit_pseudonymized": True},
     )
+    await aktionsseite_presse_karte.nach_dem_loeschen(karten)
 
 
 # ── MCP-Server ────────────────────────────────────────────────────────────────

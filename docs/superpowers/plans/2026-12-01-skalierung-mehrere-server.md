@@ -244,7 +244,7 @@ eingeordnet. Bestandsaufnahme vom 2026-12-01 (`grep` über `backend/app`):
 | Fahrzeugbelegung, letzter Halter (Nahfunk-Schlüssel!) | `belegung.belegungen` | Key mit TTL, atomar (`SET NX`) |
 | Positionsquelle (Tracker hat Vorrang) | `positionsquelle.positionsquellen` | Key mit TTL |
 | Passkey-Challenges | `passkey._offen` | Key mit TTL, `GETDEL` (einmalig!) |
-| Rate-Limit Anmeldung | `rate_limit` | Zähler mit Fenster |
+| Rate-Limit Anmeldung, Presse- und Foto-Link (am Foto-Link je Link und Gerät sowie je Link und Adresse) | `rate_limit` | Zähler mit Fenster |
 | Kontingente Routing/Geocode/Verkehr | `api/quota.py` | Zähler mit Fenster |
 | Aktivität, Fahrer-Links, Online-Anzeige | `activity`, `anwesenheit.fahrer_links`, `users._connections` | Hash je Knoten + Summe |
 | MCP-Subscriptions | `mcp/subscriptions._bus` | hängt am Tracking-Pub/Sub |
@@ -266,6 +266,9 @@ Ein Kanal `invalidieren:<name>` per Pub/Sub; jeder Knoten leert lokal. Wichtig, 
 Overpass-Antworten, Kacheln (`tile_proxy`, `tile_cache`-Volume), `static_map`,
 Versions-/Changelog-Cache, CIMD-Cache, Regionsumrisse. Kostet je Knoten einen
 Abruf mehr, sonst nichts. Firmware-Image: jeder Knoten lädt einmal selbst.
+Ebenso die offenen Sendungen am Foto-Link (`api/routes/aktionsseite_foto_link._offen`,
+`_im_speicher`): Sie schützen Speicher und Platte **dieses** Knotens; im Verbund
+gelten die 40 je Prozess und 20 je Link eben je Knoten.
 
 ### Der gemeinsame Speicher: Valkey
 

@@ -31,6 +31,40 @@ ursprünglichen SemVer-Nummern.
 
 - Backend: `fastapi` 0.168.5.
 
+## [2026.12.22] – 2026-12-26
+
+### Behoben
+
+- **Prognose im Zeitplan der Tracking-Ansicht.** Bisher galt eine einzige Verspätung für alle Wegpunkte, gerechnet ohne
+  Halte: Nach der ersten Pause stand der Konvoi „hinter Plan“, obwohl er pünktlich war. Jetzt rechnet die Prognose den
+  Plan ab der Spitze des Verbands durch, mit Haltezeiten, festen Abfahrten und Fähren, und nennt je Wegpunkt und für das
+  Ziel eine eigene Ankunftszeit. Sie läuft alle paar Sekunden mit und zeigt, von wann die Position stammt, auf der sie
+  beruht. Hat der Browser die Ankunft an einem Halt nicht gesehen, gilt dort die geplante Abfahrt.
+
+## [2026.12.21] – 2026-12-26
+
+### Neu
+
+- **Presse gibt Fotos aus Foto-Link und WhatsApp privat in Telegram frei.** Je Aktionsseite zuschaltbar (Standard aus):
+  Eingetragene Presseleute bekommen wartende Beiträge als Karte im Privatchat mit dem Bot, mit Bild und Knöpfen, nie in
+  der Gruppe. Dann gehen auch ungeprüfte Fotos an Telegram; die Fahrer lesen das vorher. Wer per WhatsApp schon
+  verbunden ist, schickt dafür noch einmal `verbinden CODE`. Abstellen je Person mit `/karten aus`. Migration `0102`.
+- **Foto-Link: Fotos zur Aktionsseite per QR-Code.** Fahrer scannen einen QR-Code, wählen Fotos aus und schicken sie im
+  Browser ab, ohne App, Konto oder Telefonnummer. Weder Telegram-Bot noch Meta-Konto ist nötig; beide Wege laufen
+  daneben weiter. Den Link legt der Admin je Konvoi unter *Aktionsseiten → Fotos von unterwegs* an und druckt ihn aus.
+  Migration `0101`.
+- **Fotos liegen dort, wo sie entstanden sind.** Beim Foto-Link zählen Ort und Uhrzeit aus dem Foto; fehlen sie oder
+  stimmen sie nicht, setzt der Fahrer sie selbst. Die Koordinate wird nicht gespeichert. Öffentlich wird ein Foto
+  weiterhin erst nach Freigabe und Verzögerung, und was an einem Halt abgeschickt wird, erst nach der Weiterfahrt.
+- **Schutz, falls Fremde den QR-Code haben.** Neue Telefone dürfen nur zwei wartende Beiträge haben, ihre Bilder sind für
+  die Presse verdeckt. Einzelne Geräte lassen sich sperren, ein Link mit einem Klick ersetzen.
+
+### Geändert
+
+- Die Zeile des Telegram-Bots über wartende Beiträge zählt WhatsApp und Foto-Link zusammen und kommt auch ohne WhatsApp.
+- Kommt ein Foto eines Albums erst nach der Freigabe an, wird daraus ein eigener Beitrag, der wieder auf die Presse
+  wartet. Bisher hängte es sich ungeprüft an den freigegebenen an (Telegram und WhatsApp).
+
 ## [2026.12.20] – 2026-12-25
 
 ### Neu
@@ -1722,7 +1756,9 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.20...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.22...HEAD
+[2026.12.22]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.21...v2026.12.22
+[2026.12.21]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.20...v2026.12.21
 [2026.12.20]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.19...v2026.12.20
 [2026.12.19]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.18...v2026.12.19
 [2026.12.18]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.17...v2026.12.18

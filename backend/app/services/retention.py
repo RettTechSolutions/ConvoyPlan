@@ -23,6 +23,7 @@ from app.models.share_link import ConvoyShareLink
 from app.models.user import User
 from app.models.vehicle_position import VehiclePosition
 from app.models.demo_lead import DemoLead
+from app.services import aktionsseite_presse_karte
 from app.services import audit
 from app.services import demo as demo_svc
 from app.services import email as email_svc
@@ -231,7 +232,7 @@ async def purge_orphaned_oauth_clients(db: AsyncSession, cutoff: datetime) -> in
     return result.rowcount or 0
 
 
-async def purge_demo_sessions(db: AsyncSession, max_age_hours: int) -> int:
+async def purge_demo_sessions(db: AsyncSession, max_age_hours: int, karten: list | None = None) -> int:
     """Delete ephemeral demo orgs and their owners that have expired.
 
     A session expires at demo_expires_at (settable/extendable by the superadmin);
@@ -239,7 +240,10 @@ async def purge_demo_sessions(db: AsyncSession, max_age_hours: int) -> int:
 
     Order matters: org before its owner_user (FK with NO ACTION). Convoys go
     with the org by FK cascade (migration 0050); they are still deleted
-    explicitly first so the purge does not depend on the schema version."""
+    explicitly first so the purge does not depend on the schema version.
+
+    ``karten`` sammelt ein, was der Aufrufer nach seinem Commit an
+    ``aktionsseite_presse_karte.nach_dem_loeschen`` gibt."""
     from sqlalchemy import or_, select as _select
     from app.models.convoy import Convoy
 
@@ -261,6 +265,9 @@ async def purge_demo_sessions(db: AsyncSession, max_age_hours: int) -> int:
     org_ids = [r.id for r in rows]
     user_ids = [r.owner_id for r in rows]
 
+    abgeloest = await aktionsseite_presse_karte.vor_dem_loeschen(db, org_ids)
+    if karten is not None:
+        karten += abgeloest
     # The FK cascades since 0050; deleting explicitly keeps the order obvious.
     await db.execute(delete(Convoy).where(Convoy.organization_id.in_(org_ids)))
     # Deleting the org cascades UserOrganization memberships.
@@ -363,6 +370,7 @@ async def run_all(db: AsyncSession) -> dict[str, int]:
         bounce_ergebnis = {"gesperrt": 0}
     followups_sent = await send_due_demo_followups(db)
 
+    karten: list = []
     counts = {
         "demo_followups": followups_sent,
         "bounces_gesperrt": bounce_ergebnis.get("gesperrt", 0),
@@ -384,7 +392,7 @@ async def run_all(db: AsyncSession) -> dict[str, int]:
         # runtime (admin panel), so gating on the env flag would leave demo orgs
         # behind after the mode is switched off. The hours act only as fallback
         # TTL for legacy rows without demo_expires_at.
-        "demo_sessions": await purge_demo_sessions(db, await demo_svc.get_demo_session_hours(db)),
+        "demo_sessions": await purge_demo_sessions(db, await demo_svc.get_demo_session_hours(db), karten),
         # Die IP-Sperre der Demo hält nur die Karenzzeit; danach ist die
         # gespeicherte Adresse zwecklos und wird gelöscht.
         "demo_origins": await demo_svc.purge_expired_origins(
@@ -410,6 +418,7 @@ async def run_all(db: AsyncSession) -> dict[str, int]:
     await db.commit()
     if any(counts.values()):
         await audit.record(db, "retention.purge", detail=counts)
+    await aktionsseite_presse_karte.nach_dem_loeschen(karten)
     # Nur die Summe ins Log: die Schlüssel nennen OAuth-Tokens, und eine
     # Zeile mit Tokens im Namen ist für Scanner nicht von einem Geheimnis zu
     # unterscheiden. Die Aufschlüsselung steht im Audit-Eintrag oben.

@@ -152,6 +152,64 @@ const presseLinks: PresseLink[] = [];
 function presseAufruf(name: string, ...args: unknown[]) {
 	(window.__presseAufrufe ??= []).push([name, ...args]);
 }
+
+// Foto-Links (Entwurf 2026-12-25): jeder Aufruf landet in `window.__fotoLinkAufrufe`.
+// `?foto=1` legt Beiträge aus dem Foto-Link an, `?foto_voll=1` einen vollen Link,
+// `?seite_abgelaufen=1` zeigt einen abgelaufenen Link und lehnt neue ab,
+// `?telegram_kaputt=1` lässt den Stand der Telegram-Gruppen scheitern.
+export interface FotoLink {
+	id: string;
+	convoy_id: string;
+	name: string;
+	expires_at: string;
+	revoked_at: string | null;
+	created_at: string;
+	gueltig: boolean;
+	beitraege: number;
+	voll: boolean;
+}
+export interface FotoLinkNeu extends FotoLink {
+	link: string;
+}
+declare global {
+	interface Window {
+		__fotoLinkAufrufe?: [string, ...unknown[]][];
+		/** Hält die Liste der Foto-Links auf oder lässt sie scheitern. */
+		__fotoLinkListe?: (liste: FotoLink[]) => FotoLink[] | Promise<FotoLink[]>;
+		/** Jemand anders sperrt den Link, während diese Ansicht offen ist. */
+		__fotoLinkAnderswoGesperrt?: (id: string) => void;
+	}
+}
+const fotoLinks: FotoLink[] = [];
+function fotoLinkAufruf(name: string, ...args: unknown[]) {
+	(window.__fotoLinkAufrufe ??= []).push([name, ...args]);
+}
+function fotoLinkNeu(convoy_id: string, name: string): FotoLinkNeu {
+	const n = fotoLinks.length + 1;
+	const z: FotoLink = {
+		id: `fl-${n}`, convoy_id, name, expires_at: '2027-03-01T00:00:00Z', revoked_at: null,
+		created_at: '2026-12-27T18:00:00Z', gueltig: true, beitraege: 0, voll: false,
+	};
+	fotoLinks.unshift(z);
+	return { ...z, link: `https://einsatz.example.de/foto#tok_Foto_${n}` };
+}
+function fotoLinkZu(id: string) {
+	Object.assign(fotoLinks.find((l) => l.id === id)!, { revoked_at: '2026-12-27T18:05:00Z', gueltig: false, voll: false });
+}
+window.__fotoLinkAnderswoGesperrt = fotoLinkZu;
+const seiteAbgelaufen = new URLSearchParams(location.search).get('seite_abgelaufen') === '1';
+function nurVorAblauf() {
+	if (seiteAbgelaufen) throw new Error('Die Aktionsseite ist abgelaufen. Verlängere sie zuerst.');
+}
+if (seiteAbgelaufen) {
+	fotoLinkNeu('c-bih', 'Alle Fahrzeuge');
+	Object.assign(fotoLinks[0], { expires_at: '2026-12-20T00:00:00Z', gueltig: false });
+}
+if (new URLSearchParams(location.search).get('foto_voll') === '1') {
+	fotoLinkNeu('c-bih', 'Alle Fahrzeuge');
+	Object.assign(fotoLinks[0], { beitraege: 20, voll: true });
+}
+
 //
 // Die Verwaltung im Org-Admin. Wie beim Melde-Dialog legt der Stub ab, was
 // abgeschickt wurde — die Zusage „der interne Konvoiname geht nicht hinaus"
@@ -174,6 +232,7 @@ export interface AktionsseiteDaten {
 	show_destination: boolean;
 	show_sender: boolean;
 	welcome_note: string | null;
+	presse_karten_privat: boolean;
 	valid_until: string | null;
 	enabled: boolean;
 	convoys: AktionsseiteKonvoi[];
@@ -284,6 +343,31 @@ export const aktionsseitenApi = {
 		z.revoked_at = '2026-12-27T18:05:00Z';
 		z.gueltig = false;
 	},
+	fotoLinks: async (id: string): Promise<FotoLink[]> => {
+		fotoLinkAufruf('fotoLinks', id);
+		const liste = structuredClone(fotoLinks);
+		return window.__fotoLinkListe ? window.__fotoLinkListe(liste) : liste;
+	},
+	fotoLinkAnlegen: async (id: string, d: { convoy_id: string; name: string | null }): Promise<FotoLinkNeu> => {
+		fotoLinkAufruf('fotoLinkAnlegen', id, d);
+		nurVorAblauf();
+		return fotoLinkNeu(d.convoy_id, d.name ?? 'Foto-Link');
+	},
+	fotoLinkSperren: async (id: string, linkId: string) => {
+		fotoLinkAufruf('fotoLinkSperren', id, linkId);
+		fotoLinkZu(linkId);
+	},
+	fotoLinkErsetzen: async (id: string, linkId: string, wartendeAblehnen: boolean): Promise<FotoLinkNeu> => {
+		fotoLinkAufruf('fotoLinkErsetzen', id, linkId, wartendeAblehnen);
+		const alt = fotoLinks.find((l) => l.id === linkId)!;
+		if (alt.revoked_at) throw new Error('Dieser Link ist schon gesperrt. Lege einen neuen an.');
+		nurVorAblauf();
+		fotoLinkZu(linkId);
+		if (wartendeAblehnen) {
+			for (const b of beitraege) if (b.neues_geraet && b.status === 'wartet') b.status = 'abgelehnt';
+		}
+		return fotoLinkNeu(alt.convoy_id, alt.name);
+	},
 	preview: async (): Promise<AktionsseiteVorschau> => ({
 		title: 'Weihnachtskonvois 2026',
 		delay_minutes: 120,
@@ -320,7 +404,7 @@ export interface TelegramCode {
 }
 export interface AktionsseiteTelegram {
 	gruppen: { convoy_id: string; chat_title: string | null; thema: boolean }[];
-	presse: { telegram_user_id: number; display_name: string; username: string | null; added_at: string }[];
+	presse: { telegram_user_id: number; display_name: string; username: string | null; added_at: string; karten?: 'an' | 'aus' | 'nicht_gestartet' }[];
 }
 
 declare global {
@@ -333,7 +417,7 @@ const suche = new URLSearchParams(location.search);
 let bot: TelegramBotStand = { eingerichtet: false };
 const telegramSeite: AktionsseiteTelegram = {
 	gruppen: [],
-	presse: [{ telegram_user_id: 55, display_name: 'Anna Presse', username: 'anna_p', added_at: '2026-12-20T10:00:00Z' }],
+	presse: [{ telegram_user_id: 55, display_name: 'Anna Presse', username: 'anna_p', added_at: '2026-12-20T10:00:00Z', karten: 'an' }],
 };
 
 export type BeitragStatus = 'wartet' | 'freigegeben' | 'abgelehnt' | 'zurueckgezogen';
@@ -352,6 +436,10 @@ export interface AktionsseiteBeitrag {
 	link_dienst?: 'instagram' | 'youtube' | 'facebook' | 'tiktok' | null;
 	not_before?: string | null;
 	geprueft_von?: string | null;
+	quelle?: 'telegram' | 'whatsapp' | 'foto_link';
+	ort_quelle?: 'gps' | 'aufnahme' | 'eingang' | 'hand' | null;
+	neues_geraet?: boolean;
+	geraet_gesperrt?: boolean;
 }
 export interface BeitragAenderung {
 	aktion?: 'frei' | 'ablehnen' | 'zurueck';
@@ -375,12 +463,21 @@ if (suche.get('mit_seite') === '1') {
 		zeile('a-1', {
 			title: 'Weihnachtskonvois 2026', subtitle: null, facts: null, theme: 'weihnachten',
 			delay_minutes: 120, show_destination: false, show_sender: true, welcome_note: null, valid_until: null, enabled: true,
+			// `?karten=1`: Die Presse bekommt private Karten, in jedem der drei Stände.
+			presse_karten_privat: suche.get('karten') === '1',
 			convoys: [
 				{ convoy_id: 'c-bih', display_name: 'Konvoi Bosnien', destination_label: 'Tuzla', destination_point: null, color: null },
 				{ convoy_id: 'c-rou', display_name: 'Konvoi Rumänien', destination_label: 'Sibiu', destination_point: null, color: null },
 			],
 		}),
 	);
+	if (suche.get('karten') === '1') {
+		const person = { username: null, added_at: '2026-12-20T10:00:00Z' };
+		telegramSeite.presse.push(
+			{ ...person, telegram_user_id: 56, display_name: 'Bernd Presse', karten: 'aus' },
+			{ ...person, telegram_user_id: 57, display_name: 'Clara Presse', karten: 'nicht_gestartet' },
+		);
+	}
 	telegramSeite.gruppen.push({ convoy_id: 'c-rou', chat_title: 'Weihnachtskonvoi 2026', thema: true });
 	const foto = (id: string) => ({ id, position: 0, width: 1600, height: 1200 });
 	beitraege = [
@@ -414,6 +511,20 @@ if (suche.get('mit_seite') === '1') {
 			video: { id: 'v-1', width: 1280, height: 720, seconds: 42.3, sound: true },
 		},
 	];
+	if (suche.get('foto') === '1') {
+		const ausLink = (id: string, text: string, fotos: string[], mehr: Partial<AktionsseiteBeitrag>): AktionsseiteBeitrag => ({
+			id, convoy_id: 'c-bih', taken_at: '2026-12-27T16:00:00Z', status: 'wartet', text_public: text, text_raw: text,
+			sender_name: null, reviewed_at: null, public_since: null, photos: fotos.map((f, position) => ({ ...foto(f), position })),
+			quelle: 'foto_link', neues_geraet: false, geraet_gesperrt: false, ...mehr,
+		});
+		beitraege.unshift(
+			// Die ersten beiden kommen vom selben, noch nie freigegebenen Gerät.
+			ausLink('fp-neu', 'Tauern bei Nacht', ['fl-f1', 'fl-f2'], { neues_geraet: true, ort_quelle: 'gps' }),
+			ausLink('fp-neu2', 'Rast im Tal', ['fl-f3'], { neues_geraet: true, ort_quelle: 'aufnahme' }),
+			ausLink('fp-bekannt', 'Am Hafen', ['fl-f4', 'fl-f5', 'fl-f6'], { ort_quelle: 'eingang' }),
+			ausLink('fp-hand', 'Auf der Fähre', ['fl-f7'], { ort_quelle: 'hand' }),
+		);
+	}
 }
 
 // ── WhatsApp (`WhatsAppKarte`, Abschnitt in `FotosVonUnterwegs`) ─────────────
@@ -487,6 +598,7 @@ export const aktionsseitenTelegramApi = {
 	},
 	seite: async (id: string): Promise<AktionsseiteTelegram> => {
 		tgAufruf('seite', id);
+		if (suche.get('telegram_kaputt') === '1') throw new Error('Telegram antwortet nicht');
 		return structuredClone(telegramSeite);
 	},
 	verbindenCode: async (id: string, convoyId: string): Promise<TelegramCode> => {
@@ -521,8 +633,21 @@ export const aktionsseitenTelegramApi = {
 		if (aenderung.aktion) {
 			b.status = { frei: 'freigegeben', ablehnen: 'abgelehnt', zurueck: 'zurueckgezogen' }[aenderung.aktion] as BeitragStatus;
 			if (b.status !== 'freigegeben') b.public_since = null;
+			// Die erste Freigabe macht das Gerät bekannt, für alle seine Beiträge.
+			else if (b.neues_geraet) for (const x of beitraege) x.neues_geraet = false;
 		}
 		return structuredClone(b);
+	},
+	geraetSperren: async (id: string, postId: string) => {
+		fotoLinkAufruf('geraetSperren', id, postId);
+		for (const b of beitraege.filter((x) => x.neues_geraet)) {
+			b.geraet_gesperrt = true;
+			if (b.status === 'wartet') b.status = 'abgelehnt';
+		}
+	},
+	geraetEntsperren: async (id: string, postId: string) => {
+		fotoLinkAufruf('geraetEntsperren', id, postId);
+		for (const b of beitraege) if (b.neues_geraet) b.geraet_gesperrt = false;
 	},
 	bild: async (id: string, photoId: string, groesse: 'gross' | 'klein'): Promise<string> => {
 		tgAufruf('bild', id, photoId, groesse);

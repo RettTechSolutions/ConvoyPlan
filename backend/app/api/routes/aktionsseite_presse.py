@@ -31,6 +31,7 @@ from app.api.routes.aktionsseite_telegram import (
     BeitragZeile,
     beitraege_laden,
     bild_antwort,
+    geraet_des_beitrags_sperren,
     video_antwort,
     zeilen,
 )
@@ -41,6 +42,7 @@ from app.models.public_tracker import (
     PublicTrackerPost,
     PublicTrackerPresseLink,
 )
+from app.services import aktionsseite_foto_link as foto
 from app.services import aktionsseite_freigabe as freigabe
 from app.services import aktionsseite_presse as presse
 from app.services import audit, org_module
@@ -92,11 +94,13 @@ def _zeile(z: PublicTrackerPresseLink, jetzt: datetime) -> dict:
     }
 
 
-def _url(token: str, request: Request) -> str:
+def _basis_url(request: Request) -> str:
     base = settings.app_base_url.rstrip("/") if settings.app_base_url else ""
-    if not base:
-        base = f"{request.url.scheme}://{request.url.netloc}"
-    return f"{base}/presse/{token}"
+    return base or f"{request.url.scheme}://{request.url.netloc}"
+
+
+def _url(token: str, request: Request) -> str:
+    return f"{_basis_url(request)}/presse/{token}"
 
 
 def _adressen(roh: list[str]) -> list[str]:
@@ -258,6 +262,9 @@ class PresseKonvoi(BaseModel):
     id: uuid.UUID
     display_name: str
     color: str | None
+    # Ein Foto-Link dieses Konvois nimmt von neuen Geräten nichts mehr an, bis
+    # hier aufgeräumt ist.
+    voll: bool
 
 
 class PresseSeite(BaseModel):
@@ -291,12 +298,17 @@ async def presse_seite(token: str, request: Request, db: AsyncSession = Depends(
             PublicTrackerPost.tracker_id == seite.id, PublicTrackerPost.status == "wartet"
         )
     )).scalar_one()
+    voll = await foto.volle_konvois(db, seite.id, datetime.now(timezone.utc))
     return {
         "title": seite.title,
         "link_name": link.name,
         "expires_at": link.expires_at,
         "konvois": [
-            {"id": k.convoy_id, "display_name": k.display_name, "color": k.color} for k in konvois
+            {
+                "id": k.convoy_id, "display_name": k.display_name, "color": k.color,
+                "voll": k.convoy_id in voll,
+            }
+            for k in konvois
         ],
         "wartend": wartend,
     }
@@ -344,6 +356,7 @@ async def presse_beitrag_aendern(
         select(PublicTrackerPost)
         .where(PublicTrackerPost.id == post_id, PublicTrackerPost.tracker_id == seite.id)
         .options(selectinload(PublicTrackerPost.photos), selectinload(PublicTrackerPost.video))
+        .with_for_update(of=PublicTrackerPost)  # siehe ``freigabe.aendern``
     )).scalar_one_or_none()
     if post is None:
         raise HTTPException(status_code=404, detail="Beitrag nicht gefunden")
@@ -371,3 +384,16 @@ async def presse_beitrag_aendern(
         )
     await freigabe.nachziehen(db, org_id, slug, post, jetzt)
     return (await zeilen(db, [post], fuer_presse=True))[0]
+
+
+@public_router.post("/{token}/beitraege/{post_id}/geraet-sperre", status_code=204)
+async def presse_geraet_sperren(
+    token: str, post_id: uuid.UUID, request: Request, db: AsyncSession = Depends(get_db)
+):
+    """Von diesem Telefon nichts mehr. Entsperren kann nur der Org-Admin."""
+    link, seite = await _link(request, db, token)
+    await geraet_des_beitrags_sperren(
+        db, request, seite, post_id, wer=freigabe.Pruefer(presse_link_id=link.id),
+        zusatz={"presse_link": link.name, "presse_link_id": str(link.id)},
+    )
+    return Response(status_code=204)
