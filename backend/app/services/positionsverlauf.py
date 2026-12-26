@@ -84,6 +84,8 @@ async def aktive_konvois(db: AsyncSession, jetzt: datetime) -> frozenset[uuid.UU
             .join(PublicTracker, PublicTracker.id == PublicTrackerConvoy.tracker_id)
             .where(
                 PublicTracker.enabled.is_(True),
+                # Mit der Bilanz ist die Fahrt vorbei; mehr zu sammeln hat keinen Zweck.
+                PublicTracker.bilanz_freigegeben_at.is_(None),
                 or_(PublicTracker.valid_until.is_(None), PublicTracker.valid_until > jetzt),
             )
         )

@@ -28,11 +28,19 @@ from tests.aktionsseite_fixtures import (  # noqa: F401 — Fixtures, per Import
 POSITIVLISTE = {
     "OeffentlicheAktion": {
         "title", "subtitle", "facts", "theme", "delay_minutes", "as_of",
-        "generated_at", "valid_until", "convoys",
+        "generated_at", "valid_until", "convoys", "bilanz",
     },
+    # Nach der Freigabe: nur Summen und was der Admin eingetragen hat — nichts je
+    # Fahrzeug, keine Halte, keine Zeiten außer der Zahl der Tage.
+    "OeffentlicheBilanz": {
+        "released_at", "thanks", "km_together", "vehicles", "convoys", "countries", "days",
+        "figures",
+    },
+    "OeffentlicheZahl": {"wert", "bezeichnung"},
     "OeffentlicherKonvoi": {
         "key", "name", "destination", "destination_point", "color", "status",
         "position", "trail", "holes", "gap", "driven_km", "total_km", "vehicles", "posts",
+        "countries",
     },
     "OeffentlichesLoch": {"after", "route"},
     "OeffentlichePosition": {"lat", "lon", "coarse", "at"},

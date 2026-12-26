@@ -21,6 +21,13 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Neu
+
+- **Aktionsseite: Bilanz nach der Rückkehr.** Ist die Fahrt abgeschlossen, schlägt ConvoyPlan Kilometer, Länder und Tage
+  vor; der Org-Admin prüft, ergänzt eigene Zahlen und einen Dank, wählt Fotos und veröffentlicht. Dieselbe Adresse zeigt
+  dann die Bilanz statt des Live-Stands, auch wenn der Positionsverlauf längst gelöscht ist. Sie braucht den
+  EventTracker in der nächsten Fassung nach 1.10.0; ein älterer zeigt weiter Strecken und Fotos.
+
 ## [2026.12.25] – 2026-12-26
 
 ### Geändert

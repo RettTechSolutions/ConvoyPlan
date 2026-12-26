@@ -2358,6 +2358,8 @@ export interface Aktionsseite {
     enabled: boolean;
     /** Eingeschaltet und nicht abgelaufen — so sieht es auch der Abruf. */
     active: boolean;
+    /** Gesetzt: Die Seite zeigt die Bilanz statt des Live-Stands. */
+    bilanz_freigegeben_at: string | null;
     endpoint: string;
     convoys: (AktionsseiteKonvoi & { convoy_name: string })[];
     created_at: string;
@@ -2399,7 +2401,50 @@ export interface AktionsseiteVorschau {
     }[];
 }
 
+export interface AktionsseiteBilanzDaten {
+    dank: string | null;
+    /** Was ConvoyPlan nicht kennt: Päckchen, Helfer. */
+    zahlen: { wert: string; bezeichnung: string }[];
+    tage: number;
+    konvois: { convoy_id: string; km: number; laender: string[] }[];
+    beitraege: string[];
+}
+
+/** Bilanz nach der Rückkehr: gerechneter Vorschlag oder die freigegebene Fassung. */
+export interface AktionsseiteBilanz {
+    freigegeben_at: string | null;
+    valid_until: string | null;
+    /** Ab dann löscht die Aufbewahrungsfrist den Anfang der Fahrt. */
+    daten_bis: string | null;
+    /** Warum noch nicht veröffentlicht werden darf. */
+    sperre: string | null;
+    hinweise: string[];
+    dank: string | null;
+    zahlen: { wert: string; bezeichnung: string }[];
+    tage: number;
+    konvois: {
+        convoy_id: string;
+        name: string;
+        km: number;
+        km_quelle: 'verlauf' | 'fahrt' | 'gespeichert' | 'keine';
+        fahrzeuge: number;
+        laender: string[];
+    }[];
+    beitraege: {
+        id: string;
+        convoy_id: string;
+        at: string;
+        text: string | null;
+        bild_id: string | null;
+        in_bilanz: boolean;
+    }[];
+}
+
 export const aktionsseitenApi = {
+    bilanz: (id: string) => api.get<AktionsseiteBilanz>(`/api/org/aktionsseiten/${id}/bilanz`),
+    bilanzFreigeben: (id: string, daten: AktionsseiteBilanzDaten) =>
+        api.put<AktionsseiteBilanz>(`/api/org/aktionsseiten/${id}/bilanz`, daten),
+    bilanzZuruecknehmen: (id: string) => api.delete<void>(`/api/org/aktionsseiten/${id}/bilanz`),
     list: () => api.get<Aktionsseite[]>('/api/org/aktionsseiten'),
     create: (daten: AktionsseiteDaten) =>
         api.post<AktionsseiteMitToken>('/api/org/aktionsseiten', daten),

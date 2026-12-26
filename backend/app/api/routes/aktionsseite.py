@@ -152,7 +152,31 @@ class OeffentlicherKonvoi(_Streng):
     # Wie viele Fahrzeuge eingeplant sind — die Zahl, kein Fahrzeug selbst.
     # Der EventTracker zeichnet so viele hintereinander.
     vehicles: int
+    # Durchfahrene Länder, erst mit der Bilanz; vorher leer.
+    countries: list[str]
     posts: list[OeffentlicherBeitrag]
+
+
+class OeffentlicheZahl(_Streng):
+    """Was der Admin einträgt, weil ConvoyPlan es nicht kennt: „68.000 Päckchen“."""
+
+    wert: str
+    bezeichnung: str
+
+
+class OeffentlicheBilanz(_Streng):
+    """Nach der Rückkehr freigegeben (``services/aktionsseite_bilanz.py``)."""
+
+    released_at: datetime
+    thanks: str | None
+    # Kilometer mal Fahrzeuge, gerundet — die Seite schreibt „rund“ davor.
+    km_together: int
+    vehicles: int
+    convoys: int
+    # Wie viele; welche, steht je Konvoi.
+    countries: int
+    days: int
+    figures: list[OeffentlicheZahl]
 
 
 class OeffentlicheAktion(_Streng):
@@ -165,6 +189,8 @@ class OeffentlicheAktion(_Streng):
     generated_at: datetime
     valid_until: datetime | None
     convoys: list[OeffentlicherKonvoi]
+    # Gesetzt heißt: Die Seite zeigt die Bilanz statt des Live-Stands.
+    bilanz: OeffentlicheBilanz | None
 
 
 # Antwort je Slug, höchstens eine Minute alt. Zusammen mit dem Hash, damit ein
@@ -392,6 +418,7 @@ class AktionsseiteZeile(BaseModel):
     valid_until: datetime | None
     enabled: bool
     active: bool
+    bilanz_freigegeben_at: datetime | None
     endpoint: str
     convoys: list[KonvoiZeile]
     created_at: datetime
@@ -443,6 +470,7 @@ async def _zeile(db: AsyncSession, request: Request, t: PublicTracker) -> dict:
         "valid_until": t.valid_until,
         "enabled": t.enabled,
         "active": aktionsseite.ist_aktiv(t, datetime.now(timezone.utc)),
+        "bilanz_freigegeben_at": t.bilanz_freigegeben_at,
         "endpoint": _endpoint(request, t.slug),
         "convoys": [
             {

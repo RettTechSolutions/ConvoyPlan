@@ -19,6 +19,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    JSON,
     LargeBinary,
     String,
     Text,
@@ -81,6 +82,16 @@ class PublicTracker(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
+    # Bilanz nach der Rückkehr (services/aktionsseite_bilanz.py): Dank, eigene
+    # Zahlen und Tage. Freigegeben ist sie, sobald ``bilanz_freigegeben_at`` steht.
+    bilanz: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    bilanz_freigegeben_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    bilanz_von_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
     convoys: Mapped[list["PublicTrackerConvoy"]] = relationship(
         back_populates="tracker",
         cascade="all, delete-orphan",
@@ -107,6 +118,9 @@ class PublicTrackerConvoy(Base):
     destination_lon: Mapped[float | None] = mapped_column(Float, nullable=True)
     color: Mapped[str | None] = mapped_column(String(9), nullable=True)
     position: Mapped[int] = mapped_column(Integer, default=0)
+    # Freigegebene Fassung der Bilanz: {km, fahrzeuge, laender, trail}. Eine Kopie,
+    # weil die Retention den Verlauf dahinter löscht.
+    bilanz: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
 
     tracker: Mapped[PublicTracker] = relationship(back_populates="convoys")
 
@@ -609,6 +623,10 @@ class PublicTrackerPost(Base):
     )
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     public_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Für die Bilanz ausgewählt: überlebt die Retention, solange er freigegeben ist.
+    # Der Ort steht daneben, weil er sich ohne Verlauf nicht mehr bestimmen lässt.
+    in_bilanz: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    bilanz_position: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     # Die Karte in der Gruppe ist nicht auf dem Stand (Telegram hat mit 429
     # gedrosselt): ab dann neu senden oder bearbeiten. In der Datenbank, damit
     # ein Neustart die Warteschlange nicht verliert.

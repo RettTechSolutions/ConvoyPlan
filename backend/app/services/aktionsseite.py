@@ -48,7 +48,12 @@ from sqlalchemy.orm import selectinload
 
 from app.config import settings
 from app.models.convoy import Convoy, ConvoyVehicle
-from app.models.public_tracker import PublicTracker, PublicTrackerPost, VehiclePositionTrail
+from app.models.public_tracker import (
+    PublicTracker,
+    PublicTrackerConvoy,
+    PublicTrackerPost,
+    VehiclePositionTrail,
+)
 from app.models.route import Route
 from app.models.waypoint import Waypoint
 from app.services import geometry as geo_svc
@@ -531,12 +536,16 @@ def lage(
     jetzt: datetime | None = None,
     route: Strecke | None = None,
     schluessel: bytes = b"",
+    fuer: Kandidat | None = None,
 ) -> Lage | None:
-    """Die Entscheidungen hinter ``konvoi``; ``None`` ohne jede Position."""
+    """Die Entscheidungen hinter ``konvoi``; ``None`` ohne jede Position.
+
+    ``fuer`` ist einer der ``kandidaten`` und vertritt den Konvoi statt des
+    zuletzt sendenden (Bilanz); die Halte kommen weiter von allen."""
     jetzt = jetzt or stich
     gekuerzt = [Kandidat(k.spitze, k.reihenfolge, bis(k.punkte, stich)) for k in kandidaten]
-    v = vertreter(gekuerzt)
-    if v is None:
+    v = vertreter(gekuerzt) if fuer is None else gekuerzt[kandidaten.index(fuer)]
+    if v is None or not v.punkte:
         return None
     alle = bis(kandidaten[gekuerzt.index(v)].punkte, jetzt)
     punkte = v.punkte
@@ -598,13 +607,14 @@ def konvoi(
     jetzt: datetime | None = None,
     route: Strecke | None = None,
     schluessel: bytes = b"",
+    lg: Lage | None = None,
 ) -> dict:
     """Öffentlicher Stand eines Konvois (ohne Namen, die setzt der Aufrufer).
 
     Die Kandidaten dürfen Punkte bis ``jetzt`` tragen. Was danach kam, sagt
     nur, ob der Konvoi zur Stichzeit schon auf einen Halt zufährt; hinaus geht
     davon allein der Parkplatz dieses Halts, nie eine Position in Fahrt."""
-    lg = lage(kandidaten, stich, ziel, jetzt=jetzt, route=route, schluessel=schluessel)
+    lg = lg or lage(kandidaten, stich, ziel, jetzt=jetzt, route=route, schluessel=schluessel)
     if lg is None:
         return {"status": "vor_abfahrt", "position": None, "trail": [], "holes": [], "gap": [], "driven_km": 0.0}
     letzter = lg.punkte[-1]
@@ -751,14 +761,20 @@ def ist_aktiv(tracker: PublicTracker, jetzt: datetime) -> bool:
     return tracker.enabled and (tracker.valid_until is None or tracker.valid_until > jetzt)
 
 
-async def _verlauf_ab(db: AsyncSession, convoy_id: uuid.UUID, stich: datetime) -> datetime | None:
-    """Ab wann der Verlauf zählt; None in Planung, dann zählt keiner."""
+async def verlauf_ab(
+    db: AsyncSession, convoy_id: uuid.UUID, stich: datetime,
+    fenster: timedelta | None = VERLAUF_FENSTER,
+) -> datetime | None:
+    """Ab wann der Verlauf zählt; None in Planung, dann zählt keiner. Ohne
+    ``fenster`` die ganze Fahrt (Bilanz)."""
     status, aktiv_seit = (
         await db.execute(select(Convoy.status, Convoy.aktiv_seit).where(Convoy.id == convoy_id))
     ).one()
     if status == "planning":
         return None
-    fruehestens = stich - VERLAUF_FENSTER
+    if fenster is None:
+        return aktiv_seit or datetime.min.replace(tzinfo=timezone.utc)
+    fruehestens = stich - fenster
     return fruehestens if aktiv_seit is None else max(fruehestens, aktiv_seit)
 
 
@@ -769,7 +785,7 @@ async def verlauf_des_vertreters(
     ``_kandidaten`` wählte — ohne die Verläufe der übrigen zu laden (zwei Wochen
     und dreißig Fahrzeuge sind Hunderttausende Zeilen). Rohe Zeilen, damit der
     Aufrufer ``Punkt`` abseits der Event-Loop bauen kann."""
-    ab = await _verlauf_ab(db, convoy_id, jetzt)
+    ab = await verlauf_ab(db, convoy_id, jetzt)
     if ab is None:
         return []
 
@@ -822,7 +838,7 @@ async def _kandidaten(
     fahrzeuge = (
         await db.execute(select(ConvoyVehicle).where(ConvoyVehicle.convoy_id == convoy_id))
     ).scalars().all()
-    fruehestens = await _verlauf_ab(db, convoy_id, stich)
+    fruehestens = await verlauf_ab(db, convoy_id, stich)
     # In Planung ohne Punkte, aber mit den Fahrzeugen: Ihre Zahl ist öffentlich.
     zeilen = [] if fruehestens is None else (
         await db.execute(
@@ -891,6 +907,29 @@ def _bild(f) -> dict:
     return {"id": f.public_id, "width": f.width, "height": f.height}
 
 
+def beitrag_oeffentlich(p: PublicTrackerPost, pos: dict | None) -> dict:
+    """Ein Beitrag, wie er hinausgeht: ohne Absender, Prüfer und Telegram-Text."""
+    return {
+        "id": p.public_id,
+        "at": p.taken_at,
+        "position": {"lat": pos["lat"], "lon": pos["lon"]} if pos else None,
+        "coarse": bool(pos and pos["coarse"]),
+        "text": p.text_public,
+        # Am Link-Beitrag ist das Bild die Vorschau des Dienstes, am
+        # Video-Beitrag sein Standbild — kein Foto von unterwegs: Es geht
+        # nur zusammen mit Link oder Video hinaus (§ 11.2, § 15).
+        "photos": [] if (p.link_url or p.video) else [_bild(f) for f in p.photos],
+        "link": {
+            "url": p.link_url, "dienst": p.link_dienst,
+            "vorschau": _bild(p.photos[0]) if p.photos else None,
+        } if p.link_url else None,
+        "video": {
+            "id": p.video.public_id, "width": p.video.width, "height": p.video.height,
+            "seconds": p.video.seconds, "sound": p.video.sound, "poster": _bild(p.photos[0]),
+        } if p.video and p.photos else None,
+    }
+
+
 async def _beitraege(
     db: AsyncSession,
     tracker_id: uuid.UUID,
@@ -939,50 +978,54 @@ async def _beitraege(
             kandidaten, p.taken_at, stich, ziel, jetzt=jetzt, route=route,
             schluessel=schluessel, lg=lg,
         )
-        raus.append({
-            "id": p.public_id,
-            "at": p.taken_at,
-            "position": {"lat": pos["lat"], "lon": pos["lon"]} if pos else None,
-            "coarse": bool(pos and pos["coarse"]),
-            "text": p.text_public,
-            # Am Link-Beitrag ist das Bild die Vorschau des Dienstes, am
-            # Video-Beitrag sein Standbild — kein Foto von unterwegs: Es geht
-            # nur zusammen mit Link oder Video hinaus (§ 11.2, § 15).
-            "photos": [] if (p.link_url or p.video) else [_bild(f) for f in p.photos],
-            "link": {
-                "url": p.link_url, "dienst": p.link_dienst,
-                "vorschau": _bild(p.photos[0]) if p.photos else None,
-            } if p.link_url else None,
-            "video": {
-                "id": p.video.public_id, "width": p.video.width, "height": p.video.height,
-                "seconds": p.video.seconds, "sound": p.video.sound, "poster": _bild(p.photos[0]),
-            } if p.video and p.photos else None,
-        })
+        raus.append(beitrag_oeffentlich(p, pos))
         if len(raus) >= BEITRAEGE_JE_KONVOI:
             break
     return raus
 
 
+@dataclass(frozen=True)
+class Rahmen:
+    """Was neben den Positionen über einen Konvoi der Seite bekannt ist."""
+
+    ziel: tuple[float, float] | None
+    strecke: Strecke | None
+    distance_m: int | None
+    schluessel: bytes
+
+
+async def rahmen(db: AsyncSession, tracker: PublicTracker, tc: PublicTrackerConvoy) -> Rahmen:
+    # Der eigene Zielpunkt schlägt den letzten Wegpunkt — auch für
+    # „angekommen": Wer an der Fähre steht, ist nicht am Ziel.
+    if tc.destination_lat is not None and tc.destination_lon is not None:
+        ziel = (tc.destination_lat, tc.destination_lon)
+    else:
+        ziel = await _ziel(db, tc.convoy_id)
+    route = (
+        await db.execute(
+            select(Route.distance_m, Route.geometry).where(Route.convoy_id == tc.convoy_id)
+        )
+    ).one_or_none()
+    return Rahmen(
+        ziel, _strecke(route.geometry if route else None),
+        route.distance_m if route else None, _schluessel(tracker.id, tc.convoy_id),
+    )
+
+
 async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | None = None) -> dict:
     """Die öffentliche Antwort einer Aktionsseite."""
     jetzt = jetzt or datetime.now(timezone.utc)
+    if tracker.bilanz_freigegeben_at is not None:
+        # Hier, nicht oben: ``aktionsseite_bilanz`` rechnet mit diesem Modul.
+        from app.services import aktionsseite_bilanz
+
+        return await aktionsseite_bilanz.nutzlast(db, tracker, jetzt)
     stich = stichzeit(jetzt, tracker.delay_minutes)
     konvois = []
     for nr, tc in enumerate(tracker.convoys, start=1):
-        # Der eigene Zielpunkt schlägt den letzten Wegpunkt — auch für
-        # „angekommen": Wer an der Fähre steht, ist nicht am Ziel.
-        if tc.destination_lat is not None and tc.destination_lon is not None:
-            ziel = (tc.destination_lat, tc.destination_lon)
-        else:
-            ziel = await _ziel(db, tc.convoy_id)
-        route = (
-            await db.execute(
-                select(Route.distance_m, Route.geometry).where(Route.convoy_id == tc.convoy_id)
-            )
-        ).one_or_none()
+        r = await rahmen(db, tracker, tc)
+        ziel, strecke_, schluessel = r.ziel, r.strecke, r.schluessel
         kandidaten = await _kandidaten(db, tc.convoy_id, stich, jetzt)
-        strecke_ = _strecke(route.geometry if route else None)
-        schluessel = _schluessel(tracker.id, tc.convoy_id)
         stand = konvoi(
             kandidaten, stich, ziel, jetzt=jetzt, route=strecke_, schluessel=schluessel
         )
@@ -1003,11 +1046,12 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | N
                 "destination": tc.destination_label,
                 "destination_point": ziel_punkt,
                 "color": tc.color,
-                "total_km": round(route.distance_m / 1000, 1) if route and route.distance_m else None,
+                "total_km": round(r.distance_m / 1000, 1) if r.distance_m else None,
                 # Eingeplant, nicht gerade unterwegs: Die Zahl ändert sich mit
                 # der Planung, nicht mit einem Ausfall auf der Strecke.
                 "vehicles": len(kandidaten),
                 **stand,
+                "countries": [],
                 "posts": beitraege,
             }
         )
@@ -1021,4 +1065,5 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | N
         "generated_at": jetzt,
         "valid_until": tracker.valid_until,
         "convoys": konvois,
+        "bilanz": None,
     }
