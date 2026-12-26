@@ -17,6 +17,7 @@
 	import LocationSearch from '$lib/components/LocationSearch.svelte';
 	import TelegramBotKarte from '$lib/components/TelegramBotKarte.svelte';
 	import WhatsAppKarte from '$lib/components/WhatsAppKarte.svelte';
+	import AktionsseiteBilanz from '$lib/components/AktionsseiteBilanz.svelte';
 	import FotosVonUnterwegs from '$lib/components/FotosVonUnterwegs.svelte';
 	import {
 		aktionsseitenApi,
@@ -552,6 +553,7 @@
 			</ul>
 			<p class="hint endpunkt">Abruf: <code>{s.endpoint}</code></p>
 			<FotosVonUnterwegs seite={s} {botBereit} {waBereit} />
+			<AktionsseiteBilanz seite={s} />
 
 			{#if vorschau?.id === s.id}
 				<div class="vorschau" data-testid="vorschau">

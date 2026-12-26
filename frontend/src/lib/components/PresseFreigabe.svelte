@@ -10,6 +10,7 @@
 	 * `ansicht="presse"`: für Telefone — alle Bilder eines Beitrags nebeneinander,
 	 * große Knöpfe, ein Filter nach Konvoi, anfangs nur das, was wartet.
 	 */
+	import { geschuetztesBild } from '$lib/geschuetztesBild';
 	import { onMount, untrack } from 'svelte';
 	import type { AktionsseiteBeitrag, BeitragAenderung } from '$lib/api';
 
@@ -171,33 +172,7 @@
 	 * nur das Cookie, nicht `X-Org-Slug`, und das Backend wiese ab); hinter dem
 	 * Presse-Link steht das Token im Pfad, die Adresse gilt unmittelbar.
 	 */
-	function geschuetzt(img: HTMLImageElement, photoId: string) {
-		let url: string | null = null;
-		let aktiv = true;
-		const freigeben = (u: string | null) => {
-			if (u?.startsWith('blob:')) URL.revokeObjectURL(u);
-		};
-		async function ladeBild(id: string) {
-			try {
-				const neuUrl = await bildUrl(id, 'klein');
-				if (!aktiv) return freigeben(neuUrl);
-				freigeben(url);
-				url = neuUrl;
-				img.classList.remove('fehlt');
-				img.src = neuUrl;
-			} catch {
-				img.classList.add('fehlt');
-			}
-		}
-		ladeBild(photoId);
-		return {
-			update: ladeBild,
-			destroy() {
-				aktiv = false;
-				freigeben(url);
-			}
-		};
-	}
+	const geschuetzt = geschuetztesBild((id) => bildUrl(id, 'klein'));
 
 	function dauer(sekunden: number): string {
 		const s = Math.round(sekunden);

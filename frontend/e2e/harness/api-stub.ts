@@ -6,7 +6,7 @@
  * und widerrufen — Letzteres bekommt keinen QR-Knopf.
  */
 
-import type { Tracker, TrackerDaten, TrackerMitCode, TrackerTakt, Vehicle } from '$lib/api';
+import type { AktionsseiteBilanz, AktionsseiteBilanzDaten, Tracker, TrackerDaten, TrackerMitCode, TrackerTakt, Vehicle } from '$lib/api';
 
 export type ShareLinkPasswordMode = 'none' | 'generate' | 'set';
 export type ShareLinkScope = 'track' | 'driver';
@@ -241,6 +241,7 @@ export interface Aktionsseite extends Omit<AktionsseiteDaten, 'convoys'> {
 	id: string;
 	slug: string;
 	active: boolean;
+	bilanz_freigegeben_at: string | null;
 	endpoint: string;
 	convoys: (AktionsseiteKonvoi & { convoy_name: string })[];
 	created_at: string;
@@ -275,6 +276,7 @@ export const ABRUF_TOKEN = 'tok_Zr8Qm2Lw5Xc9Vb3Nh7Kp';
 declare global {
 	interface Window {
 		__aktionAngelegt?: AktionsseiteDaten;
+		__bilanzAufrufe?: unknown[][];
 	}
 }
 
@@ -286,6 +288,7 @@ function zeile(id: string, d: AktionsseiteDaten): Aktionsseite {
 		id,
 		slug: 'Hq3vT8kLm2Pw',
 		active: d.enabled,
+		bilanz_freigegeben_at: new URLSearchParams(location.search).get('bilanz_frei') === '1' ? '2027-01-05T10:00:00Z' : null,
 		endpoint: 'https://einsatz.example.de/api/public/aktion/Hq3vT8kLm2Pw',
 		convoys: d.convoys.map((c) => ({
 			...c,
@@ -299,7 +302,54 @@ export const convoysApi = {
 	list: async () => KONVOIS,
 };
 
+// Bilanz: `?bilanz_sperre=1`, `?bilanz_ende=1` (Gültig bis), `?bilanz_frei=1`, `?bilanz_fehler=1`.
+let bilanzStand: AktionsseiteBilanz | null = null;
+
+function bilanzAufruf(name: string, ...args: unknown[]) {
+	(window.__bilanzAufrufe ??= []).push([name, ...args]);
+}
+
+function bilanzNeu(): AktionsseiteBilanz {
+	const an = (name: string) => new URLSearchParams(location.search).get(name) === '1';
+	const frei = an('bilanz_frei') && !window.__bilanzAufrufe?.some((a) => a[0] === 'bilanzZuruecknehmen');
+	return {
+		freigegeben_at: frei ? '2027-01-05T10:00:00Z' : null,
+		valid_until: an('bilanz_ende') ? '2027-01-10T11:00:00Z' : null,
+		daten_bis: '2027-02-09T08:00:00Z',
+		sperre: an('bilanz_sperre') ? 'Noch nicht abgeschlossen: Konvoi Bosnien.' : null,
+		hinweise: [], dank: null, zahlen: [], tage: 6,
+		konvois: [
+			{ convoy_id: 'c-bih', name: 'Konvoi Bosnien', km: 1350, km_quelle: 'verlauf', fahrzeuge: 12, laender: ['Österreich', 'Slowenien'] },
+			{ convoy_id: 'c-rou', name: 'Konvoi Rumänien', km: 1000, km_quelle: 'fahrt', fahrzeuge: 3, laender: ['Österreich', 'Ungarn', 'Rumänien'] },
+		],
+		beitraege: [
+			{ id: 'b-uebergabe', convoy_id: 'c-bih', at: '2026-12-29T10:00:00Z', text: 'Übergabe in Tuzla', bild_id: 'f-1', in_bilanz: true },
+			{ id: 'b-grenze', convoy_id: 'c-rou', at: '2026-12-28T10:00:00Z', text: 'Grenze geschafft', bild_id: 'f-3', in_bilanz: true },
+		],
+	};
+}
+
 export const aktionsseitenApi = {
+	bilanz: async (id: string): Promise<AktionsseiteBilanz> => {
+		bilanzAufruf('bilanz', id);
+		return structuredClone((bilanzStand ??= bilanzNeu()));
+	},
+	bilanzFreigeben: async (id: string, d: AktionsseiteBilanzDaten): Promise<AktionsseiteBilanz> => {
+		bilanzAufruf('bilanzFreigeben', id, d);
+		if (new URLSearchParams(location.search).get('bilanz_fehler') === '1') {
+			throw new Error('Ein Beitrag ist nicht mehr freigegeben. Bitte neu laden.');
+		}
+		bilanzStand = {
+			...bilanzStand!, dank: d.dank, zahlen: d.zahlen, tage: d.tage, freigegeben_at: '2027-01-05T10:00:00Z',
+			konvois: bilanzStand!.konvois.map((k) => ({ ...k, ...d.konvois.find((x) => x.convoy_id === k.convoy_id), km_quelle: 'gespeichert' as const })),
+			beitraege: bilanzStand!.beitraege.map((b) => ({ ...b, in_bilanz: d.beitraege.includes(b.id) })),
+		};
+		return structuredClone(bilanzStand);
+	},
+	bilanzZuruecknehmen: async (id: string) => {
+		bilanzAufruf('bilanzZuruecknehmen', id);
+		bilanzStand = null;
+	},
 	list: async (): Promise<Aktionsseite[]> => seiten.map((s) => ({ ...s })),
 	create: async (d: AktionsseiteDaten): Promise<AktionsseiteMitToken> => {
 		window.__aktionAngelegt = d;
