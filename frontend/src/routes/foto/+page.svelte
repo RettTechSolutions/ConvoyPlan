@@ -595,6 +595,10 @@
 				{/if}
 			</div>
 
+			{#if seite.pruefung_telegram}
+				<p class="kasten">Zur Prüfung geht das Foto über Telegram an die Pressestelle.</p>
+			{/if}
+
 			{#if phase === 'wartet' || (phase === 'sendet' && langsam)}
 				<button class="knopf" onclick={jetztVersuchen}>Jetzt versuchen</button>
 			{:else if phase === 'fertig'}

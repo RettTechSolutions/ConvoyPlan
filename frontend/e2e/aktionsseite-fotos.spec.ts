@@ -200,3 +200,69 @@ test.describe('Termin der Presse', () => {
 		]);
 	});
 });
+
+// ── Private Freigabekarten (Entwurf 2026-12-26) ──────────────────────────────
+
+const SCHALTER = 'Fotos aus Foto-Link und WhatsApp der Presse privat in Telegram zeigen';
+
+async function botEintragen(page: import('@playwright/test').Page) {
+	const karte = page.getByTestId('telegram-bot');
+	await karte.getByLabel('Bot-Token').fill(TOKEN);
+	await karte.getByRole('button', { name: 'Prüfen und speichern' }).click();
+	await expect(karte).toContainText('@AktionsBot');
+}
+
+async function bearbeiten(page: import('@playwright/test').Page) {
+	await page.getByTestId('aktionsseite').getByRole('button', { name: 'Bearbeiten' }).click();
+	return page.getByRole('form', { name: 'Aktionsseite' });
+}
+
+test('private Karten sind aus, gehen mit Bot an, und der Schalter geht beim Speichern mit', async ({ page }) => {
+	await page.goto(HUELLE);
+	await botEintragen(page);
+	let form = await bearbeiten(page);
+	const schalter = form.getByRole('checkbox', { name: SCHALTER });
+	await expect(schalter).not.toBeChecked();
+	await expect(form).toContainText('Auch ungeprüfte Fotos gehen dann über Telegram. Die Fahrer sehen das vor dem Abschicken.');
+	await expect(form.getByTestId('karten-ohne-bot')).toHaveCount(0);
+	await schalter.check();
+	await form.getByRole('button', { name: 'Speichern' }).click();
+	form = await bearbeiten(page);
+	await expect(form.getByRole('checkbox', { name: SCHALTER })).toBeChecked();
+});
+
+test('ohne Bot ist der Schalter ausgegraut und sagt warum', async ({ page }) => {
+	await page.goto(HUELLE);
+	const form = await bearbeiten(page);
+	await expect(form.getByRole('checkbox', { name: SCHALTER })).toBeDisabled();
+	await expect(form.getByTestId('karten-ohne-bot')).toContainText('Erst oben einen Telegram-Bot eintragen');
+});
+
+test('ein gesetzter Schalter lässt sich auch ohne Bot ausschalten', async ({ page }) => {
+	await page.goto(`${HUELLE}&karten=1`);
+	let form = await bearbeiten(page);
+	const schalter = form.getByRole('checkbox', { name: SCHALTER });
+	await expect(schalter).toBeChecked();
+	await schalter.uncheck();
+	await form.getByRole('button', { name: 'Speichern' }).click();
+	form = await bearbeiten(page);
+	await expect(form.getByRole('checkbox', { name: SCHALTER })).not.toBeChecked();
+});
+
+test('die Presseliste sagt je Person, wer Karten bekommt', async ({ page }) => {
+	await page.goto(`${HUELLE}&karten=1`);
+	const fotos = page.getByTestId('fotos-von-unterwegs');
+	await fotos.locator('summary').click();
+	const person = (name: string) => fotos.getByRole('listitem').filter({ hasText: name });
+	await expect(person('Anna Presse')).toContainText('bekommt Karten');
+	await expect(person('Bernd Presse')).toContainText('Karten abgeschaltet');
+	await expect(person('Clara Presse')).toContainText('Bot noch nicht gestartet');
+});
+
+test('ohne den Schalter steht an der Presse nichts über Karten', async ({ page }) => {
+	await page.goto(HUELLE);
+	const fotos = page.getByTestId('fotos-von-unterwegs');
+	await fotos.locator('summary').click();
+	await expect(fotos.getByRole('listitem').filter({ hasText: 'Anna Presse' })).toBeVisible();
+	await expect(fotos).not.toContainText('bekommt Karten');
+});

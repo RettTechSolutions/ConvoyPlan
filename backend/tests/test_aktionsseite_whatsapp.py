@@ -244,6 +244,21 @@ async def test_verbinden_mit_whatsapp_code(aktion, seite, graph):
     assert await _eingaenge(aktion.org_id) == []
 
 
+async def test_verbinden_nennt_den_weg_ueber_telegram(aktion, seite, graph):
+    """Nur mit Schalter: Dann gehen ungeprüfte Fotos über Telegram (Spec 2026-12-26)."""
+    satz = "Zur Prüfung gehen deine Beiträge über Telegram an die Pressestelle."
+    await _lauf(aktion, _text(f"verbinden {await _code(seite, aktion.convoy_id)}"))
+    assert satz not in graph.an()[-1]
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(PublicTracker).where(PublicTracker.id == seite)
+                         .values(presse_karten_privat=True))
+        await db.commit()
+    await _lauf(aktion, _text(f"verbinden {await _code(seite, aktion.convoy_id)}"))
+    assert graph.an()[-1].endswith("\n\n" + satz)
+    await _lauf(aktion, _text("hilfe"))
+    assert graph.an()[-1] == aw.TEXT_WA_HILFE
+
+
 async def test_telegram_code_gilt_nicht(aktion, seite, graph):
     code = await _code(seite, aktion.convoy_id, art="verbinden")
     await _lauf(aktion, _text(f"verbinden {code}"))

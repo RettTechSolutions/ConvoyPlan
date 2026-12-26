@@ -232,6 +232,7 @@ export interface AktionsseiteDaten {
 	show_destination: boolean;
 	show_sender: boolean;
 	welcome_note: string | null;
+	presse_karten_privat: boolean;
 	valid_until: string | null;
 	enabled: boolean;
 	convoys: AktionsseiteKonvoi[];
@@ -403,7 +404,7 @@ export interface TelegramCode {
 }
 export interface AktionsseiteTelegram {
 	gruppen: { convoy_id: string; chat_title: string | null; thema: boolean }[];
-	presse: { telegram_user_id: number; display_name: string; username: string | null; added_at: string }[];
+	presse: { telegram_user_id: number; display_name: string; username: string | null; added_at: string; karten?: 'an' | 'aus' | 'nicht_gestartet' }[];
 }
 
 declare global {
@@ -416,7 +417,7 @@ const suche = new URLSearchParams(location.search);
 let bot: TelegramBotStand = { eingerichtet: false };
 const telegramSeite: AktionsseiteTelegram = {
 	gruppen: [],
-	presse: [{ telegram_user_id: 55, display_name: 'Anna Presse', username: 'anna_p', added_at: '2026-12-20T10:00:00Z' }],
+	presse: [{ telegram_user_id: 55, display_name: 'Anna Presse', username: 'anna_p', added_at: '2026-12-20T10:00:00Z', karten: 'an' }],
 };
 
 export type BeitragStatus = 'wartet' | 'freigegeben' | 'abgelehnt' | 'zurueckgezogen';
@@ -462,12 +463,21 @@ if (suche.get('mit_seite') === '1') {
 		zeile('a-1', {
 			title: 'Weihnachtskonvois 2026', subtitle: null, facts: null, theme: 'weihnachten',
 			delay_minutes: 120, show_destination: false, show_sender: true, welcome_note: null, valid_until: null, enabled: true,
+			// `?karten=1`: Die Presse bekommt private Karten, in jedem der drei Stände.
+			presse_karten_privat: suche.get('karten') === '1',
 			convoys: [
 				{ convoy_id: 'c-bih', display_name: 'Konvoi Bosnien', destination_label: 'Tuzla', destination_point: null, color: null },
 				{ convoy_id: 'c-rou', display_name: 'Konvoi Rumänien', destination_label: 'Sibiu', destination_point: null, color: null },
 			],
 		}),
 	);
+	if (suche.get('karten') === '1') {
+		const person = { username: null, added_at: '2026-12-20T10:00:00Z' };
+		telegramSeite.presse.push(
+			{ ...person, telegram_user_id: 56, display_name: 'Bernd Presse', karten: 'aus' },
+			{ ...person, telegram_user_id: 57, display_name: 'Clara Presse', karten: 'nicht_gestartet' },
+		);
+	}
 	telegramSeite.gruppen.push({ convoy_id: 'c-rou', chat_title: 'Weihnachtskonvoi 2026', thema: true });
 	const foto = (id: string) => ({ id, position: 0, width: 1600, height: 1200 });
 	beitraege = [

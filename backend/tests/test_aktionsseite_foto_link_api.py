@@ -208,13 +208,13 @@ async def test_vom_qr_code_bis_auf_die_karte(client, aktion, seite, token):
 # ── Was der Link verrät ────────────────────────────────────────────────────
 
 
-async def test_seite_nennt_nur_sechs_dinge(client, token):
+async def test_seite_nennt_nur_sieben_dinge(client, token):
     r = await client.get("/api/foto", headers=h(token))
     j = r.json()
     assert isinstance(j.pop("name_erfragen"), bool)
     assert j == {
         "title": "Weihnachtskonvois 2026", "konvoi": "Konvoi Bosnien", "verzoegerung_min": 120,
-        "annahme": True, "meldung": None,
+        "annahme": True, "meldung": None, "pruefung_telegram": False,
     }
     assert GEHEIMER_KONVOINAME not in r.text
     for name, wert in KOPF.items():
@@ -226,6 +226,12 @@ async def test_name_nur_erfragen_wenn_absender_gezeigt_werden(client, aktion):
         seite = await seite_anlegen(client, aktion, show_sender=zeigen)
         token = _token(await _neu(client, aktion, seite))
         assert (await client.get("/api/foto", headers=h(token))).json()["name_erfragen"] is zeigen
+
+
+async def test_seite_sagt_wenn_zur_pruefung_telegram_dient(client, aktion):
+    seite = await seite_anlegen(client, aktion, presse_karten_privat=True)
+    token = _token(await _neu(client, aktion, seite))
+    assert (await client.get("/api/foto", headers=h(token))).json()["pruefung_telegram"] is True
 
 
 async def test_in_planung_sagt_die_seite_warum_nicht(client, aktion, token):

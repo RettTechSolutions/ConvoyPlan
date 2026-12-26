@@ -339,6 +339,8 @@ class FotoSeite(BaseModel):
     name_erfragen: bool
     annahme: bool
     meldung: str | None
+    # Ungeprüfte Fotos gehen dann über Telegram an die Presse, das steht vor dem Abschicken da.
+    pruefung_telegram: bool
 
 
 class FotoAngenommen(BaseModel):
@@ -402,6 +404,7 @@ async def foto_seite(
         "name_erfragen": seite.show_sender,
         "annahme": grund is None,
         "meldung": foto.GRUENDE[grund][1] if grund else None,
+        "pruefung_telegram": seite.presse_karten_privat,
     }
 
 

@@ -18,6 +18,8 @@ export interface FotoSeite {
 	annahme: boolean;
 	/** Warum gerade nichts angenommen wird. */
 	meldung: string | null;
+	/** Ungeprüfte Fotos gehen über Telegram an die Presse. Fehlt bei einem älteren Server. */
+	pruefung_telegram?: boolean;
 }
 
 export interface FotoBeitrag {

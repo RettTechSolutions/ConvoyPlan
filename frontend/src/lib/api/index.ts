@@ -2352,6 +2352,8 @@ export interface Aktionsseite {
     show_sender: boolean;
     /** Zusatz unter Begrüßung und angehefteter Anleitung in Telegram — nur intern. */
     welcome_note: string | null;
+    /** Wartende Fotos aus Foto-Link und WhatsApp der Presse privat in Telegram zeigen. */
+    presse_karten_privat: boolean;
     valid_until: string | null;
     enabled: boolean;
     /** Eingeschaltet und nicht abgelaufen — so sieht es auch der Abruf. */
@@ -2375,6 +2377,8 @@ export interface AktionsseiteDaten {
     show_destination: boolean;
     show_sender: boolean;
     welcome_note: string | null;
+    /** Wartende Fotos aus Foto-Link und WhatsApp der Presse privat in Telegram zeigen. */
+    presse_karten_privat: boolean;
     valid_until: string | null;
     enabled: boolean;
     convoys: AktionsseiteKonvoi[];
@@ -2522,7 +2526,14 @@ export interface TelegramCode {
 
 export interface AktionsseiteTelegram {
     gruppen: { convoy_id: string; chat_title: string | null; thema: boolean }[];
-    presse: { telegram_user_id: number; display_name: string; username: string | null; added_at: string }[];
+    presse: {
+        telegram_user_id: number;
+        display_name: string;
+        username: string | null;
+        added_at: string;
+        /** Private Freigabekarten. Fehlt bei einem älteren Server. */
+        karten?: 'an' | 'aus' | 'nicht_gestartet';
+    }[];
 }
 
 // WhatsApp (Entwurf 2026-12-10, Teil 2): Nummer einmal je Organisation, Link

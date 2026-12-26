@@ -672,3 +672,22 @@ for (const design of ['dark', 'light']) {
 		await pruefen();
 	});
 }
+
+test('die Seite sagt vor dem Abschicken, wenn die Prüfung über Telegram läuft', async ({ page }) => {
+	await oeffnen(page, { seite: { pruefung_telegram: true } });
+	await galerie(page).setInputFiles(foto('a.jpg', 5));
+	const hinweis = page.getByText('Zur Prüfung geht das Foto über Telegram an die Pressestelle.');
+	await expect(hinweis).toBeVisible();
+	const [oben, unten] = [await hinweis.boundingBox(), await absenden(page).boundingBox()];
+	expect(oben!.y + oben!.height).toBeLessThanOrEqual(unten!.y);
+});
+
+// `undefined`: ein älterer Server, der das Feld nicht kennt.
+for (const wert of [false, undefined]) {
+	test(`ohne Zusage kein Wort von Telegram (${wert})`, async ({ page }) => {
+		await oeffnen(page, { seite: { pruefung_telegram: wert } });
+		await galerie(page).setInputFiles(foto('a.jpg', 5));
+		await expect(absenden(page)).toBeVisible();
+		await expect(page.locator('body')).not.toContainText('Telegram');
+	});
+}

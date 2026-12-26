@@ -160,6 +160,12 @@
 		}
 	}
 
+	const KARTEN = {
+		an: 'bekommt Karten',
+		aus: 'Karten abgeschaltet',
+		nicht_gestartet: 'Bot noch nicht gestartet'
+	};
+
 	async function kopieren(text: string) {
 		try {
 			await navigator.clipboard.writeText(text);
@@ -270,6 +276,9 @@
 			{#each daten.presse as p (p.telegram_user_id)}
 				<li>
 					<span><strong>{p.display_name}</strong>{#if p.username} <span class="hint">@{p.username}</span>{/if}</span>
+					{#if seite.presse_karten_privat && p.karten}
+						<span class="hint">{KARTEN[p.karten]}</span>
+					{/if}
 					<button class="btn-small" onclick={() => presseEntfernen(p.telegram_user_id, p.display_name)}>entfernen</button>
 				</li>
 			{:else}

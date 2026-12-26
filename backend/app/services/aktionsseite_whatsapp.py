@@ -128,6 +128,8 @@ TEXT_WA_VERBUNDEN = (
     "↩️ Doch nicht? Der Presse Bescheid geben — Löschen in WhatsApp nimmt nichts von der Seite.\n"
     "„stopp“ trennt die Verbindung, „hilfe“ erklärt alles noch einmal."
 )
+# Zusatz, solange die Presse private Karten bekommt: Dann gehen ungeprüfte Beiträge über Telegram.
+TEXT_WA_TELEGRAM = "Zur Prüfung gehen deine Beiträge über Telegram an die Pressestelle."
 TEXT_WA_HILFE = (
     "📖 So postest du für die Aktionsseite\n\n"
     "• Fotos hierher schicken, ein paar Worte in die Bildunterschrift. Mehrere kurz hintereinander "
@@ -392,9 +394,12 @@ async def _verbinden(lauf: _Lauf, n: _Nachricht, absender: PublicTrackerWaAbsend
         db, AUDIT_VERBUNDEN, org_id=lauf.org_id, target_type="aktionsseite", target_id=str(seite.id),
         detail={"convoy_id": str(konvoi.convoy_id), "absender": n.kurz},
     )
-    await lauf.senden(n, TEXT_WA_VERBUNDEN.format(
+    antwort = TEXT_WA_VERBUNDEN.format(
         konvoi=konvoi.display_name, seite=seite.title, minuten=_minuten(seite)
-    ))
+    )
+    if seite.presse_karten_privat:
+        antwort += "\n\n" + TEXT_WA_TELEGRAM
+    await lauf.senden(n, antwort)
 
 
 def _code_hash(code: str) -> str:
