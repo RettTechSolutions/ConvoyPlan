@@ -14,6 +14,7 @@ from app.config import settings
 from app.database import AsyncSessionLocal
 from app.models.convoy import Convoy
 from app.models.public_tracker import PublicTracker, PublicTrackerPost
+from app.models.route import Route
 from app.services import positionsverlauf, retention
 from tests.aktionsseite_bilanz_fixtures import (  # noqa: F401 — Fixture, per Import aktiviert
     beitrag,
@@ -127,6 +128,25 @@ async def test_bilanzfotos_ueberleben_die_retention(aktion, client, seite):
             select(PublicTrackerPost.public_id)
             .where(PublicTrackerPost.tracker_id == uuid.UUID(seite["id"])))).scalars())
     assert da == {bleibt}
+
+
+async def test_funkloch_folgt_auch_in_der_bilanz_der_strasse(aktion, client):
+    s = await seite_anlegen(client, aktion)
+    async with AsyncSessionLocal() as db:
+        db.add(Route(
+            convoy_id=aktion.convoy_id, distance_m=230_000,
+            geometry="SRID=4326;LINESTRING(12.0 48.5, 12.5 48.5, 13.0 48.6, 13.5 48.5, 15.2 48.5)",
+        ))
+        await db.commit()
+    punkte = fahrt(aktion.spitze, vor(days=1), 300)
+    await verlauf(aktion, punkte[:41] + punkte[140:])
+    await status(aktion.convoy_id, "completed")
+    await freigeben(client, aktion, s)
+    await verlauf_loeschen(aktion.convoy_id)
+    k = (await _abruf(client, s))["convoys"][0]
+    [loch] = k["holes"]
+    assert max(lat for _, lat in loch["route"]) > 48.59
+    assert max(lat for _, lat in k["trail"]) == 48.5
 
 
 async def test_bilanz_steht_auch_ohne_verlauf(aktion, client, seite):
