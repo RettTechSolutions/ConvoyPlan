@@ -1,5 +1,8 @@
 {
 	"extends": "$app/tsconfig",
+	// TypeScript 7 liest `.svelte` nur über diesen Mapper; ohne ihn bricht `npm run check`
+	// ab. TypeScript, svelte-check und der Mapper gehören beim Heben zusammen.
+	"contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
 	// Wie vor SvelteKit 3: `src` und die Konfigurationsdateien. `e2e/` hat keinen
 	// eigenen Typcheck, `capacitor.config.ts` gehört zur App-Hülle (`@capacitor/cli`
 	// ist hier nicht installiert).
