@@ -468,6 +468,13 @@ UEBERGAENGE: dict[str, tuple[frozenset[str], str]] = {
     "zurueck": (frozenset({"freigegeben"}), "zurueckgezogen"),
 }
 
+QUITTUNG = {
+    "frei": "Freigegeben — erscheint nach der Verzögerung.",
+    "ablehnen": "Abgelehnt.",
+    "zurueck": "Zurückgezogen.",
+}
+SCHON_ERLEDIGT = "Schon erledigt."
+
 
 # ── Aufforderungen „Neuer Text" ────────────────────────────────────────────
 # Im Speicher, wie Belegungen und Passkey-Challenges: Nach einem Neustart
@@ -540,7 +547,17 @@ async def verarbeiten(
         await _ich_in_gruppe(lauf, mitglied)
 
 
+def _ist_eingabe(nachricht: dict) -> bool:
+    """Antwort auf eine Aufforderung „Neuer Text"."""
+    antwort_auf = (nachricht.get("reply_to_message") or {}).get("message_id")
+    return bool(nachricht.get("text")) and (nachricht["chat"]["id"], antwort_auf) in _texteingaben
+
+
 async def _privat(lauf: _Lauf, nachricht: dict) -> None:
+    # Vor den Befehlen: Ein neuer Text darf mit „/“ beginnen.
+    if _ist_eingabe(nachricht):
+        await _neuer_text(lauf, nachricht)
+        return
     b = befehl(nachricht.get("text"), lauf.ich.username)
     if b is None:
         return
@@ -696,8 +713,7 @@ async def _gruppe(lauf: _Lauf, nachricht: dict) -> None:
     if b is not None and b[0] == "ab":
         await _ab(lauf, nachricht, b[1])
         return
-    antwort_auf = nachricht.get("reply_to_message") or {}
-    if nachricht.get("text") and (nachricht["chat"]["id"], antwort_auf.get("message_id")) in _texteingaben:
+    if _ist_eingabe(nachricht):
         await _neuer_text(lauf, nachricht)
         return
     if nachricht.get("video") or (nachricht.get("document") or {}).get("mime_type", "").startswith("video/"):
@@ -1258,7 +1274,26 @@ async def anleitungen_nachziehen(db: AsyncSession, api: TelegramApi, org_id: uui
     return erledigt
 
 
+async def _aufforderung(
+    lauf: _Lauf, chat_id: int, name: str, post_id: uuid.UUID, user_id: int, *,
+    antwort_auf: int | None, thread_id: int | None = None,
+) -> None:
+    frage = await lauf.api.senden(
+        chat_id,
+        f"✏️ {name}: neuer Text für diesen Beitrag — antworte auf diese Nachricht "
+        f"(höchstens {BEITRAG_TEXT_MAX} Zeichen, „-“ für ohne Text).",
+        thread_id=thread_id, antwort_auf=antwort_auf, erzwinge_antwort=True,
+    )
+    _eingabe_merken(chat_id, frage["message_id"], post_id, user_id)
+
+
 async def _knopf(lauf: _Lauf, cq: dict) -> None:
+    if (cq.get("data") or "").startswith("k:"):
+        # Erst hier: Das Modul baut auf diesem auf.
+        from app.services import aktionsseite_presse_karte
+
+        await aktionsseite_presse_karte.knopf(lauf, cq)
+        return
     gelesen = callback_lesen(cq.get("data"))
     nachricht = cq.get("message") or {}
     post = await lauf.db.get(PublicTrackerPost, gelesen[0]) if gelesen else None
@@ -1279,22 +1314,21 @@ async def _knopf(lauf: _Lauf, cq: dict) -> None:
 
     if aktion == "text":
         if post.status not in ("wartet", "freigegeben"):
-            await lauf.api.quittieren(cq["id"], "Schon erledigt.")
+            await lauf.api.quittieren(cq["id"], SCHON_ERLEDIGT)
             return
-        frage = await lauf.api.senden(
-            post.chat_id,
-            f"✏️ {presse.display_name}: neuer Text für diesen Beitrag — antworte auf diese Nachricht "
-            f"(höchstens {BEITRAG_TEXT_MAX} Zeichen, „-“ für ohne Text).",
-            thread_id=nachricht.get("message_thread_id") if nachricht.get("is_topic_message") else None,
-            antwort_auf=post.card_message_id, erzwinge_antwort=True,
+        await _aufforderung(
+            lauf, post.chat_id, presse.display_name, post.id, von["id"],
+            antwort_auf=post.card_message_id, thread_id=_thema(nachricht),
         )
-        _eingabe_merken(post.chat_id, frage["message_id"], post.id, von["id"])
         await lauf.api.quittieren(cq["id"])
         return
 
+    # Gesperrt neu gelesen: Im Browser kann im selben Moment jemand entscheiden.
+    await lauf.db.refresh(post, with_for_update=True)
     uebergang = UEBERGAENGE.get(aktion)
     if uebergang is None or post.status not in uebergang[0]:
-        await lauf.api.quittieren(cq["id"], "Schon erledigt.")
+        await lauf.db.commit()  # gibt die Sperre frei, bevor Telegram antwortet
+        await lauf.api.quittieren(cq["id"], SCHON_ERLEDIGT)
         await karte_aktualisieren(lauf.db, lauf.api, post, lauf.jetzt)
         return
     vorher = post.status
@@ -1315,11 +1349,7 @@ async def _knopf(lauf: _Lauf, cq: dict) -> None:
     from app.api.routes.aktionsseite import _vergessen
 
     _vergessen(seite.slug)
-    await lauf.api.quittieren(cq["id"], {
-        "frei": "Freigegeben — erscheint nach der Verzögerung.",
-        "ablehnen": "Abgelehnt.",
-        "zurueck": "Zurückgezogen.",
-    }[aktion])
+    await lauf.api.quittieren(cq["id"], QUITTUNG[aktion])
     await karte_aktualisieren(lauf.db, lauf.api, post, lauf.jetzt)
 
 
@@ -1394,10 +1424,25 @@ async def _neuer_text(lauf: _Lauf, nachricht: dict) -> None:
     if post is None:
         _texteingaben.pop(schluessel, None)
         return
+    # Im Privatchat zählt jeder Bot seine Nachrichten selbst: Dieselbe Nummer
+    # beim Bot einer anderen Organisation meint eine andere Aufforderung.
+    seite = await lauf.db.get(PublicTracker, post.tracker_id)
+    if seite is None or seite.organization_id != lauf.bot.organization_id:
+        return
     # Hat die Presse noch Zugang? Entfernen wirkt sofort.
     if await lauf.db.get(PublicTrackerPresse, (post.tracker_id, wer)) is None:
         _texteingaben.pop(schluessel, None)
         return
+    karte_id = None
+    if nachricht["chat"].get("type") == "private":
+        # Erst hier: Das Modul baut auf diesem auf.
+        from app.services import aktionsseite_presse_karte
+
+        karte_id = await aktionsseite_presse_karte.karte_fuer(lauf.db, post_id, wer)
+        if karte_id is None:
+            _texteingaben.pop(schluessel, None)
+            await lauf.antworten(nachricht, aktionsseite_presse_karte.TEXT_ENTFERNT)
+            return
     roh = nachricht["text"].strip()
     if len(roh) > BEITRAG_TEXT_MAX:
         await lauf.antworten(nachricht, f"Zu lang — höchstens {BEITRAG_TEXT_MAX} Zeichen.")
@@ -1411,6 +1456,9 @@ async def _neuer_text(lauf: _Lauf, nachricht: dict) -> None:
         target_type="aktionsseite_beitrag", target_id=str(post.id),
         detail={"telegram_user_id": wer},
     )
+    if karte_id is not None:
+        await aktionsseite_presse_karte.abgleichen(lauf.db, lauf.api, lauf.bot.organization_id, nur=karte_id)
+        return
     await karte_aktualisieren(lauf.db, lauf.api, post, lauf.jetzt)
 
 

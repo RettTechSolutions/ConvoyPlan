@@ -117,9 +117,8 @@ async def _beitrag(
         link_id = (await db.get(PublicTrackerFotoGeraet, geraet)).link_id if geraet else None
         p = PublicTrackerPost(
             public_id=secrets.token_urlsafe(16), tracker_id=seite_id, convoy_id=aktion.convoy_id,
-            quelle=quelle, taken_at=JETZT,
-            text_raw=text_, text_public=text_, foto_geraet_id=geraet, foto_link_id=link_id,
-            **{"created_at": JETZT - timedelta(minutes=alter), "status": "wartet", "ort_quelle": "gps" if quelle == "foto_link" else None, **mehr},
+            quelle=quelle, text_raw=text_, text_public=text_, foto_geraet_id=geraet, foto_link_id=link_id,
+            **{"taken_at": JETZT, "created_at": JETZT - timedelta(minutes=alter), "status": "wartet", "ort_quelle": "gps" if quelle == "foto_link" else None, **mehr},
         )
         db.add(p)
         await db.flush()

@@ -117,7 +117,7 @@ class FalscheBotApi:
             for _ in daten["media"]:
                 self.naechste_id += 1
                 r.append({"message_id": self.naechste_id, "chat": {"id": daten["chat_id"]}})
-        elif methode in ("sendMessage", "sendPhoto"):
+        elif methode in ("sendMessage", "sendPhoto", "sendVideo"):
             self.naechste_id += 1
             r = {"message_id": self.naechste_id, "chat": {"id": daten["chat_id"]}}
         elif methode == "getFile":

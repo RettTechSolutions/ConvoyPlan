@@ -244,6 +244,18 @@ class TelegramApi:
         )
         return [n["message_id"] for n in gesendet]
 
+    async def video_senden(self, chat_id: int, mp4: bytes, *, verdeckt: bool = False) -> int:
+        """Ein MP4 ohne Text und Knöpfe; zurück kommt die Nummer der Nachricht."""
+        gesendet = await self.aufruf(
+            "sendVideo",
+            chat_id=chat_id,
+            has_spoiler=verdeckt or None,
+            protect_content=True,
+            supports_streaming=True,
+            _dateien={"video": ("video.mp4", mp4, "video/mp4")},
+        )
+        return gesendet["message_id"]
+
     async def bearbeiten(
         self, chat_id: int, message_id: int, text: str, knoepfe: list[list[dict]] | None
     ) -> None:

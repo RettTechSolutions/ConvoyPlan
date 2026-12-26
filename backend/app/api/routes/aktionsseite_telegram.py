@@ -44,6 +44,7 @@ from app.services import aktionsseite_freigabe as freigabe
 from app.services import aktionsseite_video, audit, org_module
 from app.services.crypto import decrypt_secret, encrypt_secret
 from app.models.user import User
+from app.services.aktionsseite_freigabe import ereignisse_vermerken
 from app.services.telegram import TelegramFehler
 
 router = APIRouter(
@@ -57,7 +58,7 @@ BOT_ENTFERNT = "org.aktionsseite.telegram_bot_entfernt"
 CODE_ERZEUGT = "org.aktionsseite.telegram_code"
 GRUPPE_GETRENNT = "org.aktionsseite.telegram_getrennt"
 PRESSE_ENTFERNT = "org.aktionsseite.presse_entfernt"
-GERAET_GESPERRT = "org.aktionsseite.foto_geraet_gesperrt"
+GERAET_GESPERRT = freigabe.AUDIT_GERAET_GESPERRT
 GERAET_ENTSPERRT = "org.aktionsseite.foto_geraet_entsperrt"
 
 
@@ -545,6 +546,7 @@ async def beitrag_aendern(
         select(PublicTrackerPost)
         .where(PublicTrackerPost.id == post_id, PublicTrackerPost.tracker_id == tracker_id)
         .options(selectinload(PublicTrackerPost.photos), selectinload(PublicTrackerPost.video))
+        .with_for_update(of=PublicTrackerPost)  # siehe ``freigabe.aendern``
     )).scalar_one_or_none()
     if post is None:
         raise HTTPException(status_code=404, detail="Beitrag nicht gefunden")
@@ -578,25 +580,6 @@ def abgelehnt(e: foto.Abgelehnt) -> HTTPException:
     return HTTPException(status_code=e.status, detail={"grund": e.grund, "meldung": e.meldung})
 
 
-async def ereignisse_vermerken(
-    db: AsyncSession,
-    request: Request,
-    org_id: uuid.UUID,
-    ereignisse: list[tuple[uuid.UUID, str, dict]],
-    *,
-    nutzer: User | None = None,
-    zusatz: dict | None = None,
-) -> None:
-    """Je Beitrag ein Eintrag. Erst nach dem Commit der Änderung aufrufen."""
-    for beitrag_id, aktion, detail in ereignisse:
-        await audit.record(
-            db, aktion, request=request, org_id=org_id,
-            actor_id=nutzer.id if nutzer else None, actor_email=nutzer.email if nutzer else None,
-            target_type="aktionsseite_beitrag", target_id=str(beitrag_id),
-            detail={**detail, **(zusatz or {})},
-        )
-
-
 async def _beitrag_der_seite(
     db: AsyncSession, seite: PublicTracker, post_id: uuid.UUID
 ) -> PublicTrackerPost:
@@ -618,15 +601,12 @@ async def geraet_des_beitrags_sperren(
 ) -> None:
     post = await _beitrag_der_seite(db, seite, post_id)
     try:
-        neu, ereignisse = await foto.geraet_sperren(db, post, seite, wer, datetime.now(timezone.utc))
+        await freigabe.geraet_sperren(
+            db, seite, post, wer=wer, jetzt=datetime.now(timezone.utc),
+            request=request, nutzer=nutzer, zusatz=zusatz,
+        )
     except foto.Abgelehnt as e:
         raise abgelehnt(e) from e
-    await db.commit()
-    if neu:
-        ereignisse = [(post_id, GERAET_GESPERRT, {}), *ereignisse]
-    await ereignisse_vermerken(
-        db, request, seite.organization_id, ereignisse, nutzer=nutzer, zusatz=zusatz
-    )
 
 
 @router.post("/{tracker_id}/beitraege/{post_id}/geraet-sperre", status_code=204)

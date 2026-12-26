@@ -44,7 +44,9 @@ from app.models.public_tracker import (
     PublicTrackerPresseLink,
     PublicTrackerVideo,
 )
-from app.services import aktionsseite, aktionsseite_link
+from app.services import aktionsseite, aktionsseite_link, aktionsseite_video
+from app.services import aktionsseite_foto_link as foto
+from app.services import aktionsseite_freigabe as freigabe
 from app.services import aktionsseite_telegram as tg
 from app.services.aktionsseite_presse import PRESSE_HINWEIS_PAUSE
 from app.services.aktionsseite_whatsapp import HINWEIS_QUELLEN
@@ -78,6 +80,8 @@ EINZIEHEN_S = 15
 # Grenze von Telegram für Bildunterschriften, gezählt in UTF-16.
 TEXT_MAX = 1024
 _NAME_MAX = 60
+# So lange steht eine Rückfrage auf der Karte, wenn niemand antwortet.
+RUECKFRAGE_GUELTIG = timedelta(minutes=10)
 # Wer ausgetragen ist und den Bot blockiert hat, meldet sich nicht zurück: so oft
 # und so lange versucht der Bot trotzdem noch, das Bild herauszunehmen.
 _UNERREICHBAR_WIEDER = timedelta(days=1)
@@ -91,6 +95,10 @@ ORT_TEXT = {
     "hand": "Ort von Hand",
 }
 TEXT_ENTFERNT = "Diese Karte gilt nicht mehr."
+TEXT_NICHT_GEKLAPPT = "Das hat gerade nicht geklappt. Bitte noch einmal."
+TEXT_SPERREN = "Dieses Gerät sperren? Es kann dann nichts mehr schicken."
+TEXT_KEIN_GERAET = "Zu diesem Beitrag gibt es kein Gerät mehr."
+TEXT_VIDEO_FEHLT = "Dieses Video ist gerade nicht abrufbar."
 TEXT_OHNE_BILD = "⚠️ Das Bild lässt sich hier nicht zeigen, bitte im Browser ansehen."
 
 
@@ -913,3 +921,336 @@ async def abgleichen(
         except _Abbruch:
             break
     return anzahl
+
+
+# ── Knöpfe ─────────────────────────────────────────────────────────────────
+
+
+async def knopf(lauf: tg._Lauf, cq: dict) -> None:
+    """Ein Druck auf einer privaten Karte. ``callback_data`` wird nichts
+    geglaubt: Die Karte muss dieser Person gehören und genau die Nachricht sein,
+    auf der gedrückt wurde, und alles Übrige wird jedes Mal neu geprüft."""
+    db, gelesen = lauf.db, callback_lesen(cq.get("data"))
+    nachricht, von = cq.get("message") or {}, (cq.get("from") or {}).get("id")
+    chat, nr = nachricht.get("chat") or {}, nachricht.get("message_id")
+    privat = chat.get("type") == "private" and chat.get("id") == von
+    k = await db.get(_K, gelesen[0], populate_existing=True) if gelesen else None
+    if (
+        k is None or not privat or k.message_id != nr or k.telegram_user_id != von
+        or k.organization_id != lauf.bot.organization_id
+    ):
+        await db.commit()
+        await _quittieren(lauf, cq, TEXT_ENTFERNT)
+        if k is None and privat and nr:
+            # Angekommen, obwohl die Antwort ausblieb: Kein Durchgang kennt sie,
+            # also nimmt nur dieser Druck das Bild aus dem Chat.
+            try:
+                await _bild_weg(lauf.api, von, nr)
+            except TelegramFehler as e:
+                logger.info("Telegram: Karte ohne Eintrag nicht entfernt (%s)", e.beschreibung)
+        return
+
+    neu = {"populate_existing": True}
+    post = await db.get(_P, k.post_id, **neu) if k.post_id else None
+    seite = await db.get(PublicTracker, post.tracker_id, **neu) if post else None
+    presse = await db.get(PublicTrackerPresse, (seite.id, von), **neu) if seite else None
+    if seite is None or presse is None or not seite.presse_karten_privat or presse.karten_aus:
+        await db.commit()
+        if seite is not None and presse is None:
+            await _quittieren(lauf, cq, tg.TEXT_NUR_PRESSE, alarm=True)
+        else:
+            await _quittieren(lauf, cq, TEXT_ENTFERNT)
+        await _nachziehen(lauf, k)
+        return
+    # Wer drückt, hat den Chat offen, auch wenn Telegram zuletzt etwas anderes sagte.
+    await tg._privat_gestartet(lauf, von)
+
+    druck = _Druck(lauf, cq, k, post, seite, von, presse.display_name)
+    aktion = gelesen[1]
+    try:
+        if aktion in tg.UEBERGAENGE:
+            await _entscheiden(druck, aktion)
+        elif aktion.startswith("frei!"):
+            zahl = aktion.removeprefix("frei!")
+            await _entscheiden(druck, "frei", bestaetigt=int(zahl) if zahl.isdecimal() else 0)
+        elif aktion == "alle":
+            await _alle_zeigen(druck)
+        elif aktion == "video":
+            await _video_zeigen(druck)
+        elif aktion == "text":
+            await _text_erfragen(druck)
+        elif aktion == "sperren":
+            await _sperren_erfragen(druck)
+        elif aktion == "sperren!":
+            await _sperren(druck)
+        else:  # „Doch nicht“
+            await _quittieren(lauf, cq)
+            await _nachziehen(lauf, k, neu_zeichnen=True)
+    except TelegramFehler as e:
+        logger.info("Telegram: Knopf einer privaten Karte (%s)", e.beschreibung)
+        if e.code == 429:
+            await _merken(db, k.organization_id, von, e, datetime.now(timezone.utc), 0)
+        await _quittieren(lauf, cq, TEXT_NICHT_GEKLAPPT)
+
+
+@dataclass(frozen=True)
+class _Druck:
+    """Ein geprüfter Knopfdruck."""
+
+    lauf: tg._Lauf
+    cq: dict
+    k: PublicTrackerPresseKarte
+    post: PublicTrackerPost
+    seite: PublicTracker
+    von: int
+    name: str
+
+    @property
+    def zusatz(self) -> dict:
+        """Wer es war, fürs Protokoll."""
+        return {"telegram_user_id": self.von, "name": self.name}
+
+
+async def _quittieren(lauf: tg._Lauf, cq: dict, text_: str | None = None, alarm: bool = False) -> None:
+    """Die Antwort auf den Druck ist Beiwerk: Kommt sie zu spät, gilt trotzdem,
+    was entschieden wurde, und die Karte zieht nach."""
+    try:
+        await lauf.api.quittieren(cq["id"], text_, alarm=alarm)
+    except TelegramFehler as e:
+        logger.info("Telegram: Knopf nicht quittiert (%s)", e.beschreibung)
+
+
+async def _nachziehen(lauf: tg._Lauf, k: PublicTrackerPresseKarte, *, neu_zeichnen: bool = False) -> None:
+    """Diese eine Karte gleich; die übrigen kommen im nächsten Durchgang.
+
+    ``neu_zeichnen``: auch wenn sie nach ihrem ``stand`` schon stimmt — dort
+    steht eine Rückfrage, oder ein Knopf, den es nicht mehr geben dürfte."""
+    if neu_zeichnen:
+        jetzt = datetime.now(timezone.utc)
+        await _frage_bis(lauf.db, k.id, jetzt)
+    await abgleichen(lauf.db, lauf.api, k.organization_id, nur=k.id)
+
+
+async def _frage_bis(db: AsyncSession, karten_id: uuid.UUID, bis: datetime) -> None:
+    # ``faellig_ab`` dazu: Entschiedene Beiträge sieht der Abgleich sonst nicht
+    # an, und die Frage bliebe für immer stehen.
+    await db.execute(
+        update(_K).where(_K.id == karten_id).values(rueckfrage_bis=bis, faellig_ab=bis)
+        .execution_options(synchronize_session=False)
+    )
+    await db.commit()
+
+
+async def _fragen(d: _Druck, frage: str, knoepfe: list[list[tuple[str, str]]]) -> None:
+    reihen = [
+        [{"text": t, "callback_data": callback(d.k.id, a)} for t, a in reihe]
+        for reihe in [*knoepfe, [("↩️ Doch nicht", "doch_nicht")]]
+    ]
+    # Vorher vermerkt: Bleibt die Antwort aus, kann die Frage trotzdem dastehen.
+    await _frage_bis(d.lauf.db, d.k.id, datetime.now(timezone.utc) + RUECKFRAGE_GUELTIG)
+    zeichnen = d.lauf.api.bearbeiten if d.k.bild is None else d.lauf.api.unterschrift
+    await zeichnen(d.von, d.k.message_id, frage, reihen)
+    await _quittieren(d.lauf, d.cq)
+
+
+async def _bestand(db: AsyncSession, post_id: uuid.UUID) -> tuple[int, PublicTrackerVideo | None]:
+    bilder = (await db.execute(
+        select(func.count()).select_from(PublicTrackerPhoto).where(PublicTrackerPhoto.post_id == post_id)
+    )).scalar_one()
+    video = (await db.execute(
+        select(PublicTrackerVideo).where(PublicTrackerVideo.post_id == post_id)
+    )).scalar_one_or_none()
+    return bilder, video
+
+
+def _ungesehen(k: PublicTrackerPresseKarte, bilder: int, video: bool, wartet: bool) -> int:
+    """Wie viele Fotos (oder ob das Video) dieser Chat nicht zeigt. Das erste
+    trägt die Karte selbst, außer es kam nie an."""
+    if video:
+        return 0 if k.weitere_ids else 1
+    ohne_erstes = bilder > 0 and (k.bild is None or (wartet and k.bild == "neutral"))
+    return max(bilder - 1 - len(k.weitere_ids), 0) + ohne_erstes
+
+
+def _frage_ungesehen(n: int, video: bool, wartet: bool) -> str:
+    was = "Das Video" if video else f"{n} {'Foto' if n == 1 else 'Fotos'}"
+    if wartet:
+        return f"{was} hast du noch nicht gesehen. Trotzdem freigeben?"
+    # Nach der Ablehnung nimmt der Bot die Bilder heraus, gesehen oder nicht.
+    return f"{was} {'steht' if n == 1 else 'stehen'} nicht mehr hier. Trotzdem freigeben?"
+
+
+async def _entscheiden(d: _Druck, aktion: str, bestaetigt: int = 0) -> None:
+    """``bestaetigt``: So viele ungesehene nannte die Rückfrage. Kam seither ein
+    Foto dazu (ein Album aus WhatsApp trifft einzeln ein), fragt sie noch einmal."""
+    db, lauf = d.lauf.db, d.lauf
+    org_id, slug = d.seite.organization_id, d.seite.slug
+    post = await freigabe.gesperrt_laden(db, d.k.post_id)
+    if post is None:
+        await db.commit()
+        await _quittieren(lauf, d.cq, TEXT_ENTFERNT)
+        await _nachziehen(lauf, d.k)
+        return
+    post_id = post.id
+    if aktion == "frei" and post.status != "wartet" and d.k.beitrag_stand != post.updated_at:
+        # „Doch freigeben“ zählt nur, wenn die Karte die Ablehnung schon zeigte.
+        # Sonst höbe ein Druck auf die alte Karte sie unbemerkt wieder auf.
+        await db.commit()
+        await _schon_erledigt(d)
+        return
+    if aktion == "frei" and post.status in tg.UEBERGAENGE["frei"][0]:
+        # Unter der Sperre gezählt: Ein weiteres Foto wartet so lange.
+        bilder, video = await _bestand(db, post_id)
+        wartet, ist_video = post.status == "wartet", video is not None
+        n = _ungesehen(d.k, bilder, ist_video, wartet)
+        if n > bestaetigt:
+            await db.commit()
+            zeigen = []
+            if wartet and ist_video:
+                zeigen = [[("▶️ Video zeigen", "video")]]
+            elif wartet and bilder - 1 > len(d.k.weitere_ids):
+                zeigen = [[(f"🖼 Alle {bilder} zeigen", "alle")]]
+            await _fragen(
+                d, _frage_ungesehen(n, ist_video, wartet), [*zeigen, [("✅ Trotzdem freigeben", f"frei!{n}")]]
+            )
+            return
+    try:
+        ereignisse = freigabe.aendern(
+            post, d.seite, aktion=aktion, text_public=freigabe.LEER, not_before=freigabe.LEER,
+            wer=freigabe.Pruefer(telegram_id=d.von), jetzt=lauf.jetzt,
+        )
+    except freigabe.FreigabeFehler:
+        await db.commit()
+        await _schon_erledigt(d)
+        return
+    await db.commit()
+    await freigabe.ereignisse_vermerken(
+        db, None, org_id, [(post_id, *e) for e in ereignisse], zusatz=d.zusatz
+    )
+    # Zurückziehen soll sofort wirken, wie in ``freigabe.nachziehen``.
+    from app.api.routes.aktionsseite import _vergessen
+
+    _vergessen(slug)
+    await _quittieren(lauf, d.cq, tg.QUITTUNG[aktion])
+    await _nachziehen(lauf, d.k)
+
+
+async def _schon_erledigt(d: _Druck) -> None:
+    await _quittieren(d.lauf, d.cq, tg.SCHON_ERLEDIGT)
+    await _nachziehen(d.lauf, d.k, neu_zeichnen=True)
+
+
+async def _gezeigt(d: _Druck, nummern: list[int]) -> None:
+    """Hält fest, was gerade in den Chat ging. Danach gleich nachziehen: Wurde
+    der Beitrag während des Hochladens abgelehnt, geht es sofort wieder weg."""
+    if not await album_merken(d.lauf.db, d.k.id, nummern):
+        for nr in nummern:
+            await _bild_weg(d.lauf.api, d.von, nr)
+        await _quittieren(d.lauf, d.cq, TEXT_ENTFERNT)
+        return
+    await _quittieren(d.lauf, d.cq)
+    await _nachziehen(d.lauf, d.k, neu_zeichnen=d.k.rueckfrage_bis is not None)
+
+
+async def _alle_zeigen(d: _Druck) -> None:
+    db = d.lauf.db
+    if d.post.status != "wartet":
+        await _schon_erledigt(d)
+        return
+    # Die Karte zeigt das erste, ``weitere_ids`` die nächsten.
+    roh = (await db.execute(
+        select(PublicTrackerPhotoData.gross)
+        .join(PublicTrackerPhoto, PublicTrackerPhoto.id == PublicTrackerPhotoData.photo_id)
+        .where(PublicTrackerPhoto.post_id == d.post.id)
+        .order_by(PublicTrackerPhoto.position)
+        .offset(1 + len(d.k.weitere_ids))
+    )).scalars().all()
+    await db.commit()
+    if not roh:
+        await _quittieren(d.lauf, d.cq, "Die Fotos stehen schon hier im Chat.")
+        return
+    try:
+        bilder = [await asyncio.to_thread(jpeg, webp) for webp in roh]
+    except (OSError, ValueError):
+        logger.warning("Telegram: Bilder zu Beitrag %s nicht lesbar", d.post.id)
+        await _quittieren(d.lauf, d.cq, "Diese Fotos bitte im Browser ansehen.")
+        return
+    if not await _darf_hinaus(d):
+        return
+    await _gezeigt(d, await d.lauf.api.album_senden(d.von, bilder, verdeckt=d.k.bild != "offen"))
+
+
+async def _video_zeigen(d: _Druck) -> None:
+    db = d.lauf.db
+    if d.post.status != "wartet":
+        await _schon_erledigt(d)
+        return
+    if d.k.weitere_ids:
+        await _quittieren(d.lauf, d.cq, "Das Video steht schon hier im Chat.")
+        return
+    _, video = await _bestand(db, d.post.id)
+    await db.commit()
+    try:
+        mp4 = await asyncio.to_thread(aktionsseite_video.pfad(video.public_id).read_bytes) if video else None
+    except (OSError, ValueError):
+        mp4 = None
+    if mp4 is None:
+        await _quittieren(d.lauf, d.cq, TEXT_VIDEO_FEHLT)
+        return
+    if not await _darf_hinaus(d):
+        return
+    await _gezeigt(d, [await d.lauf.api.video_senden(d.von, mp4, verdeckt=d.k.bild != "offen")])
+
+
+async def _darf_hinaus(d: _Druck) -> bool:
+    """Unmittelbar vor dem Senden: Umwandeln und Lesen dauern."""
+    gilt = await _gilt_noch(d.lauf.db, d.von, d.post)
+    await d.lauf.db.commit()
+    if not gilt:
+        await _quittieren(d.lauf, d.cq, TEXT_ENTFERNT)
+        await _nachziehen(d.lauf, d.k)
+    return gilt
+
+
+async def _text_erfragen(d: _Druck) -> None:
+    if d.post.status not in ("wartet", "freigegeben"):
+        await _schon_erledigt(d)
+        return
+    await tg._aufforderung(d.lauf, d.von, d.name, d.post.id, d.von, antwort_auf=d.k.message_id)
+    await _quittieren(d.lauf, d.cq)
+
+
+async def karte_fuer(db: AsyncSession, post_id: uuid.UUID, user_id: int) -> uuid.UUID | None:
+    """Die Karte dieser Person zu diesem Beitrag, solange die Seite Karten zeigt."""
+    karten_id = (await db.execute(
+        select(_K.id)
+        .join(PublicTracker, PublicTracker.id == _K.tracker_id)
+        .where(_K.post_id == post_id, _K.telegram_user_id == user_id, PublicTracker.presse_karten_privat)
+    )).scalar_one_or_none()
+    await db.commit()
+    return karten_id
+
+
+async def _sperren_erfragen(d: _Druck) -> None:
+    geraet = d.post.foto_geraet
+    if geraet is None or geraet.gesperrt_at is not None:
+        await _quittieren(d.lauf, d.cq, TEXT_KEIN_GERAET if geraet is None else "Dieses Gerät ist schon gesperrt.")
+        await _nachziehen(d.lauf, d.k, neu_zeichnen=True)
+        return
+    await _fragen(d, TEXT_SPERREN, [[("🚫 Ja, sperren", "sperren!")]])
+
+
+async def _sperren(d: _Druck) -> None:
+    """Hier ohne Sperre auf dem Beitrag: Der Dienst nimmt Seite, Konvoi, Link und
+    Gerät davor, in dieser Reihenfolge."""
+    try:
+        await freigabe.geraet_sperren(
+            d.lauf.db, d.seite, d.post, wer=freigabe.Pruefer(telegram_id=d.von), jetzt=d.lauf.jetzt,
+            zusatz=d.zusatz,
+        )
+        text_ = "Gerät gesperrt."
+    except foto.Abgelehnt:
+        await d.lauf.db.commit()
+        text_ = TEXT_KEIN_GERAET
+    await _quittieren(d.lauf, d.cq, text_)
+    await _nachziehen(d.lauf, d.k, neu_zeichnen=True)

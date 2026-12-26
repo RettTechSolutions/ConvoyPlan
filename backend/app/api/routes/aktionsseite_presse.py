@@ -356,6 +356,7 @@ async def presse_beitrag_aendern(
         select(PublicTrackerPost)
         .where(PublicTrackerPost.id == post_id, PublicTrackerPost.tracker_id == seite.id)
         .options(selectinload(PublicTrackerPost.photos), selectinload(PublicTrackerPost.video))
+        .with_for_update(of=PublicTrackerPost)  # siehe ``freigabe.aendern``
     )).scalar_one_or_none()
     if post is None:
         raise HTTPException(status_code=404, detail="Beitrag nicht gefunden")
