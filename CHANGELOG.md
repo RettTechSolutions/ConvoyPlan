@@ -21,12 +21,14 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.26] – 2026-12-26
+
 ### Neu
 
 - **Aktionsseite: Bilanz nach der Rückkehr.** Ist die Fahrt abgeschlossen, schlägt ConvoyPlan Kilometer, Länder und Tage
   vor; der Org-Admin prüft, ergänzt eigene Zahlen und einen Dank, wählt Fotos und veröffentlicht. Dieselbe Adresse zeigt
   dann die Bilanz statt des Live-Stands, auch wenn der Positionsverlauf längst gelöscht ist. Sie braucht den
-  EventTracker in der nächsten Fassung nach 1.10.0; ein älterer zeigt weiter Strecken und Fotos.
+  EventTracker ab 1.11.0; ein älterer zeigt weiter Strecken und Fotos. Migration `0103`.
 
 ## [2026.12.25] – 2026-12-26
 
@@ -1785,7 +1787,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.25...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.26...HEAD
+[2026.12.26]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.25...v2026.12.26
 [2026.12.25]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.24...v2026.12.25
 [2026.12.24]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.23...v2026.12.24
 [2026.12.23]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.22...v2026.12.23
