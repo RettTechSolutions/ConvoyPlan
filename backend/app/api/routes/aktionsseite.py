@@ -135,6 +135,9 @@ class OeffentlicherKonvoi(_Streng):
     status: str
     position: OeffentlichePosition | None
     trail: list[list[float]]
+    # Nur in der Pause: geplante Route vom Ende der Linie bis zum Parkplatz,
+    # geglättet (``aktionsseite.luecke``). Nicht gefahren, nur ergänzt.
+    gap: list[list[float]]
     driven_km: float
     total_km: float | None
     # Wie viele Fahrzeuge eingeplant sind — die Zahl, kein Fahrzeug selbst.

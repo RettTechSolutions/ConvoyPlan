@@ -21,6 +21,8 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.23] – 2026-12-26
+
 ### Sicherheit
 
 - `aiosmtplib` 5.1.5: STARTTLS prüft das Zertifikat immer gegen einen Hostnamen, und ein Anzeigename, der wie eine
@@ -29,6 +31,9 @@ ursprünglichen SemVer-Nummern.
 
 ### Geändert
 
+- **Aktionsseite: Strecke ohne Lücke während der Pause.** Hält ein Konvoi, endet die gefahrene Linie zum Schutz vor dem
+  Halt. Das Stück bis zum gezeigten Ort liefert ConvoyPlan jetzt aus der geplanten Route mit, geglättet und ohne
+  Abstecher zu geplanten Halten. Zu sehen ab EventTracker 1.8.0.
 - Backend: `fastapi` 0.168.5.
 
 ## [2026.12.22] – 2026-12-26
@@ -1756,7 +1761,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.22...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.23...HEAD
+[2026.12.23]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.22...v2026.12.23
 [2026.12.22]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.21...v2026.12.22
 [2026.12.21]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.20...v2026.12.21
 [2026.12.20]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.19...v2026.12.20

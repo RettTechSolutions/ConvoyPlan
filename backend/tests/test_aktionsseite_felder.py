@@ -32,7 +32,7 @@ POSITIVLISTE = {
     },
     "OeffentlicherKonvoi": {
         "key", "name", "destination", "destination_point", "color", "status",
-        "position", "trail", "driven_km", "total_km", "vehicles", "posts",
+        "position", "trail", "gap", "driven_km", "total_km", "vehicles", "posts",
     },
     "OeffentlichePosition": {"lat", "lon", "coarse", "at"},
     "OeffentlicherPunkt": {"lat", "lon"},

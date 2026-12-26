@@ -14,7 +14,8 @@ der Anwendung, die die Seite ausliefert (Convoyplan-EventTracker):
    Autohof, zeigte die Seite ab 22 Uhr den Parkplatz metergenau, die ganze
    Nacht. Steht er also zum verzögerten Zeitpunkt, erscheint er an einer
    Stelle seiner Route 10 bis 25 km vor oder hinter dem Halt, und die
-   gefahrene Linie endet davor. Schon auf dem Weg dorthin und noch eine
+   gefahrene Linie endet davor. Was dazwischen fehlt, ergänzt ``luecke`` aus
+   der geplanten Route, ohne Abstecher zu geplanten Halten. Schon auf dem Weg dorthin und noch eine
    Strecke danach gilt er als haltend — die Verzögerung lässt dafür in die
    Zukunft schauen. Sonst verriete die letzte genaue Position vor der Pause
    oder die erste danach den Halt. Ohne Route bleibt es beim groben Raster;
@@ -83,6 +84,15 @@ PARKEN_MAX_M = 25_000.0
 # ersten genauen Position nach der Pause.
 SCHUTZ_MIN_M = 12_000.0
 SCHUTZ_MAX_M = 30_000.0
+# Das Stück geplanter Route zwischen Linie und Parkplatz (``luecke``): nur, wo
+# die Linie auf der Route endet, und nie mehr als so viel davon.
+LUECKE_NAEHE_M = 2_000.0
+LUECKE_MAX_M = 60_000.0
+# Abstecher (Abfahrt, Autohof, zurück) werden abgeschnitten, der Rest so grob
+# vereinfacht, dass auch ein Rastplatz an der Fahrbahn verschwindet.
+LUECKE_SCHRITT_M = 250.0
+LUECKE_ABSTECHER_M = 20_000.0
+LUECKE_TOLERANZ_M = 250.0
 
 
 @dataclass(frozen=True)
@@ -321,6 +331,60 @@ def linie(
     return [[round(x, 5), round(y, 5)] for x, y in vereinfacht.coords]
 
 
+def _ohne_abstecher(punkte: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Umwege abschneiden, die fast an dieselbe Stelle zurückführen.
+
+    ``punkte`` in Metern, im Abstand ``LUECKE_SCHRITT_M`` entlang der Route.
+    Wo der Weg mindestens dreimal so lang ist wie die Luftlinie, geht es
+    geradeaus weiter — auch durch Serpentinen, das ist der Preis."""
+    raus = [punkte[0]]
+    i = 0
+    while i < len(punkte) - 1:
+        weiter = i + 1
+        for j in range(min(len(punkte) - 1, i + int(LUECKE_ABSTECHER_M / LUECKE_SCHRITT_M)), i + 1, -1):
+            if math.dist(punkte[i], punkte[j]) * 3 <= (j - i) * LUECKE_SCHRITT_M:
+                weiter = j
+                break
+        raus.append(punkte[weiter])
+        i = weiter
+    return raus
+
+
+def luecke(
+    linie_letzter: list[float], platz: tuple[float, float], route: Strecke | None
+) -> list[list[float]]:
+    """Die geplante Route vom Ende der Linie bis zum Parkplatz, [lon, lat].
+
+    Damit die Strecke während der Pause nicht abgeschnitten aussieht. Gerechnet
+    nur aus dem, was ohnehin öffentlich ist (Linienende ``[lon, lat]``,
+    Parkplatz ``(lat, lon)``), und der Route: Der Halt geht hier absichtlich
+    nicht ein — auch ob das Stück fehlt, sagt nichts über ihn.
+
+    Geplante Halte sind Wegpunkte, die Route fährt dort ab und zurück. Dieser
+    Zacken zeigte den Autohof; ``_ohne_abstecher`` und die grobe Vereinfachung
+    nehmen ihn heraus. Führt die Route einen Umweg durch einen Ort, statt
+    umzukehren, bleibt der sichtbar."""
+    if route is None:
+        return []
+    lon, lat = linie_letzter
+    von, bis_ = route.entlang(lat, lon), route.entlang(*platz)
+    if not 0 < bis_ - von <= LUECKE_MAX_M:
+        return []
+    if route.linie.distance(route.meter(lat, lon)) > LUECKE_NAEHE_M:
+        return []
+    schritte = int((bis_ - von) / LUECKE_SCHRITT_M)
+    meter = [
+        route.linie.interpolate(von + i * LUECKE_SCHRITT_M).coords[0] for i in range(schritte + 1)
+    ]
+    ende = route.meter(*platz).coords[0]
+    glatt = LineString([*_ohne_abstecher(meter), ende]).simplify(LUECKE_TOLERANZ_M)
+    mitte = [
+        [round(x / (_M_JE_GRAD * route.kos), 4), round(y / _M_JE_GRAD, 4)]
+        for x, y in list(glatt.coords)[1:-1]
+    ]
+    return [[lon, lat], *mitte, [platz[1], platz[0]]]
+
+
 def strecke_km(punkte: list[Punkt]) -> float:
     gesamt = sum(
         abstand_m(a.lat, a.lon, b.lat, b.lon) for a, b in zip(punkte, punkte[1:])
@@ -418,7 +482,7 @@ def konvoi(
     davon allein der Parkplatz dieses Halts, nie eine Position in Fahrt."""
     lg = lage(kandidaten, stich, ziel, jetzt=jetzt, route=route, schluessel=schluessel)
     if lg is None:
-        return {"status": "vor_abfahrt", "position": None, "trail": [], "driven_km": 0.0}
+        return {"status": "vor_abfahrt", "position": None, "trail": [], "gap": [], "driven_km": 0.0}
     letzter = lg.punkte[-1]
     if lg.halt is None:
         return {
@@ -430,13 +494,17 @@ def konvoi(
                 "at": letzter.t,
             },
             "trail": linie(lg.punkte, None),
+            "gap": [],
             "driven_km": strecke_km(lg.punkte),
         }
+    trail = linie(lg.punkte[: lg.linie_bis], None)
     gefahren = strecke_km(lg.alle[: lg.halt.anfang + 1]) + lg.versatz / 1000
     return {
         "status": "angekommen" if lg.angekommen else "pause",
         "position": {"lat": lg.lat, "lon": lg.lon, "coarse": True, "at": letzter.t},
-        "trail": linie(lg.punkte[: lg.linie_bis], None),
+        "trail": trail,
+        # Nicht am Ziel: Dort führte das Stück zur Lagerhalle.
+        "gap": luecke(trail[-1], (lg.lat, lg.lon), route) if trail and not lg.angekommen else [],
         # Ganze Kilometer, passend zum Parkplatz — der genaue Stand verriete
         # mit der Gesamtlänge der Route die Stelle des Halts.
         "driven_km": float(max(round(gefahren), 0)),
