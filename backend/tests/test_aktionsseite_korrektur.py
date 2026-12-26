@@ -1,0 +1,349 @@
+"""Presse: Ort ändern und einzelne Bilder löschen.
+
+Zusagen: Die Karte dazu zeigt nur, was schon öffentlich ist. Verschieben holt
+nichts früher auf die Seite. Nach dem Löschen eines Bildes gilt in Telegram
+nichts mehr als gesehen.
+Spec: docs/superpowers/specs/2026-12-26-presse-korrekturen-design.md.
+"""
+import secrets
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import select, update
+
+from app.database import AsyncSessionLocal
+from app.models.audit_log import AuditLog
+from app.models.public_tracker import (
+    PublicTracker,
+    PublicTrackerConvoy,
+    PublicTrackerPhoto,
+    PublicTrackerPhotoData,
+    PublicTrackerPost,
+    PublicTrackerPresseLink,
+    PublicTrackerVideo,
+)
+from app.services import aktionsseite_freigabe as freigabe
+from app.services import aktionsseite_korrektur as ko
+from app.services import aktionsseite_presse as presse
+from app.services import aktionsseite_presse_karte as pk
+from app.services import aktionsseite_telegram as tg
+from tests.aktionsseite_fixtures import (  # noqa: F401 — Fixtures, per Import aktiviert
+    aktion,
+    client,
+    h,
+    reset_db_engine,
+)
+from tests.test_aktionsseite_foto_link_schutz import (  # noqa: F401 — Fixtures und Helfer
+    JE_MIN,
+    LAT,
+    LON0,
+    _konvoi,
+    _min,
+    _posts,
+    am_halt,
+    in_fahrt,
+)
+from tests.test_aktionsseite_presse_karte import (  # noqa: F401 — Fixtures und Helfer
+    ANNA,
+    _abgleich,
+    _beitrag as _kartenbeitrag,
+    _geraet,
+    _karten,
+    an,
+)
+from tests.test_aktionsseite_presse_karte_knoepfe import _karte, _tippen
+from tests.test_aktionsseite_telegram import seite, telegram  # noqa: F401 — Fixtures
+
+T0 = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+
+
+async def _beitrag(aktion, sid, taken_at, *, eingang=None, bilder=1, quelle="telegram", **mehr) -> uuid.UUID:
+    async with AsyncSessionLocal() as db:
+        p = PublicTrackerPost(
+            public_id=secrets.token_urlsafe(16), tracker_id=sid, convoy_id=aktion.convoy_id, quelle=quelle,
+            **{"taken_at": taken_at, "created_at": eingang or taken_at, "status": "freigegeben", **mehr},
+        )
+        db.add(p)
+        await db.flush()
+        for i in range(bilder):
+            f = PublicTrackerPhoto(post_id=p.id, public_id=f"b{i}-{secrets.token_urlsafe(8)}", position=i, width=4, height=3)
+            db.add(f)
+            await db.flush()
+            db.add(PublicTrackerPhotoData(photo_id=f.id, gross=b"RIFFg", klein=b"RIFFk"))
+        await db.commit()
+        return p.id
+
+
+async def _bilder(post_id) -> list[tuple[uuid.UUID, int, str]]:
+    async with AsyncSessionLocal() as db:
+        return [tuple(z) for z in await db.execute(
+            select(PublicTrackerPhoto.id, PublicTrackerPhoto.position, PublicTrackerPhoto.public_id)
+            .where(PublicTrackerPhoto.post_id == post_id).order_by(PublicTrackerPhoto.position)
+        )]
+
+
+async def _link(sid) -> str:
+    token = secrets.token_urlsafe(32)
+    async with AsyncSessionLocal() as db:
+        db.add(PublicTrackerPresseLink(
+            tracker_id=sid, name="Pressestelle", token_hash=presse.token_hash(token),
+            expires_at=datetime.now(timezone.utc) + timedelta(days=30),
+        ))
+        await db.commit()
+    return token
+
+
+async def _setzen(sid, post_id, lat, lon, jetzt):
+    async with AsyncSessionLocal() as db:
+        s = await db.get(PublicTracker, sid)
+        ergebnis = await ko.ort_setzen(db, s, post_id, lat, lon, jetzt)
+        await db.commit()
+        return ergebnis
+
+
+async def _strecke(sid, post_id, jetzt) -> ko.Strecke:
+    async with AsyncSessionLocal() as db:
+        return await ko.strecke_zum_beitrag(db, await db.get(PublicTracker, sid), post_id, jetzt)
+
+
+# ── Wahl ───────────────────────────────────────────────────────────────────
+
+
+def test_hin_und_zurueck_gewinnt_die_zeitlich_naechste():
+    hin, zurueck = ko.Stelle(48.5, 12.1, T0), ko.Stelle(48.5005, 12.1, T0 + timedelta(hours=9))
+    auswahl = [hin, ko.Stelle(48.5, 12.4, T0 + timedelta(hours=1)), zurueck]
+    # Der Tipp trifft „hin“ genau; der Beitrag ist aber von der Rückfahrt.
+    assert ko.waehlen(auswahl, 48.5, 12.1, T0 + timedelta(hours=8)) is zurueck
+    assert ko.waehlen(auswahl, 48.5, 12.1, T0 + timedelta(hours=2)) is hin
+
+
+@pytest.mark.parametrize("lat, lon", [(50.0, 12.1), (float("nan"), 12.1)])
+def test_abseits_der_strecke_keine_wahl(lat, lon):
+    assert ko.waehlen([ko.Stelle(48.5, 12.1, T0)], lat, lon, T0) is None
+    assert ko.waehlen([], 48.5, 12.1, T0) is None
+
+
+# ── Ort ────────────────────────────────────────────────────────────────────
+
+
+async def test_beitrag_liegt_danach_wo_getippt_wurde(aktion, in_fahrt):
+    _, sid, jetzt = in_fahrt
+    post_id = await _beitrag(aktion, sid, jetzt - _min(300))
+    ziel = LON0 + 200 * JE_MIN
+    await _setzen(sid, post_id, LAT + 0.002, ziel + 0.001, jetzt)
+    [post] = await _posts(sid, jetzt)
+    assert (post["position"]["lat"], post["position"]["lon"]) == (LAT, pytest.approx(ziel))
+    async with AsyncSessionLocal() as db:
+        p = await db.get(PublicTrackerPost, post_id)
+        assert p.ort_quelle == "presse" and post["at"] == p.taken_at
+
+
+async def test_die_karte_zeigt_nur_die_oeffentliche_strecke(aktion, in_fahrt):
+    _, sid, jetzt = in_fahrt
+    post_id = await _beitrag(aktion, sid, jetzt - _min(300))
+    s = await _strecke(sid, post_id, jetzt)
+    konvoi = await _konvoi(sid, jetzt)
+    spitze = konvoi["position"]["lon"]
+    assert s.weg == konvoi["trail"]
+    assert max(x.lon for x in s.stellen) <= spitze and max(p[0] for p in s.weg) <= spitze
+    assert s.aktuell.lon == (await _posts(sid, jetzt))[0]["position"]["lon"]
+    with pytest.raises(ko.FreigabeFehler) as e:
+        await _setzen(sid, post_id, LAT, spitze + 0.5, jetzt)
+    assert e.value.status == 409
+
+
+async def test_am_halt_verraet_die_karte_nichts(aktion, am_halt):
+    """Ein wartendes Foto vom jetzigen Halt: Weder Linie noch Stellen noch sein
+    eigener Ort führen dorthin."""
+    sid, jetzt, _ = am_halt
+    post_id = await _beitrag(aktion, sid, jetzt - _min(150), status="wartet")
+    s = await _strecke(sid, post_id, jetzt)
+    ende = max(p[0] for p in (await _konvoi(sid, jetzt))["trail"])
+    assert s.aktuell is None
+    assert s.stellen and max(x.lon for x in s.stellen) <= ende + 1e-4
+
+
+@pytest.mark.parametrize("quelle", ["telegram", "whatsapp", "foto_link"])
+async def test_verschieben_holt_nichts_frueher_auf_die_seite(aktion, am_halt, quelle):
+    sid, jetzt, abfahrt = am_halt
+    post_id = await _beitrag(aktion, sid, jetzt - _min(150), quelle=quelle)
+    assert await _posts(sid, jetzt) == []
+    await _setzen(sid, post_id, LAT, LON0 + 100 * JE_MIN, jetzt)
+    assert await _posts(sid, jetzt) == []
+    [post] = await _posts(sid, abfahrt + _min(165))
+    assert post["position"]["lon"] == pytest.approx(LON0 + 100 * JE_MIN)
+
+
+async def test_verlassener_halt_ist_waehlbar_und_bleibt_versetzt(aktion, am_halt):
+    sid, _, abfahrt = am_halt
+    spaeter = abfahrt + _min(230)
+    halt_lon = LON0 + 599 * JE_MIN
+    post_id = await _beitrag(aktion, sid, abfahrt - _min(500))
+    halte = [x for x in (await _strecke(sid, post_id, spaeter)).stellen if x.von is not None]
+    [platz] = halte
+    assert abs(platz.lon - halt_lon) > 0.001
+    post, _ = await _setzen(sid, post_id, platz.lat, platz.lon, spaeter)
+    [oeffentlich] = [p for p in await _posts(sid, spaeter)]
+    assert (oeffentlich["position"]["lat"], oeffentlich["position"]["lon"]) == (platz.lat, platz.lon)
+    # Noch einmal derselbe Halt: Die Uhrzeit bleibt.
+    vorher = post.taken_at
+    post, _ = await _setzen(sid, post_id, platz.lat, platz.lon, spaeter)
+    assert post.taken_at == vorher
+
+
+async def test_in_der_bilanz_zaehlt_die_gespeicherte_linie(aktion, in_fahrt):
+    _, sid, jetzt = in_fahrt
+    aufnahme = jetzt - _min(300)
+    post_id = await _beitrag(
+        aktion, sid, aufnahme, in_bilanz=True, bilanz_position={"lat": 48.0, "lon": 12.0, "coarse": False}
+    )
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(PublicTracker).where(PublicTracker.id == sid).values(
+            bilanz_freigegeben_at=jetzt, bilanz={"dank": None, "zahlen": [], "tage": 1}))
+        await db.execute(update(PublicTrackerConvoy).where(PublicTrackerConvoy.tracker_id == sid).values(
+            bilanz={"trail": [[12.0, 48.0], [13.0, 48.0]], "holes": [], "km": 10, "fahrzeuge": 2, "laender": []}))
+        await db.commit()
+    s = await _strecke(sid, post_id, jetzt)
+    assert (s.aktuell.lat, s.aktuell.lon) == (48.0, 12.0)
+    await _setzen(sid, post_id, 48.001, 12.5, jetzt)
+    [post] = await _posts(sid, jetzt)
+    assert post["position"]["lon"] == pytest.approx(12.5, abs=0.01) and post["at"] == aufnahme
+
+
+async def test_abgelehntes_laesst_sich_nicht_verschieben(aktion, in_fahrt):
+    _, sid, jetzt = in_fahrt
+    post_id = await _beitrag(aktion, sid, jetzt - _min(300), status="abgelehnt")
+    with pytest.raises(ko.FreigabeFehler) as e:
+        await _strecke(sid, post_id, jetzt)
+    assert e.value.status == 409
+
+
+def test_regelzeit_nennt_den_eingang_nach_dem_verschieben():
+    post = PublicTrackerPost(quelle="telegram", taken_at=T0, created_at=T0 + _min(200), ort_quelle="presse")
+    assert tg.regelzeit(post, 60) == T0 + _min(260)
+
+
+# ── Bilder ─────────────────────────────────────────────────────────────────
+
+
+async def test_ein_bild_geht_die_uebrigen_ruecken_auf(client, aktion, in_fahrt):
+    _, sid, jetzt = in_fahrt
+    post_id = await _beitrag(aktion, sid, jetzt - _min(300), bilder=4)
+    vorher = await _bilder(post_id)
+    token = await _link(sid)
+    r = await client.delete(f"/api/presse/{token}/beitraege/{post_id}/bilder/{vorher[1][0]}")
+    assert r.status_code == 200, r.text
+    assert [f["position"] for f in r.json()["photos"]] == [0, 1, 2]
+    assert [f[2] for f in await _bilder(post_id)] == [vorher[i][2] for i in (0, 2, 3)]
+    [post] = await _posts(sid, jetzt)
+    assert [f["id"] for f in post["photos"]] == [vorher[i][2] for i in (0, 2, 3)]
+    assert (await client.get(f"/api/presse/{token}/bilder/{vorher[1][0]}/gross.webp")).status_code == 404
+
+
+async def test_das_letzte_bild_und_standbilder_bleiben(client, aktion, in_fahrt):
+    _, sid, jetzt = in_fahrt
+    token = await _link(sid)
+    eins = await _beitrag(aktion, sid, jetzt - _min(300))
+    link = await _beitrag(
+        aktion, sid, jetzt - _min(301), bilder=2, link_url="https://youtu.be/x", link_dienst="youtube"
+    )
+    film = await _beitrag(aktion, sid, jetzt - _min(302), bilder=2)
+    async with AsyncSessionLocal() as db:
+        db.add(PublicTrackerVideo(
+            post_id=film, public_id=secrets.token_urlsafe(16), width=4, height=3, seconds=1, sound=False, bytes=1
+        ))
+        await db.commit()
+    for post_id in (eins, link, film):
+        [foto, *_] = await _bilder(post_id)
+        assert (await client.delete(f"/api/presse/{token}/beitraege/{post_id}/bilder/{foto[0]}")).status_code == 409
+
+
+async def test_nach_dem_loeschen_gilt_in_telegram_nichts_als_gesehen(aktion, an, telegram):
+    post_id = await _kartenbeitrag(an, aktion, geraet=await _geraet(an, aktion.convoy_id, True), bilder=3)
+    await _abgleich(aktion)
+    [alt] = await _karten(aktion)
+    async with AsyncSessionLocal() as db:
+        await pk.album_merken(db, alt.id, [7001, 7002])
+    foto = (await _bilder(post_id))[1][0]
+    async with AsyncSessionLocal() as db:
+        await ko.bild_loeschen(db, await db.get(PublicTracker, an), post_id, foto, datetime.now(timezone.utc))
+        await db.commit()
+    telegram.aufrufe.clear()
+    await _abgleich(aktion, datetime.now(timezone.utc))
+    await _abgleich(aktion, datetime.now(timezone.utc))
+    [neu] = await _karten(aktion)
+    assert neu.id != alt.id and neu.post_id == post_id and neu.weitere_ids == []
+    # Die gezeigten Bilder sind aus dem Chat.
+    geloescht = {d.get("message_id") for m, d in telegram.aufrufe if m == "deleteMessage"}
+    assert {7001, 7002} <= geloescht
+    assert any(m == "sendPhoto" and d["chat_id"] == ANNA for m, d in telegram.aufrufe)
+
+
+async def test_loeschen_waehrend_jemand_in_telegram_freigibt(aktion, an, telegram, monkeypatch):
+    """Zwei Bilder, gesehen ist das erste — und genau das löscht jemand, während
+    der Druck auf die Sperre wartet. Das zweite ginge sonst ungesehen hinaus."""
+    post_id = await _kartenbeitrag(an, aktion, geraet=await _geraet(an, aktion.convoy_id, True), bilder=2)
+    karte = await _karte(aktion, telegram)
+    echt, [erstes, _] = freigabe.gesperrt_laden, await _bilder(post_id)
+
+    async def dazwischen(db, pid):
+        monkeypatch.setattr(freigabe, "gesperrt_laden", echt)
+        async with AsyncSessionLocal() as andere:
+            seite_ = await andere.get(PublicTracker, an)
+            await ko.bild_loeschen(andere, seite_, post_id, erstes[0], datetime.now(timezone.utc))
+            await andere.commit()
+        return await echt(db, pid)
+
+    monkeypatch.setattr(freigabe, "gesperrt_laden", dazwischen)
+    await _tippen(karte, "frei")
+    async with AsyncSessionLocal() as db:
+        assert (await db.get(PublicTrackerPost, post_id)).status == "wartet"
+
+
+# ── Rechte und Protokoll ───────────────────────────────────────────────────
+
+
+async def test_nur_ueber_die_eigene_seite(client, aktion, in_fahrt):
+    _, sid, jetzt = in_fahrt
+    post_id = await _beitrag(aktion, sid, jetzt - _min(300), bilder=2)
+    foto = (await _bilder(post_id))[0][0]
+    token = await _link(sid)
+    fremd = uuid.uuid4()
+    ort = {"lat": LAT, "lon": LON0}
+    assert (await client.put(f"/api/presse/{token}/beitraege/{fremd}/ort", json=ort)).status_code == 404
+    assert (await client.get(f"/api/presse/{token}/beitraege/{fremd}/strecke")).status_code == 404
+    assert (await client.delete(f"/api/presse/{token}/beitraege/{post_id}/bilder/{fremd}")).status_code == 404
+    assert (await client.get(f"/api/presse/falsch/beitraege/{post_id}/strecke")).status_code == 404
+    org = f"/api/org/aktionsseiten/{sid}/beitraege/{post_id}"
+    for ruf in (
+        client.get(f"{org}/strecke", headers=h(aktion.fahrer)),
+        client.put(f"{org}/ort", json=ort, headers=h(aktion.fahrer)),
+        client.delete(f"{org}/bilder/{foto}", headers=h(aktion.fahrer)),
+    ):
+        assert (await ruf).status_code == 403
+
+
+async def test_wirkt_sofort_und_steht_im_protokoll(client, aktion, in_fahrt):
+    seite_, sid, jetzt = in_fahrt
+    post_id = await _beitrag(aktion, sid, jetzt - _min(300), bilder=2)
+    adresse, kopf = f"/api/public/aktion/{seite_['slug']}", h(seite_["fetch_token"])
+    vorher = (await client.get(adresse, headers=kopf)).json()["convoys"][0]["posts"][0]
+    org = f"/api/org/aktionsseiten/{sid}/beitraege/{post_id}"
+    strecke = (await client.get(f"{org}/strecke", headers=h(aktion.admin))).json()
+    lon, lat = strecke["stellen"][5]
+    r = await client.put(f"{org}/ort", json={"lat": lat, "lon": lon}, headers=h(aktion.admin))
+    assert r.status_code == 200 and r.json()["ort_quelle"] == "presse", r.text
+    foto = (await _bilder(post_id))[0][0]
+    token = await _link(sid)
+    assert (await client.delete(f"/api/presse/{token}/beitraege/{post_id}/bilder/{foto}")).status_code == 200
+    nachher = (await client.get(adresse, headers=kopf)).json()["convoys"][0]["posts"][0]
+    assert vorher["position"] != nachher["position"] == {"lat": lat, "lon": lon}
+    assert len(nachher["photos"]) == 1 and "ort_quelle" not in nachher
+    async with AsyncSessionLocal() as db:
+        eintraege = {e.action: e for e in (await db.execute(
+            select(AuditLog).where(AuditLog.target_id == str(post_id))
+        )).scalars()}
+    assert set(eintraege) == {ko.AUDIT_ORT, ko.AUDIT_BILD}
+    assert str(lat) not in str(eintraege[ko.AUDIT_ORT].detail)
+    assert eintraege[ko.AUDIT_BILD].detail["presse_link"] == "Pressestelle"

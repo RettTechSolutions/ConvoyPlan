@@ -223,7 +223,10 @@ Sie gilt für jeden Weg der Freigabe, auch für Telegram.
 
 ## Gut zu wissen
 
-- **Alben** sind ein Beitrag: Ihr gebt alle Bilder zusammen frei oder keins.
+- **Alben** sind ein Beitrag: Ihr gebt alle Bilder zusammen frei oder keins. Ein einzelnes
+  Bild löschen oder den Ort ändern geht im Browser, über den
+  [Presse-Link](Presse-Link#einzelne-bilder-löschen) oder im Org-Admin. Nach dem Löschen
+  räumt der Bot private Karten zu diesem Beitrag weg und schickt eine neue, solange er wartet.
 - **Der Absender** steht auf der Karte nur für euch („von Jonas“), auf der Seite
   nie. Hat die Organisation das abgeschaltet, steht dort kein Name.
 - **Ohne Telegram**: Mit dem [Presse-Link](Presse-Link) gebt ihr ohne Konto und

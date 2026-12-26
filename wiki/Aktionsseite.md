@@ -215,6 +215,9 @@ Die Presse gibt sie dort frei; erst dann erscheinen sie auf der Aktionsseite —
   etwas später, aber sie kommen.
 - Im Org-Admin stehen alle Beiträge mit Zähler („3 warten …") und denselben
   Aktionen — für den Fall, dass in Telegram gerade niemand erreichbar ist.
+- **Nachträglich richten:** Im Org-Admin und über den Presse-Link lässt sich ein Beitrag auf
+  der öffentlichen Strecke [verschieben](Presse-Link#ort-ändern) und ein
+  [einzelnes Bild einer Serie löschen](Presse-Link#einzelne-bilder-löschen).
 - **Presse-Link:** Unter *Fotos von unterwegs → Presse-Links* legt der Admin
   einen Link an (Name, Ablauf, optional E-Mail-Adressen für den Hinweis). Er
   steht einmal da, mit Kopieren-Knopf und QR-Code; die Presse speichert ihn als
