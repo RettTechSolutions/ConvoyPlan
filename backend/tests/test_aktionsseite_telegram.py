@@ -6,6 +6,7 @@ Weitergeleitetes nicht; ein Album ist ein Beitrag; freigeben darf nur die Presse
 **dieser** Seite; „Text ändern“ zählt nur die Antwort dessen, der gedrückt hat;
 und ein Fahrer kann einen freigegebenen Text nicht nachträglich austauschen.
 """
+import email
 import io
 import json
 import uuid
@@ -52,6 +53,24 @@ def _jpeg_mit_gps() -> bytes:
     return puffer.getvalue()
 
 
+def _formular(request: httpx.Request) -> dict:
+    """Felder eines multipart-Körpers wie bei JSON; Dateien unter ``_dateien``."""
+    kopf = b"Content-Type: " + request.headers["content-type"].encode() + b"\r\n\r\n"
+    felder: dict = {"_dateien": {}}
+    for teil in email.message_from_bytes(kopf + request.content).get_payload():
+        name = teil.get_param("name", header="content-disposition")
+        roh = teil.get_payload(decode=True)
+        if teil.get_filename():
+            felder["_dateien"][name] = roh
+            continue
+        text_ = roh.decode()
+        try:
+            felder[name] = json.loads(text_)
+        except ValueError:
+            felder[name] = text_
+    return felder
+
+
 class FalscheBotApi:
     """Was der Bot an Telegram schickt, und was Telegram antwortet."""
 
@@ -60,6 +79,8 @@ class FalscheBotApi:
         self.naechste_id = 5000
         self.updates: list[dict] = []
         self.fehler: dict[str, tuple[int, str]] = {}
+        # Fehler nur in einem Chat, gleich welche Methode.
+        self.fehler_chat: dict[int, tuple[int, str]] = {}
         self.liest_alles = True
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -68,19 +89,25 @@ class FalscheBotApi:
             return httpx.Response(200, content=_jpeg_mit_gps())
         methode = pfad.rsplit("/", 1)[-1]
         if request.headers.get("content-type", "").startswith("multipart/"):
-            daten = {"multipart": request.content}  # hochgeladene Datei, roh
+            daten = {"multipart": request.content, **_formular(request)}  # Datei roh und zerlegt
         else:
             daten = json.loads(request.content or b"{}")
         self.aufrufe.append((methode, daten))
-        if methode in self.fehler:
-            code, text_ = self.fehler[methode]
+        gestellt = self.fehler.get(methode) or self.fehler_chat.get(daten.get("chat_id"))
+        if gestellt:
+            code, text_ = gestellt
             return httpx.Response(code, json={"ok": False, "error_code": code, "description": text_})
         if methode == "getMe":
             r = {"id": 42, "is_bot": True, "username": BOT,
                  "can_read_all_group_messages": self.liest_alles}
         elif methode == "getUpdates":
             r = [u for u in self.updates if u["update_id"] >= daten.get("offset", 0)]
-        elif methode == "sendMessage":
+        elif methode == "sendMediaGroup":
+            r = []
+            for _ in daten["media"]:
+                self.naechste_id += 1
+                r.append({"message_id": self.naechste_id, "chat": {"id": daten["chat_id"]}})
+        elif methode in ("sendMessage", "sendPhoto"):
             self.naechste_id += 1
             r = {"message_id": self.naechste_id, "chat": {"id": daten["chat_id"]}}
         elif methode == "getFile":

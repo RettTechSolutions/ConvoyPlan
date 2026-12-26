@@ -1098,19 +1098,24 @@ async def _ansagen(lauf: _Lauf, nachricht: dict, chat: PublicTrackerChat, grund:
         logger.info("Telegram: Ansage nicht gesendet (%s)", e.beschreibung)
 
 
+async def pruefer_name(db: AsyncSession, post: PublicTrackerPost) -> str | None:
+    """Wer in Telegram oder angemeldet entschieden hat, wie es auf der Karte steht."""
+    if post.reviewed_by_telegram_id is not None:
+        p = await db.get(PublicTrackerPresse, (post.tracker_id, post.reviewed_by_telegram_id))
+        return p.display_name if p else None
+    if post.reviewed_by_user_id is not None:
+        # Nur der Vorname: Die Gruppe sieht die Karte, die Adresse geht sie nichts an.
+        u = await db.get(User, post.reviewed_by_user_id)
+        return f"{u.first_name} (ConvoyPlan)" if u and u.first_name else "ConvoyPlan"
+    return None
+
+
 async def _karte(lauf_or_db, post: PublicTrackerPost, jetzt: datetime | None = None):
     db = lauf_or_db.db if isinstance(lauf_or_db, _Lauf) else lauf_or_db
     jetzt = jetzt or (lauf_or_db.jetzt if isinstance(lauf_or_db, _Lauf) else datetime.now(timezone.utc))
     seite = await db.get(PublicTracker, post.tracker_id)
     konvoi = await db.get(PublicTrackerConvoy, (post.tracker_id, post.convoy_id))
-    pruefer = None
-    if post.reviewed_by_telegram_id is not None:
-        p = await db.get(PublicTrackerPresse, (post.tracker_id, post.reviewed_by_telegram_id))
-        pruefer = p.display_name if p else None
-    elif post.reviewed_by_user_id is not None:
-        # Nur der Vorname: Die Gruppe sieht die Karte, die Adresse geht sie nichts an.
-        u = await db.get(User, post.reviewed_by_user_id)
-        pruefer = f"{u.first_name} (ConvoyPlan)" if u and u.first_name else "ConvoyPlan"
+    pruefer = await pruefer_name(db, post)
     bilder = (await db.execute(
         select(func.count()).select_from(PublicTrackerPhoto).where(PublicTrackerPhoto.post_id == post.id)
     )).scalar_one()
@@ -1596,6 +1601,14 @@ async def einmal_abholen(org_id: uuid.UUID, warten: int = 25, pause_bei_fehler: 
             await karten_nachholen(db, api, org_id)
         except Exception:
             logger.exception("Telegram: Karten nicht nachgeholt")
+            await db.rollback()
+        # Erst hier: Das Modul baut auf diesem auf.
+        from app.services import aktionsseite_presse_karte
+
+        try:
+            await aktionsseite_presse_karte.abgleichen(db, api, org_id)
+        except Exception:
+            logger.exception("Telegram: private Karten nicht nachgezogen")
             await db.rollback()
         try:
             await anleitungen_nachziehen(db, api, org_id, ich.username)

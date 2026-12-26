@@ -139,6 +139,7 @@ class TelegramApi:
         antwort_auf: int | None = None,
         knoepfe: list[list[dict]] | None = None,
         erzwinge_antwort: bool = False,
+        stumm: bool = False,
     ) -> dict:
         markup = None
         if knoepfe is not None:
@@ -156,7 +157,88 @@ class TelegramApi:
             else None,
             reply_markup=markup,
             link_preview_options={"is_disabled": True},
+            disable_notification=stumm or None,
         )
+
+    async def foto_senden(
+        self,
+        chat_id: int,
+        bild: bytes,
+        text: str,
+        *,
+        knoepfe: list[list[dict]] | None,
+        verdeckt: bool = False,
+        stumm: bool = False,
+    ) -> dict:
+        """Ein JPEG mit Unterschrift und Knöpfen. Weiterleiten und Speichern
+        sperrt Telegram (``protect_content``): Die Bilder sind ungeprüft."""
+        return await self.aufruf(
+            "sendPhoto",
+            chat_id=chat_id,
+            caption=text,
+            reply_markup={"inline_keyboard": knoepfe} if knoepfe else None,
+            has_spoiler=verdeckt or None,
+            disable_notification=stumm or None,
+            protect_content=True,
+            _dateien={"photo": ("bild.jpg", bild, "image/jpeg")},
+        )
+
+    async def foto_ersetzen(
+        self,
+        chat_id: int,
+        message_id: int,
+        bild: bytes,
+        text: str,
+        knoepfe: list[list[dict]] | None,
+        *,
+        verdeckt: bool = False,
+    ) -> None:
+        """Tauscht Bild, Unterschrift und Knöpfe einer Nachricht. Anders als
+        Löschen (48 Stunden) geht das ohne Frist."""
+        await self.aufruf(
+            "editMessageMedia",
+            chat_id=chat_id,
+            message_id=message_id,
+            media={
+                "type": "photo", "media": "attach://bild", "caption": text, "has_spoiler": verdeckt,
+            },
+            reply_markup={"inline_keyboard": knoepfe or []},
+            _dateien={"bild": ("bild.jpg", bild, "image/jpeg")},
+        )
+
+    async def unterschrift(
+        self, chat_id: int, message_id: int, text: str, knoepfe: list[list[dict]] | None
+    ) -> None:
+        try:
+            await self.aufruf(
+                "editMessageCaption",
+                chat_id=chat_id,
+                message_id=message_id,
+                caption=text,
+                reply_markup={"inline_keyboard": knoepfe or []},
+            )
+        except TelegramFehler as e:
+            if "message is not modified" not in e.beschreibung:
+                raise
+
+    async def album_senden(
+        self, chat_id: int, bilder: list[bytes], *, verdeckt: bool = False
+    ) -> list[int]:
+        """Mehrere JPEG als Album; zurück kommen die Nummern der Nachrichten.
+        Ein Album hat mindestens zwei Bilder, ein einzelnes geht als Foto."""
+        if len(bilder) == 1:
+            return [(await self.foto_senden(chat_id, bilder[0], "", knoepfe=None, verdeckt=verdeckt))["message_id"]]
+        gesendet = await self.aufruf(
+            "sendMediaGroup",
+            chat_id=chat_id,
+            media=[
+                {"type": "photo", "media": f"attach://bild{i}", "has_spoiler": verdeckt}
+                for i in range(len(bilder))
+            ],
+            protect_content=True,
+            _dateien={f"bild{i}": (f"bild{i}.jpg", b, "image/jpeg") for i, b in enumerate(bilder)},
+        )
+        return [n["message_id"] for n in gesendet]
 
     async def bearbeiten(
         self, chat_id: int, message_id: int, text: str, knoepfe: list[list[dict]] | None
