@@ -2538,6 +2538,12 @@ export const presseApi = {
         ),
     aendern: (token: string, postId: string, aenderung: BeitragAenderung) =>
         api.put<AktionsseiteBeitrag>(`${presseWeg(token)}/beitraege/${postId}`, aenderung, null),
+    strecke: (token: string, postId: string) =>
+        api.get<BeitragStrecke>(`${presseWeg(token)}/beitraege/${postId}/strecke`, null),
+    ortSetzen: (token: string, postId: string, ort: { lat: number; lon: number }) =>
+        api.put<AktionsseiteBeitrag>(`${presseWeg(token)}/beitraege/${postId}/ort`, ort, null),
+    bildLoeschen: (token: string, postId: string, photoId: string) =>
+        api.delete<AktionsseiteBeitrag>(`${presseWeg(token)}/beitraege/${postId}/bilder/${photoId}`, null),
     /** Entsperren kann nur der Org-Admin. */
     geraetSperren: (token: string, postId: string) =>
         api.post<void>(`${presseWeg(token)}/beitraege/${postId}/geraet-sperre`, {}, null),
@@ -2642,6 +2648,12 @@ export const aktionsseitenTelegramApi = {
     beitraege: (id: string) => api.get<AktionsseiteBeitrag[]>(`/api/org/aktionsseiten/${id}/beitraege`),
     beitragAendern: (id: string, postId: string, aenderung: BeitragAenderung) =>
         api.put<AktionsseiteBeitrag>(`/api/org/aktionsseiten/${id}/beitraege/${postId}`, aenderung),
+    strecke: (id: string, postId: string) =>
+        api.get<BeitragStrecke>(`/api/org/aktionsseiten/${id}/beitraege/${postId}/strecke`),
+    ortSetzen: (id: string, postId: string, ort: { lat: number; lon: number }) =>
+        api.put<AktionsseiteBeitrag>(`/api/org/aktionsseiten/${id}/beitraege/${postId}/ort`, ort),
+    bildLoeschen: (id: string, postId: string, photoId: string) =>
+        api.delete<AktionsseiteBeitrag>(`/api/org/aktionsseiten/${id}/beitraege/${postId}/bilder/${photoId}`),
     /** Vom Gerät dieses Beitrags nichts mehr annehmen; Wartendes davon wird abgelehnt. */
     geraetSperren: (id: string, postId: string) =>
         api.post<void>(`/api/org/aktionsseiten/${id}/beitraege/${postId}/geraet-sperre`, {}),
@@ -2680,11 +2692,19 @@ export interface AktionsseiteBeitrag {
     geprueft_von?: string | null;
     /** Woher der Beitrag kam — nur für Admin und Presse, geht nie hinaus. */
     quelle?: 'telegram' | 'whatsapp' | 'foto_link';
-    /** Foto-Link: woher Zeit und Ort stammen. */
-    ort_quelle?: 'gps' | 'aufnahme' | 'eingang' | 'hand' | null;
+    /** Woher Zeit und Ort stammen: am Foto-Link, oder von der Presse geändert. */
+    ort_quelle?: 'gps' | 'aufnahme' | 'eingang' | 'hand' | 'presse' | null;
     /** Foto-Link: Von diesem Gerät wurde noch nie etwas freigegeben. */
     neues_geraet?: boolean;
     geraet_gesperrt?: boolean;
+}
+
+/** Zum Verschieben eines Beitrags, alles als [lon, lat] und nur, was schon öffentlich ist. */
+export interface BeitragStrecke {
+    weg: [number, number][];
+    /** Hier darf er liegen. */
+    stellen: [number, number][];
+    aktuell: [number, number] | null;
 }
 
 export interface BeitragAenderung {

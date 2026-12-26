@@ -487,7 +487,7 @@ export interface AktionsseiteBeitrag {
 	not_before?: string | null;
 	geprueft_von?: string | null;
 	quelle?: 'telegram' | 'whatsapp' | 'foto_link';
-	ort_quelle?: 'gps' | 'aufnahme' | 'eingang' | 'hand' | null;
+	ort_quelle?: 'gps' | 'aufnahme' | 'eingang' | 'hand' | 'presse' | null;
 	neues_geraet?: boolean;
 	geraet_gesperrt?: boolean;
 }
@@ -686,6 +686,22 @@ export const aktionsseitenTelegramApi = {
 			// Die erste Freigabe macht das Gerät bekannt, für alle seine Beiträge.
 			else if (b.neues_geraet) for (const x of beitraege) x.neues_geraet = false;
 		}
+		return structuredClone(b);
+	},
+	strecke: async (id: string, postId: string) => {
+		tgAufruf('strecke', id, postId);
+		return { weg: [[12, 48], [13, 48]], stellen: [[12, 48], [12.5, 48], [13, 48]], aktuell: [12, 48] };
+	},
+	ortSetzen: async (id: string, postId: string, ort: { lat: number; lon: number }): Promise<AktionsseiteBeitrag> => {
+		tgAufruf('ortSetzen', id, postId, ort);
+		const b = beitraege.find((x) => x.id === postId)!;
+		b.ort_quelle = 'presse';
+		return structuredClone(b);
+	},
+	bildLoeschen: async (id: string, postId: string, photoId: string): Promise<AktionsseiteBeitrag> => {
+		tgAufruf('bildLoeschen', id, postId, photoId);
+		const b = beitraege.find((x) => x.id === postId)!;
+		b.photos = b.photos.filter((f) => f.id !== photoId);
 		return structuredClone(b);
 	},
 	geraetSperren: async (id: string, postId: string) => {

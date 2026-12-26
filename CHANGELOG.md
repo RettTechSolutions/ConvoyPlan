@@ -23,6 +23,12 @@ ursprünglichen SemVer-Nummern.
 
 ## [2026.12.29] – 2026-12-26
 
+### Hinzugefügt
+
+- **Presse: Ort ändern und einzelne Bilder löschen.** Über den Presse-Link und im Org-Admin lässt sich ein wartender oder
+  freigegebener Beitrag auf der Karte verschieben. Er rastet auf der schon öffentlichen Strecke ein, und früher erscheint
+  dadurch nichts. Aus einer Serie lässt sich ein einzelnes Bild endgültig löschen. Beides steht im Audit-Log.
+
 ### Behoben
 
 - **Aktionsseite: Die Strecke wird nach einem Funkloch nicht mehr zeitweise gerade.** Meldete sich das Spitzenfahrzeug

@@ -1591,7 +1591,16 @@ von Org-Admin, Presse-Link und privater Karte (`aendern()`, ohne eigene Regeln i
 Gerätesperre ist dort eine Funktion, `geraet_sperren`);
 die Tabelle dahinter ist `aktionsseite_telegram.UEBERGAENGE`, dieselbe wie bei
 den Telegram-Knöpfen. `reviewed_by_*` setzt nur `aendern()`: ein Prüfer, die
-anderen werden geleert. `services/aktionsseite_presse.py` hält die Gültigkeit: Token
+anderen werden geleert. **Ort ändern und Bilder löschen** (`services/aktionsseite_korrektur.py`, Spec
+`docs/superpowers/specs/2026-12-26-presse-korrekturen-design.md`, Migration `0104`), nur im Browser, nicht im Bot:
+Verschieben setzt `taken_at` (bei freigegebener Bilanz `bilanz_position`) auf eine Stelle, die die Seite **schon
+zeigt**; Linie, Stellen und eigener Ort in der Antwort nie mehr als das, sonst ortete der Presse-Link den Konvoi. Mit
+`ort_quelle = 'presse'` zählt in **jedem** Kanal auch `created_at` (`aktionsseite.zeiten_fuer_sichtbarkeit`, die eine
+Stelle dafür), sonst erschiene ein Foto vom jetzigen Halt nach dem Verschieben sofort. Gelöschte Bilder lassen die
+übrigen aufrücken (`position = len(photos)` muss frei bleiben) und lösen die privaten Karten (`post_id = NULL`): Die
+zählen nur, *wie viele* Bilder jemand sah. Tests: `tests/test_aktionsseite_korrektur.py`,
+`frontend/e2e/presse-korrekturen.spec.ts`.
+`services/aktionsseite_presse.py` hält die Gültigkeit: Token
 `secrets.token_urlsafe(32)`, nur als SHA-256 gespeichert, geprüft **bei jedem
 Aufruf** (`gueltig`), nicht beim Laden der Seite; nicht gesperrt, nicht
 abgelaufen, Seite da, Modul Aktionsseiten frei. Eine abgeschaltete oder

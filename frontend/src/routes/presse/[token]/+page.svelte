@@ -115,6 +115,9 @@
 				return liste;
 			}}
 			aendern={(id, a) => mitStand(presseApi.aendern(token, id, a))}
+			streckeLaden={(id) => presseApi.strecke(token, id)}
+			ortSetzen={(id, ort) => presseApi.ortSetzen(token, id, ort)}
+			bildLoeschen={(id, photoId) => presseApi.bildLoeschen(token, id, photoId)}
 			geraetSperren={(id) => mitStand(presseApi.geraetSperren(token, id))}
 			bildUrl={(photoId, groesse) => presseApi.bildUrl(token, photoId, groesse)}
 			videoUrl={(videoId) => presseApi.videoUrl(token, videoId)}
