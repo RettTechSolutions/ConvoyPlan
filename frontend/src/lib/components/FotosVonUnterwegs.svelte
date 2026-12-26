@@ -323,6 +323,9 @@
 				return liste;
 			}}
 			aendern={(id, a) => mitLinks(aktionsseitenTelegramApi.beitragAendern(seite.id, id, a))}
+			streckeLaden={(id) => aktionsseitenTelegramApi.strecke(seite.id, id)}
+			ortSetzen={(id, ort) => aktionsseitenTelegramApi.ortSetzen(seite.id, id, ort)}
+			bildLoeschen={(id, photoId) => aktionsseitenTelegramApi.bildLoeschen(seite.id, id, photoId)}
 			geraetSperren={(id) => mitLinks(aktionsseitenTelegramApi.geraetSperren(seite.id, id))}
 			geraetEntsperren={(id) => mitLinks(aktionsseitenTelegramApi.geraetEntsperren(seite.id, id))}
 			bildUrl={(photoId, groesse) => aktionsseitenTelegramApi.bild(seite.id, photoId, groesse)}

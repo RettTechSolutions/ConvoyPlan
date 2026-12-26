@@ -9,6 +9,7 @@ Der Router muss **vor** ``aktionsseite.org_router`` eingehängt sein: dessen
 UUID ab.
 """
 import uuid
+from collections.abc import Awaitable
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -41,6 +42,7 @@ from app.services import aktionsseite_presse_karte as presse_karte
 from app.services import aktionsseite_telegram as tg
 from app.services import aktionsseite_foto_link as foto
 from app.services import aktionsseite_freigabe as freigabe
+from app.services import aktionsseite_korrektur as korrektur
 from app.services import aktionsseite_video, audit, org_module
 from app.services.crypto import decrypt_secret, encrypt_secret
 from app.models.user import User
@@ -386,8 +388,8 @@ class BeitragZeile(BaseModel):
     geprueft_von: str | None = None
     # Woher er kam — nur für Admin und Presse, geht nie hinaus.
     quelle: Literal["telegram", "whatsapp", "foto_link"] = "telegram"
-    # Foto-Link: woher der Ort stammt; „eingang“ (Sendezeit) sollte die Presse prüfen.
-    ort_quelle: Literal["gps", "aufnahme", "eingang", "hand"] | None = None
+    # Woher der Ort stammt (Foto-Link, oder von der Presse geändert); „eingang“ (Sendezeit) sollte die Presse prüfen.
+    ort_quelle: Literal["gps", "aufnahme", "eingang", "hand", "presse"] | None = None
     # Von diesem Gerät hat die Presse noch nie etwas freigegeben.
     neues_geraet: bool = False
     geraet_gesperrt: bool = False
@@ -398,6 +400,49 @@ class BeitragAenderung(BaseModel):
     text_public: str | None = Field(default=None, max_length=BEITRAG_TEXT_MAX)
     # Wie ``/ab`` in Telegram: später, nie früher; ``null`` nimmt ihn weg.
     not_before: datetime | None = None
+
+
+class OrtAenderung(BaseModel):
+    lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    lon: float = Field(ge=-180, le=180, allow_inf_nan=False)
+
+
+class StreckeZumBeitrag(BaseModel):
+    """Alles als [lon, lat] und nur, was öffentlich ist (``aktionsseite_korrektur``)."""
+
+    weg: list[list[float]]
+    stellen: list[list[float]]
+    aktuell: list[float] | None
+
+
+async def strecke_antwort(db: AsyncSession, seite: PublicTracker, post_id: uuid.UUID) -> StreckeZumBeitrag:
+    """Für „Ort ändern“ — Admin und Presse-Link."""
+    try:
+        s = await korrektur.strecke_zum_beitrag(db, seite, post_id, datetime.now(timezone.utc))
+    except freigabe.FreigabeFehler as e:
+        raise HTTPException(status_code=e.status, detail=e.detail) from e
+    return StreckeZumBeitrag(
+        weg=s.weg, stellen=[[x.lon, x.lat] for x in s.stellen],
+        aktuell=[s.aktuell.lon, s.aktuell.lat] if s.aktuell else None,
+    )
+
+
+async def korrigieren(
+    db: AsyncSession, request: Request, seite: PublicTracker, aendern: Awaitable, *,
+    nutzer: User | None = None, zusatz: dict | None = None,
+) -> BeitragZeile:
+    """Ort oder Bild geändert: festschreiben, vermerken, Karte und Seite nachziehen."""
+    org_id, slug, presse = seite.organization_id, seite.slug, nutzer is None
+    try:
+        post, ereignisse = await aendern
+    except freigabe.FreigabeFehler as e:
+        raise HTTPException(status_code=e.status, detail=e.detail) from e
+    await db.commit()
+    await freigabe.ereignisse_vermerken(
+        db, request, org_id, [(post.id, *e) for e in ereignisse], nutzer=nutzer, zusatz=zusatz
+    )
+    await freigabe.nachziehen(db, org_id, slug, post, datetime.now(timezone.utc))
+    return (await zeilen(db, [post], fuer_presse=presse))[0]
 
 
 async def beitraege_laden(
@@ -527,6 +572,56 @@ async def video(
     _require_admin(role)
     await _laden(db, org.id, tracker_id)
     return await video_antwort(db, tracker_id, video_id, "private, max-age=3600")
+
+
+@router.get("/{tracker_id}/beitraege/{post_id}/strecke", response_model=StreckeZumBeitrag)
+async def beitrag_strecke(
+    tracker_id: uuid.UUID,
+    post_id: uuid.UUID,
+    ctx: OrgCtx = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+):
+    _, org, role = ctx
+    _require_admin(role)
+    return await strecke_antwort(db, await _laden(db, org.id, tracker_id), post_id)
+
+
+@router.put("/{tracker_id}/beitraege/{post_id}/ort", response_model=BeitragZeile)
+async def beitrag_ort(
+    tracker_id: uuid.UUID,
+    post_id: uuid.UUID,
+    data: OrtAenderung,
+    request: Request,
+    ctx: OrgCtx = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+):
+    user, org, role = ctx
+    _require_admin(role)
+    seite = await _laden(db, org.id, tracker_id)
+    return await korrigieren(
+        db, request, seite,
+        korrektur.ort_setzen(db, seite, post_id, data.lat, data.lon, datetime.now(timezone.utc)),
+        nutzer=user,
+    )
+
+
+@router.delete("/{tracker_id}/beitraege/{post_id}/bilder/{photo_id}", response_model=BeitragZeile)
+async def beitrag_bild_loeschen(
+    tracker_id: uuid.UUID,
+    post_id: uuid.UUID,
+    photo_id: uuid.UUID,
+    request: Request,
+    ctx: OrgCtx = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+):
+    user, org, role = ctx
+    _require_admin(role)
+    seite = await _laden(db, org.id, tracker_id)
+    return await korrigieren(
+        db, request, seite,
+        korrektur.bild_loeschen(db, seite, post_id, photo_id, datetime.now(timezone.utc)),
+        nutzer=user,
+    )
 
 
 @router.put("/{tracker_id}/beitraege/{post_id}", response_model=BeitragZeile)

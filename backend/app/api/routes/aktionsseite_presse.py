@@ -29,9 +29,13 @@ from app.api.routes.aktionsseite import _laden, _require_admin
 from app.api.routes.aktionsseite_telegram import (
     BeitragAenderung,
     BeitragZeile,
+    OrtAenderung,
+    StreckeZumBeitrag,
     beitraege_laden,
     bild_antwort,
     geraet_des_beitrags_sperren,
+    korrigieren,
+    strecke_antwort,
     video_antwort,
     zeilen,
 )
@@ -44,6 +48,7 @@ from app.models.public_tracker import (
 )
 from app.services import aktionsseite_foto_link as foto
 from app.services import aktionsseite_freigabe as freigabe
+from app.services import aktionsseite_korrektur as korrektur
 from app.services import aktionsseite_presse as presse
 from app.services import audit, org_module
 from app.services.email import is_smtp_configured
@@ -384,6 +389,49 @@ async def presse_beitrag_aendern(
         )
     await freigabe.nachziehen(db, org_id, slug, post, jetzt)
     return (await zeilen(db, [post], fuer_presse=True))[0]
+
+
+@public_router.get("/{token}/beitraege/{post_id}/strecke", response_model=StreckeZumBeitrag)
+async def presse_beitrag_strecke(
+    token: str, post_id: uuid.UUID, request: Request, db: AsyncSession = Depends(get_db)
+):
+    """Nur die öffentliche Strecke: Der Link ist keine Ortung."""
+    _, seite = await _link(request, db, token)
+    return await strecke_antwort(db, seite, post_id)
+
+
+@public_router.put("/{token}/beitraege/{post_id}/ort", response_model=BeitragZeile)
+async def presse_beitrag_ort(
+    token: str,
+    post_id: uuid.UUID,
+    data: OrtAenderung,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    link, seite = await _link(request, db, token)
+    zusatz = {"presse_link": link.name, "presse_link_id": str(link.id)}
+    return await korrigieren(
+        db, request, seite,
+        korrektur.ort_setzen(db, seite, post_id, data.lat, data.lon, datetime.now(timezone.utc)),
+        zusatz=zusatz,
+    )
+
+
+@public_router.delete("/{token}/beitraege/{post_id}/bilder/{photo_id}", response_model=BeitragZeile)
+async def presse_bild_loeschen(
+    token: str,
+    post_id: uuid.UUID,
+    photo_id: uuid.UUID,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    link, seite = await _link(request, db, token)
+    zusatz = {"presse_link": link.name, "presse_link_id": str(link.id)}
+    return await korrigieren(
+        db, request, seite,
+        korrektur.bild_loeschen(db, seite, post_id, photo_id, datetime.now(timezone.utc)),
+        zusatz=zusatz,
+    )
 
 
 @public_router.post("/{token}/beitraege/{post_id}/geraet-sperre", status_code=204)

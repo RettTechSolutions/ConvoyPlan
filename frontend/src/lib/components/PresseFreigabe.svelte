@@ -12,7 +12,8 @@
 	 */
 	import { geschuetztesBild } from '$lib/geschuetztesBild';
 	import { onMount, untrack } from 'svelte';
-	import type { AktionsseiteBeitrag, BeitragAenderung } from '$lib/api';
+	import OrtWaehlen from '$lib/foto/OrtWaehlen.svelte';
+	import type { AktionsseiteBeitrag, BeitragAenderung, BeitragStrecke } from '$lib/api';
 
 	const DIENSTNAME: Record<string, string> = {
 		instagram: 'Instagram',
@@ -27,7 +28,8 @@
 		gps: 'Ort aus GPS',
 		aufnahme: 'Ort aus Aufnahmezeit',
 		eingang: 'Ort aus Sendezeit, bitte prüfen',
-		hand: 'Ort von Hand gesetzt'
+		hand: 'Ort von Hand gesetzt',
+		presse: 'Ort von der Presse gesetzt'
 	};
 
 	const STATUS_TEXT: Record<AktionsseiteBeitrag['status'], string> = {
@@ -43,6 +45,9 @@
 	let {
 		laden,
 		aendern,
+		streckeLaden,
+		ortSetzen,
+		bildLoeschen,
 		geraetSperren,
 		geraetEntsperren,
 		bildUrl,
@@ -54,6 +59,9 @@
 	}: {
 		laden: () => Promise<AktionsseiteBeitrag[]>;
 		aendern: (id: string, aenderung: BeitragAenderung) => Promise<AktionsseiteBeitrag>;
+		streckeLaden: (id: string) => Promise<BeitragStrecke>;
+		ortSetzen: (id: string, ort: { lat: number; lon: number }) => Promise<AktionsseiteBeitrag>;
+		bildLoeschen: (id: string, photoId: string) => Promise<AktionsseiteBeitrag>;
 		geraetSperren: (id: string) => Promise<void>;
 		/** Fehlt bei der Presse: Entsperren kann nur der Org-Admin. */
 		geraetEntsperren?: (id: string) => Promise<void>;
@@ -82,6 +90,11 @@
 	let textEntwurf = $state('');
 	let terminFuer = $state<string | null>(null);
 	let terminEntwurf = $state('');
+	/** Beitrag, an dessen Bildern gerade ein ✕ steht. */
+	let loeschenFuer = $state<string | null>(null);
+	let karteFuer = $state.raw<{ id: string; strecke: BeitragStrecke } | null>(null);
+	/** Beitrag, für den gerade etwas unterwegs ist: kein zweiter Tipp auf denselben Knopf. */
+	let laeuft = $state<string | null>(null);
 
 	/** Wird der Aufrufer neu laden lassen wollen (z. B. nach dem Trennen einer Gruppe). */
 	export async function neu() {
@@ -101,17 +114,49 @@
 
 	onMount(ladeListe);
 
-	async function aendernUndMerken(b: AktionsseiteBeitrag, aenderung: BeitragAenderung) {
+	async function merken(id: string, aufruf: () => Promise<AktionsseiteBeitrag>) {
 		fehler = '';
+		laeuft = id;
 		try {
-			const neuer = await aendern(b.id, aenderung);
-			beitraege = beitraege.map((x) => (x.id === b.id ? neuer : x));
-			behalten[b.id] = true;
+			const neuer = await aufruf();
+			beitraege = beitraege.map((x) => (x.id === id ? neuer : x));
+			behalten[id] = true;
 			textFuer = null;
 			terminFuer = null;
 		} catch (e) {
 			if (!beiFehler?.(e)) fehler = e instanceof Error ? e.message : 'Ändern fehlgeschlagen';
+		} finally {
+			laeuft = null;
 		}
+	}
+
+	const aendernUndMerken = (b: AktionsseiteBeitrag, aenderung: BeitragAenderung) =>
+		merken(b.id, () => aendern(b.id, aenderung));
+
+	async function ortAendern(b: AktionsseiteBeitrag) {
+		fehler = '';
+		laeuft = b.id;
+		try {
+			const strecke = await streckeLaden(b.id);
+			if (strecke.stellen.length) karteFuer = { id: b.id, strecke };
+			else fehler = 'Von diesem Konvoi ist noch keine Strecke öffentlich. Der Ort lässt sich erst danach ändern.';
+		} catch (e) {
+			if (!beiFehler?.(e)) fehler = e instanceof Error ? e.message : 'Strecke nicht geladen';
+		} finally {
+			laeuft = null;
+		}
+	}
+
+	async function ortFertig(ort: { lat: number; lon: number } | null) {
+		const id = karteFuer!.id;
+		karteFuer = null;
+		if (ort) await merken(id, () => ortSetzen(id, { lat: ort.lat, lon: ort.lon }));
+	}
+
+	async function bildWeg(b: AktionsseiteBeitrag, photoId: string, nr: number) {
+		if (!confirm(`Foto ${nr} von ${b.photos.length} endgültig löschen?\n\nDie übrigen Fotos des Beitrags bleiben.`)) return;
+		await merken(b.id, () => bildLoeschen(b.id, photoId));
+		if ((beitraege.find((x) => x.id === b.id)?.photos.length ?? 0) < 2) loeschenFuer = null;
 	}
 
 	/**
@@ -283,13 +328,14 @@
 						{/if}
 						<span class="dauer">{dauer(b.video.seconds)}{b.video.sound ? ' · 🔊' : ''}</span>
 					</button>
-				{:else if (presse || b.quelle === 'foto_link') && b.photos.length > 0}
+				{:else if (presse || b.quelle === 'foto_link' || loeschenFuer === b.id) && b.photos.length > 0}
 					<!-- Aus dem Foto-Link auch im Org-Admin alle: Eine Karte in Telegram, die sie zeigte, gibt es dort nicht. -->
 					<div class="bilder">
 						{#each b.photos as f, i (f.id)}
 							{@const wievielt = `Foto ${i + 1} von ${b.photos.length}`}
 							{@const zu = verdeckt(b, f.id)}
 							<!-- Ein Knopf für beides, damit der Fokus beim Aufdecken bleibt. -->
+							<span class="platz">
 							<button
 								type="button"
 								class="vorschau"
@@ -303,6 +349,10 @@
 									<img loading="lazy" use:geschuetzt={f.id} alt={b.text_public ?? `Foto von ${konvoiName(b.convoy_id)}`} />
 								{/if}
 							</button>
+							{#if loeschenFuer === b.id}
+								<button type="button" class="weg" aria-label={`${wievielt} löschen`} disabled={laeuft === b.id} onclick={() => bildWeg(b, f.id, i + 1)}>✕</button>
+							{/if}
+							</span>
 						{/each}
 					</div>
 				{:else if b.photos[0]}
@@ -385,6 +435,14 @@
 						{:else}
 							<button class="btn-small" onclick={() => freigeben(b)}>Doch freigeben</button>
 						{/if}
+						{#if b.status === 'wartet' || b.status === 'freigegeben'}
+							<button class="btn-small" disabled={laeuft === b.id} onclick={() => ortAendern(b)}>Ort ändern</button>
+						{/if}
+						{#if b.photos.length > 1 && !b.video && !b.link_url}
+							<button class="btn-small" aria-pressed={loeschenFuer === b.id} onclick={() => (loeschenFuer = loeschenFuer === b.id ? null : b.id)}>
+								{loeschenFuer === b.id ? 'Fertig' : 'Bilder löschen …'}
+							</button>
+						{/if}
 						{#if b.quelle === 'foto_link' && !b.geraet_gesperrt}
 							<button class="btn-small" onclick={() => sperren(b)}>Gerät sperren</button>
 						{:else if b.geraet_gesperrt && geraetEntsperren}
@@ -402,6 +460,14 @@
 		{/each}
 	</ul>
 </div>
+{#if karteFuer}
+	{@const { strecke } = karteFuer}
+	<OrtWaehlen
+		start={strecke.aktuell && { lat: strecke.aktuell[1], lon: strecke.aktuell[0] }}
+		{strecke}
+		fertig={ortFertig}
+	/>
+{/if}
 
 <style>
 	.hint { color: var(--text-muted); font-size: var(--text-sm); margin: .25rem 0; }
@@ -413,6 +479,8 @@
 	.beitraege { list-style: none; margin: .5rem 0; padding: 0; }
 	.beitraege li { display: flex; gap: .75rem; padding: .5rem 0; border-top: 1px solid var(--border); }
 	.beitraege li:first-child { border-top: none; }
+	.platz { position: relative; flex: 0 0 auto; display: inline-flex; }
+	.weg { position: absolute; top: 2px; right: 2px; width: 2rem; height: 2rem; padding: 0; border: 2px solid #fff; border-radius: 50%; background: #b71c1c; color: #fff; font-weight: 700; line-height: 1; cursor: pointer; }
 	.vorschau { position: relative; flex: 0 0 auto; padding: 0; border: 0; background: none; cursor: pointer; }
 	.vorschau img:not([src]), .vorschau :global(img.fehlt) { visibility: hidden; }
 	.vorschau.link { width: 4.5rem; height: 4.5rem; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1rem; border-radius: 4px; border: 1px solid var(--border); background: var(--surface-2); font-size: 1.3rem; text-decoration: none; color: var(--text-1); }
@@ -452,6 +520,7 @@
 	.presse .vorschau img, .presse .decke, .presse .vorschau.link { width: 7rem; height: 7rem; }
 	.presse .filter, .presse .hint, .presse .text, .presse .kopf { font-size: var(--text-base, 1rem); }
 	.presse .filter select { min-height: 44px; font-size: 1rem; }
+	.presse .weg { width: 44px; height: 44px; font-size: 1.1rem; }
 	.presse .btn-small { min-height: 44px; padding: .5rem 1rem; font-size: 1rem; border-radius: 8px; }
 	.presse .knoepfe { gap: .5rem; }
 	.presse .text-form textarea { font-size: 1rem; }

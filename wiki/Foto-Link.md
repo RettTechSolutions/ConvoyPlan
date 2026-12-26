@@ -270,9 +270,11 @@ Was anders ist als bei Beiträgen aus Telegram und WhatsApp:
 | „Ort aus Aufnahmezeit“ | Die Stelle, an der der Konvoi zur Uhrzeit des Fotos war. |
 | „Ort von Hand gesetzt“ | Der Fahrer hat Ort oder Uhrzeit selbst angegeben. Passt das Bild dazu? |
 | „Ort aus Sendezeit, bitte prüfen“ | Nichts davon war brauchbar. Das Foto liegt dort, wo der Konvoi beim Abschicken war. |
+| „Ort von der Presse gesetzt“ | Ihr oder die Organisation habt den Beitrag verschoben. |
 
-Verschieben könnt ihr ein Foto nicht. Passt der Ort gar nicht zum Bild, lehnt es ab und
-bittet den Fahrer, es mit richtiger Uhrzeit oder richtigem Ort noch einmal zu schicken.
+Passt der Ort nicht zum Bild, legt ihr es mit
+[Ort ändern](Presse-Link#ort-ändern) an die richtige Stelle der Strecke. Ist in einer Serie
+nur ein Bild unbrauchbar, [löscht ihr dieses eine](Presse-Link#einzelne-bilder-löschen).
 
 **Gerät sperren** nimmt von diesem Telefon nichts mehr an und lehnt ab, was von ihm
 wartet. Aufheben kann das nur die Organisation.

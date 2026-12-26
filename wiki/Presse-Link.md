@@ -14,7 +14,8 @@ Telegram beschreibt [Presse: Beiträge aus Telegram freigeben](Telegram-Presse-F
 ## Was ihr entscheidet — und was nicht
 
 **Ihr entscheidet**, *ob* ein Beitrag hinausgeht, *mit welchem Text* und
-gegebenenfalls *ab wann*. Wo er auf der Karte erscheint und wie früh, setzt
+gegebenenfalls *ab wann*. Liegt er auf der Karte falsch, könnt ihr ihn auf der schon
+öffentlichen Strecke [verschieben](#ort-ändern). Wie früh er erscheint, setzt
 ConvoyPlan — früher als die Verzögerung der Seite geht nie etwas hinaus, auch
 nicht für euch.
 
@@ -87,9 +88,9 @@ Org-Admin steht dort statt „Presse“ „Telegram“.
 
 | Zustand | Aktionen |
 |---|---|
-| ⏳ **Wartet auf Presse** | Freigeben · Text ändern · Ablehnen · Ab … |
-| ✅ **Freigegeben** / 🌍 **öffentlich** | Text ändern · Zurückziehen |
-| ❌ **Abgelehnt** / ↩️ **Zurückgezogen** | Doch freigeben |
+| ⏳ **Wartet auf Presse** | Freigeben · Text ändern · Ablehnen · Ab … · Ort ändern · Bilder löschen |
+| ✅ **Freigegeben** / 🌍 **öffentlich** | Text ändern · Zurückziehen · Ort ändern · Bilder löschen |
+| ❌ **Abgelehnt** / ↩️ **Zurückgezogen** | Doch freigeben · Bilder löschen |
 
 Die Regeln sind dieselben wie bei den Knöpfen in Telegram und im Org-Admin —
 wer zuerst entscheidet, gilt. Zum Text ändern (höchstens 500 Zeichen, `-` heißt
@@ -97,6 +98,30 @@ wer zuerst entscheidet, gilt. Zum Text ändern (höchstens 500 Zeichen, `-` hei�
 als die Verzögerung wird zu der, die ohnehin gilt) und zum **Zurückziehen**
 steht Näheres in [Presse: Beiträge aus Telegram freigeben](Telegram-Presse-Freigabe#der-ablauf-eines-beitrags).
 Zurückziehen nimmt einen Beitrag sofort von der Seite.
+
+### Ort ändern
+
+**Ort ändern** öffnet eine Karte mit der Strecke, die auf der Aktionsseite schon zu sehen
+ist. Tippt an, wo der Beitrag liegen soll: Die Marke rastet auf der Strecke ein.
+**Übernehmen** speichert, am Beitrag steht danach „Ort von der Presse gesetzt“.
+
+- **Die Karte zeigt nie mehr als die Seite.** Wo der Konvoi gerade ist, seht ihr dort nicht.
+- **An einer Rast** liegt der Beitrag weiter versetzt, wie der Konvoi selbst.
+- **Uhrzeit und Reihenfolge ändern sich mit**: Es gilt die Zeit, zu der der Konvoi dort war.
+- **Früher erscheint dadurch nichts.** Ein Foto von der jetzigen Rast wartet weiter bis zur
+  Weiterfahrt, auch wenn ihr es an eine andere Stelle legt.
+- Ist die [Bilanz](Aktionsseite) freigegeben, verschiebt ihr den Beitrag auf ihrer Karte,
+  und die Uhrzeit bleibt. Nimmt die Organisation die Bilanz zurück, gilt wieder der Ort davor.
+
+### Einzelne Bilder löschen
+
+Bei mehreren Bildern blendet **Bilder löschen …** an jedem ein ✕ ein. ConvoyPlan fragt nach
+und löscht dann **endgültig**, die übrigen Bilder bleiben. Das letzte Bild lässt sich nicht
+löschen: Dafür gibt es *Ablehnen* und *Zurückziehen*.
+
+Von der Aktionsseite verschwindet das Bild nach ein bis zwei Minuten. Was jemand schon
+gespeichert hat und was in der Telegram-Gruppe steht, bleibt dort. Private Karten in Telegram
+räumt der Bot weg; wartet der Beitrag noch, schickt er eine neue.
 
 ### Beiträge aus dem Foto-Link
 

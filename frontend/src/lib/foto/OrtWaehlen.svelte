@@ -1,8 +1,11 @@
 <script lang="ts">
 	/**
-	 * Karte zum Antippen des Orts. Sie zeigt nur, was die Fahrerin selbst
-	 * mitbringt: weder Route noch Konvoi, und auch nicht die geladene
+	 * Karte zum Antippen des Orts. Am Foto-Link zeigt sie nur, was die Fahrerin
+	 * selbst mitbringt: weder Route noch Konvoi, und auch nicht die geladene
 	 * Kartenregion. Sonst wäre der Foto-Link eine Ortung für jeden, der ihn hat.
+	 *
+	 * Mit `strecke` (Presse, „Ort ändern“) kommt die schon öffentliche Strecke
+	 * dazu, und jeder Tipp rastet auf ihrer nächsten Stelle ein.
 	 *
 	 * MapLibre lädt erst hier, denn die meisten brauchen die Karte nie.
 	 */
@@ -13,10 +16,12 @@
 	import { wennStilBereit } from '$lib/map/stilBereit';
 	import { TILE_ATTRIBUTION, tileUrlTemplate } from '$lib/map/tiles';
 	import { themeStore } from '$lib/stores/theme';
+	import type { BeitragStrecke } from '$lib/api';
 	import type { Gps } from './angaben';
 
-	let { start, fertig }: {
+	let { start, fertig, strecke = null }: {
 		start: Gps | null;
+		strecke?: Pick<BeitragStrecke, 'weg' | 'stellen'> | null;
 		/** null: abgebrochen */
 		fertig: (punkt: Gps | null) => void;
 	} = $props();
@@ -50,9 +55,35 @@
 	function setzen(ort: { lat: number; lng: number }) {
 		// Sechs Stellen sind rund zehn Zentimeter, mehr weiß kein Finger.
 		const rund = (n: number) => Math.round(n * 1e6) / 1e6;
-		markieren({ lat: rund(ort.lat), lon: rund(ort.lng) });
+		markieren(strecke ? naechste(ort) : { lat: rund(ort.lat), lon: rund(ort.lng) });
 		sucht = false;
 		hinweis = 'Ort markiert.';
+	}
+
+	function naechste(ort: { lat: number; lng: number }): Gps {
+		const schmal = Math.cos((ort.lat * Math.PI) / 180);
+		const weit = ([lon, lat]: [number, number]) => Math.hypot((lon - ort.lng) * schmal, lat - ort.lat);
+		const [lon, lat] = strecke!.stellen.reduce((a, b) => (weit(b) < weit(a) ? b : a));
+		return { lat, lon };
+	}
+
+	function streckeZeichnen() {
+		if (karte!.getSource('strecke')) return;
+		karte!.addSource('strecke', {
+			type: 'geojson',
+			data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: strecke!.weg } },
+		});
+		const linie = { type: 'line', source: 'strecke', layout: { 'line-cap': 'round', 'line-join': 'round' } } as const;
+		karte!.addLayer({ ...linie, id: 'strecke-rand', paint: { 'line-color': '#fff', 'line-width': 8 } });
+		karte!.addLayer({ ...linie, id: 'strecke', paint: { 'line-color': '#1565c0', 'line-width': 5 } });
+	}
+
+	/** Die ganze Strecke im Bild: Wohin der Beitrag gehört, kann weit weg sein. */
+	function rahmen(): [[number, number], [number, number]] {
+		const [x, y] = [0, 1].map((i) => strecke!.weg.map((p) => p[i]));
+		const min = (n: number[]) => n.reduce((a, b) => Math.min(a, b));
+		const max = (n: number[]) => n.reduce((a, b) => Math.max(a, b));
+		return [[min(x), min(y)], [max(x), max(y)]];
 	}
 
 	function meinStandort() {
@@ -102,7 +133,7 @@
 					sources: { osm: { type: 'raster', tiles: [tileUrlTemplate()], tileSize: 256, maxzoom: 19, attribution: TILE_ATTRIBUTION } },
 					layers: [{ id: 'osm', type: 'raster', source: 'osm' }],
 				},
-				...(start ? { center: [start.lon, start.lat] as [number, number], zoom: NAH } : UEBERSICHT),
+				...(strecke ? { bounds: rahmen(), fitBoundsOptions: { padding: 40, maxZoom: NAH } } : start ? { center: [start.lon, start.lat] as [number, number], zoom: NAH } : UEBERSICHT),
 				maxZoom: 19,
 				attributionControl: false,
 				// Gedreht oder gekippt träfe der Finger leichter daneben.
@@ -125,7 +156,10 @@
 		karte.on('error', (e) => {
 			if ('sourceId' in e) hinweis ||= 'Die Kartenbilder laden gerade nicht.';
 		});
-		wennStilBereit(karte, () => applyMapTheme(karte!, get(themeStore)));
+		wennStilBereit(karte, () => {
+			applyMapTheme(karte!, get(themeStore));
+			if (strecke && strecke.weg.length > 1) streckeZeichnen();
+		});
 		if (punkt) markieren(punkt);
 		bereit = true;
 	}
@@ -142,11 +176,19 @@
 
 <dialog bind:this={dialog} aria-labelledby="ort-titel" oncancel={(e) => { e.preventDefault(); schliessen(null); }}>
 	<div class="oben">
-		<h2 id="ort-titel">Wo war das?</h2>
+		<h2 id="ort-titel">{strecke ? 'Ort ändern' : 'Wo war das?'}</h2>
 		{#if fehler}
-			<p role="alert">{fehler} Deine Fotos kannst du trotzdem abschicken.</p>
+			<p role="alert">{fehler}{strecke ? '' : ' Deine Fotos kannst du trotzdem abschicken.'}</p>
 		{:else}
-			<p>{bereit ? 'Tipp auf die Karte, wo die Fotos entstanden sind.' : 'Karte lädt …'}</p>
+			<p>
+				{#if !bereit}
+					Karte lädt …
+				{:else if strecke}
+					Tipp auf die Strecke, wo der Beitrag liegen soll. Zu sehen ist nur, was schon öffentlich ist.
+				{:else}
+					Tipp auf die Karte, wo die Fotos entstanden sind.
+				{/if}
+			</p>
 		{/if}
 	</div>
 	<div class={{ mitte: true, weg: fehler }}>
@@ -158,11 +200,11 @@
 			<button onclick={() => schliessen(null)}>Schließen</button>
 		{:else}
 			<p role="status">{hinweis}</p>
-			<div class="paar">
-				<button disabled={!bereit || sucht} onclick={meinStandort}>Mein Standort</button>
+			<div class="paar" class:drei={strecke}>
+				{#if !strecke}<button disabled={!bereit || sucht} onclick={meinStandort}>Mein Standort</button>{/if}
 				<button disabled={!bereit} aria-label="Kartenmitte markieren" onclick={() => setzen(karte!.getCenter().wrap())}>Kartenmitte</button>
 				<button onclick={() => schliessen(null)}>Abbrechen</button>
-				<button class="fertig" disabled={!bereit || !punkt} onclick={() => schliessen(punkt)}>Übernehmen</button>
+				<button class="fertig" disabled={!bereit || !punkt || (!!strecke && punkt === start)} onclick={() => schliessen(punkt)}>Übernehmen</button>
 			</div>
 		{/if}
 	</div>
@@ -212,6 +254,7 @@
 	.flaeche :global(canvas:focus-visible) { outline: 3px solid var(--marke-schrift); outline-offset: -3px; }
 
 	.paar { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+	.drei .fertig { grid-column: 1 / -1; }
 	.unten button {
 		width: 100%;
 		min-height: 48px;
@@ -231,6 +274,8 @@
 		.unten { padding-block: .25rem .5rem; }
 		p[role='status'] { margin-bottom: .25rem; }
 		.paar { grid-template-columns: repeat(4, 1fr); }
+		.paar.drei { grid-template-columns: repeat(3, 1fr); }
+		.drei .fertig { grid-column: auto; }
 		.unten button { min-height: 44px; }
 	}
 	.unten button:disabled { color: var(--text-muted); }

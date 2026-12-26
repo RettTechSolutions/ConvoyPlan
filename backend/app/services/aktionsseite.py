@@ -1083,6 +1083,18 @@ def beitrag_oeffentlich(p: PublicTrackerPost, pos: dict | None) -> dict:
     }
 
 
+def zeiten_fuer_sichtbarkeit(p: PublicTrackerPost) -> tuple[datetime, ...]:
+    """Alle Zeitpunkte, für die ``beitrag_sichtbar`` gelten muss.
+
+    Am Foto-Link nennt das Telefon die Aufnahmezeit, und die kann falsch sein:
+    Ein Foto vom jetzigen Halt mit der Zeit von mittags erschiene sofort. Deshalb
+    muss dort auch der Eingang am Server sichtbar sein — und überall, wo die
+    Presse den Ort geändert hat, denn auch das setzt eine andere Zeit."""
+    if p.quelle == "foto_link" or p.ort_quelle == "presse":
+        return p.taken_at, p.created_at
+    return (p.taken_at,)
+
+
 async def _beitraege(
     db: AsyncSession,
     tracker_id: uuid.UUID,
@@ -1115,16 +1127,12 @@ async def _beitraege(
     lg = lage(kandidaten, stich, ziel, jetzt=jetzt, route=route, schluessel=schluessel)
     raus = []
     for p in posts:
-        # Am Foto-Link nennt das Telefon die Aufnahmezeit, und die kann falsch
-        # sein: Ein Foto vom jetzigen Halt mit der Zeit von mittags erschiene
-        # sofort. Deshalb muss dort auch der Eingang am Server sichtbar sein.
-        zeiten = (p.taken_at, p.created_at) if p.quelle == "foto_link" else (p.taken_at,)
         if not (p.photos or p.link_url or p.video) or not all(
             beitrag_sichtbar(
                 kandidaten, t, stich, ziel, jetzt=jetzt, route=route,
                 schluessel=schluessel, ab=p.not_before, lg=lg,
             )
-            for t in zeiten
+            for t in zeiten_fuer_sichtbarkeit(p)
         ):
             continue
         pos = beitrag_position(

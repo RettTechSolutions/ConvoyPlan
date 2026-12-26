@@ -96,6 +96,7 @@ ORT_TEXT = {
     "aufnahme": "Ort aus der Aufnahmezeit",
     "eingang": "Ort aus dem Eingang",
     "hand": "Ort von Hand",
+    "presse": "Ort von der Presse",
 }
 TEXT_ENTFERNT = "Diese Karte gilt nicht mehr."
 TEXT_NICHT_GEKLAPPT = "Das hat gerade nicht geklappt. Bitte noch einmal."
@@ -1131,6 +1132,10 @@ async def _entscheiden(d: _Druck, aktion: str, bestaetigt: int = 0) -> None:
     db, lauf = d.lauf.db, d.lauf
     org_id, slug = d.seite.organization_id, d.seite.slug
     post = await freigabe.gesperrt_laden(db, d.k.post_id)
+    if post is not None and await db.scalar(select(_K.post_id).where(_K.id == d.karten_id)) != post.id:
+        # Während des Wartens hat jemand ein Bild gelöscht (``aktionsseite_korrektur``):
+        # Was diese Karte als gesehen zählt, stimmt nicht mehr.
+        post = None
     if post is None:
         await db.commit()
         await _quittieren(lauf, d.cq, TEXT_ENTFERNT)
