@@ -102,6 +102,12 @@ LUECKE_MAX_M = 60_000.0
 LUECKE_SCHRITT_M = 250.0
 LUECKE_ABSTECHER_M = 20_000.0
 LUECKE_TOLERANZ_M = 250.0
+# Funkloch: Der Verlauf hat einen Punkt je Minute, bei 90 km/h also alle
+# 1,5 km. Erst ab hier fehlt sichtbar ein Stück Straße.
+LOCH_AB_M = 5_000.0
+# Ist die geplante Route so viel länger als die Luftlinie, ist der Konvoi
+# vermutlich anders gefahren.
+LOCH_UMWEG = 2.5
 
 
 @dataclass(frozen=True)
@@ -373,12 +379,30 @@ def linie(
 ) -> list[list[float]]:
     """Gefahrene Strecke als [lon, lat]-Liste, vereinfacht, gekürzt nach
     ``linie_ende``."""
-    punkte = punkte[: linie_ende(punkte, halt, meiden, route, route_bis)]
-    koordinaten = [(p.lon, p.lat) for p in punkte]
-    if len(koordinaten) < 2:
-        return []
-    vereinfacht = LineString(koordinaten).simplify(LINIE_TOLERANZ_GRAD)
-    return [[round(x, 5), round(y, 5)] for x, y in vereinfacht.coords]
+    return linie_mit_loechern(punkte[: linie_ende(punkte, halt, meiden, route, route_bis)])[0]
+
+
+def linie_mit_loechern(punkte: list[Punkt]) -> tuple[list[list[float]], list[int]]:
+    """Die vereinfachte Linie, und nach welchen ihrer Punkte Positionen fehlen.
+
+    Stückweise vereinfacht, damit beide Ränder eines Lochs stehen bleiben."""
+    if len(punkte) < 2:
+        return [], []
+    stuecke = [[punkte[0]]]
+    for a, b in zip(punkte, punkte[1:]):
+        if abstand_m(a.lat, a.lon, b.lat, b.lon) > LOCH_AB_M:
+            stuecke.append([])
+        stuecke[-1].append(b)
+    raus: list[list[float]] = []
+    nach: list[int] = []
+    for stueck in stuecke:
+        if raus:
+            nach.append(len(raus) - 1)
+        koordinaten = [(p.lon, p.lat) for p in stueck]
+        if len(koordinaten) > 1:
+            koordinaten = LineString(koordinaten).simplify(LINIE_TOLERANZ_GRAD).coords
+        raus += [[round(x, 5), round(y, 5)] for x, y in koordinaten]
+    return raus, nach
 
 
 def _ohne_abstecher(punkte: list[tuple[float, float]]) -> list[tuple[float, float]]:
@@ -414,25 +438,48 @@ def luecke(
     Zacken zeigte den Autohof; ``_ohne_abstecher`` und die grobe Vereinfachung
     nehmen ihn heraus. Führt die Route einen Umweg durch einen Ort, statt
     umzukehren, bleibt der sichtbar."""
+    return _routenstueck(linie_letzter, [platz[1], platz[0]], route, LUECKE_MAX_M)
+
+
+def loecher(trail: list[list[float]], nach: list[int], route: Strecke | None) -> list[dict]:
+    """Zu jedem Funkloch das Stück geplanter Route, statt einer Geraden.
+
+    ``after`` ist der Punkt der Linie davor. Wie ``luecke`` nur aus der
+    öffentlichen Linie und der Route gerechnet. Ein Loch fehlt, wo die Route
+    nicht passt oder ohnehin gerade verläuft; dann bleibt die Linie, wie sie ist."""
+    raus = []
+    for i in nach:
+        a, b = trail[i], trail[i + 1]
+        stueck = _routenstueck(a, b, route, LOCH_UMWEG * abstand_m(a[1], a[0], b[1], b[0]))
+        if len(stueck) > 2:
+            raus.append({"after": i, "route": stueck})
+    return raus
+
+
+def _routenstueck(
+    a: list[float], b: list[float], route: Strecke | None, hoechstens_m: float
+) -> list[list[float]]:
+    """Die Route von ``a`` nach ``b`` ([lon, lat]), geglättet und ohne
+    Abstecher; leer, wenn einer nicht an ihr liegt oder sie rückwärts liefe."""
     if route is None:
         return []
-    lon, lat = linie_letzter
-    von, bis_ = route.entlang(lat, lon), route.entlang(*platz)
-    if not 0 < bis_ - von <= LUECKE_MAX_M:
+    (lon, lat), (bis_lon, bis_lat) = a, b
+    von, bis_ = route.entlang(lat, lon), route.entlang(bis_lat, bis_lon)
+    if not 0 < bis_ - von <= hoechstens_m:
         return []
-    if route.linie.distance(route.meter(lat, lon)) > LUECKE_NAEHE_M:
+    if any(route.linie.distance(route.meter(y, x)) > LUECKE_NAEHE_M for x, y in (a, b)):
         return []
     schritte = int((bis_ - von) / LUECKE_SCHRITT_M)
     meter = [
         route.linie.interpolate(von + i * LUECKE_SCHRITT_M).coords[0] for i in range(schritte + 1)
     ]
-    ende = route.meter(*platz).coords[0]
+    ende = route.meter(bis_lat, bis_lon).coords[0]
     glatt = LineString([*_ohne_abstecher(meter), ende]).simplify(LUECKE_TOLERANZ_M)
     mitte = [
         [round(x / (_M_JE_GRAD * route.kos), 4), round(y / _M_JE_GRAD, 4)]
         for x, y in list(glatt.coords)[1:-1]
     ]
-    return [[lon, lat], *mitte, [platz[1], platz[0]]]
+    return [[lon, lat], *mitte, [bis_lon, bis_lat]]
 
 
 def strecke_km(punkte: list[Punkt]) -> float:
@@ -564,8 +611,9 @@ def konvoi(
     davon allein der Parkplatz dieses Halts, nie eine Position in Fahrt."""
     lg = lage(kandidaten, stich, ziel, jetzt=jetzt, route=route, schluessel=schluessel)
     if lg is None:
-        return {"status": "vor_abfahrt", "position": None, "trail": [], "gap": [], "driven_km": 0.0}
+        return {"status": "vor_abfahrt", "position": None, "trail": [], "holes": [], "gap": [], "driven_km": 0.0}
     letzter = lg.punkte[-1]
+    trail, nach = linie_mit_loechern(lg.punkte[: lg.linie_bis])
     if lg.halt is None:
         return {
             "status": "angekommen" if lg.angekommen else "unterwegs",
@@ -575,16 +623,17 @@ def konvoi(
                 "coarse": False,
                 "at": letzter.t,
             },
-            "trail": linie(lg.punkte, None),
+            "trail": trail,
+            "holes": loecher(trail, nach, route),
             "gap": [],
             "driven_km": strecke_km(lg.punkte),
         }
-    trail = linie(lg.punkte[: lg.linie_bis], None)
     gefahren = strecke_km(lg.alle[: lg.halt.anfang + 1]) + lg.versatz / 1000
     return {
         "status": "angekommen" if lg.angekommen else "pause",
         "position": {"lat": lg.lat, "lon": lg.lon, "coarse": True, "at": letzter.t},
         "trail": trail,
+        "holes": loecher(trail, nach, route),
         # Nicht am Ziel: Dort führte das Stück zur Lagerhalle.
         "gap": luecke(trail[-1], (lg.lat, lg.lon), route) if trail and not lg.angekommen else [],
         # Ganze Kilometer, passend zum Parkplatz — der genaue Stand verriete

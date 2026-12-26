@@ -126,6 +126,13 @@ class OeffentlicherBeitrag(_Streng):
     video: OeffentlichesVideo | None
 
 
+class OeffentlichesLoch(_Streng):
+    # Zwischen ``trail[after]`` und dem nächsten Punkt kamen keine Positionen.
+    after: int
+    # Die geplante Route dazwischen, geglättet, beide Punkte eingeschlossen.
+    route: list[list[float]]
+
+
 class OeffentlicherKonvoi(_Streng):
     key: str
     name: str
@@ -135,6 +142,8 @@ class OeffentlicherKonvoi(_Streng):
     status: str
     position: OeffentlichePosition | None
     trail: list[list[float]]
+    # Funklöcher in der Linie, nach ``after`` aufsteigend (``aktionsseite.loecher``).
+    holes: list[OeffentlichesLoch]
     # Nur in der Pause: geplante Route vom Ende der Linie bis zum Parkplatz,
     # geglättet (``aktionsseite.luecke``). Nicht gefahren, nur ergänzt.
     gap: list[list[float]]

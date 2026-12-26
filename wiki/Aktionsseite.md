@@ -12,9 +12,9 @@ mitfiebern, aber niemand wissen soll, wo die beladenen Lkw gerade stehen.
 | die Zahl der eingeplanten Fahrzeuge (nicht der gerade fahrenden) | alles Weitere aus den Fahrzeugen |
 | Status: noch nicht los, unterwegs, Pause, angekommen | Stärke, Betriebsstoff, Alarme, Telefonnummern |
 | gefahrene und verbleibende Kilometer | der interne Konvoiname |
-| Ziel als Text, auf Wunsch als grober Punkt | die geplante Route und die Wegpunkte (Ausnahme: ein kurzes, geglättetes Stück während der Pause, siehe unten) |
+| Ziel als Text, auf Wunsch als grober Punkt | die geplante Route und die Wegpunkte (Ausnahme: geglättete Stücke während der Pause und in Funklöchern, siehe unten) |
 
-Dazu vier Regeln, die der Server durchsetzt — nicht die Seite im Browser:
+Dazu fünf Regeln, die der Server durchsetzt — nicht die Seite im Browser:
 
 - **Verzögert.** Alles ist mindestens eine Stunde alt (einstellbar bis sechs
   Stunden, empfohlen zwei). Die Seite sagt das offen dazu.
@@ -29,6 +29,9 @@ Dazu vier Regeln, die der Server durchsetzt — nicht die Seite im Browser:
   Stück bis zum gezeigten Ort gestrichelt aus der geplanten Route (höchstens
   60 Kilometer). Abstecher zu geplanten Halten werden dabei herausgeglättet; ein
   Umweg, der durch einen Ort führt statt umzukehren, bleibt erkennbar.
+- **Funklöcher.** Kommen unterwegs über mehr als fünf Kilometer keine Positionen
+  an, ergänzt die Seite das Stück ebenso gestrichelt aus der geplanten Route.
+  Passt die Route nicht zur Fahrt, bleibt dort eine gerade Linie.
 - **In Planung heißt: noch nicht losgefahren.** Solange ein Konvoi in Planung
   ist, zeigt die Seite weder Position noch Strecke noch Fotos, auch wenn
   Fahrzeuge schon senden. **Zur Abfahrt den Konvoi aktivieren** („▶ Konvoi

@@ -308,6 +308,7 @@ async def freigeben(
                 )
                 fassung = {
                     "fahrzeuge": await _fahrzeugzahl(db, c.convoy_id), "trail": stand["trail"],
+                    "holes": stand["holes"],
                 }
             for p in ohne_ort:
                 p.bilanz_position = await asyncio.to_thread(
@@ -375,6 +376,7 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime) ->
             "status": "angekommen",
             "position": None,
             "trail": c.bilanz["trail"],
+            "holes": c.bilanz["holes"],
             "gap": [],
             "driven_km": float(c.bilanz["km"]),
             "total_km": None,

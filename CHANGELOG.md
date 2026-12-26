@@ -28,6 +28,14 @@ ursprünglichen SemVer-Nummern.
   dann die Bilanz statt des Live-Stands, auch wenn der Positionsverlauf längst gelöscht ist. Sie braucht den
   EventTracker in der nächsten Fassung nach 1.10.0; ein älterer zeigt weiter Strecken und Fotos.
 
+## [2026.12.25] – 2026-12-26
+
+### Geändert
+
+- **Aktionsseite: Funklöcher folgen der Straße.** Fehlen unterwegs Positionen, zog die Karte eine Gerade quer durchs
+  Gelände. ConvoyPlan liefert für solche Stücke jetzt die geplante Route mit, geglättet und ohne Abstecher zu geplanten
+  Halten. Zu sehen ab EventTracker 1.10.0.
+
 ## [2026.12.24] – 2026-12-26
 
 ### Behoben
@@ -1777,7 +1785,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.24...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.25...HEAD
+[2026.12.25]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.24...v2026.12.25
 [2026.12.24]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.23...v2026.12.24
 [2026.12.23]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.22...v2026.12.23
 [2026.12.22]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.21...v2026.12.22

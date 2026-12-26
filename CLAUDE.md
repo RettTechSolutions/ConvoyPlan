@@ -1496,6 +1496,11 @@ Filter beim Empfänger ließe sich mit den Entwicklertools aushebeln:
   Wegpunkte: Der Abstecher zum Autohof stünde sonst als Zacken auf der Karte,
   deshalb `_ohne_abstecher` und 250 m Toleranz. Wer das genauer macht, zeigt
   den Rastplatz. Test: `tests/test_aktionsseite_rast.py`.
+- **Funklöcher** (`holes`, `loecher`): Fehlen in der gefahrenen Linie über 5 km,
+  kommt dazu die geplante Route zwischen den beiden Punkten, gerechnet und
+  geglättet wie `gap`. Nur, wo beide an der Route liegen und sie höchstens
+  2,5-mal so lang ist wie die Luftlinie; sonst bleibt es bei der Geraden.
+  `trail` enthält weiter nur gemessene Punkte.
 - **In Planung = noch nicht losgefahren**: keine Punkte, keine Beiträge, nur die
   Zahl der Fahrzeuge. Nach dem Aktivieren zählt der Verlauf erst ab
   `convoys.aktiv_seit` (Migration `0097`, gesetzt beim Wechsel aus `planning`,
