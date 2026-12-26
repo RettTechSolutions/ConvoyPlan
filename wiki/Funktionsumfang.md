@@ -11,6 +11,7 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | Karte | Interaktive OSM-Karte mit Planungsansicht, konfigurierbarer Kartenregion (Standard DACH-Fokusmaske: Deutschland, Österreich, Schweiz, Liechtenstein) und Hell-/Dunkel-Kartendesign | ✅ |
 | Wegpunkte | Start, Ziel, Wegpunkte, Kontrollpunkte und technische Halte; jeder Punkt lässt sich per Knopf 🗺 oder Kontextmenü in einer Karten-App öffnen (auch Apple Maps), die Infoblase auf der Karte zeigt Art, Zeiten, Haltedauer und Halte-Vermerk ([Details](Konvoi-Planung#infoblase-am-wegpunkt)) | ✅ |
 | Feste Abfahrtszeit | Einen Halt statt über Minuten über „weiter um 07:00“ festlegen; die Abfahrt bleibt stehen, die Haltezeit folgt aus der Ankunft, eine Ankunft danach steht als „zu spät“ in Liste und Zeitplan ([Details](Konvoi-Planung#wegpunkte-hinzufügen)) | ✅ |
+| Abmarschzeit | Ist die Startzeit erreicht und der Konvoi noch in Planung, erinnert ein Hinweis Admins und Planer ans Aktivieren; je Konvoi zuschaltbar (Standard aus) aktiviert ihn der Server zur Startzeit selbst ([Details](Konvoi-Planung#konvoi-aktivieren-und-abschließen)) | ✅ |
 | Punkte und Route ziehen | Wegpunkte, Start und Ziel auf der Karte verschieben; die Route wird danach neu berechnet, die Reihenfolge bleibt ([Details](Konvoi-Planung#wegpunkte-start-und-ziel-auf-der-karte-verschieben)) | ✅ |
 | Rastplätze für Großfahrzeuge | Zu jedem empfohlenen Halt bis zu drei Autohöfe, Rastanlagen oder Lkw-Parkplätze auf den 30 km davor, an der Strecke und in Fahrtrichtung; „Hier halten“ legt den Halt an ([Details](Konvoi-Planung#rastplätze-für-großfahrzeuge)) | ✅ |
 | Routenberechnung | GraphHopper-Routing über selbst gehosteten Dienst | ✅ |
@@ -77,6 +78,7 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | Roadbook | Übersichtskarte und alle Navigationsanweisungen mit Kilometrierung und Planzeiten als PDF zum Ausdrucken | ✅ |
 | GPX / JSON | Export und Import für Navigation, Dokumentation und Weiterverarbeitung | ✅ |
 | Aktionsseite | Konvois öffentlich zeigen, mindestens eine Stunde verzögert und an Halten versetzt, erst ab dem Aktivieren des Konvois; Fotos von unterwegs per QR-Code im Browser ([Foto-Link](Foto-Link)), dazu Videos und Links per Telegram oder WhatsApp ([Details](Aktionsseite)) | ✅ |
+| Private Freigabekarten | Je Aktionsseite zuschaltbar (Standard aus): Die Presse bekommt wartende Beiträge aus Foto-Link und WhatsApp als Karte mit Bild und Knöpfen im Privatchat mit dem Telegram-Bot ([Details](Telegram-Presse-Freigabe#private-karten-foto-link-und-whatsapp)) | ✅ |
 | Presse-Link | Die Pressestelle gibt Beiträge im Browser frei — ohne Konto und ohne Telegram; Hinweis per Mail ohne den Link selbst ([Details](Presse-Link)) | ✅ |
 | PWA | Installierbare Web-App mit Tile-Caching | ✅ |
 | Native Wrapper | Capacitor-Konfiguration für Android und iOS | ✅ |
