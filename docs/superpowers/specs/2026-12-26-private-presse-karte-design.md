@@ -51,9 +51,8 @@ und deren Absender Telegram bewusst nicht benutzt. Deshalb:
 
 - Wer als Presse **dieser** Seite eingetragen ist und den Bot privat gestartet hat.
   Ein Bot darf niemanden zuerst anschreiben.
-- Der Startlink aus dem Org-Admin (`presse_startlink`) erledigt beides. Wer sich in
-  der Gruppe mit `/presse CODE` einträgt, bekommt dort einen Knopf „Karten privat
-  bekommen“.
+- Eingetragen wird man nur im Privatchat (Startlink aus dem Org-Admin oder
+  `/presse CODE`), der Bot ist damit immer schon gestartet.
 - Der Org-Admin zeigt je Person „bekommt Karten“ oder „Bot noch nicht gestartet“.
 - `/karten aus` und `/karten an` im Privatchat, je Person. Antwortet Telegram mit
   403 (blockiert), gilt die Person als nicht gestartet, bis sie wieder schreibt.
