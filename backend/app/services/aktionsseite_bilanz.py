@@ -9,16 +9,29 @@ Hinaus gehen nur Summen je Konvoi und gesamt — nichts je Fahrzeug, keine Halte
 keine Zeiten. Aus Lenk- und Pausenzeiten ließe sich auf einzelne Fahrer
 schließen.
 
-Dieser erste Teil ist rein, ohne Datenbank und ohne Uhr.
+Der erste Teil ist rein, ohne Datenbank und ohne Uhr; ``vorschlag`` und
+``freigeben`` darunter setzen ihn mit den Daten zusammen.
 """
+import asyncio
 import math
+import uuid
 from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from shapely.geometry import LineString, Point, shape
+from shapely.geometry import LineString, Point, box, shape
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
+from app.config import settings
+from app.models.convoy import Convoy, ConvoyVehicle
+from app.models.fahrtaufzeichnung import FahrtPunkt
+from app.models.public_tracker import PublicTracker, PublicTrackerPost, VehiclePositionTrail
+from app.services import aktionsseite, geofabrik
 from app.services import kartengebiet as kg
-from app.services.aktionsseite import Punkt, strecke_km
+from app.services.aktionsseite import Kandidat, Punkt, strecke_km
 from app.services.positionsverlauf import abstand_m
 
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -55,8 +68,12 @@ def laender(punkte: list[Punkt], umrisse: list[kg.Land]) -> list[str]:
     if len({(p.lat, p.lon) for p in punkte}) < 2:
         return []
     linie = LineString([(p.lon, p.lat) for p in punkte]).simplify(_LINIE_TOLERANZ_GRAD)
+    rahmen = box(*linie.bounds)
     gefunden = []
     for land in umrisse:
+        # Der Index kennt die ganze Welt; erst das Rechteck, dann der Umriss.
+        if not box(*shape(land.geometrie).bounds).intersects(rahmen):
+            continue
         geom = kg.speicherform(land.geometrie)
         if geom is None:
             continue
@@ -86,3 +103,234 @@ def gesamt(konvois: list[dict]) -> dict:
         "konvois": len(konvois),
         "laender": list(dict.fromkeys(land for k in konvois for land in k["laender"])),
     }
+
+
+# ── Datenbank ──────────────────────────────────────────────────────────────
+
+
+class Gesperrt(ValueError):
+    """Die Bilanz darf noch nicht hinaus."""
+
+
+class UngueltigeEingabe(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class _Fahrt:
+    """Die Fahrt eines Konvois, gesehen vom Fahrzeug, das ihn auf der Karte vertritt."""
+
+    verlauf: list[Punkt]
+    aufgezeichnet: list[Punkt]
+
+    @property
+    def laengere(self) -> list[Punkt]:
+        return max(self.verlauf, self.aufgezeichnet, key=strecke_km)
+
+    @property
+    def kandidaten(self) -> list[Kandidat]:
+        return [Kandidat(spitze=True, reihenfolge=0, punkte=self.laengere)]
+
+
+def _punkte(zeilen) -> list[Punkt]:
+    return [Punkt(t, lat, lon) for t, lat, lon in zeilen]
+
+
+async def _fahrt(db: AsyncSession, convoy_id: uuid.UUID, jetzt: datetime) -> _Fahrt:
+    fahrzeug, zeilen = await aktionsseite.vertreter_mit_verlauf(db, convoy_id, jetzt, fenster=None)
+    wahl = select(FahrtPunkt.recorded_at, FahrtPunkt.lat, FahrtPunkt.lon).where(
+        FahrtPunkt.convoy_id == convoy_id, FahrtPunkt.vehicle_id == fahrzeug
+    )
+    aufgezeichnet = [] if fahrzeug is None else (
+        await db.execute(wahl.order_by(FahrtPunkt.recorded_at))
+    ).all()
+    return await asyncio.to_thread(lambda: _Fahrt(_punkte(zeilen), _punkte(aufgezeichnet)))
+
+
+async def _fahrzeugzahl(db: AsyncSession, convoy_id: uuid.UUID) -> int:
+    return (await db.execute(
+        select(func.count()).select_from(ConvoyVehicle).where(ConvoyVehicle.convoy_id == convoy_id)
+    )).scalar_one()
+
+
+async def sperre(db: AsyncSession, tracker: PublicTracker, jetzt: datetime) -> str | None:
+    """Warum die Bilanz noch nicht hinausdarf; None, wenn nichts dagegen spricht.
+
+    Geprüft werden Konvois ohne gespeicherte Fassung. Was freigegeben ist, darf
+    auch dann geändert werden, wenn der Konvoi wieder eingesetzt ist."""
+    if not tracker.convoys:
+        return "Die Seite hat keinen Konvoi."
+    offen = {c.convoy_id: c.display_name for c in tracker.convoys if c.bilanz is None}
+    zustand = dict((await db.execute(
+        select(Convoy.id, Convoy.status).where(Convoy.id.in_(offen))
+    )).tuples().all())
+    unterwegs = [name for i, name in offen.items() if zustand.get(i) != "completed"]
+    if unterwegs:
+        return f"Noch nicht abgeschlossen: {', '.join(unterwegs)}."
+    letzter = (await db.execute(
+        select(func.max(VehiclePositionTrail.recorded_at))
+        .where(VehiclePositionTrail.convoy_id.in_(offen))
+    )).scalar_one()
+    if letzter is None or letzter <= aktionsseite.stichzeit(jetzt, tracker.delay_minutes):
+        return None
+    ab = (letzter + (jetzt - aktionsseite.stichzeit(jetzt, tracker.delay_minutes))).astimezone(BERLIN)
+    # Aufgerundet: Zur genannten Minute muss es gehen.
+    ab += timedelta(minutes=1)
+    return f"Wegen der Verzögerung der Seite erst ab {ab:%d.%m.%Y, %H:%M} Uhr."
+
+
+async def _beitraege(
+    db: AsyncSession, tracker: PublicTracker, jetzt: datetime
+) -> list[PublicTrackerPost]:
+    """Freigegebene Beiträge zur Auswahl, neueste zuerst.
+
+    Anders als auf der Live-Seite zählt hier kein Schutzbereich eines Halts: Der
+    Konvoi steht dort nicht mehr. Sonst fehlte alles, was Fahrer nach der
+    Rückkehr schicken. Der Ort bleibt trotzdem der vergröberte."""
+    return list((await db.execute(
+        select(PublicTrackerPost)
+        .where(
+            PublicTrackerPost.tracker_id == tracker.id,
+            PublicTrackerPost.status == "freigegeben",
+            PublicTrackerPost.taken_at <= aktionsseite.stichzeit(jetzt, tracker.delay_minutes),
+            or_(PublicTrackerPost.not_before.is_(None), PublicTrackerPost.not_before <= jetzt),
+            or_(PublicTrackerPost.photos.any(), PublicTrackerPost.link_url.is_not(None)),
+        )
+        .options(selectinload(PublicTrackerPost.photos))
+        .order_by(PublicTrackerPost.taken_at.desc())
+    )).scalars())
+
+
+async def _umrisse(hinweise: list[str]) -> list[kg.Land]:
+    try:
+        features = await geofabrik.index_features()
+    except ConnectionError:
+        hinweise.append("Die Länder ließen sich gerade nicht ermitteln. Bitte von Hand eintragen.")
+        return []
+    return await asyncio.to_thread(kg.laender_im_index, features, geofabrik.path_from_pbf_url)
+
+
+async def vorschlag(db: AsyncSession, tracker: PublicTracker, jetzt: datetime) -> dict:
+    """Was die Verwaltung zeigt: je Konvoi die gespeicherte Fassung, sonst gerechnet."""
+    hinweise: list[str] = []
+    fahrten = {
+        c.convoy_id: await _fahrt(db, c.convoy_id, jetzt)
+        for c in tracker.convoys if c.bilanz is None
+    }
+    umrisse = await _umrisse(hinweise) if any(f.laengere for f in fahrten.values()) else []
+    konvois = []
+    for c in tracker.convoys:
+        zeile = {"convoy_id": c.convoy_id, "name": c.display_name}
+        if c.bilanz is not None:
+            zeile |= {
+                "km": c.bilanz["km"], "km_quelle": "gespeichert",
+                "fahrzeuge": c.bilanz["fahrzeuge"], "laender": c.bilanz["laender"],
+            }
+        else:
+            f = fahrten[c.convoy_id]
+            zeile |= {
+                "km": await asyncio.to_thread(kilometer, f.verlauf, f.aufgezeichnet),
+                "km_quelle": (
+                    "keine" if not f.laengere
+                    else "verlauf" if f.laengere is f.verlauf else "fahrt"
+                ),
+                "fahrzeuge": await _fahrzeugzahl(db, c.convoy_id),
+                "laender": await asyncio.to_thread(laender, f.laengere, umrisse),
+            }
+        konvois.append(zeile)
+
+    frei = tracker.bilanz_freigegeben_at is not None
+    gespeichert = tracker.bilanz or {}
+    je_konvoi: dict[uuid.UUID, int] = {}
+    beitraege = []
+    for p in await _beitraege(db, tracker, jetzt):
+        je_konvoi[p.convoy_id] = je_konvoi.get(p.convoy_id, 0) + 1
+        beitraege.append({
+            "id": p.public_id, "convoy_id": p.convoy_id, "at": p.taken_at, "text": p.text_public,
+            "bild_id": p.photos[0].id if p.photos else None,
+            # Vorschlag vor der ersten Freigabe: was die Live-Seite auch zeigte.
+            "in_bilanz": p.in_bilanz if frei
+            else je_konvoi[p.convoy_id] <= aktionsseite.BEITRAEGE_JE_KONVOI,
+        })
+    erster = (await db.execute(
+        select(func.min(VehiclePositionTrail.recorded_at))
+        .where(VehiclePositionTrail.convoy_id.in_([c.convoy_id for c in tracker.convoys]))
+    )).scalar_one()
+    return {
+        "freigegeben_at": tracker.bilanz_freigegeben_at,
+        "valid_until": tracker.valid_until,
+        "daten_bis": erster and erster + timedelta(days=settings.retention_position_trail_days),
+        "sperre": await sperre(db, tracker, jetzt),
+        "hinweise": hinweise,
+        "dank": gespeichert.get("dank"),
+        "zahlen": gespeichert.get("zahlen", []),
+        "tage": gespeichert["tage"] if gespeichert
+        else tage(p for f in fahrten.values() for p in f.laengere),
+        "konvois": konvois,
+        "beitraege": beitraege,
+    }
+
+
+async def freigeben(
+    db: AsyncSession, tracker: PublicTracker, *, dank: str | None, zahlen: list[dict], tage: int,
+    konvois: dict[uuid.UUID, dict], beitraege: set[str], user_id: uuid.UUID, jetzt: datetime,
+) -> None:
+    """Die Bilanz festschreiben. Committet nicht.
+
+    ``konvois`` trägt je Konvoi der Seite ``km`` und ``laender``. Strecke und
+    Fahrzeugzahl kommen von hier, nie vom Client, und bleiben bei einer Änderung
+    stehen: Der Verlauf dahinter kann dann schon gelöscht sein."""
+    if konvois.keys() != {c.convoy_id for c in tracker.convoys}:
+        raise UngueltigeEingabe("Die Konvois der Seite haben sich geändert. Bitte neu laden.")
+    grund = await sperre(db, tracker, jetzt)
+    if grund:
+        raise Gesperrt(grund)
+    waehlbar = await _beitraege(db, tracker, jetzt)
+    if beitraege - {p.public_id for p in waehlbar}:
+        raise UngueltigeEingabe("Ein Beitrag ist nicht mehr freigegeben. Bitte neu laden.")
+
+    stich = aktionsseite.stichzeit(jetzt, tracker.delay_minutes)
+    for c in tracker.convoys:
+        gewaehlt = [p for p in waehlbar if p.convoy_id == c.convoy_id and p.public_id in beitraege]
+        if len(gewaehlt) > aktionsseite.BEITRAEGE_JE_KONVOI:
+            raise UngueltigeEingabe(
+                f"Höchstens {aktionsseite.BEITRAEGE_JE_KONVOI} Beiträge je Konvoi."
+            )
+        ohne_ort = [p for p in gewaehlt if not p.in_bilanz]
+        fassung = dict(c.bilanz or {})
+        if not fassung or ohne_ort:
+            kandidaten = (await _fahrt(db, c.convoy_id, jetzt)).kandidaten
+            r = await aktionsseite.rahmen(db, tracker, c)
+            wie = {"jetzt": jetzt, "route": r.strecke, "schluessel": r.schluessel}
+            if not fassung:
+                stand = await asyncio.to_thread(
+                    lambda: aktionsseite.konvoi(kandidaten, stich, r.ziel, **wie)
+                )
+                fassung = {
+                    "fahrzeuge": await _fahrzeugzahl(db, c.convoy_id), "trail": stand["trail"],
+                }
+            for p in ohne_ort:
+                p.bilanz_position = await asyncio.to_thread(
+                    lambda t: aktionsseite.beitrag_position(kandidaten, t, stich, r.ziel, **wie),
+                    p.taken_at,
+                )
+        c.bilanz = {**fassung, **konvois[c.convoy_id]}
+    for p in waehlbar:
+        p.in_bilanz = p.public_id in beitraege
+        if not p.in_bilanz:
+            p.bilanz_position = None
+    tracker.bilanz = {"dank": dank, "zahlen": zahlen, "tage": tage}
+    tracker.bilanz_freigegeben_at = tracker.bilanz_freigegeben_at or jetzt
+    tracker.bilanz_von_id = user_id
+
+
+async def zuruecknehmen(db: AsyncSession, tracker: PublicTracker) -> None:
+    """Zurück zur Live-Ansicht. Committet nicht."""
+    tracker.bilanz = tracker.bilanz_freigegeben_at = tracker.bilanz_von_id = None
+    for c in tracker.convoys:
+        c.bilanz = None
+    await db.execute(
+        update(PublicTrackerPost)
+        .where(PublicTrackerPost.tracker_id == tracker.id)
+        .values(in_bilanz=False, bilanz_position=None)
+    )

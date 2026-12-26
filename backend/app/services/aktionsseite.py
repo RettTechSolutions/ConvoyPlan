@@ -48,7 +48,12 @@ from sqlalchemy.orm import selectinload
 
 from app.config import settings
 from app.models.convoy import Convoy, ConvoyVehicle
-from app.models.public_tracker import PublicTracker, PublicTrackerPost, VehiclePositionTrail
+from app.models.public_tracker import (
+    PublicTracker,
+    PublicTrackerConvoy,
+    PublicTrackerPost,
+    VehiclePositionTrail,
+)
 from app.models.route import Route
 from app.models.waypoint import Waypoint
 from app.services import geometry as geo_svc
@@ -633,27 +638,41 @@ def ist_aktiv(tracker: PublicTracker, jetzt: datetime) -> bool:
     return tracker.enabled and (tracker.valid_until is None or tracker.valid_until > jetzt)
 
 
-async def _verlauf_ab(db: AsyncSession, convoy_id: uuid.UUID, stich: datetime) -> datetime | None:
-    """Ab wann der Verlauf zählt; None in Planung, dann zählt keiner."""
+async def _verlauf_ab(
+    db: AsyncSession, convoy_id: uuid.UUID, stich: datetime,
+    fenster: timedelta | None = VERLAUF_FENSTER,
+) -> datetime | None:
+    """Ab wann der Verlauf zählt; None in Planung, dann zählt keiner. Ohne
+    ``fenster`` die ganze Fahrt (Bilanz)."""
     status, aktiv_seit = (
         await db.execute(select(Convoy.status, Convoy.aktiv_seit).where(Convoy.id == convoy_id))
     ).one()
     if status == "planning":
         return None
-    fruehestens = stich - VERLAUF_FENSTER
+    if fenster is None:
+        return aktiv_seit or datetime.min.replace(tzinfo=timezone.utc)
+    fruehestens = stich - fenster
     return fruehestens if aktiv_seit is None else max(fruehestens, aktiv_seit)
 
 
 async def verlauf_des_vertreters(
     db: AsyncSession, convoy_id: uuid.UUID, jetzt: datetime
 ) -> list[tuple[datetime, float, float]]:
-    """Zeit, Breite und Länge des Fahrzeugs, das ``vertreter`` aus
+    """Der Verlauf aus ``vertreter_mit_verlauf`` im Fenster der Live-Seite."""
+    return (await vertreter_mit_verlauf(db, convoy_id, jetzt))[1]
+
+
+async def vertreter_mit_verlauf(
+    db: AsyncSession, convoy_id: uuid.UUID, jetzt: datetime,
+    fenster: timedelta | None = VERLAUF_FENSTER,
+) -> tuple[uuid.UUID | None, list[tuple[datetime, float, float]]]:
+    """Kennung sowie Zeit, Breite und Länge des Fahrzeugs, das ``vertreter`` aus
     ``_kandidaten`` wählte — ohne die Verläufe der übrigen zu laden (zwei Wochen
     und dreißig Fahrzeuge sind Hunderttausende Zeilen). Rohe Zeilen, damit der
     Aufrufer ``Punkt`` abseits der Event-Loop bauen kann."""
-    ab = await _verlauf_ab(db, convoy_id, jetzt)
+    ab = await _verlauf_ab(db, convoy_id, jetzt, fenster)
     if ab is None:
-        return []
+        return None, []
 
     def im_fenster(fahrzeug):
         return (
@@ -683,9 +702,9 @@ async def verlauf_des_vertreters(
     ]
     v = vertreter([k for _, k in fahrzeuge])
     if v is None:
-        return []
+        return None, []
     fahrzeug = next(vid for vid, k in fahrzeuge if k is v)
-    return [
+    return fahrzeug, [
         tuple(z)
         for z in await db.execute(
             select(
@@ -845,26 +864,43 @@ async def _beitraege(
     return raus
 
 
+@dataclass(frozen=True)
+class Rahmen:
+    """Was neben den Positionen über einen Konvoi der Seite bekannt ist."""
+
+    ziel: tuple[float, float] | None
+    strecke: Strecke | None
+    distance_m: int | None
+    schluessel: bytes
+
+
+async def rahmen(db: AsyncSession, tracker: PublicTracker, tc: PublicTrackerConvoy) -> Rahmen:
+    # Der eigene Zielpunkt schlägt den letzten Wegpunkt — auch für
+    # „angekommen": Wer an der Fähre steht, ist nicht am Ziel.
+    if tc.destination_lat is not None and tc.destination_lon is not None:
+        ziel = (tc.destination_lat, tc.destination_lon)
+    else:
+        ziel = await _ziel(db, tc.convoy_id)
+    route = (
+        await db.execute(
+            select(Route.distance_m, Route.geometry).where(Route.convoy_id == tc.convoy_id)
+        )
+    ).one_or_none()
+    return Rahmen(
+        ziel, _strecke(route.geometry if route else None),
+        route.distance_m if route else None, _schluessel(tracker.id, tc.convoy_id),
+    )
+
+
 async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | None = None) -> dict:
     """Die öffentliche Antwort einer Aktionsseite."""
     jetzt = jetzt or datetime.now(timezone.utc)
     stich = stichzeit(jetzt, tracker.delay_minutes)
     konvois = []
     for nr, tc in enumerate(tracker.convoys, start=1):
-        # Der eigene Zielpunkt schlägt den letzten Wegpunkt — auch für
-        # „angekommen": Wer an der Fähre steht, ist nicht am Ziel.
-        if tc.destination_lat is not None and tc.destination_lon is not None:
-            ziel = (tc.destination_lat, tc.destination_lon)
-        else:
-            ziel = await _ziel(db, tc.convoy_id)
-        route = (
-            await db.execute(
-                select(Route.distance_m, Route.geometry).where(Route.convoy_id == tc.convoy_id)
-            )
-        ).one_or_none()
+        r = await rahmen(db, tracker, tc)
+        ziel, strecke_, schluessel = r.ziel, r.strecke, r.schluessel
         kandidaten = await _kandidaten(db, tc.convoy_id, stich, jetzt)
-        strecke_ = _strecke(route.geometry if route else None)
-        schluessel = _schluessel(tracker.id, tc.convoy_id)
         stand = konvoi(
             kandidaten, stich, ziel, jetzt=jetzt, route=strecke_, schluessel=schluessel
         )
@@ -885,7 +921,7 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | N
                 "destination": tc.destination_label,
                 "destination_point": ziel_punkt,
                 "color": tc.color,
-                "total_km": round(route.distance_m / 1000, 1) if route and route.distance_m else None,
+                "total_km": round(r.distance_m / 1000, 1) if r.distance_m else None,
                 # Eingeplant, nicht gerade unterwegs: Die Zahl ändert sich mit
                 # der Planung, nicht mit einem Ausfall auf der Strecke.
                 "vehicles": len(kandidaten),

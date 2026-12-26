@@ -43,6 +43,7 @@ from app.api.routes import org_module as org_module_router
 from app.api.routes import fahrt as fahrt_router
 from app.api.routes import kartengebiet as kartengebiet_router
 from app.api.routes import aktionsseite as aktionsseite_router
+from app.api.routes import aktionsseite_bilanz as aktionsseite_bilanz_router
 from app.api.routes import aktionsseite_telegram as aktionsseite_telegram_router
 from app.api.routes import aktionsseite_presse as aktionsseite_presse_router
 from app.api.routes import aktionsseite_foto_link as aktionsseite_foto_link_router
@@ -453,6 +454,7 @@ app.include_router(aktionsseite_whatsapp_router.webhook_router, prefix="/api")
 app.include_router(aktionsseite_presse_router.public_router, prefix="/api")
 app.include_router(aktionsseite_foto_link_router.router, prefix="/api")
 app.include_router(aktionsseite_foto_link_router.public_router, prefix="/api")
+app.include_router(aktionsseite_bilanz_router.router, prefix="/api")
 app.include_router(aktionsseite_router.org_router, prefix="/api")
 app.include_router(geraete_router.geraet_router, prefix="/api")
 app.include_router(geraete_router.org_router, prefix="/api")

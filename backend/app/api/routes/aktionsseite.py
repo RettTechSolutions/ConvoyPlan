@@ -383,6 +383,7 @@ class AktionsseiteZeile(BaseModel):
     valid_until: datetime | None
     enabled: bool
     active: bool
+    bilanz_freigegeben_at: datetime | None
     endpoint: str
     convoys: list[KonvoiZeile]
     created_at: datetime
@@ -434,6 +435,7 @@ async def _zeile(db: AsyncSession, request: Request, t: PublicTracker) -> dict:
         "valid_until": t.valid_until,
         "enabled": t.enabled,
         "active": aktionsseite.ist_aktiv(t, datetime.now(timezone.utc)),
+        "bilanz_freigegeben_at": t.bilanz_freigegeben_at,
         "endpoint": _endpoint(request, t.slug),
         "convoys": [
             {
