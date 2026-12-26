@@ -21,11 +21,20 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.29] – 2026-12-26
+
 ### Hinzugefügt
 
 - **Presse: Ort ändern und einzelne Bilder löschen.** Über den Presse-Link und im Org-Admin lässt sich ein wartender oder
   freigegebener Beitrag auf der Karte verschieben. Er rastet auf der schon öffentlichen Strecke ein, und früher erscheint
   dadurch nichts. Aus einer Serie lässt sich ein einzelnes Bild endgültig löschen. Beides steht im Audit-Log.
+
+### Behoben
+
+- **Aktionsseite: Die Strecke wird nach einem Funkloch nicht mehr zeitweise gerade.** Meldete sich das Spitzenfahrzeug
+  zurück, bevor die anderen dieselbe Stelle erreicht hatten, zog die Karte eine Gerade über das ganze Funkloch, bis das
+  nächste Fahrzeug dort vorbeikam. Jetzt folgt die Linie sofort dem Weg der anderen Fahrzeuge, auch wenn der Konvoi
+  unterwegs auseinandergezogen wurde oder anders fuhr als geplant.
 
 ## [2026.12.28] – 2026-12-26
 
@@ -1827,7 +1836,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.28...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.29...HEAD
+[2026.12.29]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.28...v2026.12.29
 [2026.12.28]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.27...v2026.12.28
 [2026.12.27]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.26...v2026.12.27
 [2026.12.26]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.25...v2026.12.26
