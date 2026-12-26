@@ -17,6 +17,7 @@ from app.database import get_db
 from app.models.organization import Organization, UserOrganization, _slugify
 from app.models.user import User
 from app.schemas.user import InviteUserRequest, NormalizedEmail, UserResponse
+from app.services import aktionsseite_presse_karte
 from app.services import email_plausibel
 from app.services import org_kontingent
 from app.services import org_export
@@ -282,8 +283,10 @@ async def delete_organization(
     org = result.scalar_one_or_none()
     if not org:
         raise HTTPException(status_code=404, detail="Organisation nicht gefunden")
+    karten = await aktionsseite_presse_karte.vor_dem_loeschen(db, [org_id])
     await db.delete(org)
     await db.commit()
+    await aktionsseite_presse_karte.nach_dem_loeschen(karten)
 
 
 @router.get("/{org_id}/export")

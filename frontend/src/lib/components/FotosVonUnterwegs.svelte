@@ -1,8 +1,12 @@
 <script lang="ts">
 	/**
 	 * Abschnitt „Fotos von unterwegs" in einer Aktionsseiten-Karte (Plan
-	 * 2026-10-13, § 8.4): welche Telegram-Gruppe zu welchem Konvoi gehört und
-	 * wer freigeben darf. Gearbeitet wird in Telegram; hier wird verbunden.
+	 * 2026-10-13, § 8.4): der Foto-Link je Konvoi, welche Telegram-Gruppe zu
+	 * welchem Konvoi gehört und wer freigeben darf.
+	 *
+	 * Foto-Link, Presse-Link und Beiträge hängen nicht an `daten` (dem Stand der
+	 * Telegram-Gruppen): Sie müssen ohne Bot gehen und auch, wenn dessen Abruf
+	 * scheitert.
 	 *
 	 * Codes stehen nur bis zu ihrem Ablauf da und verschwinden dann von selbst
 	 * — ein abgelaufener Code auf dem Bildschirm schickte jemanden mit einem
@@ -14,6 +18,7 @@
 	 * einem geschlossenen Abschnitt verschwinden.
 	 */
 	import { onDestroy, onMount } from 'svelte';
+	import FotoLinks from '$lib/components/FotoLinks.svelte';
 	import PresseFreigabe from '$lib/components/PresseFreigabe.svelte';
 	import PresseLinks from '$lib/components/PresseLinks.svelte';
 	import QrShare from '$lib/components/QrShare.svelte';
@@ -40,7 +45,18 @@
 	let waCodes = $state<Record<string, WhatsAppCode>>({});
 	let jetzt = $state(Date.now());
 	let beitraege = $state<AktionsseiteBeitrag[]>([]);
+	let beitraegeDa = $state(false);
 	let freigabe = $state<PresseFreigabe>();
+	let fotoLinks = $state<FotoLinks>();
+
+	const konvois = $derived(seite.convoys.map((k) => ({ id: k.convoy_id, display_name: k.display_name })));
+
+	/** Jede Entscheidung über einen Beitrag kann einen vollen Foto-Link wieder öffnen. */
+	async function mitLinks<T>(aufruf: Promise<T>): Promise<T> {
+		const ergebnis = await aufruf;
+		void fotoLinks?.neu();
+		return ergebnis;
+	}
 
 	const uhr = setInterval(() => (jetzt = Date.now()), 1000);
 	onDestroy(() => clearInterval(uhr));
@@ -144,6 +160,12 @@
 		}
 	}
 
+	const KARTEN = {
+		an: 'bekommt Karten',
+		aus: 'Karten abgeschaltet',
+		nicht_gestartet: 'Bot noch nicht gestartet'
+	};
+
 	async function kopieren(text: string) {
 		try {
 			await navigator.clipboard.writeText(text);
@@ -162,7 +184,7 @@
 <details class="fotos" data-testid="fotos-von-unterwegs" ontoggle={umschalten}>
 	<summary>
 		<strong>Fotos von unterwegs</strong>
-		{#if daten}
+		{#if beitraegeDa}
 			<span class="zaehler" data-testid="beitrag-zaehler">
 				· <span class:auffaellig={zaehler.wartet > 0}>{zaehler.wartet} warten</span>
 				· {zaehler.schlange} in der Warteschlange · {zaehler.oeffentlich} öffentlich
@@ -171,15 +193,20 @@
 	</summary>
 	{#if zusammenfassung && offen}<p class="hint">{zusammenfassung}</p>{/if}
 
-	{#if !botBereit}
-		<p class="hint gesperrt">Erst oben einen Telegram-Bot eintragen — ohne ihn kommen keine Fotos an.</p>
-	{/if}
 	{#if fehler}
 		<p class="fehler" role="alert">{fehler}</p>
 	{/if}
 
+	{#if offen}
+		<h4>Foto-Links</h4>
+		<FotoLinks bind:this={fotoLinks} seiteId={seite.id} seitenTitel={seite.title} {konvois} beiErsetzt={() => freigabe?.neu()} />
+	{/if}
+
 	{#if offen && daten}
-		<h4>Gruppen</h4>
+		<h4>Telegram-Gruppen</h4>
+		{#if !botBereit}
+			<p class="hint gesperrt">Erst oben einen Telegram-Bot eintragen — ohne ihn kommen über Telegram keine Fotos an.</p>
+		{/if}
 		<ul class="liste">
 			{#each seite.convoys as k (k.convoy_id)}
 				{@const gruppe = daten.gruppen.find((g) => g.convoy_id === k.convoy_id)}
@@ -243,12 +270,15 @@
 			{/each}
 		</ul>
 
-		<h4>Presse</h4>
+		<h4>Presse in Telegram</h4>
 		<p class="hint">Wer hier steht, gibt in Telegram frei, ändert Texte und zieht zurück.</p>
 		<ul class="liste">
 			{#each daten.presse as p (p.telegram_user_id)}
 				<li>
 					<span><strong>{p.display_name}</strong>{#if p.username} <span class="hint">@{p.username}</span>{/if}</span>
+					{#if seite.presse_karten_privat && p.karten}
+						<span class="hint">{KARTEN[p.karten]}</span>
+					{/if}
 					<button class="btn-small" onclick={() => presseEntfernen(p.telegram_user_id, p.display_name)}>entfernen</button>
 				</li>
 			{:else}
@@ -272,7 +302,7 @@
 		{:else}
 			<button class="btn-small" disabled={!botBereit} onclick={neuerPresseCode}>Presse-Code erzeugen</button>
 		{/if}
-	{:else if offen}
+	{:else if offen && !fehler}
 		<p class="hint">Lade…</p>
 	{/if}
 
@@ -287,11 +317,17 @@
 		<PresseFreigabe
 			bind:this={freigabe}
 			bind:beitraege
-			laden={() => aktionsseitenTelegramApi.beitraege(seite.id)}
-			aendern={(id, a) => aktionsseitenTelegramApi.beitragAendern(seite.id, id, a)}
+			laden={async () => {
+				const liste = await aktionsseitenTelegramApi.beitraege(seite.id);
+				beitraegeDa = true;
+				return liste;
+			}}
+			aendern={(id, a) => mitLinks(aktionsseitenTelegramApi.beitragAendern(seite.id, id, a))}
+			geraetSperren={(id) => mitLinks(aktionsseitenTelegramApi.geraetSperren(seite.id, id))}
+			geraetEntsperren={(id) => mitLinks(aktionsseitenTelegramApi.geraetEntsperren(seite.id, id))}
 			bildUrl={(photoId, groesse) => aktionsseitenTelegramApi.bild(seite.id, photoId, groesse)}
 			videoUrl={(videoId) => aktionsseitenTelegramApi.video(seite.id, videoId)}
-			konvois={seite.convoys.map((k) => ({ id: k.convoy_id, display_name: k.display_name }))}
+			{konvois}
 		/>
 	</div>
 </details>

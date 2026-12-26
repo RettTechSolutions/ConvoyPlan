@@ -143,6 +143,7 @@ Retention-Container → periodischer Daten-Purge
 | [Rollen & Berechtigungen](Rollen) | Rollenmodell und Zugriffsrechte |
 | [Teilen](Teilen) | Tracking-Links ohne Login: Viewer- und Fahrer-Links, Passwortschutz, Widerruf |
 | [Aktionsseite](Aktionsseite) | Konvois öffentlich zeigen: verzögert, vergröbert, über den EventTracker |
+| [Fotos posten (Foto-Link)](Foto-Link) | QR-Code scannen und Fotos im Browser schicken, ohne App und Konto; Teile für Fahrer, Organisation und Presse |
 | [Fotos posten (Telegram)](Telegram-Fotos-posten) | Anleitung für die Telegram-Gruppe eines Konvois: was posten, was daraus wird |
 | [Fotos posten (WhatsApp)](WhatsApp-Fotos-posten) | Anleitung für Fahrer ohne Telegram: verbinden, Fotos, Videos, Links schicken |
 | [WhatsApp einrichten](WhatsApp-einrichten) | Für Org-Admins: Meta-App, Webhook, Link und QR-Code je Konvoi |

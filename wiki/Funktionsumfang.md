@@ -76,7 +76,7 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | PDF | Marschbefehl als PDF | ✅ |
 | Roadbook | Übersichtskarte und alle Navigationsanweisungen mit Kilometrierung und Planzeiten als PDF zum Ausdrucken | ✅ |
 | GPX / JSON | Export und Import für Navigation, Dokumentation und Weiterverarbeitung | ✅ |
-| Aktionsseite | Konvois öffentlich zeigen, mindestens eine Stunde verzögert und an Halten versetzt, erst ab dem Aktivieren des Konvois; Fotos, Videos und Links von unterwegs per Telegram oder WhatsApp ([Details](Aktionsseite)) | ✅ |
+| Aktionsseite | Konvois öffentlich zeigen, mindestens eine Stunde verzögert und an Halten versetzt, erst ab dem Aktivieren des Konvois; Fotos von unterwegs per QR-Code im Browser ([Foto-Link](Foto-Link)), dazu Videos und Links per Telegram oder WhatsApp ([Details](Aktionsseite)) | ✅ |
 | Presse-Link | Die Pressestelle gibt Beiträge im Browser frei — ohne Konto und ohne Telegram; Hinweis per Mail ohne den Link selbst ([Details](Presse-Link)) | ✅ |
 | PWA | Installierbare Web-App mit Tile-Caching | ✅ |
 | Native Wrapper | Capacitor-Konfiguration für Android und iOS | ✅ |

@@ -44,24 +44,32 @@
 	// aufgeführt statt als `/oauth/`: eine weitere Seite darunter soll nicht
 	// still öffentlich werden.
 	const PUBLIC_ROUTES = [
-		'/share', '/track', '/presse', '/setup', '/o/', '/admin', '/status', '/demo', '/handbuecher',
+		'/share', '/track', '/presse', '/foto', '/setup', '/o/', '/admin', '/status', '/demo', '/handbuecher',
 		'/about', '/contact', '/privacy', '/terms', '/pricing', '/developers', '/docs',
 		'/oauth/app', '/oauth/consent'
 	];
 	const isPublicPath = (path: string) =>
 		path === '/' || PUBLIC_ROUTES.some((r) => path.startsWith(r));
+	// Der Foto-Link: Fahrer ohne Konto, die einmal Fotos schicken. Was sich an
+	// Nutzer der Anwendung richtet (Installieren, Neuigkeiten, Fassung), hat dort
+	// nichts verloren, und der Vorrat des Service Workers kostete nur ihr
+	// Datenvolumen, denn offline kann die Seite nichts.
+	const istFotoLink = $derived(/^\/foto\/?$/.test(page.url.pathname));
 	let setupChecked = $state(false);
 	let demoMode = $state(false);
 
 	// Das Theme bleibt synchron — es kommt weiterhin aus dem localStorage und
 	// muss vor dem ersten Rendern stehen, sonst blitzt der helle Modus auf.
-	if (typeof localStorage !== 'undefined') {
+	try {
 		themeStore.init();
 		// Reste der alten Token-Ablage entfernen. Seit die Sitzung im
 		// HttpOnly-Cookie liegt, werden sie nicht mehr gelesen — liegenbleiben
 		// sollen sie trotzdem nicht, sonst wäre das Token weiter in Reichweite
 		// jedes Skripts, genau das, was die Umstellung beseitigt hat.
 		purgeLegacyTokens();
+	} catch {
+		// Mit gesperrten Websitedaten wirft schon der Zugriff auf `localStorage`.
+		// Ungefangen bliebe jede Seite leer, statt nur ohne gemerktes Design zu starten.
 	}
 
 	onMount(async () => {
@@ -73,7 +81,7 @@
 		printConsoleBanner();
 
 		// Offline-Kacheln im Funkloch (siehe $lib/pwa/serviceWorker.ts).
-		void serviceWorkerAnmelden();
+		if (!istFotoLink) void serviceWorkerAnmelden();
 
 		// Load build version info (public, non-blocking)
 		versionStore.load();
@@ -147,7 +155,7 @@
 		Tracking-Manifest via TrackingPwaHead eingebunden, daher hier ausschließen, damit
 		nicht zwei Manifeste gleichzeitig aktiv sind.
 	-->
-	{#if !page.url.pathname.startsWith('/track')}
+	{#if !page.url.pathname.startsWith('/track') && !istFotoLink}
 		<link rel="manifest" href="/app.webmanifest" />
 		<meta name="apple-mobile-web-app-capable" content="yes" />
 		<meta name="mobile-web-app-capable" content="yes" />
@@ -167,7 +175,7 @@
 			<a href="/admin">Lizenz aktivieren →</a>
 		{/if}
 	</div>
-{:else if $auth.is_superadmin && !page.url.pathname.startsWith('/track')}
+{:else if $auth.is_superadmin && !page.url.pathname.startsWith('/track') && !istFotoLink}
 	<!-- Nahender Ablauf des Schlüssels: nur für Superadmins, die ihn erneuern
 	     können. Auf den Fahrer-Seiten (/track) stört er nur. -->
 	<LizenzAblaufHinweis />
@@ -185,11 +193,12 @@
 
 <!-- Auf /track-Seiten greift die eigenständige Tracking-App-Installation
      (eigenes Manifest + eigene Install-CTA), daher hier kein generischer Banner. -->
-{#if !page.url.pathname.startsWith('/track')}
+{#if !page.url.pathname.startsWith('/track') && !istFotoLink}
 	<InstallPrompt />
 {/if}
 
 <!-- One-time "what's new" dialog after a version upgrade (self-gates per route). -->
+{#if !istFotoLink}
 <ChangelogModal />
 
 <footer class="powered-by">
@@ -204,6 +213,7 @@
 		>Update verfügbar</a>
 	{/if}
 </footer>
+{/if}
 
 <style>
 	.powered-by {

@@ -333,6 +333,7 @@ class AktionsseiteDaten(BaseModel):
     )
     show_destination: bool = False
     show_sender: bool = True
+    presse_karten_privat: bool = False
     # Zusatz zur Begrüßung und zur angehefteten Anleitung in Telegram (nur intern).
     welcome_note: str | None = Field(default=None, max_length=WILLKOMMEN_MAX)
     valid_until: datetime | None = None
@@ -374,6 +375,7 @@ class AktionsseiteZeile(BaseModel):
     delay_minutes: int
     show_destination: bool
     show_sender: bool
+    presse_karten_privat: bool
     welcome_note: str | None
     valid_until: datetime | None
     enabled: bool
@@ -424,6 +426,7 @@ async def _zeile(db: AsyncSession, request: Request, t: PublicTracker) -> dict:
         "delay_minutes": t.delay_minutes,
         "show_destination": t.show_destination,
         "show_sender": t.show_sender,
+        "presse_karten_privat": t.presse_karten_privat,
         "welcome_note": t.welcome_note,
         "valid_until": t.valid_until,
         "enabled": t.enabled,
@@ -489,6 +492,11 @@ def _felder_setzen(t: PublicTracker, d: AktionsseiteDaten) -> None:
     t.delay_minutes = d.delay_minutes
     t.show_destination = d.show_destination
     t.show_sender = d.show_sender
+    if not d.presse_karten_privat:
+        t.presse_karten_seit = None
+    elif not t.presse_karten_privat:
+        t.presse_karten_seit = datetime.now(timezone.utc)
+    t.presse_karten_privat = d.presse_karten_privat
     t.welcome_note = d.welcome_note
     t.valid_until = d.valid_until
     t.enabled = d.enabled
@@ -608,6 +616,9 @@ async def loeschen(
     _require_admin(role)
     t = await _laden(db, org.id, tracker_id)
     slug = t.slug
+    # Die Seite vor ihren Konvois sperren: SQLAlchemy löscht erst die Konvois,
+    # ein Upload über den Foto-Link sperrt erst die Seite — sonst ein Deadlock.
+    await db.execute(select(PublicTracker.id).where(PublicTracker.id == t.id).with_for_update())
     await db.delete(t)
     await db.commit()
     await audit.record(

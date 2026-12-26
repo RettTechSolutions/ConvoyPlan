@@ -1,0 +1,574 @@
+"""Foto-Link: Fotos für die Aktionsseite im Browser hochladen.
+
+``router`` ist die Verwaltung im Org-Admin (Link anlegen, sperren, ersetzen) und
+muss **vor** ``aktionsseite.org_router`` hängen (siehe ``aktionsseite_telegram``).
+``public_router`` (``/api/foto``) ist die Seite der Fahrer, ohne Konto: Das Token
+steht im Fragment der Adresse und kommt im Kopf ``Authorization`` an, damit es in
+keinem Zugriffsprotokoll landet. Geräte sperrt die Presse am Beitrag, das steht in
+``aktionsseite_telegram`` und ``aktionsseite_presse``.
+
+Spec: docs/superpowers/specs/2026-12-25-foto-link-design.md.
+"""
+import asyncio
+import hashlib
+import re
+import uuid
+from collections import Counter
+from contextlib import aclosing, contextmanager
+from datetime import datetime, timezone
+from typing import AsyncGenerator, Iterator, Literal, Self
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from pydantic import BaseModel, Field, ValidationError, model_validator
+from sqlalchemy import and_, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import FormData, UploadFile
+from starlette.formparsers import MultiPartException, MultiPartParser
+from starlette.requests import ClientDisconnect
+
+from app.api.deps import OrgCtx, get_org_context, require_modul
+from app.api.routes.aktionsseite import _laden, _require_admin, _token_aus
+from app.api.routes.aktionsseite_presse import _basis_url, _PresseRoute
+from app.api.routes.aktionsseite_telegram import abgelehnt, ereignisse_vermerken
+from app.config import settings
+from app.database import get_db
+from app.models.public_tracker import (
+    BEITRAG_TEXT_MAX,
+    BILDER_JE_BEITRAG,
+    PublicTracker,
+    PublicTrackerConvoy,
+    PublicTrackerFotoGeraet,
+    PublicTrackerFotoLink,
+    PublicTrackerPost,
+)
+from app.services import aktionsseite_foto_link as foto
+from app.services import audit, org_module, rate_limit
+from app.services.aktionsseite_freigabe import Pruefer
+from app.services.audit import client_ip
+
+router = APIRouter(
+    prefix="/org/aktionsseiten",
+    tags=["aktionsseite"],
+    dependencies=[Depends(require_modul(org_module.AKTIONSSEITEN))],
+)
+
+LINK_ANGELEGT = "org.aktionsseite.foto_link_angelegt"
+LINK_GESPERRT = "org.aktionsseite.foto_link_gesperrt"
+LINK_ERSETZT = "org.aktionsseite.foto_link_ersetzt"
+
+
+# ── Org-Admin ──────────────────────────────────────────────────────────────
+
+
+class FotoLinkDaten(BaseModel):
+    convoy_id: uuid.UUID
+    name: str | None = Field(default=None, max_length=80)
+
+
+class FotoLinkErsetzen(BaseModel):
+    # Auch ablehnen, was von neuen Geräten noch wartet.
+    wartende_ablehnen: bool = False
+
+
+class FotoLinkZeile(BaseModel):
+    id: uuid.UUID
+    convoy_id: uuid.UUID
+    name: str
+    expires_at: datetime
+    revoked_at: datetime | None
+    created_at: datetime
+    gueltig: bool
+    beitraege: int
+    # Von neuen Geräten nimmt der Link nichts mehr an, bis die Presse aufräumt.
+    voll: bool
+
+
+class FotoLinkNeu(FotoLinkZeile):
+    # Nur hier im Klartext, danach nie wieder.
+    link: str
+
+
+def _zeile(z: PublicTrackerFotoLink, jetzt: datetime, beitraege: int = 0, neue: int = 0) -> dict:
+    gueltig = z.revoked_at is None and z.expires_at > jetzt
+    return {
+        "id": z.id,
+        "convoy_id": z.convoy_id,
+        "name": z.name,
+        "expires_at": z.expires_at,
+        "revoked_at": z.revoked_at,
+        "created_at": z.created_at,
+        "gueltig": gueltig,
+        "beitraege": beitraege,
+        "voll": gueltig and neue >= foto.WARTEND_NEUE_JE_LINK,
+    }
+
+
+def _neu(z: PublicTrackerFotoLink, token: str, request: Request, jetzt: datetime) -> dict:
+    return {**_zeile(z, jetzt), "link": f"{_basis_url(request)}/foto#{token}"}
+
+
+async def _link_der_seite(
+    db: AsyncSession, seite: PublicTracker, link_id: uuid.UUID
+) -> PublicTrackerFotoLink:
+    zeile = await db.get(PublicTrackerFotoLink, link_id)
+    if zeile is None or zeile.tracker_id != seite.id:
+        raise HTTPException(status_code=404, detail="Foto-Link nicht gefunden")
+    return zeile
+
+
+@router.get("/{tracker_id}/foto-links", response_model=list[FotoLinkZeile])
+async def links_lesen(
+    tracker_id: uuid.UUID,
+    ctx: OrgCtx = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+):
+    _, org, role = ctx
+    _require_admin(role)
+    seite = await _laden(db, org.id, tracker_id)
+    neu = and_(
+        PublicTrackerPost.status == "wartet",
+        PublicTrackerFotoGeraet.id.is_not(None),
+        PublicTrackerFotoGeraet.freigegeben_at.is_(None),
+    )
+    zeilen = (
+        await db.execute(
+            select(
+                PublicTrackerFotoLink,
+                func.count(PublicTrackerPost.id),
+                func.count(PublicTrackerPost.id).filter(neu),
+            )
+            .outerjoin(PublicTrackerPost, PublicTrackerPost.foto_link_id == PublicTrackerFotoLink.id)
+            .outerjoin(
+                PublicTrackerFotoGeraet,
+                PublicTrackerFotoGeraet.id == PublicTrackerPost.foto_geraet_id,
+            )
+            .where(PublicTrackerFotoLink.tracker_id == seite.id)
+            .group_by(PublicTrackerFotoLink.id)
+            .order_by(PublicTrackerFotoLink.created_at.desc())
+        )
+    ).all()
+    jetzt = datetime.now(timezone.utc)
+    return [_zeile(z, jetzt, beitraege, neue) for z, beitraege, neue in zeilen]
+
+
+@router.post("/{tracker_id}/foto-links", response_model=FotoLinkNeu, status_code=201)
+async def link_anlegen(
+    tracker_id: uuid.UUID,
+    data: FotoLinkDaten,
+    request: Request,
+    ctx: OrgCtx = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+):
+    user, org, role = ctx
+    _require_admin(role)
+    seite = await _laden(db, org.id, tracker_id)
+    if await db.get(PublicTrackerConvoy, (seite.id, data.convoy_id)) is None:
+        raise HTTPException(status_code=404, detail="Konvoi steht nicht auf dieser Aktionsseite")
+    jetzt = datetime.now(timezone.utc)
+    try:
+        zeile, token = await foto.anlegen(
+            db, seite, data.convoy_id, name=data.name or "", von=user.id, jetzt=jetzt
+        )
+    except foto.Abgelehnt as e:
+        raise abgelehnt(e) from e
+    await db.commit()
+    await audit.record(
+        db, LINK_ANGELEGT, request=request, actor_id=user.id, actor_email=user.email,
+        org_id=org.id, target_type="public_tracker", target_id=str(seite.id),
+        detail={"link": str(zeile.id), "name": zeile.name, "convoy_id": str(zeile.convoy_id)},
+    )
+    return _neu(zeile, token, request, jetzt)
+
+
+@router.delete("/{tracker_id}/foto-links/{link_id}", status_code=204)
+async def link_sperren(
+    tracker_id: uuid.UUID,
+    link_id: uuid.UUID,
+    request: Request,
+    ctx: OrgCtx = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+):
+    user, org, role = ctx
+    _require_admin(role)
+    seite = await _laden(db, org.id, tracker_id)
+    zeile = await _link_der_seite(db, seite, link_id)
+    if zeile.revoked_at is None:
+        zeile.revoked_at = datetime.now(timezone.utc)
+        await db.commit()
+        await audit.record(
+            db, LINK_GESPERRT, request=request, actor_id=user.id, actor_email=user.email,
+            org_id=org.id, target_type="public_tracker", target_id=str(seite.id),
+            detail={"link": str(zeile.id), "name": zeile.name},
+        )
+    return Response(status_code=204)
+
+
+@router.post(
+    "/{tracker_id}/foto-links/{link_id}/ersetzen", response_model=FotoLinkNeu, status_code=201
+)
+async def link_ersetzen(
+    tracker_id: uuid.UUID,
+    link_id: uuid.UUID,
+    data: FotoLinkErsetzen,
+    request: Request,
+    ctx: OrgCtx = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+):
+    """Für den Fall, dass Fremde den QR-Code haben: alter Link zu, neuer auf."""
+    user, org, role = ctx
+    _require_admin(role)
+    seite = await _laden(db, org.id, tracker_id)
+    alt = await _link_der_seite(db, seite, link_id)
+    jetzt = datetime.now(timezone.utc)
+    try:
+        zeile, token, ereignisse = await foto.ersetzen(
+            db, alt, seite, wartende_ablehnen=data.wartende_ablehnen,
+            wer=Pruefer(user_id=user.id), jetzt=jetzt,
+        )
+    except foto.Abgelehnt as e:
+        raise abgelehnt(e) from e
+    await db.commit()
+    await audit.record(
+        db, LINK_ERSETZT, request=request, actor_id=user.id, actor_email=user.email,
+        org_id=org.id, target_type="public_tracker", target_id=str(seite.id),
+        detail={
+            "link": str(link_id), "neu": str(zeile.id), "name": zeile.name,
+            "wartende_ablehnen": data.wartende_ablehnen,
+        },
+    )
+    await ereignisse_vermerken(db, request, org.id, ereignisse, nutzer=user)
+    return _neu(zeile, token, request, jetzt)
+
+
+# ── Öffentlich: die Seite der Fahrer ───────────────────────────────────────
+
+MAX_BYTES = 30 * 1024 * 1024
+# So viele Sendungen hält ein Prozess höchstens im Speicher; die übrigen warten
+# auf der Platte. Verarbeitet werden ohnehin nur zwei Bilder zugleich.
+IM_SPEICHER = 4
+_im_speicher = asyncio.Semaphore(IM_SPEICHER)
+
+# Wer den QR-Code hat, könnte sonst Byte für Byte tröpfeln und Verbindungen samt
+# temporären Dateien stapeln.
+LESEN_STILLE_S = 60
+LESEN_GESAMT_S = 600
+OFFEN_JE_PROZESS = 40
+OFFEN_JE_LINK = 20
+OFFEN_PAUSE_S = 15
+_offen: Counter[uuid.UUID] = Counter()
+
+FENSTER_S = 600
+JE_GERAET = 30
+# Je Link: Hinter einem Tunnel haben alle Fahrer dieselbe Adresse. Deshalb auch
+# so großzügig, und ein Link in falschen Händen trifft nur sich selbst.
+JE_ADRESSE = 300
+
+_GERAET = re.compile(r"[A-Za-z0-9_-]{43}")
+
+UNLESBAR = (
+    f"Die Fotos kamen nicht richtig an. Bitte höchstens {BILDER_JE_BEITRAG} auf einmal schicken "
+    "und die Seite notfalls neu laden."
+)
+_FELD_MELDUNG = {
+    "text": f"Der Text ist zu lang, höchstens {BEITRAG_TEXT_MAX} Zeichen.",
+    "name": "Der Name ist zu lang, höchstens 80 Zeichen.",
+}
+
+
+def _fehler(status: int, grund: str, meldung: str, headers: dict | None = None) -> HTTPException:
+    return HTTPException(
+        status_code=status, detail={"grund": grund, "meldung": meldung}, headers=headers
+    )
+
+
+def _unlesbar() -> HTTPException:
+    return _fehler(422, "eingabe", UNLESBAR)
+
+
+def _zu_viele(warten: int) -> HTTPException:
+    """``zu_viele`` und nicht ``tagesgrenze``: Hier lohnt es, dass der Browser es
+    noch einmal versucht."""
+    e = rate_limit.too_many_requests(warten)
+    return _fehler(e.status_code, "zu_viele", e.detail, e.headers)
+
+
+def _sendung_zaehlen(request: Request, link: PublicTrackerFotoLink, geraet: str) -> None:
+    if not settings.rate_limit_enabled:
+        return
+    adresse = f"foto:{link.id}:adresse:{client_ip(request)}"
+    kennung = hashlib.sha256(geraet.encode()).hexdigest()
+    # Die Adresse zuerst nur ansehen: Ein Gerät am Anschlag verbraucht nichts von
+    # dem, was die anderen am Link teilen, und erfundene Kennungen füllen den Speicher nicht.
+    warten = (
+        rate_limit.check(adresse, JE_ADRESSE, FENSTER_S, record=False)
+        or rate_limit.check(f"foto:{link.id}:geraet:{kennung}", JE_GERAET, FENSTER_S, record=True)
+        or rate_limit.check(adresse, JE_ADRESSE, FENSTER_S, record=True)
+    )
+    if warten is not None:
+        raise _zu_viele(warten)
+
+
+@contextmanager
+def _platz(link_id: uuid.UUID) -> Iterator[None]:
+    """Einer der Plätze für offene Sendungen, belegt vom Lesen bis die
+    temporären Dateien wieder zu sind."""
+    if _offen.total() >= OFFEN_JE_PROZESS or _offen[link_id] >= OFFEN_JE_LINK:
+        raise _zu_viele(OFFEN_PAUSE_S)
+    _offen[link_id] += 1
+    try:
+        yield
+    finally:
+        _offen[link_id] -= 1
+        if not _offen[link_id]:
+            del _offen[link_id]
+
+
+public_router = APIRouter(
+    prefix="/foto",
+    tags=["aktionsseite"],
+    route_class=_PresseRoute,
+)
+
+
+class FotoSeite(BaseModel):
+    """Alles, was der Link verrät — der Konvoi mit seinem öffentlichen Namen."""
+
+    title: str
+    konvoi: str
+    verzoegerung_min: int
+    name_erfragen: bool
+    annahme: bool
+    meldung: str | None
+    # Ungeprüfte Fotos gehen dann über Telegram an die Presse, das steht vor dem Abschicken da.
+    pruefung_telegram: bool
+
+
+class FotoAngenommen(BaseModel):
+    bilder: int
+
+
+class _Angaben(BaseModel):
+    text: str | None = Field(default=None, max_length=BEITRAG_TEXT_MAX)
+    name: str | None = Field(default=None, max_length=80)
+    alter_s: float | None = Field(default=None, allow_inf_nan=False)
+    lat: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
+    lon: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
+    # Der Fahrer hat die Uhrzeit bzw. den Ort selbst gesetzt.
+    zeit_hand: Literal["1"] | None = None
+    ort_hand: Literal["1"] | None = None
+    # Beim Absenden stand der Hinweis auf Telegram da. Kein Literal: Alles außer
+    # „1“ heißt nein, abgelehnt wird die Sendung deswegen nicht.
+    pruefung_telegram: str | None = None
+
+    @model_validator(mode="after")
+    def _koordinate_ganz_oder_gar_nicht(self) -> Self:
+        if (self.lat is None) != (self.lon is None):
+            raise ValueError("lat und lon gehören zusammen")
+        return self
+
+    @model_validator(mode="after")
+    def _von_hand_nur_mit_angabe(self) -> Self:
+        if self.zeit_hand and self.alter_s is None or self.ort_hand and self.lat is None:
+            raise ValueError("von Hand gesetzt, aber ohne Angabe")
+        return self
+
+
+async def _link(
+    db: AsyncSession, authorization: str | None
+) -> tuple[PublicTrackerFotoLink, PublicTracker]:
+    """Link und Seite aus dem Kopf ``Authorization`` — sonst eine 404, die nicht
+    sagt, ob es den Link nie gab, er gesperrt oder abgelaufen ist.
+
+    Bewusst ohne Drosselung: Raten lohnt bei 256 Bit nicht, und hinter einem
+    Tunnel bekäme ein gesperrter Link nach fremden Fehlversuchen eine 429 — die
+    Seite versuchte es dann endlos weiter."""
+    token = _token_aus(authorization) or ""
+    treffer = await foto.gueltig(db, token, datetime.now(timezone.utc))
+    if treffer is not None:
+        return treffer
+    raise abgelehnt(foto.Abgelehnt("link_ungueltig"))
+
+
+@public_router.get("", response_model=FotoSeite)
+async def foto_seite(
+    authorization: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    link, seite = await _link(db, authorization)
+    konvoi = await db.get(PublicTrackerConvoy, (link.tracker_id, link.convoy_id))
+    if konvoi is None:
+        # Eben aus der Seite genommen: Der Link ist mit verschwunden.
+        raise abgelehnt(foto.Abgelehnt("link_ungueltig"))
+    grund = await foto.annahme(db, link, seite, datetime.now(timezone.utc))
+    return {
+        "title": seite.title,
+        "konvoi": konvoi.display_name,
+        "verzoegerung_min": seite.delay_minutes,
+        "name_erfragen": seite.show_sender,
+        "annahme": grund is None,
+        "meldung": foto.GRUENDE[grund][1] if grund else None,
+        "pruefung_telegram": seite.presse_karten_privat,
+    }
+
+
+def _kennungen(request: Request) -> tuple[str, uuid.UUID]:
+    """Gerät und Sendung, beide vom Browser ausgedacht."""
+    geraet = request.headers.get("x-foto-geraet", "")
+    try:
+        if not _GERAET.fullmatch(geraet):
+            raise ValueError
+        return geraet, uuid.UUID(request.headers.get("x-foto-upload", ""))
+    except ValueError:
+        raise _fehler(
+            422, "eingabe", "Bitte die Seite neu laden und noch einmal schicken."
+        ) from None
+
+
+class _Leser(MultiPartParser):
+    # Fotos sofort auf die Platte: Solange eine langsame Leitung noch sendet oder
+    # die Sendung wartet, soll sie keinen Speicher belegen.
+    spool_max_size = 64 * 1024
+    vollstaendig = False
+
+    def on_end(self) -> None:
+        self.vollstaendig = True
+
+
+async def _formular(request: Request) -> FormData:
+    """Liest den Körper, höchstens ``MAX_BYTES``. Gezählt wird beim Lesen, denn
+    ``Content-Length`` kann fehlen oder lügen. Schließen muss der Aufrufer; bei
+    einem Fehler hat der Parser seine Dateien schon geschlossen."""
+    zu_gross = _fehler(
+        413, "zu_gross", "Das sind zu viele Daten auf einmal. Bitte weniger Fotos schicken."
+    )
+    if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
+        raise _unlesbar()
+    try:
+        if int(request.headers.get("content-length", "0")) > MAX_BYTES:
+            raise zu_gross
+    except ValueError:
+        pass  # Unsinn oder tausende Ziffern: Dann zählt eben nur, was kommt.
+
+    # Unterwegs Alltag. Kommt die Antwort doch an (ein Proxy hat aufgegeben), ist
+    # 408 die, nach der der Browser es erneut versucht.
+    abgebrochen = _fehler(408, "abgebrochen", "Die Verbindung ist abgerissen.")
+    uhr = asyncio.get_running_loop().time
+    schluss = uhr() + LESEN_GESAMT_S
+
+    async def begrenzt() -> AsyncGenerator[bytes, None]:
+        gelesen = 0
+        async with aclosing(request.stream()) as strom:
+            while True:
+                try:
+                    async with asyncio.timeout_at(min(uhr() + LESEN_STILLE_S, schluss)):
+                        stueck = await anext(strom, None)
+                except TimeoutError:
+                    raise abgebrochen from None
+                if stueck is None:
+                    break
+                gelesen += len(stueck)
+                if gelesen > MAX_BYTES:
+                    raise zu_gross
+                yield stueck
+        # Ohne Schlussgrenze fehlt das Ende. Der Parser verschluckte das letzte
+        # Bild, und der Fahrer läse „angekommen“ für eins, das nicht da ist.
+        if not leser.vollstaendig:
+            raise MultiPartException("unvollständig")
+
+    async with aclosing(begrenzt()) as strom:
+        leser = _Leser(request.headers, strom, max_files=BILDER_JE_BEITRAG, max_fields=8)
+        try:
+            return await leser.parse()
+        except MultiPartException:
+            raise _unlesbar() from None
+        except ClientDisconnect:
+            raise abgebrochen from None
+
+
+def _auswerten(formular: FormData) -> tuple[_Angaben, list[UploadFile]]:
+    dateien: list[UploadFile] = []
+    felder: dict[str, str] = {}
+    for name, wert in formular.multi_items():
+        if (name == "bilder") != isinstance(wert, UploadFile):
+            # Ein Bild unter anderem Namen still wegzulassen hieße, es als
+            # angekommen zu melden.
+            raise _unlesbar()
+        if isinstance(wert, UploadFile):
+            dateien.append(wert)
+        # Browser senden Umbrüche als CRLF, die Seite zählt sie als ein Zeichen.
+        # NUL nimmt PostgreSQL nicht an.
+        elif wert := wert.replace("\r\n", "\n").replace("\x00", "").strip():
+            felder[name] = wert
+    try:
+        return _Angaben.model_validate(felder), dateien
+    except ValidationError as e:
+        # ``from None``: Die Ausnahme trägt die Eingabe, also auch die Koordinate.
+        ort = e.errors(include_input=False)[0]["loc"]
+        meldung = _FELD_MELDUNG.get(ort[0] if ort else "", UNLESBAR)
+        raise _fehler(422, "eingabe", meldung) from None
+
+
+@public_router.post(
+    "/beitraege", response_model=FotoAngenommen, status_code=201,
+)
+async def foto_hochladen(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    """Eine Sendung wird ein Beitrag. Bewusst ohne ``UploadFile``-Parameter:
+    FastAPI läse sonst den ganzen Körper, bevor hier jemand den Link prüft."""
+    ankunft = datetime.now(timezone.utc)
+    link, seite = await _link(db, authorization)
+    geraet, upload_id = _kennungen(request)
+    # Vor allem anderen: Ging nur die Antwort verloren, sind die Fotos da, auch
+    # wenn die Aktion inzwischen pausiert. Deshalb steht die Kennung im Kopf —
+    # im Körper käme sie erst nach dem erneuten Hochladen zum Vorschein.
+    schon = await foto.schon_da(db, link.id, upload_id)
+    if schon is not None:
+        return {"bilder": schon}
+    grund = await foto.annahme(db, link, seite, datetime.now(timezone.utc))
+    if grund is not None:
+        raise abgelehnt(foto.Abgelehnt(grund))
+    if await foto.ist_gesperrt(db, link, geraet):
+        raise abgelehnt(foto.Abgelehnt("geraet_gesperrt"))
+
+    with _platz(link.id):
+        # Erst mit Platz: Wer nur warten muss, verbraucht dabei nichts.
+        _sendung_zaehlen(request, link, geraet)
+        # Gibt die Verbindung zurück: Das Lesen kann im Mobilfunk Minuten dauern.
+        await db.commit()
+        formular = await _formular(request)
+        try:
+            # Erst jetzt, siehe ``foto.annehmen``: Daran hängt, wann das Foto
+            # frühestens erscheint.
+            jetzt = datetime.now(timezone.utc)
+            angaben, dateien = _auswerten(formular)
+            alter_s = angaben.alter_s
+            if alter_s is not None:
+                # Gemessen beim Absenden. Ohne die Dauer des Hochladens rutschte ein
+                # Foto ohne GPS auf der Strecke um Kilometer nach vorn.
+                alter_s += (jetzt - ankunft).total_seconds()
+            async with _im_speicher:
+                # Frisch geladen: Seit der ersten Prüfung kann der Link gesperrt sein.
+                db.expire_all()
+                link, seite = await _link(db, authorization)
+                anzahl = await foto.annehmen(
+                    db, link, seite,
+                    geraet=geraet,
+                    upload_id=upload_id,
+                    bilder=[await d.read() for d in dateien],
+                    text=angaben.text,
+                    name=angaben.name,
+                    alter_s=alter_s,
+                    gps=None if angaben.lat is None else (angaben.lat, angaben.lon),
+                    jetzt=jetzt,
+                    zeit_von_hand=angaben.zeit_hand is not None,
+                    ort_von_hand=angaben.ort_hand is not None,
+                    ohne_telegram=angaben.pruefung_telegram != "1",
+                )
+        except foto.Abgelehnt as e:
+            raise abgelehnt(e) from e
+        finally:
+            await formular.close()
+    return {"bilder": anzahl}

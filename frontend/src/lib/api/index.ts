@@ -2352,6 +2352,8 @@ export interface Aktionsseite {
     show_sender: boolean;
     /** Zusatz unter Begrüßung und angehefteter Anleitung in Telegram — nur intern. */
     welcome_note: string | null;
+    /** Wartende Fotos aus Foto-Link und WhatsApp der Presse privat in Telegram zeigen. */
+    presse_karten_privat: boolean;
     valid_until: string | null;
     enabled: boolean;
     /** Eingeschaltet und nicht abgelaufen — so sieht es auch der Abruf. */
@@ -2375,6 +2377,8 @@ export interface AktionsseiteDaten {
     show_destination: boolean;
     show_sender: boolean;
     welcome_note: string | null;
+    /** Wartende Fotos aus Foto-Link und WhatsApp der Presse privat in Telegram zeigen. */
+    presse_karten_privat: boolean;
     valid_until: string | null;
     enabled: boolean;
     convoys: AktionsseiteKonvoi[];
@@ -2411,7 +2415,36 @@ export const aktionsseitenApi = {
         api.post<PresseLinkNeu>(`/api/org/aktionsseiten/${id}/presse-links`, daten),
     presseLinkSperren: (id: string, linkId: string) =>
         api.delete<void>(`/api/org/aktionsseiten/${id}/presse-links/${linkId}`),
+    /** Foto-Links der Seite, je Konvoi (Entwurf 2026-12-25). */
+    fotoLinks: (id: string) => api.get<FotoLink[]>(`/api/org/aktionsseiten/${id}/foto-links`),
+    fotoLinkAnlegen: (id: string, daten: { convoy_id: string; name: string | null }) =>
+        api.post<FotoLinkNeu>(`/api/org/aktionsseiten/${id}/foto-links`, daten),
+    fotoLinkSperren: (id: string, linkId: string) =>
+        api.delete<void>(`/api/org/aktionsseiten/${id}/foto-links/${linkId}`),
+    /** Sperrt den alten und legt einen neuen an, auf Wunsch ohne das Wartende neuer Geräte. */
+    fotoLinkErsetzen: (id: string, linkId: string, wartendeAblehnen: boolean) =>
+        api.post<FotoLinkNeu>(`/api/org/aktionsseiten/${id}/foto-links/${linkId}/ersetzen`, {
+            wartende_ablehnen: wartendeAblehnen,
+        }),
 };
+
+export interface FotoLink {
+    id: string;
+    convoy_id: string;
+    name: string;
+    expires_at: string;
+    revoked_at: string | null;
+    created_at: string;
+    gueltig: boolean;
+    beitraege: number;
+    /** Es warten so viele Beiträge neuer Geräte, dass der Link von ihnen nichts mehr annimmt. */
+    voll: boolean;
+}
+
+/** Antwort auf Anlegen und Ersetzen: `link` steht nur hier, im Klartext. */
+export interface FotoLinkNeu extends FotoLink {
+    link: string;
+}
 
 export interface PresseLink {
     id: string;
@@ -2444,7 +2477,8 @@ export interface PresseSeite {
     title: string;
     link_name: string;
     expires_at: string;
-    konvois: { id: string; display_name: string; color: string | null }[];
+    /** `voll`: Ein Foto-Link des Konvois nimmt von neuen Geräten nichts mehr an, bis aufgeräumt ist. */
+    konvois: { id: string; display_name: string; color: string | null; voll: boolean }[];
     wartend: number;
 }
 
@@ -2459,6 +2493,9 @@ export const presseApi = {
         ),
     aendern: (token: string, postId: string, aenderung: BeitragAenderung) =>
         api.put<AktionsseiteBeitrag>(`${presseWeg(token)}/beitraege/${postId}`, aenderung, null),
+    /** Entsperren kann nur der Org-Admin. */
+    geraetSperren: (token: string, postId: string) =>
+        api.post<void>(`${presseWeg(token)}/beitraege/${postId}/geraet-sperre`, {}, null),
     /** Bilder und Videos lädt der Browser selbst: das Token im Pfad genügt. */
     bildUrl: (token: string, photoId: string, groesse: 'gross' | 'klein') =>
         `${presseWeg(token)}/bilder/${photoId}/${groesse}.webp`,
@@ -2489,7 +2526,14 @@ export interface TelegramCode {
 
 export interface AktionsseiteTelegram {
     gruppen: { convoy_id: string; chat_title: string | null; thema: boolean }[];
-    presse: { telegram_user_id: number; display_name: string; username: string | null; added_at: string }[];
+    presse: {
+        telegram_user_id: number;
+        display_name: string;
+        username: string | null;
+        added_at: string;
+        /** Private Freigabekarten. Fehlt bei einem älteren Server. */
+        karten?: 'an' | 'aus' | 'nicht_gestartet';
+    }[];
 }
 
 // WhatsApp (Entwurf 2026-12-10, Teil 2): Nummer einmal je Organisation, Link
@@ -2553,6 +2597,11 @@ export const aktionsseitenTelegramApi = {
     beitraege: (id: string) => api.get<AktionsseiteBeitrag[]>(`/api/org/aktionsseiten/${id}/beitraege`),
     beitragAendern: (id: string, postId: string, aenderung: BeitragAenderung) =>
         api.put<AktionsseiteBeitrag>(`/api/org/aktionsseiten/${id}/beitraege/${postId}`, aenderung),
+    /** Vom Gerät dieses Beitrags nichts mehr annehmen; Wartendes davon wird abgelehnt. */
+    geraetSperren: (id: string, postId: string) =>
+        api.post<void>(`/api/org/aktionsseiten/${id}/beitraege/${postId}/geraet-sperre`, {}),
+    geraetEntsperren: (id: string, postId: string) =>
+        api.delete<void>(`/api/org/aktionsseiten/${id}/beitraege/${postId}/geraet-sperre`),
     /** Für `<img src>`: angemeldet über das Sitzungs-Cookie. */
     /** Als `blob:`-Adresse — ein `<img>` mit der Pfadadresse käme ohne Organisationssitzung an. */
     bild: (id: string, photoId: string, groesse: 'gross' | 'klein') =>
@@ -2585,7 +2634,12 @@ export interface AktionsseiteBeitrag {
     /** Wer entschieden hat: Name des Presse-Links, des Kontos oder „Telegram". */
     geprueft_von?: string | null;
     /** Woher der Beitrag kam — nur für Admin und Presse, geht nie hinaus. */
-    quelle?: 'telegram' | 'whatsapp';
+    quelle?: 'telegram' | 'whatsapp' | 'foto_link';
+    /** Foto-Link: woher Zeit und Ort stammen. */
+    ort_quelle?: 'gps' | 'aufnahme' | 'eingang' | 'hand' | null;
+    /** Foto-Link: Von diesem Gerät wurde noch nie etwas freigegeben. */
+    neues_geraet?: boolean;
+    geraet_gesperrt?: boolean;
 }
 
 export interface BeitragAenderung {

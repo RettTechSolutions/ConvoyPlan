@@ -221,9 +221,9 @@ Organisationsliste.
 - **Nicht enthalten:** Passwort- und Schlüssel-Hashes, MFA-Geheimnisse, die Adressen
   (Slugs) der Tracking-Links, OAuth-Tokens sowie Rückmeldungen an den Betreiber und
   Demo-Kontaktdaten. Von den Beiträgen fehlen Absender und alle Telegram-Kennungen
-  (Gruppe, Nachrichten, Fahrer, Presse) und die WhatsApp-Verbindung — sie gehören
-  Dritten; ebenso Bot-Token, WhatsApp-Zugang, Codes, Presse-Links, die Liste der
-  Presse und die verbundenen Gruppen.
+  (Gruppe, Nachrichten, Fahrer, Presse, private Karten) und die WhatsApp-Verbindung — sie gehören
+  Dritten; ebenso Bot-Token, WhatsApp-Zugang, Codes, Presse-Links, Foto-Links samt
+  Gerätekennungen, die Liste der Presse und die verbundenen Gruppen.
 - **Nur mit Anmeldung:** Ein API-Key bekommt keinen Export, auch nicht mit Admin-Rolle.
   Jeder Export steht als `org.exported` im Audit-Log.
 
@@ -275,6 +275,86 @@ Nachrichten über die Cloud API von Meta an
 Für die Einordnung als Verantwortlicher gilt wie bei Telegram: Wer Fotos von
 Menschen öffentlich zeigt, entscheidet vorher, ob sie einverstanden sein dürften
 — die Pressestelle prüft jeden Beitrag ([Presse-Link](Presse-Link#vor-dem-freigeben-kurze-prüfung)).
+
+---
+
+## Private Freigabekarten in Telegram
+
+Je Aktionsseite kann die Organisation einschalten, dass die eingetragene Presse wartende
+Beiträge aus [Foto-Link](Foto-Link) und [WhatsApp](WhatsApp-Fotos-posten) als
+[private Karte](Telegram-Presse-Freigabe#private-karten-foto-link-und-whatsapp) im
+Privatchat mit dem Telegram-Bot bekommt. **Von Haus aus ist das aus**; dann geht von
+diesen Beiträgen weder Bild noch Text an Telegram.
+
+- **Ist der Schalter an, gehen auch ungeprüfte Fotos an Telegram.** Telegram ist ein
+  Dienst außerhalb der Instanz. Ob das zulässig ist, klärt die Organisation, bevor sie
+  einschaltet.
+- **Was mitgeht:** die neu gespeicherte, verkleinerte Fassung der Bilder (beim Video
+  Standbild und, auf Knopfdruck, das Video), Text, Konvoi, Zeit, die Art der
+  Ortsbestimmung („Ort aus GPS“), ein Link samt Vorschaubild und der Absendername, wenn
+  die Seite Absender nennt.
+- **Was nicht mitgeht:** Metadaten der Bilder, Koordinaten, Gerätekennungen,
+  Telefonnummern.
+- **Nur mit Hinweis:** Verschickt werden nur Beiträge, die nach dem Einschalten
+  eingegangen sind und deren Absender den Hinweis vorher bekommen hat (beim Foto-Link
+  über dem Absendeknopf, bei WhatsApp in der Antwort auf `verbinden`).
+- **Zurückholen geht nur begrenzt.** Bei Ablehnung und Zurückziehen ersetzt der Bot das
+  Bild durch ein leeres; antwortet Telegram nicht, kann das bis zu einer Stunde dauern.
+  Ebenso bei Austragen, `/karten aus`, ausgeschaltetem Schalter und gelöschtem Beitrag.
+  Stehen bleiben kann ein Bild trotzdem: wenn die Person den Bot blockiert hat (bis sie
+  wieder schreibt), wenn der Bot entfernt oder ersetzt oder die Organisation gelöscht wird
+  und Telegram dabei nicht antwortet, wenn nach „Alle zeigen“ oder „Video zeigen“ die
+  Antwort von Telegram ausbleibt (dann kennt der Bot die Nachrichten nicht), oder solange
+  der Bot nicht läuft (Modul gesperrt, `TELEGRAM_ENABLED=false`).
+  **Telegram kann Kopien behalten**, und Bildschirmfotos sind möglich. Weiterleiten und
+  Speichern sperrt der Bot bei den Bildern.
+- **In ConvoyPlan** steht je Karte nur die Telegram-Kennung der Person, die Nummer der
+  Nachricht und der Stand. Die Karten sind nicht im Organisations-Export.
+
+---
+
+## Foto-Link: Fotos von unterwegs
+
+Über den [Foto-Link](Foto-Link) laden Fahrer Fotos im Browser hoch, direkt zur eigenen
+Instanz. Ein Messenger oder ein anderer Dienst ist nur beteiligt, wenn die Organisation
+die [privaten Freigabekarten](#private-freigabekarten-in-telegram) eingeschaltet hat.
+
+- **Ort und Uhrzeit aus dem Foto** liest der Browser, nicht der Server. Er schickt nur
+  die Koordinate und das Alter des Fotos mit. ConvoyPlan sucht damit die passende Stelle
+  der gefahrenen Strecke und verwirft die Koordinate. Sie steht in keiner Datenbank, in
+  keinem Log und in keiner Antwort. Gespeichert werden der Zeitpunkt auf der Strecke und
+  die Angabe, woher er kommt (GPS, Aufnahmezeit, Sendezeit oder von Hand).
+- **Metadaten:** Der Browser verkleinert die Fotos und kodiert sie dabei neu, der Server
+  tut es noch einmal. EXIF-Daten wie GPS, Gerät und Aufnahmezeit sind danach weg, das
+  Original wird nicht aufbewahrt. Der Dateiname bleibt auf dem Telefon.
+- **Karte zum Ort wählen:** Sie öffnet sich nur auf Knopfdruck und lädt ihre Kacheln
+  über die eigene Instanz ([siehe oben](#kartenkacheln-über-die-eigene-instanz)). In
+  deren Zugriffsprotokoll steht deshalb wie bei jeder Karte in ConvoyPlan, welcher
+  Kartenausschnitt mit welcher IP-Adresse abgerufen wurde, umso genauer, je weiter jemand
+  hineinzoomt. Die gewählte Stelle selbst steht dort nicht. *Mein Standort* fragt der
+  Browser erst nach dem Antippen ab.
+- **Gerätekennung:** Beim ersten Abschicken legt der Browser eine zufällige Kennung im
+  `localStorage` ab (`convoyplan-foto-geraet`). Damit lässt sich ein störendes Telefon
+  sperren, ohne die übrigen zu treffen. Sie sagt nichts über Person oder Modell. Auf dem
+  Server steht nur ihr SHA-256, und Presse und Org-Admin sehen sie nie. Wer die
+  Browserdaten löscht, ist sie los.
+- **IP-Adressen** speichert ConvoyPlan weder am Beitrag noch am Gerät. Für die Drosselung
+  werden sie im Arbeitsspeicher gezählt; im Zugriffsprotokoll des Servers stehen sie wie
+  bei jedem Aufruf.
+- **Der Link** ist in der Datenbank nur als SHA-256 gespeichert. In der Adresse steht das
+  Geheimnis hinter dem `#`. Diesen Teil senden Browser nicht mit, er landet also in keinem
+  Zugriffsprotokoll, auch nicht bei einem Proxy oder CDN davor.
+- **Name:** freiwillig, und nur gefragt, wenn die Seite *Absender auf den Beiträgen
+  nennen* hat. Presse und Org-Admin sehen ihn, die Öffentlichkeit nie.
+- **Fristen:**
+  - Beiträge verfallen wie die aus den anderen Kanälen: nie bearbeitete nach 30 Tagen,
+    abgelehnte und zurückgezogene nach 7, alle übrigen mit dem Positionsverlauf
+    (`RETENTION_POSITION_TRAIL_DAYS`, 45 Tage).
+  - Links und die Kennungen ihrer Geräte werden 30 Tage nach Sperre oder Ablauf gelöscht.
+    Wird die Seite gelöscht oder der Konvoi von ihr genommen, sind sie sofort weg.
+- **Audit-Log:** Anlegen, Sperren und Ersetzen eines Links, jede Entscheidung über einen
+  Beitrag, Sperren und Entsperren eines Geräts. Weder der Link selbst noch die Kennung
+  stehen darin.
 
 ---
 

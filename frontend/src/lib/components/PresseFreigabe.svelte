@@ -20,6 +20,15 @@
 		tiktok: 'TikTok'
 	};
 
+	const QUELLE = { telegram: 'Telegram', whatsapp: 'WhatsApp', foto_link: 'Foto-Link' };
+
+	const ORT_QUELLE = {
+		gps: 'Ort aus GPS',
+		aufnahme: 'Ort aus Aufnahmezeit',
+		eingang: 'Ort aus Sendezeit, bitte prüfen',
+		hand: 'Ort von Hand gesetzt'
+	};
+
 	const STATUS_TEXT: Record<AktionsseiteBeitrag['status'], string> = {
 		wartet: 'wartet auf Presse',
 		freigegeben: 'in der Warteschlange',
@@ -33,6 +42,8 @@
 	let {
 		laden,
 		aendern,
+		geraetSperren,
+		geraetEntsperren,
 		bildUrl,
 		videoUrl,
 		konvois,
@@ -42,6 +53,9 @@
 	}: {
 		laden: () => Promise<AktionsseiteBeitrag[]>;
 		aendern: (id: string, aenderung: BeitragAenderung) => Promise<AktionsseiteBeitrag>;
+		geraetSperren: (id: string) => Promise<void>;
+		/** Fehlt bei der Presse: Entsperren kann nur der Org-Admin. */
+		geraetEntsperren?: (id: string) => Promise<void>;
 		bildUrl: (photoId: string, groesse: 'gross' | 'klein') => Adresse;
 		videoUrl: (videoId: string) => Adresse;
 		konvois: { id: string; display_name: string }[];
@@ -61,6 +75,8 @@
 	let konvoiFilter = $state('alle');
 	/** Eben bearbeitet: bleibt stehen, bis der Filter wechselt — sonst verschwänden Beitrag und Rückmeldung zugleich. */
 	let behalten = $state<Record<string, true>>({});
+	/** Bilder neuer Geräte, die jemand sehen wollte. */
+	let aufgedeckt = $state<Record<string, true>>({});
 	let textFuer = $state<string | null>(null);
 	let textEntwurf = $state('');
 	let terminFuer = $state<string | null>(null);
@@ -96,6 +112,47 @@
 			if (!beiFehler?.(e)) fehler = e instanceof Error ? e.message : 'Ändern fehlgeschlagen';
 		}
 	}
+
+	/**
+	 * Niemand soll unvorbereitet ein Schockbild sehen. Verdeckt bleibt es auch
+	 * nach dem Ablehnen — gerade dann —, bis das Gerät als bekannt gilt.
+	 */
+	const verdeckt = (b: AktionsseiteBeitrag, photoId: string) => !!b.neues_geraet && !aufgedeckt[photoId];
+
+	/** Hinaus geht der ganze Beitrag, also auch das Bild, das keiner aufgedeckt hat. */
+	async function freigeben(b: AktionsseiteBeitrag) {
+		const n = b.photos.filter((f) => verdeckt(b, f.id)).length;
+		if (n && !confirm(`${n === 1 ? '1 Foto ist' : `${n} Fotos sind`} noch verdeckt.\n\nTrotzdem den ganzen Beitrag freigeben?`)) return;
+		await aendernUndMerken(b, { aktion: 'frei' });
+		// Damit ist das Gerät bekannt; das gilt auch für seine anderen Beiträge.
+		if (b.neues_geraet && !fehler) await ladeListe();
+	}
+
+	async function geraetAendern(b: AktionsseiteBeitrag, aktion: (id: string) => Promise<void>, frage: string) {
+		if (!confirm(frage)) return;
+		fehler = '';
+		try {
+			await aktion(b.id);
+			behalten[b.id] = true;
+			await ladeListe();
+		} catch (e) {
+			if (beiFehler?.(e)) return;
+			// Die Absage heißt meist, dass die Liste veraltet ist. Erst danach melden: Laden leert `fehler`.
+			await ladeListe();
+			fehler = e instanceof Error ? e.message : 'Ändern fehlgeschlagen';
+		}
+	}
+
+	const sperren = (b: AktionsseiteBeitrag) =>
+		geraetAendern(
+			b,
+			geraetSperren,
+			'Dieses Gerät sperren?\n\nSeine wartenden Beiträge werden abgelehnt, neue kommen nicht mehr an. Andere Fahrer merken davon nichts.' +
+				(geraetEntsperren ? '' : ' Aufheben kann das nur eure Organisation.')
+		);
+
+	const entsperren = (b: AktionsseiteBeitrag) =>
+		geraetAendern(b, geraetEntsperren!, 'Dieses Gerät entsperren?\n\nEs kann wieder Fotos schicken. Abgelehntes bleibt abgelehnt.');
 
 	function textBearbeiten(b: AktionsseiteBeitrag) {
 		textFuer = b.id;
@@ -245,11 +302,25 @@
 						<span class="spielen" aria-hidden="true">▶</span>
 						<span class="dauer">{dauer(b.video.seconds)}{b.video.sound ? ' · 🔊' : ''}</span>
 					</button>
-				{:else if presse && b.photos.length > 0}
+				{:else if (presse || b.quelle === 'foto_link') && b.photos.length > 0}
+					<!-- Aus dem Foto-Link auch im Org-Admin alle: Eine Karte in Telegram, die sie zeigte, gibt es dort nicht. -->
 					<div class="bilder">
-						{#each b.photos as f (f.id)}
-							<button type="button" class="vorschau" title="Groß ansehen" onclick={() => grossOeffnen(f.id)}>
-								<img loading="lazy" use:geschuetzt={f.id} alt={b.text_public ?? `Foto von ${konvoiName(b.convoy_id)}`} />
+						{#each b.photos as f, i (f.id)}
+							{@const wievielt = `Foto ${i + 1} von ${b.photos.length}`}
+							{@const zu = verdeckt(b, f.id)}
+							<!-- Ein Knopf für beides, damit der Fokus beim Aufdecken bleibt. -->
+							<button
+								type="button"
+								class="vorschau"
+								title={zu ? 'Ansehen' : 'Groß ansehen'}
+								aria-label={zu ? `Verdeckt: ${wievielt} von einem neuen Gerät. Zum Ansehen antippen.` : `${wievielt} groß ansehen${b.text_public ? `: ${b.text_public}` : ''}`}
+								onclick={() => (zu ? (aufgedeckt[f.id] = true) : grossOeffnen(f.id))}
+							>
+								{#if zu}
+									<span class="decke">Verdeckt<br />Ansehen</span>
+								{:else}
+									<img loading="lazy" use:geschuetzt={f.id} alt={b.text_public ?? `Foto von ${konvoiName(b.convoy_id)}`} />
+								{/if}
 							</button>
 						{/each}
 					</div>
@@ -271,7 +342,12 @@
 				<div class="inhalt">
 					<p class="kopf">
 						<strong>{konvoiName(b.convoy_id)}</strong> · {zeit(b.taken_at)}
-						<span class="quelle {b.quelle ?? 'telegram'}" data-testid="quelle">{b.quelle === 'whatsapp' ? 'WhatsApp' : 'Telegram'}</span>
+						<span class="quelle {b.quelle ?? 'telegram'}" data-testid="quelle">{QUELLE[b.quelle ?? 'telegram']}</span>
+						{#if b.geraet_gesperrt}
+							<span class="quelle warnt">Gerät gesperrt</span>
+						{:else if b.neues_geraet}
+							<span class="quelle warnt">neues Gerät</span>
+						{/if}
 						{#if b.sender_name}<span class="hint">· von {b.sender_name}</span>{/if}
 						<span class="status {b.status}">
 							{b.status === 'freigegeben' && b.public_since ? `öffentlich seit ${zeit(b.public_since)}` : STATUS_TEXT[b.status]}
@@ -280,6 +356,9 @@
 							<span class="hint" data-testid="geprueft-von">geprüft von {b.geprueft_von}</span>
 						{/if}
 					</p>
+					{#if b.ort_quelle}
+						<p class="hint" class:pruefen={b.ort_quelle === 'eingang'} data-testid="ort-quelle">{ORT_QUELLE[b.ort_quelle]}</p>
+					{/if}
 					{#if textFuer === b.id}
 						<form class="text-form" onsubmit={(e) => { e.preventDefault(); aendernUndMerken(b, { text_public: textEntwurf.trim() || null }); }}>
 							<textarea bind:value={textEntwurf} maxlength="500" rows="2" aria-label="Öffentlicher Text"></textarea>
@@ -291,7 +370,7 @@
 					{:else}
 						<p class="text">{b.text_public ? `„${b.text_public}"` : '(ohne Text)'}</p>
 						{#if b.text_raw && b.text_raw !== b.text_public}
-							<p class="hint">in Telegram: „{b.text_raw}"</p>
+							<p class="hint">{b.quelle === 'foto_link' ? 'geschickt' : `in ${QUELLE[b.quelle ?? 'telegram']}`}: „{b.text_raw}"</p>
 						{/if}
 					{/if}
 					{#if b.not_before && !b.public_since}
@@ -312,7 +391,7 @@
 					{/if}
 					<span class="knoepfe">
 						{#if b.status === 'wartet'}
-							<button class="btn-small" onclick={() => aendernUndMerken(b, { aktion: 'frei' })}>Freigeben</button>
+							<button class="btn-small" onclick={() => freigeben(b)}>Freigeben</button>
 							<button class="btn-small" onclick={() => textBearbeiten(b)}>Text ändern</button>
 							<button class="btn-small" onclick={() => { terminFuer = b.id; terminEntwurf = ''; }}>Erst ab …</button>
 							<button class="btn-small" onclick={() => aendernUndMerken(b, { aktion: 'ablehnen' })}>Ablehnen</button>
@@ -323,7 +402,12 @@
 							{/if}
 							<button class="btn-small" onclick={() => aendernUndMerken(b, { aktion: 'zurueck' })}>Zurückziehen</button>
 						{:else}
-							<button class="btn-small" onclick={() => aendernUndMerken(b, { aktion: 'frei' })}>Doch freigeben</button>
+							<button class="btn-small" onclick={() => freigeben(b)}>Doch freigeben</button>
+						{/if}
+						{#if b.quelle === 'foto_link' && !b.geraet_gesperrt}
+							<button class="btn-small" onclick={() => sperren(b)}>Gerät sperren</button>
+						{:else if b.geraet_gesperrt && geraetEntsperren}
+							<button class="btn-small" onclick={() => entsperren(b)}>Gerät entsperren</button>
 						{/if}
 					</span>
 				</div>
@@ -355,12 +439,17 @@
 	.vorschau.link.mit-bild { padding: 0; overflow: hidden; border: 0; }
 	.vorschau.link.mit-bild span { position: absolute; left: 0; right: 0; bottom: 0; padding: .05rem 0; text-align: center; background: rgba(0, 0, 0, .6); color: #fff; border-radius: 0 0 4px 4px; }
 	.vorschau img { width: 4.5rem; height: 4.5rem; object-fit: cover; border-radius: 4px; border: 1px solid var(--border); background: var(--surface-2); display: block; }
+	.bilder { display: flex; flex-wrap: wrap; gap: .3rem; flex: 0 1 auto; max-width: 14.5rem; }
+	.decke { width: 4.5rem; height: 4.5rem; box-sizing: border-box; display: flex; align-items: center; justify-content: center; text-align: center; border-radius: 4px; border: 1px dashed var(--text-muted); background: var(--surface-2); color: var(--text-2); font-size: var(--text-xs); line-height: 1.5; }
 	.spielen { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 1.4rem; text-shadow: 0 1px 3px rgba(0, 0, 0, .7); }
 	.dauer { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font-size: var(--text-xs); color: #fff; background: rgba(0, 0, 0, .6); border-radius: 0 0 4px 4px; }
 	.anzahl { position: absolute; top: -.35rem; right: -.35rem; background: var(--color-primary); color: #fff; font-size: var(--text-xs); font-weight: 700; border-radius: 999px; padding: 0 .35rem; }
 	.inhalt { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: .2rem; }
+	.quelle, .status { display: inline-block; }
 	.kopf, .text { margin: 0; overflow-wrap: anywhere; }
 	.quelle { margin-left: .25rem; font-size: var(--text-xs); padding: .05rem .4rem; border-radius: 4px; border: 1px solid var(--border); color: var(--text-muted, inherit); }
+	.quelle.warnt { border-color: var(--hinweis-gelb); color: var(--hinweis-gelb); }
+	.hint.pruefen { color: var(--hinweis-gelb); }
 	.status { margin-left: .25rem; font-size: var(--text-xs); padding: .05rem .4rem; border-radius: 999px; border: 1px solid var(--border); }
 	.status.wartet { border-color: #d4a017; color: var(--hinweis-gelb); }
 	.status.freigegeben { border-color: #2e7d32; color: var(--hinweis-gruen); }
@@ -369,10 +458,17 @@
 	.text-form textarea { padding: .4rem .5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text-1); font: inherit; }
 	.knoepfe { display: flex; gap: .3rem; flex-wrap: wrap; }
 
+	/* Org-Admin am Telefon: Da bleibt neben zwei Bildern kein Platz für den Text. */
+	@media (max-width: 560px) {
+		.freigabe:not(.presse) li:has(.bilder > :nth-child(2)) { flex-wrap: wrap; }
+		.freigabe:not(.presse) .bilder:has(> :nth-child(2)) { flex-basis: 100%; max-width: none; }
+	}
+
 	/* Presse am Telefon: eine Spalte, Bilder groß genug zum Beurteilen, Knöpfe zum Treffen mit dem Daumen. */
 	.presse .beitraege li { flex-direction: column; gap: .6rem; padding: .9rem 0; }
-	.presse .bilder { display: flex; gap: .4rem; overflow-x: auto; }
-	.presse .vorschau img, .presse .vorschau.link { width: 7rem; height: 7rem; }
+	.presse .bilder { flex-wrap: nowrap; max-width: none; gap: .4rem; overflow-x: auto; }
+	.presse .decke { font-size: var(--text-sm); }
+	.presse .vorschau img, .presse .decke, .presse .vorschau.link { width: 7rem; height: 7rem; }
 	.presse .filter, .presse .hint, .presse .text, .presse .kopf { font-size: var(--text-base, 1rem); }
 	.presse .filter select { min-height: 44px; font-size: 1rem; }
 	.presse .btn-small { min-height: 44px; padding: .5rem 1rem; font-size: 1rem; border-radius: 8px; }
