@@ -96,11 +96,19 @@ async def purge_old_beitraege(db: AsyncSession, max_age_days: int) -> int:
     Fremdschlüssel mit.
 
     Freigegebene so lange wie der Positionsverlauf, nach dem sie platziert
-    werden: ohne Verlauf wüsste niemand mehr, wo sie hingehören."""
+    werden: ohne Verlauf wüsste niemand mehr, wo sie hingehören. Ausgenommen sind
+    die der Bilanz (``in_bilanz``, ihr Ort ist gespeichert) — solange sie
+    freigegeben sind; zurückgezogen gehen sie wie alle anderen."""
     result = await db.execute(
         delete(PublicTrackerPost).where(
             sa_or(
-                PublicTrackerPost.taken_at < _cutoff(days=max_age_days),
+                sa_and(
+                    PublicTrackerPost.taken_at < _cutoff(days=max_age_days),
+                    sa_or(
+                        PublicTrackerPost.in_bilanz.is_(False),
+                        PublicTrackerPost.status != "freigegeben",
+                    ),
+                ),
                 sa_and(
                     PublicTrackerPost.status.in_(("abgelehnt", "zurueckgezogen")),
                     PublicTrackerPost.updated_at < _cutoff(days=BEITRAG_ABGELEHNT_TAGE),

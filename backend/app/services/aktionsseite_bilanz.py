@@ -334,3 +334,73 @@ async def zuruecknehmen(db: AsyncSession, tracker: PublicTracker) -> None:
         .where(PublicTrackerPost.tracker_id == tracker.id)
         .values(in_bilanz=False, bilanz_position=None)
     )
+
+
+async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime) -> dict:
+    """Die öffentliche Antwort nach der Freigabe — nur aus der gespeicherten Fassung.
+
+    Ein Konvoi, der erst danach auf die Seite kam, fehlt bis zur nächsten
+    Freigabe; einer, der herausgenommen wurde, fällt aus den Summen."""
+    dabei = [c for c in tracker.convoys if c.bilanz is not None]
+    posts: dict[uuid.UUID, list[dict]] = {}
+    for p in (await db.execute(
+        select(PublicTrackerPost)
+        .where(
+            PublicTrackerPost.tracker_id == tracker.id,
+            PublicTrackerPost.in_bilanz.is_(True),
+            # Zurückgezogen heißt weg, auch aus der Bilanz.
+            PublicTrackerPost.status == "freigegeben",
+        )
+        .options(selectinload(PublicTrackerPost.photos), selectinload(PublicTrackerPost.video))
+        .order_by(PublicTrackerPost.taken_at.desc())
+    )).scalars():
+        if p.photos or p.link_url:
+            posts.setdefault(p.convoy_id, []).append(
+                aktionsseite.beitrag_oeffentlich(p, p.bilanz_position)
+            )
+    konvois = []
+    for nr, c in enumerate(dabei, start=1):
+        ziel = None
+        if tracker.show_destination:
+            ort = (await aktionsseite.rahmen(db, tracker, c)).ziel
+            if ort is not None:
+                lat, lon = aktionsseite.vergroebern(*ort)
+                ziel = {"lat": lat, "lon": lon}
+        konvois.append({
+            "key": str(nr),
+            "name": c.display_name,
+            "destination": c.destination_label,
+            "destination_point": ziel,
+            "color": c.color,
+            "status": "angekommen",
+            "position": None,
+            "trail": c.bilanz["trail"],
+            "gap": [],
+            "driven_km": float(c.bilanz["km"]),
+            "total_km": None,
+            "vehicles": c.bilanz["fahrzeuge"],
+            "countries": c.bilanz["laender"],
+            "posts": posts.get(c.convoy_id, []),
+        })
+    summen = gesamt([c.bilanz for c in dabei])
+    return {
+        "title": tracker.title,
+        "subtitle": tracker.subtitle,
+        "facts": tracker.facts,
+        "theme": tracker.theme,
+        "delay_minutes": max(tracker.delay_minutes, aktionsseite.MIN_VERZOEGERUNG_MIN),
+        "as_of": tracker.bilanz_freigegeben_at,
+        "generated_at": jetzt,
+        "valid_until": tracker.valid_until,
+        "convoys": konvois,
+        "bilanz": {
+            "released_at": tracker.bilanz_freigegeben_at,
+            "thanks": tracker.bilanz["dank"],
+            "km_together": summen["km"],
+            "vehicles": summen["fahrzeuge"],
+            "convoys": summen["konvois"],
+            "countries": summen["laender"],
+            "days": tracker.bilanz["tage"],
+            "figures": tracker.bilanz["zahlen"],
+        },
+    }

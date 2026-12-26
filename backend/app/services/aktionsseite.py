@@ -792,6 +792,29 @@ def _bild(f) -> dict:
     return {"id": f.public_id, "width": f.width, "height": f.height}
 
 
+def beitrag_oeffentlich(p: PublicTrackerPost, pos: dict | None) -> dict:
+    """Ein Beitrag, wie er hinausgeht: ohne Absender, Prüfer und Telegram-Text."""
+    return {
+        "id": p.public_id,
+        "at": p.taken_at,
+        "position": {"lat": pos["lat"], "lon": pos["lon"]} if pos else None,
+        "coarse": bool(pos and pos["coarse"]),
+        "text": p.text_public,
+        # Am Link-Beitrag ist das Bild die Vorschau des Dienstes, am
+        # Video-Beitrag sein Standbild — kein Foto von unterwegs: Es geht
+        # nur zusammen mit Link oder Video hinaus (§ 11.2, § 15).
+        "photos": [] if (p.link_url or p.video) else [_bild(f) for f in p.photos],
+        "link": {
+            "url": p.link_url, "dienst": p.link_dienst,
+            "vorschau": _bild(p.photos[0]) if p.photos else None,
+        } if p.link_url else None,
+        "video": {
+            "id": p.video.public_id, "width": p.video.width, "height": p.video.height,
+            "seconds": p.video.seconds, "sound": p.video.sound, "poster": _bild(p.photos[0]),
+        } if p.video and p.photos else None,
+    }
+
+
 async def _beitraege(
     db: AsyncSession,
     tracker_id: uuid.UUID,
@@ -840,25 +863,7 @@ async def _beitraege(
             kandidaten, p.taken_at, stich, ziel, jetzt=jetzt, route=route,
             schluessel=schluessel, lg=lg,
         )
-        raus.append({
-            "id": p.public_id,
-            "at": p.taken_at,
-            "position": {"lat": pos["lat"], "lon": pos["lon"]} if pos else None,
-            "coarse": bool(pos and pos["coarse"]),
-            "text": p.text_public,
-            # Am Link-Beitrag ist das Bild die Vorschau des Dienstes, am
-            # Video-Beitrag sein Standbild — kein Foto von unterwegs: Es geht
-            # nur zusammen mit Link oder Video hinaus (§ 11.2, § 15).
-            "photos": [] if (p.link_url or p.video) else [_bild(f) for f in p.photos],
-            "link": {
-                "url": p.link_url, "dienst": p.link_dienst,
-                "vorschau": _bild(p.photos[0]) if p.photos else None,
-            } if p.link_url else None,
-            "video": {
-                "id": p.video.public_id, "width": p.video.width, "height": p.video.height,
-                "seconds": p.video.seconds, "sound": p.video.sound, "poster": _bild(p.photos[0]),
-            } if p.video and p.photos else None,
-        })
+        raus.append(beitrag_oeffentlich(p, pos))
         if len(raus) >= BEITRAEGE_JE_KONVOI:
             break
     return raus
@@ -895,6 +900,11 @@ async def rahmen(db: AsyncSession, tracker: PublicTracker, tc: PublicTrackerConv
 async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | None = None) -> dict:
     """Die öffentliche Antwort einer Aktionsseite."""
     jetzt = jetzt or datetime.now(timezone.utc)
+    if tracker.bilanz_freigegeben_at is not None:
+        # Hier, nicht oben: ``aktionsseite_bilanz`` rechnet mit diesem Modul.
+        from app.services import aktionsseite_bilanz
+
+        return await aktionsseite_bilanz.nutzlast(db, tracker, jetzt)
     stich = stichzeit(jetzt, tracker.delay_minutes)
     konvois = []
     for nr, tc in enumerate(tracker.convoys, start=1):
@@ -926,6 +936,7 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | N
                 # der Planung, nicht mit einem Ausfall auf der Strecke.
                 "vehicles": len(kandidaten),
                 **stand,
+                "countries": [],
                 "posts": beitraege,
             }
         )
@@ -939,4 +950,5 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | N
         "generated_at": jetzt,
         "valid_until": tracker.valid_until,
         "convoys": konvois,
+        "bilanz": None,
     }
