@@ -302,8 +302,10 @@ diesen Beiträgen weder Bild noch Text an Telegram.
   Bild durch ein leeres; antwortet Telegram nicht, kann das bis zu einer Stunde dauern.
   Ebenso bei Austragen, `/karten aus`, ausgeschaltetem Schalter und gelöschtem Beitrag.
   Stehen bleiben kann ein Bild trotzdem: wenn die Person den Bot blockiert hat (bis sie
-  wieder schreibt), wenn der Bot entfernt oder ersetzt wird und Telegram dabei nicht
-  antwortet, oder solange der Bot nicht läuft (Modul gesperrt, `TELEGRAM_ENABLED=false`).
+  wieder schreibt), wenn der Bot entfernt oder ersetzt oder die Organisation gelöscht wird
+  und Telegram dabei nicht antwortet, wenn nach „Alle zeigen“ oder „Video zeigen“ die
+  Antwort von Telegram ausbleibt (dann kennt der Bot die Nachrichten nicht), oder solange
+  der Bot nicht läuft (Modul gesperrt, `TELEGRAM_ENABLED=false`).
   **Telegram kann Kopien behalten**, und Bildschirmfotos sind möglich. Weiterleiten und
   Speichern sperrt der Bot bei den Bildern.
 - **In ConvoyPlan** steht je Karte nur die Telegram-Kennung der Person, die Nummer der

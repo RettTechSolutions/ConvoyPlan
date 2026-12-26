@@ -1668,14 +1668,18 @@ Nur mit laufendem Bot: Bei gesperrtem Modul oder `TELEGRAM_ENABLED=false` bleibe
   Austragen, `/karten aus`, gelöschtem Beitrag — deshalb `post_id` `SET NULL`).
 - **Telegram nur, wenn der Fahrer den Hinweis sah**: `ohne_telegram` setzt der Foto-Link, außer das Formularfeld
   `pruefung_telegram` ist genau `1` (der Satz stand beim Drücken da — ältere Tabs bleiben im Browser), WhatsApp,
-  wenn das letzte `verbinden` (`wa_absender.created_at`, bei jedem `verbinden` neu) oder die Nachricht vor
-  `presse_karten_seit` liegt. Ein neuer Kanal entscheidet das beim Anlegen.
+  wenn das letzte `verbinden` (`wa_absender.created_at`, bei jedem `verbinden` neu, aber erst, wenn die Antwort hinausging) oder die Nachricht
+  vor `presse_karten_seit` liegt. Ein neuer Kanal entscheidet das beim Anlegen; ohne Angabe gilt „ohne“.
 - **Wer Karten bekommt**: `public_tracker_presse.privat_seit` (ein Befehl im Privatchat oder Freigeben des Bots;
   403/„chat not found“ und `kicked` leeren es) und nicht `karten_aus` (je Person). Eingetragen wird nur privat.
 - **Vor jedem Aufruf an Telegram ist die Transaktion zu Ende** (Ausnahme keine): `_senden` legt die Zeile erst danach
   an, unter Sperre des Presse-Eintrags, und löscht die Nachricht, wenn das nicht mehr geht. Entfernen oder Ersetzen
   des Bots geht über `bot_abloesen` **in derselben Transaktion**, danach `einziehen` mit dem alten Token — sonst
-  bearbeitete der neue Bot fremde Nachrichtennummern.
+  bearbeitete der neue Bot fremde Nachrichtennummern. Wer einen weiteren Weg baut, der eine **Organisation löscht**
+  (auch über ihren Inhaber), ruft davor `vor_dem_loeschen` und nach dem Commit `nach_dem_loeschen`: Mit Token und
+  Karten ginge sonst der einzige Zugriff auf die Bilder verloren (`test_aktionsseite_presse_karte_loeschen.py`).
+- **Ein Bild hängt sich nur gesperrt an einen Beitrag** (`FOR UPDATE`, Status `wartet`), in WhatsApp und im Album der
+  Telegram-Gruppe; ist er entschieden, wird es ein eigener. Sonst ginge ungesehen hinaus, was im selben Moment kam.
 - **Grenzen**: `KARTEN_OFFEN` 10 je Person und Seite, `KARTEN_JE_DURCHGANG` 20 und `DURCHGANG_S` 60, weil solange
   nichts abgeholt wird; Ton höchstens je `PRESSE_HINWEIS_PAUSE`. Verdeckt (`has_spoiler`), solange vom Gerät bzw.
   Absender nichts freigegeben ist. Störungen pausieren je Person (30 s bis 1 h), 429 alle.
