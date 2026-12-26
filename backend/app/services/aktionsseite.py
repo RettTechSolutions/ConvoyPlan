@@ -37,6 +37,7 @@ import hashlib
 import hmac
 import math
 import uuid
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
@@ -108,6 +109,13 @@ LOCH_AB_M = 5_000.0
 # Ist die geplante Route so viel länger als die Luftlinie, ist der Konvoi
 # vermutlich anders gefahren.
 LOCH_UMWEG = 2.5
+# Ein Loch füllt, wer an beiden Enden vorbeikam: so nah, so weit vor oder
+# hinter dem gezeigten Fahrzeug, und mit so viel Unterschied zwischen den
+# Enden. Der muss unter ``STEHEN_AB`` bleiben, sonst wird aus einem Halt des
+# einen eine Fahrt des anderen.
+ANSCHLUSS_NAEHE_M = 2_000.0
+ANSCHLUSS_ABSTAND = timedelta(minutes=30)
+ANSCHLUSS_DRIFT = timedelta(minutes=10)
 
 
 @dataclass(frozen=True)
@@ -151,6 +159,96 @@ def vertreter(kandidaten: list[Kandidat]) -> Kandidat | None:
     if spitzen:
         return min(spitzen, key=lambda k: k.reihenfolge)
     return max(mit_daten, key=lambda k: (k.punkte[-1].t, -k.reihenfolge))
+
+
+def _vorbei(punkte: list[Punkt], p: Punkt) -> tuple[timedelta, float] | None:
+    """Wann und wo in ``punkte`` ein Fahrzeug an ``p`` vorbeikam.
+
+    Zeitabstand (positiv: später) und Stelle als Index mit Nachkommastelle.
+    Zwischen zwei Punkten zählt die Verbindung, denn auch dieses Fahrzeug kann
+    Lücken haben; nicht aber über eine Funkstille, die ein Halt sein kann."""
+    von = max(bisect_left(punkte, p.t - ANSCHLUSS_ABSTAND, key=lambda q: q.t) - 1, 0)
+    bis_ = bisect_right(punkte, p.t + ANSCHLUSS_ABSTAND, key=lambda q: q.t)
+    kos = math.cos(math.radians(p.lat))
+
+    def meter(q: Punkt) -> tuple[float, float]:
+        return (q.lon - p.lon) * _M_JE_GRAD * kos, (q.lat - p.lat) * _M_JE_GRAD
+
+    nah: dict[int, list[tuple[float, float, datetime]]] = {}
+    for i in range(von, min(bis_, len(punkte) - 1)):
+        a, b = punkte[i], punkte[i + 1]
+        (ax, ay), (bx, by) = meter(a), meter(b)
+        dx, dy = bx - ax, by - ay
+        laenge = math.hypot(dx, dy)
+        f = min(max(-(ax * dx + ay * dy) / laenge**2, 0.0), 1.0) if laenge else 0.0
+        still = b.t - a.t >= STEHEN_AB
+        # Eine lange Verbindung schneidet Kurven, die Straße liegt daneben.
+        naehe = ANSCHLUSS_NAEHE_M if still else max(ANSCHLUSS_NAEHE_M, laenge / 4)
+        for g in (0.0, 1.0) if still else (f,):
+            d, t = math.hypot(ax + g * dx, ay + g * dy), a.t + g * (b.t - a.t)
+            if d <= naehe and abs(t - p.t) <= ANSCHLUSS_ABSTAND:
+                nah.setdefault(i, []).append((d, i + g, t))
+    if not nah:
+        return None
+    # Die Zeit vom zeitlich nächsten Mal, die Stelle vom nächsten Punkt dieser
+    # Vorbeifahrt: So bleibt ein gemeinsamer Halt erhalten, und die Linie
+    # läuft nicht erst ein Stück zurück.
+    i, t = min(((i, t) for i, xs in nah.items() for _, _, t in xs), key=lambda x: abs(x[1] - p.t))
+    erster = letzter = i
+    while erster - 1 in nah:
+        erster -= 1
+    while letzter + 1 in nah:
+        letzter += 1
+    stelle = min(x for j in range(erster, letzter + 1) for x in nah[j])[1]
+    return t - p.t, stelle
+
+
+def _im_loch(punkte: list[Punkt], a: Punkt, b: Punkt) -> tuple[list[Punkt], timedelta] | None:
+    """Was ein anderes Fahrzeug zwischen ``a`` und ``b`` meldete, auf die Zeit
+    des gezeigten umgerechnet, und sein Zeitabstand. ``None``: fuhr nicht mit."""
+    am_anfang, am_ende = _vorbei(punkte, a), _vorbei(punkte, b)
+    if am_anfang is None or am_ende is None:
+        return None
+    abstand, von = am_anfang
+    if abs(am_ende[0] - abstand) > ANSCHLUSS_DRIFT:
+        return None
+    # Verschoben, nicht gestaucht: Ein Halt behält seine Dauer.
+    return [
+        Punkt(min(max(p.t - abstand, a.t), b.t), p.lat, p.lon)
+        for p in punkte[math.floor(von) + 1 : math.ceil(am_ende[1])]
+    ], abstand
+
+
+def _fehlt(punkte: list[Punkt]) -> float:
+    """Meter Luftlinie in Löchern."""
+    d = (abstand_m(a.lat, a.lon, b.lat, b.lon) for a, b in zip(punkte, punkte[1:]))
+    return sum(x for x in d if x > LOCH_AB_M)
+
+
+def auffuellen(punkte: list[Punkt], andere: list[list[Punkt]]) -> list[Punkt]:
+    """``punkte`` mit den Verläufen der ``andere`` in den Funklöchern.
+
+    Alles muss schon bis zur Stichzeit gekürzt sein. Ein Loch, das dann noch
+    offen ist, hat kein Ende und bleibt eines: Wo der Konvoi gerade ist,
+    entscheidet allein das Fahrzeug, das ihn vertritt."""
+    raus = punkte[:1]
+    for a, b in zip(punkte, punkte[1:]):
+        if abstand_m(a.lat, a.lon, b.lat, b.lon) > LOCH_AB_M:
+            wahl = None
+            for i, verlauf in enumerate(andere):
+                stueck = _im_loch(verlauf, a, b)
+                if stueck is None or not stueck[0]:
+                    continue
+                rang = (_fehlt([a, *stueck[0], b]), abs(stueck[1]))
+                if rang[0] < _fehlt([a, b]) and (wahl is None or rang < wahl[0]):
+                    wahl = rang, i, stueck[0]
+            if wahl is not None:
+                _, i, stueck = wahl
+                # Was auch ihm fehlt, hat vielleicht ein drittes.
+                raus += auffuellen([a, *stueck, b], andere[:i] + andere[i + 1 :])[1:]
+                continue
+        raus.append(b)
+    return raus
 
 
 def steht(punkte: list[Punkt], stich: datetime) -> bool:
@@ -500,11 +598,25 @@ class Haltung:
 
 
 def haltungen(
-    punkte: list[Punkt], staende: list[Stand], datenende: datetime, schluessel: bytes
+    punkte: list[Punkt],
+    staende: list[Stand],
+    datenende: datetime,
+    schluessel: bytes,
+    ergaenzt: set[Punkt] = frozenset(),
 ) -> list[Haltung]:
     raus = []
     for h in halte(punkte, datenende):
-        g = gemeinsamer_stand(_stand(punkte, h, datenende), staende)
+        eigener = _stand(punkte, h, datenende)
+        if punkte[h.anfang] in ergaenzt:
+            # Seine Zeit ist umgerechnet (``auffuellen``) und hinge am Fahrzeug,
+            # das gerade vertritt. Es gilt der echte Stand an diesem Ort.
+            eigener = min(
+                (s for s in staende
+                 if abstand_m(s.lat, s.lon, h.lat, h.lon) <= STEHEN_RADIUS_M
+                 and abs(s.ab - eigener.ab) <= ANSCHLUSS_ABSTAND),
+                key=lambda s: abs(s.ab - eigener.ab), default=eigener,
+            )
+        g = gemeinsamer_stand(eigener, staende)
         raus.append(Haltung(h, g, *schutzbereich(punkte, h, g.ab, schluessel)))
     return raus
 
@@ -517,7 +629,7 @@ class Lage:
     beides aus derselben Rechnung, damit ein Foto nie mehr zeigt als die
     Karte daneben."""
 
-    punkte: list[Punkt]  # des Vertreters, bis zur Stichzeit
+    punkte: list[Punkt]  # des Vertreters, bis zur Stichzeit, Löcher aufgefüllt
     alle: list[Punkt]  # des Vertreters, bis jetzt (Indizes von ``halt``)
     angekommen: bool
     halt: Halt | None = None
@@ -547,8 +659,10 @@ def lage(
     v = vertreter(gekuerzt) if fuer is None else gekuerzt[kandidaten.index(fuer)]
     if v is None or not v.punkte:
         return None
-    alle = bis(kandidaten[gekuerzt.index(v)].punkte, jetzt)
-    punkte = v.punkte
+    eigene = set(v.punkte)
+    punkte = auffuellen(v.punkte, [k.punkte for k in gekuerzt if k is not v and k.punkte])
+    ergaenzt = set(punkte) - eigene
+    alle = punkte + [p for p in bis(kandidaten[gekuerzt.index(v)].punkte, jetzt) if p.t > stich]
     letzter = punkte[-1]
     angekommen = ziel is not None and abstand_m(letzter.lat, letzter.lon, *ziel) <= ANKUNFT_RADIUS_M
 
@@ -557,13 +671,13 @@ def lage(
         for p in (bis(k.punkte, jetzt) for k in kandidaten)
         for h in halte(p, jetzt)
     ]
-    alle_h = haltungen(alle, staende, jetzt, schluessel)
+    alle_h = haltungen(alle, staende, jetzt, schluessel, ergaenzt)
     hg = next((x for x in alle_h if x.von <= stich and (x.bis is None or stich < x.bis)), None)
     # Was der Verlauf bis zur Stichzeit allein sagt, gilt weiter — auch wenn
     # die Punkte danach (noch) keinen Halt ergeben.
     if hg is None and steht(punkte, stich):
         alle = punkte
-        alle_h = haltungen(alle, staende, jetzt, schluessel)
+        alle_h = haltungen(alle, staende, jetzt, schluessel, ergaenzt)
         # Der letzte Halt, nicht der letzte Punkt: Beim Rangieren kommt alle
         # paar Minuten einer dazu, und der Parkplatz spränge mit.
         if alle_h and alle_h[-1].halt.ende == len(alle) - 1:

@@ -1496,11 +1496,19 @@ Filter beim Empfänger ließe sich mit den Entwicklertools aushebeln:
   Wegpunkte: Der Abstecher zum Autohof stünde sonst als Zacken auf der Karte,
   deshalb `_ohne_abstecher` und 250 m Toleranz. Wer das genauer macht, zeigt
   den Rastplatz. Test: `tests/test_aktionsseite_rast.py`.
-- **Funklöcher** (`holes`, `loecher`): Fehlen in der gefahrenen Linie über 5 km,
+- **Funklöcher füllen die anderen Fahrzeuge** (`auffuellen`, in `lage`): Fehlen im
+  Verlauf des Vertreters über 5 km, kommen die Punkte eines Fahrzeugs hinein, das
+  an beiden Enden vorbeikam — höchstens 30 min davor oder dahinter und an beiden
+  Enden mit demselben Abstand (± 10 min). Wer weiterfuhr, während der Vertreter
+  stand, fällt damit heraus; sonst würde aus einem Halt eine Fahrt. Die Zeiten
+  werden um den Abstand verschoben, nicht gestaucht: Halte behalten ihre Dauer und
+  bleiben geschützt, Fotos liegen richtig. Nur mit Punkten bis zur Stichzeit; ein
+  dann noch offenes Loch bleibt offen. Test: `tests/test_aktionsseite_auffuellen.py`.
+- **Funklöcher** (`holes`, `loecher`): Fehlen danach noch über 5 km,
   kommt dazu die geplante Route zwischen den beiden Punkten, gerechnet und
   geglättet wie `gap`. Nur, wo beide an der Route liegen und sie höchstens
   2,5-mal so lang ist wie die Luftlinie; sonst bleibt es bei der Geraden.
-  `trail` enthält weiter nur gemessene Punkte.
+  `trail` enthält weiter nur gemessene Punkte, auch die eines anderen Fahrzeugs.
 - **In Planung = noch nicht losgefahren**: keine Punkte, keine Beiträge, nur die
   Zahl der Fahrzeuge. Nach dem Aktivieren zählt der Verlauf erst ab
   `convoys.aktiv_seit` (Migration `0097`, gesetzt beim Wechsel aus `planning`,
