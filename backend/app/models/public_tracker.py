@@ -337,12 +337,20 @@ class PublicTrackerPresseKarte(Base):
     )
     telegram_user_id: Mapped[int] = mapped_column(BigInteger)
     message_id: Mapped[int] = mapped_column(BigInteger)
-    mit_bild: Mapped[bool] = mapped_column(Boolean)
+    # Welches Bild die Nachricht gerade trägt: ``offen``, ``verdeckt`` oder
+    # ``neutral`` (herausgenommen). NULL: eine Textnachricht, ohne Bild gesendet.
+    bild: Mapped[str | None] = mapped_column(String(10), nullable=True)
     # Die übrigen Nachrichten eines gezeigten Albums oder Videos.
     weitere_ids: Mapped[list[int]] = mapped_column(
         JSONB, default=list, server_default=text("'[]'::jsonb")
     )
     stand: Mapped[str] = mapped_column(String(64))
+    # ``updated_at`` des Beitrags, aus dem ``stand`` stammt. Entschiedene
+    # Beiträge schaut der Abgleich nur an, wenn es davon abweicht.
+    beitrag_stand: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Solange steht auf der Karte eine Rückfrage statt ihres Inhalts; ``stand``
+    # bleibt der des Inhalts.
+    rueckfrage_bis: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     faellig_ab: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

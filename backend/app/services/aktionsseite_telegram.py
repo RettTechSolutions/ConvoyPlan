@@ -144,6 +144,10 @@ TEXT_PRESSE_KARTEN = (
     "\n\n🔔 Ausnahme: Fotos aus Foto-Link und WhatsApp kommen hier privat als Karte zu dir "
     "(abstellen: /karten aus)."
 )
+TEXT_PRESSE_KARTEN_AUS = (
+    "\n\n🔕 Fotos aus Foto-Link und WhatsApp kämen hier privat als Karte zu dir, du hast sie aber "
+    "abgestellt (wieder einschalten: /karten an)."
+)
 TEXT_KARTEN = (
     "Private Karten sind für dich {stand}. Sie zeigen wartende Fotos aus Foto-Link und WhatsApp, "
     "wenn die Organisation das für ihre Aktionsseite eingeschaltet hat.\n\n"
@@ -233,9 +237,6 @@ KNOPF_ANLEITUNG = "📖 Anleitung privat lesen"
 # Startparameter (Deep Link): nur A–Z a–z 0–9 _ -, höchstens 64 Zeichen.
 START_ANLEITUNG = "anleitung"
 START_PRESSE = "presse-"
-START_KARTEN = "karten"
-# Für Eintragungen außerhalb des Privatchats; dort darf der Bot nicht schreiben.
-KNOPF_KARTEN = "🔔 Karten privat bekommen"
 
 
 # Was Telegram beim Tippen von „/“ anbietet. Getrennt nach Ort, weil jeder
@@ -550,8 +551,6 @@ async def _privat(lauf: _Lauf, nachricht: dict) -> None:
         # Über einen Startlink: ``/start anleitung`` oder ``/start presse-CODE``.
         if arg.lower().startswith(START_PRESSE):
             await _presse_eintragen(lauf, nachricht, arg[len(START_PRESSE):])
-        elif arg.lower() == START_KARTEN:
-            await _karten(lauf, nachricht, "")
         elif arg.lower() == START_ANLEITUNG:
             await lauf.antworten(nachricht, TEXT_ANLEITUNG)
         else:
@@ -654,7 +653,7 @@ async def _presse_eintragen(lauf: _Lauf, nachricht: dict, roh: str) -> None:
     )
     text_ = TEXT_PRESSE_EINGETRAGEN.format(seite=seite.title)
     if seite.presse_karten_privat:
-        text_ += TEXT_PRESSE_KARTEN
+        text_ += TEXT_PRESSE_KARTEN_AUS if eintrag.karten_aus else TEXT_PRESSE_KARTEN
     await lauf.antworten(nachricht, text_)
 
 

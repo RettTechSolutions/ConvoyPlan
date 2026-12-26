@@ -6,13 +6,19 @@ Seite, die Person entscheidet aber für alle Seiten der Organisation.
 Spec: docs/superpowers/specs/2026-12-26-private-presse-karte-design.md.
 """
 import uuid
+from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import delete, select
 
 from app.database import AsyncSessionLocal
 from app.models.organization import Organization
-from app.models.public_tracker import PublicTracker, PublicTrackerPresse
+from app.models.public_tracker import (
+    PublicTracker,
+    PublicTrackerPresse,
+    PublicTrackerPresseKarte,
+    PublicTrackerTelegram,
+)
 from app.models.user import User
 from app.services import aktionsseite_telegram as tg
 from tests.aktionsseite_fixtures import (  # noqa: F401 — Fixtures, per Import aktiviert
@@ -23,7 +29,7 @@ from tests.aktionsseite_fixtures import (  # noqa: F401 — Fixtures, per Import
     seite_anlegen,
 )
 from tests.test_aktionsseite_telegram import (  # noqa: F401 — Fixtures und Helfer
-    BOT,
+    TOKEN,
     _nachricht,
     _presse,
     _update,
@@ -32,6 +38,7 @@ from tests.test_aktionsseite_telegram import (  # noqa: F401 — Fixtures und He
 )
 
 SATZ = "Fotos aus Foto-Link und WhatsApp"
+FRUEHER = datetime(2026, 1, 2, 3, 4, tzinfo=timezone.utc)
 
 
 async def _eintraege(*seiten) -> list[PublicTrackerPresse]:
@@ -121,7 +128,7 @@ async def test_start_merkt_den_privatchat_fuer_alle_seiten_der_organisation(
     await _presse(seite, 901)
     await _presse(zweite, 901)
     assert all(e.privat_seit for e in await _eintraege(seite, zweite))
-    for text_ in ("/start", "/start anleitung", "/start karten", "/anleitung", "/karten"):
+    for text_ in ("/start", "/start anleitung", "/anleitung", "/karten"):
         await _vergiss_start(seite)
         await _vergiss_start(zweite)
         await _privat(text_, 901)
@@ -151,7 +158,7 @@ async def test_karten_aus_und_an(aktion, seite, client, telegram):
 
 
 async def test_karten_ohne_presse_wird_abgewiesen(aktion, seite, telegram):
-    for text_ in ("/karten", "/karten aus", "/start karten"):
+    for text_ in ("/karten", "/karten aus"):
         await _privat(text_, 903)
         assert _antwort(telegram) == tg.TEXT_NUR_PRESSE, text_
     assert await _eintraege(seite) == []
@@ -164,7 +171,6 @@ async def test_karten_ohne_presse_wird_abgewiesen(aktion, seite, telegram):
 def test_karten_steht_nur_im_privatchat_in_der_befehlsliste():
     assert "karten" in [n for n, _ in tg.BEFEHLE["all_private_chats"]]
     assert "karten" not in [n for n, _ in tg.BEFEHLE["all_group_chats"]]
-    assert tg.startlink(BOT, tg.START_KARTEN).endswith("?start=karten")
 
 
 async def test_blockiert_und_wieder_freigegeben(aktion, seite, client, telegram):
@@ -210,15 +216,65 @@ async def test_eingetragen_nennt_karten_nur_mit_schalter(aktion, seite, client, 
     assert "Weihnachtskonvoi {2026}" in _antwort(telegram)
 
 
+async def test_eingetragen_verspricht_abbestellte_karten_nicht(aktion, seite, client, telegram):
+    await _presse(seite, 901)
+    await _privat("/karten aus", 901)
+    zweite = await _zweite_seite(client, aktion)
+    async with AsyncSessionLocal() as db:
+        (await db.get(PublicTracker, zweite)).presse_karten_privat = True
+        await db.commit()
+    await _presse(zweite, 901)
+    assert tg.TEXT_PRESSE_KARTEN not in _antwort(telegram)
+    assert "abgestellt" in _antwort(telegram) and "/karten an" in _antwort(telegram)
+
+
+async def test_anderer_bot_faengt_ohne_privatchats_und_karten_an(
+    aktion, seite, client, telegram, fremde_seite
+):
+    async with AsyncSessionLocal() as db:
+        fremde_org = (await db.get(PublicTracker, fremde_seite)).organization_id
+        db.add(PublicTrackerPresse(
+            tracker_id=fremde_seite, telegram_user_id=901, display_name="P", privat_seit=FRUEHER
+        ))
+        for org_id in (aktion.org_id, fremde_org):
+            db.add(PublicTrackerPresseKarte(
+                organization_id=org_id, telegram_user_id=901, message_id=5, stand="0" * 64
+            ))
+        await db.commit()
+    await _presse(seite, 901)
+
+    async def _setzen() -> tuple[bool, set]:
+        r = await client.put(
+            "/api/org/aktionsseiten/telegram", json={"token": TOKEN}, headers=h(aktion.admin)
+        )
+        assert r.status_code == 200, r.text
+        async with AsyncSessionLocal() as db:
+            orgs = set((await db.execute(select(PublicTrackerPresseKarte.organization_id))).scalars())
+        [e] = await _eintraege(seite)
+        return e.privat_seit is not None, orgs & {aktion.org_id, fremde_org}
+
+    # Derselbe Bot mit neuem Token: nichts geht verloren.
+    assert await _setzen() == (True, {aktion.org_id, fremde_org})
+    async with AsyncSessionLocal() as db:
+        (await db.get(PublicTrackerTelegram, aktion.org_id)).bot_username = "AlterBot"
+        await db.commit()
+    assert await _setzen() == (False, {fremde_org})
+    [fremd] = await _eintraege(fremde_seite)
+    assert fremd.privat_seit == FRUEHER
+
+
 async def test_zweite_organisation_bleibt_unberuehrt(aktion, seite, telegram, fremde_seite):
     async with AsyncSessionLocal() as db:
         db.add(PublicTrackerPresse(
-            tracker_id=fremde_seite, telegram_user_id=901, display_name="Person901"
+            tracker_id=fremde_seite, telegram_user_id=901, display_name="Person901",
+            privat_seit=FRUEHER, karten_aus=True,
         ))
         await db.commit()
+    await _mitglied("kicked", "member", 901)
     await _presse(seite, 901)
-    for text_ in ("/start", "/karten aus"):
+    [eigen] = await _eintraege(seite)
+    assert eigen.privat_seit is not None and eigen.karten_aus is False
+    for text_ in ("/start", "/karten an"):
         await _privat(text_, 901)
-    await _mitglied("member", "kicked", 901)
     [fremd] = await _eintraege(fremde_seite)
-    assert fremd.privat_seit is None and fremd.karten_aus is False
+    assert fremd.privat_seit == FRUEHER and fremd.karten_aus is True

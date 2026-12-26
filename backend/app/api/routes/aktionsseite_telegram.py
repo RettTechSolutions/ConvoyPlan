@@ -15,7 +15,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -34,6 +34,7 @@ from app.models.public_tracker import (
     PublicTrackerPhotoData,
     PublicTrackerPost,
     PublicTrackerPresse,
+    PublicTrackerPresseKarte,
     PublicTrackerTelegram,
     PublicTrackerVideo,
 )
@@ -151,6 +152,19 @@ async def bot_setzen(
     if neu:
         bot = PublicTrackerTelegram(organization_id=org.id)
         db.add(bot)
+    elif bot.bot_username != ich.username:
+        # Den neuen Bot hat noch niemand gestartet, und die Nachrichten des alten
+        # kann er nicht bearbeiten: Ihre Nummern meinten in seinem Chat andere.
+        await db.execute(
+            update(PublicTrackerPresse)
+            .where(PublicTrackerPresse.tracker_id.in_(
+                select(PublicTracker.id).where(PublicTracker.organization_id == org.id)
+            ))
+            .values(privat_seit=None)
+        )
+        await db.execute(
+            delete(PublicTrackerPresseKarte).where(PublicTrackerPresseKarte.organization_id == org.id)
+        )
     bot.bot_token_enc = encrypt_secret(data.token)
     bot.bot_username = ich.username
     bot.status = "bereit" if ich.liest_alles else "privat"

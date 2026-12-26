@@ -58,11 +58,13 @@ def upgrade() -> None:
         ),
         sa.Column("telegram_user_id", sa.BigInteger(), nullable=False),
         sa.Column("message_id", sa.BigInteger(), nullable=False),
-        sa.Column("mit_bild", sa.Boolean(), nullable=False),
+        sa.Column("bild", sa.String(10), nullable=True),
         sa.Column(
             "weitere_ids", postgresql.JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")
         ),
         sa.Column("stand", sa.String(64), nullable=False),
+        sa.Column("beitrag_stand", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("rueckfrage_bis", sa.DateTime(timezone=True), nullable=True),
         sa.Column("faellig_ab", sa.DateTime(timezone=True), nullable=True),
         sa.Column(
             "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
