@@ -682,12 +682,27 @@ test('die Seite sagt vor dem Abschicken, wenn die Prüfung über Telegram läuft
 	expect(oben!.y + oben!.height).toBeLessThanOrEqual(unten!.y);
 });
 
+test('mit dem Hinweis geht mit, dass er zu sehen war, auch bei jedem neuen Versuch', async ({ page }) => {
+	const { uploads } = await oeffnen(page, {
+		seite: { pruefung_telegram: true },
+		antwort: (nr, u) => (nr === 0 ? 'kein Netz' : { status: 201, json: { bilder: u.bilder.length } }),
+	});
+	await galerie(page).setInputFiles(foto('a.jpg', 5));
+	await absenden(page).click();
+	await page.getByRole('button', { name: 'Jetzt versuchen' }).click();
+	await expect(stand(page)).toContainText('angekommen');
+	expect(uploads.map((u) => u.felder.pruefung_telegram)).toEqual(['1', '1']);
+});
+
 // `undefined`: ein älterer Server, der das Feld nicht kennt.
 for (const wert of [false, undefined]) {
 	test(`ohne Zusage kein Wort von Telegram (${wert})`, async ({ page }) => {
-		await oeffnen(page, { seite: { pruefung_telegram: wert } });
+		const { uploads } = await oeffnen(page, { seite: { pruefung_telegram: wert } });
 		await galerie(page).setInputFiles(foto('a.jpg', 5));
 		await expect(absenden(page)).toBeVisible();
 		await expect(page.locator('body')).not.toContainText('Telegram');
+		await absenden(page).click();
+		await expect(stand(page)).toContainText('angekommen');
+		expect(uploads[0].felder).not.toHaveProperty('pruefung_telegram');
 	});
 }

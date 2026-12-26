@@ -328,6 +328,43 @@ async def test_wiederholung_antwortet_gleich(client, seite, token):
     assert len(await _posts(seite)) == 1
 
 
+async def _ohne_telegram(seite) -> list[bool]:
+    async with AsyncSessionLocal() as db:
+        return list((await db.execute(
+            select(PublicTrackerPost.ohne_telegram).where(PublicTrackerPost.tracker_id == uuid.UUID(seite["id"]))
+        )).scalars())
+
+
+# Als Karte geht nur, was der Fahrer nach dem Hinweis abgeschickt hat.
+@pytest.mark.parametrize("felder, ohne", [
+    ({"pruefung_telegram": "1"}, False), ({}, True), ({"pruefung_telegram": "ja"}, True),
+])
+async def test_karte_nur_wenn_der_hinweis_zu_sehen_war(client, seite, token, felder, ohne):
+    r = await _senden(client, token, **felder)
+    assert (r.status_code, r.json()) == (201, {"bilder": 1})
+    assert await _ohne_telegram(seite) == [ohne]
+
+
+@pytest.mark.parametrize("zuerst, danach, ohne", [
+    ({}, {"pruefung_telegram": "1"}, True), ({"pruefung_telegram": "1"}, {}, False),
+])
+async def test_wiederholung_aendert_den_weg_nicht(client, seite, token, zuerst, danach, ohne):
+    upload = str(uuid.uuid4())
+    geraet = _geraet()
+    assert (await _senden(client, token, geraet, upload=upload, **zuerst)).status_code == 201
+    assert (await _senden(client, token, geraet, upload=upload, **danach)).status_code == 201
+    assert await _ohne_telegram(seite) == [ohne]
+
+
+async def test_alle_felder_auf_einmal(client, seite, token):
+    r = await _senden(
+        client, token, text="x", name="y", alter_s="60", lat="48.5", lon="11.25",
+        zeit_hand="1", ort_hand="1", pruefung_telegram="1",
+    )
+    assert r.status_code == 201, r.text
+    assert await _ohne_telegram(seite) == [False]
+
+
 async def test_wiederholung_nach_ende_der_aktion(client, aktion, seite, link, token):
     """Die Antwort ging verloren, inzwischen ist die Aktion pausiert. Eine Absage
     hieße für den Fahrer, seine Fotos seien nicht da."""

@@ -356,6 +356,9 @@ class _Angaben(BaseModel):
     # Der Fahrer hat die Uhrzeit bzw. den Ort selbst gesetzt.
     zeit_hand: Literal["1"] | None = None
     ort_hand: Literal["1"] | None = None
+    # Beim Absenden stand der Hinweis auf Telegram da. Kein Literal: Alles außer
+    # „1“ heißt nein, abgelehnt wird die Sendung deswegen nicht.
+    pruefung_telegram: str | None = None
 
     @model_validator(mode="after")
     def _koordinate_ganz_oder_gar_nicht(self) -> Self:
@@ -562,6 +565,7 @@ async def foto_hochladen(
                     jetzt=jetzt,
                     zeit_von_hand=angaben.zeit_hand is not None,
                     ort_von_hand=angaben.ort_hand is not None,
+                    ohne_telegram=angaben.pruefung_telegram != "1",
                 )
         except foto.Abgelehnt as e:
             raise abgelehnt(e) from e

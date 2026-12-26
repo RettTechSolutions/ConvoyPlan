@@ -441,6 +441,7 @@ async def annehmen(
     jetzt: datetime,
     zeit_von_hand: bool = False,
     ort_von_hand: bool = False,
+    ohne_telegram: bool = True,
 ) -> int:
     """Eine Sendung wird ein wartender Beitrag, ganz oder gar nicht. Gibt die
     Zahl seiner Bilder zurück, auch bei einer Wiederholung; wirft ``Abgelehnt``.
@@ -455,7 +456,10 @@ async def annehmen(
     ``zeit_von_hand`` und ``ort_von_hand``: Der Fahrer hat ``alter_s`` bzw.
     ``gps`` selbst gesetzt. Es gelten dieselben Regeln, nur die Presse liest es
     anders. Ob ein Ort an der Strecke liegt, darf keine Antwort verraten — sonst
-    fragte jeder mit dem Link ab, wo der Konvoi fährt."""
+    fragte jeder mit dem Link ab, wo der Konvoi fährt.
+
+    ``ohne_telegram``: Der Fahrer hat vor dem Absenden nicht gelesen, dass die
+    Prüfung über Telegram läuft. Dann geht der Beitrag nie als Karte dorthin."""
     # Vor jeder Grenze: Was ankam, bleibt angekommen, auch wenn das Gerät
     # inzwischen am Kontingent oder die Seite zu ist.
     schon = await schon_da(db, link.id, upload_id)
@@ -479,6 +483,7 @@ async def annehmen(
         return await _anlegen_unter_sperre(
             db, link, seite, kennung, upload_id, fertig, jetzt,
             taken_at=taken_at, ort_quelle=ort_quelle, text_=_text(text), name=name,
+            ohne_telegram=ohne_telegram,
         )
     except Abgelehnt:
         # Gibt die Sperre frei. Geschrieben ist nichts; ein Rollback machte Link
@@ -500,6 +505,7 @@ async def _anlegen_unter_sperre(
     ort_quelle: str,
     text_: str | None,
     name: str | None,
+    ohne_telegram: bool,
 ) -> int:
     """Prüft unter der Sperre alles noch einmal: Seit der Vorprüfung sind
     Sekunden vergangen, und andere senden gleichzeitig."""
@@ -527,7 +533,7 @@ async def _anlegen_unter_sperre(
                 # Der Name ist freiwillig; ohne ihn kein „unbekannt“ auf der Karte.
                 sender_name=beitrag.absender(seite, name) if name and name.strip() else None,
                 foto_link_id=link_id, foto_geraet=geraet, upload_id=upload_id,
-                ort_quelle=ort_quelle, created_at=jetzt,
+                ort_quelle=ort_quelle, created_at=jetzt, ohne_telegram=ohne_telegram,
             )
             db.add(post)
             for bild in bilder:

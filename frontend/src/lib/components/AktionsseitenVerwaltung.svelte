@@ -56,6 +56,8 @@
 		show_sender: boolean;
 		welcome_note: string;
 		presse_karten_privat: boolean;
+		/** Stand beim Öffnen des Formulars. */
+		karten_war_an: boolean;
 		valid_until: string;
 		enabled: boolean;
 		konvois: Record<string, KonvoiWahl>;
@@ -117,6 +119,7 @@
 			show_sender: true,
 			welcome_note: '',
 			presse_karten_privat: false,
+			karten_war_an: false,
 			valid_until: '',
 			enabled: true,
 			konvois: leereWahl()
@@ -146,6 +149,7 @@
 			show_sender: s.show_sender,
 			welcome_note: s.welcome_note ?? '',
 			presse_karten_privat: s.presse_karten_privat,
+			karten_war_an: s.presse_karten_privat,
 			valid_until: zuLokal(s.valid_until),
 			enabled: s.enabled,
 			konvois: wahl
@@ -155,8 +159,11 @@
 	const gewaehlte = $derived(
 		formular ? konvois.filter((k) => formular!.konvois[k.id]?.gewaehlt) : []
 	);
-	/** Ohne Bot lässt sich der Schalter nur noch ausschalten. */
-	const ohneBot = $derived(!botBereit && !formular?.presse_karten_privat);
+	/**
+	 * Ohne Bot lässt sich nur ein gespeicherter Schalter bedienen. Am Stand beim
+	 * Öffnen, nicht am Haken: Sonst sperrte er sich beim Abwählen und verlöre den Fokus.
+	 */
+	const ohneBot = $derived(!botBereit && !formular?.karten_war_an);
 	const fehlenNamen = $derived(
 		formular ? gewaehlte.some((k) => !formular!.konvois[k.id].display_name.trim()) : false
 	);

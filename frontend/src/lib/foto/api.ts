@@ -30,6 +30,8 @@ export interface FotoBeitrag {
 	angaben: Angaben;
 	text: string;
 	name: string;
+	/** Beim Absenden stand der Hinweis auf Telegram da. */
+	pruefungTelegram: boolean;
 }
 
 export class FotoFehler extends Error {
@@ -81,6 +83,8 @@ export function fotoApi(token: string) {
 			const daten = new FormData();
 			if (b.text) daten.set('text', b.text);
 			if (b.name) daten.set('name', b.name);
+			// Ohne das Feld schickt der Server das Foto nie an Telegram.
+			if (b.pruefungTelegram) daten.set('pruefung_telegram', '1');
 			// Das Alter statt der Uhrzeit, und bei jedem Versuch neu: So zählt weder
 			// eine falsch gestellte Uhr noch die Wartezeit im Funkloch.
 			if (b.angaben.aufnahme !== null) {

@@ -249,6 +249,19 @@ test('ein gesetzter Schalter lässt sich auch ohne Bot ausschalten', async ({ pa
 	await expect(form.getByRole('checkbox', { name: SCHALTER })).not.toBeChecked();
 });
 
+test('wer ohne Bot abwählt, behält den Fokus und kann es zurücknehmen', async ({ page }) => {
+	await page.goto(`${HUELLE}&karten=1`);
+	const form = await bearbeiten(page);
+	const schalter = form.getByRole('checkbox', { name: SCHALTER });
+	await schalter.focus();
+	await page.keyboard.press('Space');
+	await expect(schalter).not.toBeChecked();
+	await expect(schalter).toBeEnabled();
+	await expect(schalter).toBeFocused();
+	await page.keyboard.press('Space');
+	await expect(schalter).toBeChecked();
+});
+
 test('die Presseliste sagt je Person, wer Karten bekommt', async ({ page }) => {
 	await page.goto(`${HUELLE}&karten=1`);
 	const fotos = page.getByTestId('fotos-von-unterwegs');

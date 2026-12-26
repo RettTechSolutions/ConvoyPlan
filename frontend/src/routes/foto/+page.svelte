@@ -316,7 +316,7 @@
 	}
 
 	/** Versucht es, bis der Server zusagt oder endgültig ablehnt. */
-	async function zustellen(gruppe: Foto[], geraet: string): Promise<number | FotoFehler> {
+	async function zustellen(gruppe: Foto[], geraet: string, pruefungTelegram: boolean): Promise<number | FotoFehler> {
 		const gilt = angaben(gruppe);
 		const text = gruppenText(gruppe).trim();
 		const absender = seite?.name_erfragen ? name.trim() : '';
@@ -327,6 +327,7 @@
 			angaben: gilt,
 			text,
 			name: absender,
+			pruefungTelegram,
 		};
 		for (let versuch = 1; ; versuch++) {
 			phase = 'sendet';
@@ -363,10 +364,12 @@
 		angekommen = 0;
 		uebrig = new Set(fotos.map((f) => f.id));
 		const geraet = geraeteKennung();
+		// Es zählt, was beim Drücken dastand, auch für spätere Versuche.
+		const hinweisGesehen = !!seite?.pruefung_telegram;
 		phase = 'sendet';
 		zeigen();
 		for (const gruppe of [...gruppen]) {
-			const ergebnis = await zustellen(gruppe, geraet);
+			const ergebnis = await zustellen(gruppe, geraet, hinweisGesehen);
 			if (beendet) return;
 			if (typeof ergebnis === 'number') {
 				angekommen += ergebnis;
