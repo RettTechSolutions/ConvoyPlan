@@ -492,6 +492,10 @@ def _felder_setzen(t: PublicTracker, d: AktionsseiteDaten) -> None:
     t.delay_minutes = d.delay_minutes
     t.show_destination = d.show_destination
     t.show_sender = d.show_sender
+    if not d.presse_karten_privat:
+        t.presse_karten_seit = None
+    elif not t.presse_karten_privat:
+        t.presse_karten_seit = datetime.now(timezone.utc)
     t.presse_karten_privat = d.presse_karten_privat
     t.welcome_note = d.welcome_note
     t.valid_until = d.valid_until

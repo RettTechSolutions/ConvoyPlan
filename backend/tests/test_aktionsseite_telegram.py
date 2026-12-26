@@ -76,11 +76,15 @@ class FalscheBotApi:
 
     def __init__(self):
         self.aufrufe: list[tuple[str, dict]] = []
+        # Dasselbe mit dem Token, das der Aufruf trug.
+        self.mit_token: list[tuple[str, str, dict]] = []
         self.naechste_id = 5000
         self.updates: list[dict] = []
-        self.fehler: dict[str, tuple[int, str]] = {}
+        # Code, Text und bei 429 ``retry_after``. Code 0: Die Antwort bleibt aus,
+        # obwohl Telegram den Aufruf bekommen hat.
+        self.fehler: dict[str, tuple] = {}
         # Fehler nur in einem Chat, gleich welche Methode.
-        self.fehler_chat: dict[int, tuple[int, str]] = {}
+        self.fehler_chat: dict[int, tuple] = {}
         self.liest_alles = True
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -93,10 +97,16 @@ class FalscheBotApi:
         else:
             daten = json.loads(request.content or b"{}")
         self.aufrufe.append((methode, daten))
+        self.mit_token.append((pfad.split("/")[1].removeprefix("bot"), methode, daten))
         gestellt = self.fehler.get(methode) or self.fehler_chat.get(daten.get("chat_id"))
         if gestellt:
-            code, text_ = gestellt
-            return httpx.Response(code, json={"ok": False, "error_code": code, "description": text_})
+            code, text_, *warten = gestellt
+            if code == 0:
+                raise httpx.ReadTimeout(text_, request=request)
+            return httpx.Response(code, json={
+                "ok": False, "error_code": code, "description": text_,
+                **({"parameters": {"retry_after": warten[0]}} if warten else {}),
+            })
         if methode == "getMe":
             r = {"id": 42, "is_bot": True, "username": BOT,
                  "can_read_all_group_messages": self.liest_alles}

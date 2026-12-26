@@ -15,7 +15,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -34,15 +34,15 @@ from app.models.public_tracker import (
     PublicTrackerPhotoData,
     PublicTrackerPost,
     PublicTrackerPresse,
-    PublicTrackerPresseKarte,
     PublicTrackerTelegram,
     PublicTrackerVideo,
 )
+from app.services import aktionsseite_presse_karte as presse_karte
 from app.services import aktionsseite_telegram as tg
 from app.services import aktionsseite_foto_link as foto
 from app.services import aktionsseite_freigabe as freigabe
 from app.services import aktionsseite_video, audit, org_module
-from app.services.crypto import encrypt_secret
+from app.services.crypto import decrypt_secret, encrypt_secret
 from app.models.user import User
 from app.services.telegram import TelegramFehler
 
@@ -148,23 +148,15 @@ async def bot_setzen(
             raise HTTPException(status_code=422, detail="Telegram kennt diesen Token nicht.") from None
         raise HTTPException(status_code=502, detail="Telegram ist gerade nicht erreichbar.") from None
     bot = await db.get(PublicTrackerTelegram, org.id)
-    neu = bot is None
-    if neu:
+    alter_token, karten = None, []
+    if bot is None:
         bot = PublicTrackerTelegram(organization_id=org.id)
         db.add(bot)
     elif bot.bot_username != ich.username:
-        # Den neuen Bot hat noch niemand gestartet, und die Nachrichten des alten
-        # kann er nicht bearbeiten: Ihre Nummern meinten in seinem Chat andere.
-        await db.execute(
-            update(PublicTrackerPresse)
-            .where(PublicTrackerPresse.tracker_id.in_(
-                select(PublicTracker.id).where(PublicTracker.organization_id == org.id)
-            ))
-            .values(privat_seit=None)
-        )
-        await db.execute(
-            delete(PublicTrackerPresseKarte).where(PublicTrackerPresseKarte.organization_id == org.id)
-        )
+        # Den neuen Bot hat noch niemand gestartet, und an die Karten des alten
+        # kommt nur dessen Token.
+        alter_token = decrypt_secret(bot.bot_token_enc)
+        karten = await presse_karte.bot_abloesen(db, org.id)
     bot.bot_token_enc = encrypt_secret(data.token)
     bot.bot_username = ich.username
     bot.status = "bereit" if ich.liest_alles else "privat"
@@ -180,6 +172,8 @@ async def bot_setzen(
         org_id=org.id, target_type="organization", target_id=str(org.id),
         detail={"bot": ich.username, "liest_alles": ich.liest_alles},
     )
+    if alter_token is not None:
+        await presse_karte.einziehen(alter_token, karten)
     return _stand(bot)
 
 
@@ -192,12 +186,15 @@ async def bot_entfernen(
     _require_admin(role)
     bot = await db.get(PublicTrackerTelegram, org.id)
     if bot is not None:
+        token = decrypt_secret(bot.bot_token_enc)
+        karten = await presse_karte.bot_abloesen(db, org.id)
         await db.delete(bot)
         await db.commit()
         await audit.record(
             db, BOT_ENTFERNT, request=request, actor_id=user.id, actor_email=user.email,
             org_id=org.id, target_type="organization", target_id=str(org.id),
         )
+        await presse_karte.einziehen(token, karten)
     return Response(status_code=204)
 
 

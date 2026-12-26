@@ -21,13 +21,15 @@ import hashlib
 import io
 import json
 import logging
+import time
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from PIL import Image
-from sqlalchemy import and_, exists, func, or_, select, update
+from sqlalchemy import and_, cast, delete, exists, func, or_, select, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -50,11 +52,29 @@ from app.services.telegram import TelegramApi, TelegramFehler
 
 logger = logging.getLogger(__name__)
 
+_K = PublicTrackerPresseKarte
+_P = PublicTrackerPost
+# Für die Frist eines Durchgangs; eigener Name, damit Tests sie stellen können.
+_uhr = time.monotonic
+
 # Höchstens so viele wartende Karten je Person und Seite; der Rest steht als
 # Zahl auf der jüngsten.
 KARTEN_OFFEN = 10
 # Gesendet oder bearbeitet je Durchgang, damit die Bot-Schleife weiter abholt.
 KARTEN_JE_DURCHGANG = 20
+# So lange beginnt ein Durchgang noch eine Karte: Solange er läuft, holt der Bot
+# keine Updates ab.
+DURCHGANG_S = 60
+_PAUSE_MAX = timedelta(hours=1)
+_PAUSE_AUSGETRAGEN = timedelta(minutes=10)
+# Nach so vielen Störungen in Folge kommt die Karte ohne Bild. Bleibt nur die
+# Antwort aus, ist sie jedes Mal angekommen, und das Bild steht für immer da.
+BILD_VERSUCHE = 5
+# So oft versucht der Bot, ein Bild aus dem Chat zu nehmen, das Telegram weder
+# ersetzen noch löschen lässt; verteilt über etwa zwei Stunden.
+ENTFERNEN_VERSUCHE = 5
+# Frist beim Entfernen oder Ersetzen des Bots: Der Admin wartet auf die Antwort.
+EINZIEHEN_S = 15
 # Grenze von Telegram für Bildunterschriften, gezählt in UTF-16.
 TEXT_MAX = 1024
 _NAME_MAX = 60
@@ -279,44 +299,59 @@ def _nur_diese_nachricht(e: TelegramFehler) -> bool:
     return e.code == 400 and not _unerreichbar(e)
 
 
-async def _merken(db: AsyncSession, org_id, user_id: int, e: TelegramFehler, jetzt: datetime) -> None:
-    """Hält fest, wann es bei dieser Person weitergeht."""
-    karten = (
-        PublicTrackerPresseKarte.organization_id == org_id,
-        PublicTrackerPresseKarte.telegram_user_id == user_id,
-    )
+def _pause(fehler: int) -> timedelta:
+    """Nach der wievielten Störung in Folge: 30 Sekunden, doppelt, höchstens eine Stunde."""
+    return min(timedelta(seconds=30 * 2 ** min(fehler, 10)), _PAUSE_MAX)
+
+
+def _eintraege(org_id: uuid.UUID, user_id: int | None = None) -> list:
+    """Presse der Organisation, wahlweise nur die Einträge einer Person."""
+    wer = [PublicTrackerPresse.tracker_id.in_(
+        select(PublicTracker.id).where(PublicTracker.organization_id == org_id)
+    )]
+    return wer if user_id is None else [*wer, PublicTrackerPresse.telegram_user_id == user_id]
+
+
+async def _merken(
+    db: AsyncSession, org_id: uuid.UUID, user_id: int, e: TelegramFehler, jetzt: datetime, fehler: int
+) -> None:
+    """Hält fest, wann es weitergeht. ``fehler``: Störungen bei dieser Person bisher."""
+    # Wer ausgetragen ist, hat keinen Eintrag mehr; dann steht es an den Karten.
+    wen = user_id
     if _unerreichbar(e):
-        presse = await db.execute(
-            update(PublicTrackerPresse)
-            .where(
-                PublicTrackerPresse.telegram_user_id == user_id,
-                PublicTrackerPresse.tracker_id.in_(
-                    select(PublicTracker.id).where(PublicTracker.organization_id == org_id)
-                ),
-            )
-            .values(privat_seit=None)
-        )
-        if not presse.rowcount:
-            await db.execute(
-                update(PublicTrackerPresseKarte).where(*karten).values(faellig_ab=jetzt + _UNERREICHBAR_WIEDER)
-            )
+        werte, bis = {"privat_seit": None}, jetzt + _UNERREICHBAR_WIEDER
+    elif e.code == 429:
+        # Gilt dem Bot, also allen — und Telegram hat geantwortet, keine Störung.
+        wen, bis = None, jetzt + timedelta(seconds=max(e.warten or 30, 1))
+        werte = {"karten_faellig_ab": bis, "karten_fehler": 0}
     elif tg._spaeter_versuchen(e):
-        await db.execute(
-            update(PublicTrackerPresseKarte).where(*karten)
-            .values(faellig_ab=jetzt + timedelta(seconds=max(e.warten or 30, 1)))
-        )
+        werte = {"karten_faellig_ab": jetzt + _pause(fehler), "karten_fehler": fehler + 1}
+        bis = jetzt + _PAUSE_AUSGETRAGEN
+    else:
+        logger.warning("Telegram: private Karte nicht gesendet (%s)", e.beschreibung)
+        return
+    await db.execute(update(PublicTrackerPresse).where(*_eintraege(org_id, wen)).values(**werte))
+    ohne_eintrag = [
+        _K.organization_id == org_id,
+        _K.telegram_user_id.not_in(
+            select(PublicTrackerPresse.telegram_user_id).where(*_eintraege(org_id))
+        ),
+    ]
+    if wen is not None:
+        ohne_eintrag.append(_K.telegram_user_id == wen)
+    await db.execute(update(_K).where(*ohne_eintrag).values(faellig_ab=bis))
     await db.commit()
     logger.info("Telegram: private Karte nicht gesendet (%s)", e.beschreibung)
 
 
 # ── Abgleich ───────────────────────────────────────────────────────────────
 
-_K = PublicTrackerPresseKarte
-_P = PublicTrackerPost
-
-
 class _Abbruch(Exception):
-    """Die Sitzung ist zurückgerollt; der nächste Durchgang macht weiter."""
+    """Für diesen Durchgang ist Schluss; der nächste macht weiter."""
+
+
+class _Weg(Exception):
+    """Die Person bekommt keine Karten mehr."""
 
 
 @dataclass
@@ -329,7 +364,7 @@ class _Angaben:
     videos: dict[uuid.UUID, PublicTrackerVideo] = field(default_factory=dict)
     bekannt: set[uuid.UUID] = field(default_factory=set)
 
-    async def laden(self, db: AsyncSession, posts: list[PublicTrackerPost]) -> None:
+    async def laden(self, db: AsyncSession, org_id: uuid.UUID, posts: list[PublicTrackerPost]) -> None:
         if not posts:
             return
         ids = [p.id for p in posts]
@@ -351,7 +386,9 @@ class _Angaben:
         if absender:
             self.bekannt = set((await db.execute(
                 select(_P.sender_wa_id).distinct().where(
-                    _P.tracker_id.in_({p.tracker_id for p in posts}),
+                    # Alle Seiten, nicht nur die dieses Durchgangs: Sonst kippte
+                    # die Karte mit der Auswahl zwischen offen und verdeckt.
+                    _P.tracker_id.in_(select(PublicTracker.id).where(PublicTracker.organization_id == org_id)),
                     _P.sender_wa_id.in_(absender), _P.status == "freigegeben",
                     _P.reviewed_at.is_not(None),
                 )
@@ -402,10 +439,13 @@ async def _gilt_noch(db: AsyncSession, user_id: int, post: PublicTrackerPost) ->
     return status == post.status
 
 
-async def _zeigen(db: AsyncSession, api: TelegramApi, k: PublicTrackerPresseKarte, soll: Inhalt) -> None:
-    """Bringt die Nachricht auf ``soll``. Fehler an der Nachricht selbst enden
-    hier: Ein zweiter Versuch ginge genauso aus."""
+async def _zeigen(db: AsyncSession, api: TelegramApi, k: PublicTrackerPresseKarte, soll: Inhalt) -> bool:
+    """Bringt die Nachricht auf ``soll``. ``False``: Das Bild sollte weg und
+    steht noch da. Andere Fehler an der Nachricht selbst enden hier, ein zweiter
+    Versuch ginge genauso aus."""
     chat, nr = k.telegram_user_id, k.message_id
+    if not nr:
+        return True
     ziel, bild = k.bild, None
     if k.bild is not None:
         ziel = ("verdeckt" if soll.verdeckt else "offen") if soll.bild else "neutral"
@@ -425,11 +465,19 @@ async def _zeigen(db: AsyncSession, api: TelegramApi, k: PublicTrackerPresseKart
         if not _nur_diese_nachricht(e):
             raise
         logger.info("Telegram: private Karte %s nicht bearbeitet (%s)", k.id, e.beschreibung)
-        if ziel == "neutral" and "not found" not in e.beschreibung:
-            # Das Bild soll weg, und ersetzen ging nicht.
-            await _loeschen(api, chat, nr)
+        if bild is None or "not found" in e.beschreibung:
+            return True
+        if soll.bild or not await _loeschen(api, chat, nr):
+            # Das Bild bleibt, wie es war. Text und Knöpfe sollen trotzdem stimmen.
+            try:
+                await api.unterschrift(chat, nr, soll.text, soll.knoepfe)
+            except TelegramFehler as f:
+                if not _nur_diese_nachricht(f):
+                    raise
+            return soll.bild
     k.bild = ziel
     await db.commit()
+    return True
 
 
 async def _loeschen(api: TelegramApi, chat: int, nr: int) -> bool:
@@ -442,21 +490,142 @@ async def _loeschen(api: TelegramApi, chat: int, nr: int) -> bool:
     return True
 
 
-async def _album_raeumen(db: AsyncSession, api: TelegramApi, k: PublicTrackerPresseKarte) -> None:
-    """Die übrigen Bilder oder das Video. Löschen kann ein Bot nur 48 Stunden
-    lang, danach steht dort das neutrale Bild. Nach jeder Nachricht gespeichert:
-    Bricht Telegram ab, geht es bei der nächsten weiter."""
-    while k.weitere_ids:
-        nr = k.weitere_ids[0]
-        if not await _loeschen(api, k.telegram_user_id, nr):
-            try:
-                await api.foto_ersetzen(k.telegram_user_id, nr, neutrales_bild(), "", [])
-            except TelegramFehler as e:
-                if not _nur_diese_nachricht(e):
-                    raise
-                logger.info("Telegram: Bild zu Karte %s nicht entfernt (%s)", k.id, e.beschreibung)
-        k.weitere_ids = k.weitere_ids[1:]
-        await db.commit()
+async def _bild_weg(api: TelegramApi, chat: int, nr: int) -> bool:
+    """Löschen kann ein Bot nur 48 Stunden lang, danach steht dort das neutrale Bild."""
+    if await _loeschen(api, chat, nr):
+        return True
+    try:
+        await api.foto_ersetzen(chat, nr, neutrales_bild(), "", [])
+    except TelegramFehler as e:
+        if not _nur_diese_nachricht(e):
+            raise
+        return False
+    return True
+
+
+async def _album_raeumen(
+    db: AsyncSession, api: TelegramApi, k: PublicTrackerPresseKarte, ende: float
+) -> bool:
+    """Die übrigen Bilder oder das Video. Nach jeder Nachricht gespeichert:
+    Bricht Telegram ab, geht es bei der nächsten weiter. ``False``: Etwas steht
+    noch da."""
+    for nr in list(k.weitere_ids):
+        if _uhr() >= ende:
+            raise _Abbruch
+        if await _bild_weg(api, k.telegram_user_id, nr):
+            k.weitere_ids = [i for i in k.weitere_ids if i != nr]
+            await db.commit()
+    return not k.weitere_ids
+
+
+def _nochmal(k: PublicTrackerPresseKarte, jetzt: datetime) -> bool:
+    """Ein Bild steht noch im Chat. Merkt den nächsten Versuch vor; ``False``,
+    wenn es genug waren."""
+    k.versuche += 1
+    weiter = k.versuche < ENTFERNEN_VERSUCHE
+    k.faellig_ab = jetzt + _pause(k.versuche + 2) if weiter else None
+    logger.warning(
+        "Telegram: Bild der privaten Karte %s steht noch im Chat (Versuch %s von %s)",
+        k.id, k.versuche, ENTFERNEN_VERSUCHE,
+    )
+    return weiter
+
+
+async def album_merken(db: AsyncSession, karten_id: uuid.UUID, nummern: list[int]) -> bool:
+    """Nachrichten eines gerade gezeigten Albums oder Videos an der Karte
+    festhalten. Der nächste Durchgang sieht sie sich an, auch wenn der Beitrag
+    während des Hochladens abgelehnt wurde und die Karte das schon zeigt.
+
+    ``False``: Die Karte gibt es nicht mehr; dann löscht der Aufrufer die
+    Nachrichten selbst, sonst findet sie niemand."""
+    r = await db.execute(
+        update(_K).where(_K.id == karten_id)
+        .values(
+            weitere_ids=_K.weitere_ids.concat(cast(nummern, JSONB)),
+            faellig_ab=datetime.now(timezone.utc),
+        )
+        .execution_options(synchronize_session=False)
+    )
+    await db.commit()
+    return r.rowcount > 0
+
+
+# ── Bot entfernt oder ersetzt ──────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Verschickt:
+    """Eine Karte, deren Zeile schon gelöscht ist."""
+
+    chat: int
+    nr: int
+    bild: str | None
+    weitere: list[int]
+
+
+async def bot_abloesen(db: AsyncSession, org_id: uuid.UUID) -> list[Verschickt]:
+    """Der bisherige Bot gilt nicht mehr: kein Privatchat, keine Karte. Seine
+    Nachrichtennummern meinten beim nächsten andere Nachrichten.
+
+    Gehört in die Transaktion, die den Bot löscht oder ersetzt, und **vor**
+    ``einziehen``: Bliebe eine Zeile stehen, bearbeitete der neue Bot sie. Erst
+    die Presse, dann die Karten — ``_senden`` legt eine Karte nur an, während es
+    den Eintrag der Person hält, also ist sie hier entweder schon da oder kommt
+    nicht mehr."""
+    await db.execute(
+        update(PublicTrackerPresse).where(*_eintraege(org_id))
+        .values(privat_seit=None, karten_faellig_ab=None, karten_fehler=0)
+    )
+    weg = (await db.execute(
+        delete(_K).where(_K.organization_id == org_id)
+        .returning(_K.telegram_user_id, _K.message_id, _K.bild, _K.weitere_ids, _K.created_at)
+        .execution_options(synchronize_session=False)
+    )).all()
+    # Was noch ein Bild zeigt, zuerst; darunter das Neueste.
+    weg.sort(key=lambda z: (z.bild in ("offen", "verdeckt") or bool(z.weitere_ids), z.created_at), reverse=True)
+    return [
+        Verschickt(z.telegram_user_id, z.message_id, z.bild, z.weitere_ids) for z in weg if z.message_id
+    ]
+
+
+async def einziehen(token: str, karten: list[Verschickt]) -> None:
+    """Nimmt Bilder und Knöpfe mit dem alten Token aus den Chats, soweit es in
+    ``EINZIEHEN_S`` geht. Ohne Datenbank; was scheitert, bleibt stehen."""
+    if not karten:
+        return
+    api, soll, gesperrt, offen = tg.api_fuer(token), entfernt(), set(), len(karten)
+    try:
+        async with asyncio.timeout(EINZIEHEN_S):
+            for k in karten:
+                if k.chat in gesperrt:
+                    continue
+                try:
+                    weg = True
+                    for nr in k.weitere:
+                        weg = await _bild_weg(api, k.chat, nr) and weg
+                    if k.bild is None:
+                        await api.bearbeiten(k.chat, k.nr, soll.text, [])
+                    else:
+                        try:
+                            await api.foto_ersetzen(k.chat, k.nr, neutrales_bild(), soll.text, [])
+                        except TelegramFehler as e:
+                            if not _nur_diese_nachricht(e):
+                                raise
+                            weg = await _loeschen(api, k.chat, k.nr) and weg
+                    offen -= weg
+                except TelegramFehler as e:
+                    if _unerreichbar(e):
+                        gesperrt.add(k.chat)
+                    elif not _nur_diese_nachricht(e):
+                        logger.warning("Telegram: private Karten nicht eingezogen (%s)", e.beschreibung)
+                        break
+    except TimeoutError:
+        pass
+    if offen:
+        logger.warning("Telegram: %s von %s privaten Karten des alten Bots nicht eingezogen", offen, len(karten))
+
+
+# ── Senden ─────────────────────────────────────────────────────────────────
 
 
 async def _senden(
@@ -469,7 +638,9 @@ async def _senden(
         id=uuid.uuid4(), organization_id=org_id, tracker_id=post.tracker_id, post_id=post.id,
         telegram_user_id=eintrag.telegram_user_id, beitrag_stand=post.updated_at,
     )
-    bild = await _erstes_bild(db, post.id) if angaben.bilder.get(post.id) else None
+    bild = None
+    if angaben.bilder.get(post.id) and eintrag.karten_fehler < BILD_VERSUCHE:
+        bild = await _erstes_bild(db, post.id)
     soll = await angaben.inhalt(db, k.id, post, rest=rest, ohne_bild=bild is None)
     if not await _gilt_noch(db, k.telegram_user_id, post):
         return False
@@ -492,10 +663,25 @@ async def _senden(
             soll = await angaben.inhalt(db, k.id, post, rest=rest, ohne_bild=True)
             await db.commit()
     if gesendet is None:
-        gesendet = await api.senden(k.telegram_user_id, soll.text, knoepfe=soll.knoepfe, stumm=not laut)
+        try:
+            gesendet = await api.senden(k.telegram_user_id, soll.text, knoepfe=soll.knoepfe, stumm=not laut)
+        except TelegramFehler as e:
+            if not _nur_diese_nachricht(e):
+                raise
+            logger.warning("Telegram: keine private Karte zu Beitrag %s (%s)", post.id, e.beschreibung)
+            gesendet, laut = {"message_id": 0}, False
     k.message_id, k.stand = gesendet["message_id"], soll.stand()
     chat = k.telegram_user_id
     try:
+        # Gehalten bis zum Commit: siehe ``bot_abloesen``.
+        privat = (await db.execute(
+            select(PublicTrackerPresse.privat_seit)
+            .where(PublicTrackerPresse.tracker_id == post.tracker_id,
+                   PublicTrackerPresse.telegram_user_id == chat)
+            .with_for_update()
+        )).scalar_one_or_none()
+        if privat is None:
+            raise _Weg
         db.add(k)
         if laut:
             await db.execute(
@@ -505,13 +691,14 @@ async def _senden(
                 .values(karte_laut_at=jetzt)
             )
         await db.commit()
-    except SQLAlchemyError as e:
-        # Beitrag oder Seite sind während des Sendens weggefallen. Ohne Zeile
+    except (SQLAlchemyError, _Weg) as e:
+        # Beitrag, Seite, Person oder Bot sind während des Sendens weggefallen. Ohne Zeile
         # fände später niemand mehr das Bild, also gleich zurücknehmen.
         await db.rollback()
         logger.info("Telegram: private Karte zurückgenommen (%s)", type(e).__name__)
         try:
-            await api.loeschen(chat, gesendet["message_id"])
+            if gesendet["message_id"]:
+                await api.loeschen(chat, gesendet["message_id"])
         except TelegramFehler as f:
             logger.warning("Telegram: private Karte ohne Eintrag bleibt stehen (%s)", f.beschreibung)
         raise _Abbruch from None
@@ -527,7 +714,8 @@ async def abgleichen(
 
     ``nur``: allein diese eine Karte, nichts Neues — für die Antwort auf einen
     Knopfdruck."""
-    jetzt = jetzt or datetime.now(timezone.utc)
+    jetzt, beginn = jetzt or datetime.now(timezone.utc), _uhr()
+    ende = beginn + DURCHGANG_S
     frisch = {"populate_existing": True}
     # Die Sitzung hat vorher Updates verarbeitet; andere Prozesse schreiben mit.
     seiten = {s.id: s for s in (await db.execute(
@@ -552,6 +740,16 @@ async def abgleichen(
     }
     # Blockiert: Ihre Karten bleiben, wie sie sind, bis sie wieder schreiben.
     stumm = {e.telegram_user_id for e in presse if e.privat_seit is None}
+    # Gedrosselt oder ohne Antwort. Wer gerade einen Knopf drückt (``nur``), ist
+    # trotz Störung erreichbar; eine Drossel gilt auch dann.
+    stumm |= {
+        e.telegram_user_id for e in presse
+        if e.karten_faellig_ab is not None and e.karten_faellig_ab > jetzt
+        and not (nur is not None and e.karten_fehler)
+    }
+    fehler: dict[int, int] = defaultdict(int)
+    for e in presse:
+        fehler[e.telegram_user_id] = max(fehler[e.telegram_user_id], e.karten_fehler)
 
     # Wartende Karten: höchstens KARTEN_OFFEN je Person und Seite, jedes Mal
     # verglichen, weil sie auch von anderen Beiträgen abhängen (Gerät, Rest).
@@ -574,13 +772,12 @@ async def abgleichen(
         ~PublicTrackerPresse.karten_aus,
         PublicTracker.id == _K.tracker_id, PublicTracker.presse_karten_privat,
     )
-    uebrige = karten.outerjoin(_P, _P.id == _K.post_id).where(
-        or_(_K.faellig_ab.is_(None), _K.faellig_ab <= jetzt),
-        or_(
-            _K.post_id.is_(None), ~noch_gueltig,
-            and_(_P.status != "wartet", _P.updated_at.is_distinct_from(_K.beitrag_stand)),
-        ),
-    )
+    faellig = _K.faellig_ab <= jetzt
+    uebrige = karten.outerjoin(_P, _P.id == _K.post_id).where(or_(
+        and_(or_(_K.post_id.is_(None), ~noch_gueltig), or_(_K.faellig_ab.is_(None), faellig)),
+        and_(_P.status != "wartet", noch_gueltig,
+             or_(_P.updated_at.is_distinct_from(_K.beitrag_stand), faellig)),
+    ))
     if nur is not None:
         uebrige = uebrige.where(_K.id == nur)
     arbeit |= {k.id: (k, p) for k, p in (await db.execute(uebrige.limit(KARTEN_JE_DURCHGANG))).all()}
@@ -590,8 +787,11 @@ async def abgleichen(
     if gilt:
         for post_id, seite_id in (await db.execute(
             select(_P.id, _P.tracker_id)
+            .join(PublicTracker, PublicTracker.id == _P.tracker_id)
+            # Nur, wo beim Hochladen der Hinweis auf Telegram stand.
             .where(_P.tracker_id.in_({t for t, _ in gilt}), _P.quelle.in_(HINWEIS_QUELLEN),
-                   _P.status == "wartet")
+                   _P.status == "wartet", ~_P.ohne_telegram,
+                   _P.created_at >= PublicTracker.presse_karten_seit)
             .order_by(_P.created_at, _P.id)
         )).all():
             wartend[seite_id].append(post_id)
@@ -604,6 +804,9 @@ async def abgleichen(
             continue
         habe = offen[seite_id, user_id]
         haben = {k.post_id for k in habe}
+        # Von Telegram abgelehnte und solche von vor dem Einschalten belegen keinen Platz.
+        zaehlt = set(wartend[seite_id])
+        habe = [k for k in habe if k.message_id and k.post_id in zaehlt]
         fehlen = [i for i in wartend[seite_id] if i not in haben]
         if len(habe) >= KARTEN_OFFEN:
             rest[habe[-1].id] = len(fehlen)
@@ -621,7 +824,7 @@ async def abgleichen(
         select(_P).where(_P.id.in_(neue_ids)).execution_options(**frisch)
     )).scalars()} if neue_ids else {}
     angaben = _Angaben(seiten)
-    await angaben.laden(db, list({
+    await angaben.laden(db, org_id, list({
         p.id: p for p in [
             *(p for k, p in arbeit.values() if p is not None and p.tracker_id in seiten),
             *neue_posts.values(),
@@ -633,55 +836,80 @@ async def abgleichen(
         if nur is None or k.id == nur:
             je_person[k.telegram_user_id].append((k, p))
 
+    def nun() -> datetime:
+        return jetzt + timedelta(seconds=_uhr() - beginn)
+
+    def genug() -> bool:
+        return anzahl >= KARTEN_JE_DURCHGANG or _uhr() >= ende
+
+    async def geklappt(user_id: int) -> None:
+        if fehler.pop(user_id, 0):
+            await db.execute(
+                update(PublicTrackerPresse).where(*_eintraege(org_id, user_id))
+                .values(karten_faellig_ab=None, karten_fehler=0)
+            )
+            await db.commit()
+
     anzahl = 0
     for user_id in sorted(je_person.keys() | neue.keys()):
         try:
             for k, post in je_person[user_id]:
-                if anzahl >= KARTEN_JE_DURCHGANG:
+                if genug():
                     return anzahl
-                if k.faellig_ab is not None and k.faellig_ab > jetzt:
-                    continue
+                wartet_noch = k.faellig_ab is not None and k.faellig_ab > jetzt
                 if post is None or (k.tracker_id, user_id) not in gilt:
-                    if k.faellig_ab is not None and k.created_at < jetzt - _UNERREICHBAR_ENDE:
-                        await db.delete(k)
-                        await db.commit()
+                    if wartet_noch:
                         continue
-                    anzahl += 1
-                    await _zeigen(db, api, k, entfernt())
-                    await _album_raeumen(db, api, k)
+                    if k.faellig_ab is None or k.created_at >= jetzt - _UNERREICHBAR_ENDE:
+                        anzahl += 1
+                        weg = await _zeigen(db, api, k, entfernt())
+                        weg = await _album_raeumen(db, api, k, ende) and weg
+                        if not weg and _nochmal(k, nun()):
+                            await db.commit()
+                            continue
                     await db.delete(k)
                     await db.commit()
                     continue
+                bekannt = k.beitrag_stand == post.updated_at
                 fragt = k.rueckfrage_bis is not None
-                if fragt and k.rueckfrage_bis > jetzt and k.beitrag_stand == post.updated_at:
+                if bekannt and (wartet_noch or (fragt and k.rueckfrage_bis > jetzt)):
                     continue
                 soll = await angaben.inhalt(
                     db, k.id, post, rest=rest.get(k.id, 0), ohne_bild=k.bild is None
                 )
-                if fragt or k.stand != soll.stand():
+                zeigen = fragt or k.versuche > 0 or k.stand != soll.stand()
+                raeumen = bool(k.weitere_ids) and post.status in ("abgelehnt", "zurueckgezogen")
+                weg = True
+                if zeigen or raeumen:
                     if not await _gilt_noch(db, user_id, post):
                         continue
                     anzahl += 1
-                    await _zeigen(db, api, k, soll)
-                    if post.status in ("abgelehnt", "zurueckgezogen"):
-                        await _album_raeumen(db, api, k)
-                elif k.beitrag_stand == post.updated_at and k.faellig_ab is None:
+                    if zeigen:
+                        weg = await _zeigen(db, api, k, soll)
+                    if raeumen:
+                        weg = await _album_raeumen(db, api, k, ende) and weg
+                    await geklappt(user_id)
+                elif bekannt and k.faellig_ab is None:
                     continue
-                k.stand, k.beitrag_stand = soll.stand(), post.updated_at
-                k.rueckfrage_bis = k.faellig_ab = None
+                k.stand, k.beitrag_stand, k.rueckfrage_bis = soll.stand(), post.updated_at, None
+                if weg or not _nochmal(k, nun()):
+                    k.versuche, k.faellig_ab = 0, None
                 await db.commit()
             for eintrag, post_id, uebrig in neue.get(user_id, ()):
-                if anzahl >= KARTEN_JE_DURCHGANG:
+                if genug():
                     return anzahl
                 post = neue_posts.get(post_id)
                 if post is not None and await _senden(
                     db, api, eintrag, org_id, post, angaben, uebrig, jetzt
                 ):
                     anzahl += 1
+                    await geklappt(user_id)
         except TelegramFehler as e:
-            await _merken(db, org_id, user_id, e, jetzt)
-            if e.code == 429:
-                break  # gilt dem Bot, nicht der Person
+            await _merken(db, org_id, user_id, e, nun(), fehler[user_id])
+            # 429 gilt dem Bot. Bleibt die Antwort aus, hat das schon 40 Sekunden
+            # gekostet, und beim Nächsten ginge es wohl genauso.
+            if e.code in (0, 429):
+                break
         except _Abbruch:
             break
     return anzahl

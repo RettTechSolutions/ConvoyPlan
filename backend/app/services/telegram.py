@@ -195,16 +195,20 @@ class TelegramApi:
     ) -> None:
         """Tauscht Bild, Unterschrift und Knöpfe einer Nachricht. Anders als
         Löschen (48 Stunden) geht das ohne Frist."""
-        await self.aufruf(
-            "editMessageMedia",
-            chat_id=chat_id,
-            message_id=message_id,
-            media={
-                "type": "photo", "media": "attach://bild", "caption": text, "has_spoiler": verdeckt,
-            },
-            reply_markup={"inline_keyboard": knoepfe or []},
-            _dateien={"bild": ("bild.jpg", bild, "image/jpeg")},
-        )
+        try:
+            await self.aufruf(
+                "editMessageMedia",
+                chat_id=chat_id,
+                message_id=message_id,
+                media={
+                    "type": "photo", "media": "attach://bild", "caption": text, "has_spoiler": verdeckt,
+                },
+                reply_markup={"inline_keyboard": knoepfe or []},
+                _dateien={"bild": ("bild.jpg", bild, "image/jpeg")},
+            )
+        except TelegramFehler as e:
+            if "message is not modified" not in e.beschreibung:
+                raise
 
     async def unterschrift(
         self, chat_id: int, message_id: int, text: str, knoepfe: list[list[dict]] | None

@@ -1,7 +1,7 @@
 """Aktionsseite: private Freigabekarte für die Presse in Telegram.
 
-Schalter je Seite (Standard aus), drei Spalten an der Presse (Privatchat
-gestartet, Karten abbestellt, letzte Karte mit Ton) und eine Tabelle für die
+Schalter je Seite (Standard aus) samt Zeitpunkt, Ausschluss je Beitrag, Spalten an der Presse (Privatchat
+gestartet, Karten abbestellt, letzte Karte mit Ton, Pause nach Störungen) und eine Tabelle für die
 verschickten Karten. Spec:
 ``docs/superpowers/specs/2026-12-26-private-presse-karte-design.md``.
 
@@ -25,6 +25,14 @@ def upgrade() -> None:
         sa.Column("presse_karten_privat", sa.Boolean(), nullable=False, server_default=sa.false()),
     )
     op.add_column(
+        "public_trackers",
+        sa.Column("presse_karten_seit", sa.DateTime(timezone=True), nullable=True),
+    )
+    op.add_column(
+        "public_tracker_posts",
+        sa.Column("ohne_telegram", sa.Boolean(), nullable=False, server_default=sa.false()),
+    )
+    op.add_column(
         "public_tracker_presse", sa.Column("privat_seit", sa.DateTime(timezone=True), nullable=True)
     )
     op.add_column(
@@ -34,6 +42,14 @@ def upgrade() -> None:
     op.add_column(
         "public_tracker_presse",
         sa.Column("karte_laut_at", sa.DateTime(timezone=True), nullable=True),
+    )
+    op.add_column(
+        "public_tracker_presse",
+        sa.Column("karten_faellig_ab", sa.DateTime(timezone=True), nullable=True),
+    )
+    op.add_column(
+        "public_tracker_presse",
+        sa.Column("karten_fehler", sa.Integer(), nullable=False, server_default="0"),
     )
     # Eintragen ging bisher nur im Privatchat: Wer schon Presse ist, hat den Bot
     # gestartet. Hat er ihn seither blockiert, sagt das der erste Versand (403).
@@ -66,6 +82,7 @@ def upgrade() -> None:
         sa.Column("beitrag_stand", sa.DateTime(timezone=True), nullable=True),
         sa.Column("rueckfrage_bis", sa.DateTime(timezone=True), nullable=True),
         sa.Column("faellig_ab", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("versuche", sa.Integer(), nullable=False, server_default="0"),
         sa.Column(
             "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
         ),
@@ -84,7 +101,11 @@ def downgrade() -> None:
         "ix_public_tracker_presse_karten_organization_id", "public_tracker_presse_karten"
     )
     op.drop_table("public_tracker_presse_karten")
+    op.drop_column("public_tracker_presse", "karten_fehler")
+    op.drop_column("public_tracker_presse", "karten_faellig_ab")
     op.drop_column("public_tracker_presse", "karte_laut_at")
     op.drop_column("public_tracker_presse", "karten_aus")
     op.drop_column("public_tracker_presse", "privat_seit")
+    op.drop_column("public_tracker_posts", "ohne_telegram")
+    op.drop_column("public_trackers", "presse_karten_seit")
     op.drop_column("public_trackers", "presse_karten_privat")

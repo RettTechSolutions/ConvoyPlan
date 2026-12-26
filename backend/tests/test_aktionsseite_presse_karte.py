@@ -26,6 +26,7 @@ from app.models.public_tracker import (
     PublicTrackerPost,
     PublicTrackerPresse,
     PublicTrackerPresseKarte,
+    PublicTrackerTelegram,
     PublicTrackerVideo,
     PublicTrackerWaAbsender,
 )
@@ -78,7 +79,8 @@ def _ist_rot(jpeg: bytes) -> bool:
 
 async def _schalter(seite_id, an: bool = True) -> None:
     async with AsyncSessionLocal() as db:
-        (await db.get(PublicTracker, seite_id)).presse_karten_privat = an
+        s = await db.get(PublicTracker, seite_id)
+        s.presse_karten_privat, s.presse_karten_seit = an, JETZT - timedelta(days=1) if an else None
         await db.commit()
 
 
@@ -115,9 +117,9 @@ async def _beitrag(
         link_id = (await db.get(PublicTrackerFotoGeraet, geraet)).link_id if geraet else None
         p = PublicTrackerPost(
             public_id=secrets.token_urlsafe(16), tracker_id=seite_id, convoy_id=aktion.convoy_id,
-            quelle=quelle, taken_at=JETZT, created_at=JETZT - timedelta(minutes=alter),
+            quelle=quelle, taken_at=JETZT,
             text_raw=text_, text_public=text_, foto_geraet_id=geraet, foto_link_id=link_id,
-            **{"status": "wartet", "ort_quelle": "gps" if quelle == "foto_link" else None, **mehr},
+            **{"created_at": JETZT - timedelta(minutes=alter), "status": "wartet", "ort_quelle": "gps" if quelle == "foto_link" else None, **mehr},
         )
         db.add(p)
         await db.flush()
@@ -171,6 +173,13 @@ async def _karte_setzen(karten_id, **werte) -> None:
         await db.commit()
 
 
+async def _eintraege(seite_id) -> list[PublicTrackerPresse]:
+    async with AsyncSessionLocal() as db:
+        return list((await db.execute(
+            select(PublicTrackerPresse).where(PublicTrackerPresse.tracker_id == seite_id)
+        )).scalars())
+
+
 def _knoepfe(d: dict) -> list[str]:
     return [k["text"] for reihe in (d.get("reply_markup") or {}).get("inline_keyboard", []) for k in reihe]
 
@@ -218,6 +227,83 @@ async def test_nie_in_die_gruppe(aktion, an, telegram):
     await _abgleich(aktion)
     assert len(telegram.gesendet("sendPhoto")) == 2
     assert {d["chat_id"] for _, d in telegram.aufrufe} == {ANNA}
+
+
+async def test_beitrag_von_vor_dem_einschalten_bekommt_keine_karte(aktion, an, telegram):
+    """Wer vorher hochgeladen hat, hat den Hinweis auf Telegram nie gesehen."""
+    for i in range(12):
+        await _beitrag(an, aktion, text_=f"alt {i}", alter=25 * 60 + i)
+    await _beitrag(an, aktion, text_="neu")
+    telegram.aufrufe.clear()
+    assert await _abgleich(aktion) == 1
+    [d] = telegram.gesendet("sendPhoto")
+    # Auch weder gezählt noch einen Platz belegt.
+    assert "neu" in d["caption"] and "weitere" not in d["caption"]
+
+
+async def test_ohne_telegram_heisst_keine_karte(aktion, an, telegram):
+    for i in range(12):
+        await _beitrag(an, aktion, text_=f"ohne {i}", alter=20 - i, ohne_telegram=True)
+    await _beitrag(an, aktion, text_="mit")
+    telegram.aufrufe.clear()
+    assert await _abgleich(aktion) == 1
+    [d] = telegram.gesendet("sendPhoto")
+    assert "mit" in d["caption"] and "weitere" not in d["caption"]
+
+
+async def test_alte_karte_belegt_keinen_platz(aktion, an, telegram):
+    """Aus- und eingeschaltet, bevor der Bot die Karten zurücknehmen konnte."""
+    for i in range(10):
+        await _beitrag(an, aktion, alter=60 + i)
+    await _abgleich(aktion)
+    async with AsyncSessionLocal() as db:
+        (await db.get(PublicTracker, an)).presse_karten_seit = JETZT - timedelta(minutes=30)
+        await db.commit()
+    await _beitrag(an, aktion, text_="danach")
+    telegram.aufrufe.clear()
+    assert await _abgleich(aktion) == 1
+    assert "danach" in telegram.gesendet("sendPhoto")[0]["caption"]
+
+
+async def test_aus_und_wieder_an_holt_nichts_zurueck(aktion, seite, client, telegram):
+    await _presse(seite, ANNA)
+    weg = f"/api/org/aktionsseiten/{seite}"
+    [zeile] = [z for z in (await client.get(
+        "/api/org/aktionsseiten", headers=h(aktion.admin))).json() if z["id"] == str(seite)]
+    assert "presse_karten_seit" not in zeile
+
+    async def _stellen(an_: bool) -> datetime | None:
+        daten = {
+            "title": zeile["title"], "delay_minutes": zeile["delay_minutes"], "presse_karten_privat": an_,
+            "convoys": [{"convoy_id": c["convoy_id"], "display_name": c["display_name"]}
+                        for c in zeile["convoys"]],
+        }
+        r = await client.put(weg, json=daten, headers=h(aktion.admin))
+        assert r.status_code == 200, r.text
+        assert "presse_karten_seit" not in r.json()
+        async with AsyncSessionLocal() as db:
+            return (await db.get(PublicTracker, seite)).presse_karten_seit
+
+    async def _hochladen(text_: str) -> None:
+        await _beitrag(seite, aktion, text_=text_, created_at=datetime.now(timezone.utc))
+
+    seit = await _stellen(True)
+    assert seit is not None and await _stellen(True) == seit
+    await _hochladen("erster")
+    assert await _stellen(False) is None
+    await _hochladen("dazwischen")
+    assert await _stellen(True) > seit
+    await _hochladen("danach")
+    telegram.aufrufe.clear()
+    await _abgleich(aktion, datetime.now(timezone.utc))
+    [d] = telegram.gesendet("sendPhoto")
+    assert "danach" in d["caption"]
+
+
+async def test_schon_beim_anlegen_eingeschaltet(aktion, client):
+    s = await seite_anlegen(client, aktion, presse_karten_privat=True)
+    async with AsyncSessionLocal() as db:
+        assert (await db.get(PublicTracker, uuid.UUID(s["id"]))).presse_karten_seit is not None
 
 
 async def test_abgelaufene_seite_bekommt_keine_neuen_karten(aktion, an, telegram):
@@ -293,6 +379,28 @@ async def test_neuer_whatsapp_absender_verdeckt(aktion, an, telegram):
     assert a["has_spoiler"] is True and "WhatsApp · neuer Absender" in a["caption"]
     assert "has_spoiler" not in b and "neuer Absender" not in b["caption"]
     assert "🚫 Gerät sperren" not in _knoepfe(a)
+
+
+async def test_bekannter_absender_gilt_auf_allen_seiten(aktion, an, client, telegram):
+    """Sonst kippte die Karte, je nachdem, von welchen Seiten ein Durchgang
+    gerade Beiträge anfasst."""
+    andere = uuid.UUID((await seite_anlegen(client, aktion))["id"])
+    async with AsyncSessionLocal() as db:
+        wa = PublicTrackerWaAbsender(
+            organization_id=aktion.org_id, tracker_id=andere, convoy_id=aktion.convoy_id,
+            wa_hash=secrets.token_hex(32), wa_enc="x",
+        )
+        db.add(wa)
+        await db.commit()
+        wa_id = wa.id
+    await _beitrag(
+        andere, aktion, quelle="whatsapp", sender_wa_id=wa_id, status="freigegeben", reviewed_at=JETZT
+    )
+    await _beitrag(an, aktion, quelle="whatsapp", sender_wa_id=wa_id)
+    telegram.aufrufe.clear()
+    await _abgleich(aktion)
+    [d] = telegram.gesendet("sendPhoto")
+    assert not d.get("has_spoiler")
 
 
 async def test_langer_text_wird_gekuerzt(aktion, an, telegram):
@@ -451,6 +559,111 @@ async def test_wieder_freigegeben_zeigt_das_bild(aktion, an, telegram):
         [d] = telegram.gesendet("editMessageMedia")
         assert _ist_rot(d["_dateien"]["bild"]) is (aktion_ == "frei"), aktion_
         assert d["media"]["has_spoiler"] is False
+
+
+async def test_wieder_zeigen_scheitert_text_stimmt_trotzdem(aktion, an, telegram):
+    post_id = await _beitrag(an, aktion)
+    await _abgleich(aktion)
+    await _entscheiden(post_id, "ablehnen")
+    await _abgleich(aktion)
+    await _entscheiden(post_id, "frei")
+    telegram.fehler["editMessageMedia"] = (400, "Bad Request: failed to get HTTP URL content")
+    telegram.aufrufe.clear()
+    await _abgleich(aktion)
+    [d] = telegram.gesendet("editMessageCaption")
+    assert "Freigegeben" in d["caption"] and _knoepfe(d)
+    [k] = await _karten(aktion)
+    assert k.bild == "neutral"
+    telegram.aufrufe.clear()
+    await _abgleich(aktion)
+    assert telegram.aufrufe == []
+
+
+async def test_unveraendert_ist_kein_fehler(aktion, an, telegram):
+    post_id = await _beitrag(an, aktion)
+    await _abgleich(aktion)
+    await _entscheiden(post_id, "ablehnen")
+    telegram.fehler["editMessageMedia"] = (400, "Bad Request: message is not modified")
+    await _abgleich(aktion)
+    assert telegram.gesendet("deleteMessage") == []
+    [k] = await _karten(aktion)
+    assert k.bild == "neutral"
+
+
+@pytest.mark.parametrize("beitrag_weg", [False, True])
+async def test_bild_bleibt_stehen_wird_gemeldet_und_begrenzt_wiederholt(
+    aktion, an, telegram, caplog, beitrag_weg
+):
+    post_id = await _beitrag(an, aktion)
+    await _abgleich(aktion)
+    if beitrag_weg:
+        async with AsyncSessionLocal() as db:
+            await db.execute(delete(PublicTrackerPost).where(PublicTrackerPost.id == post_id))
+            await db.commit()
+    else:
+        await _entscheiden(post_id, "ablehnen")
+    telegram.fehler["editMessageMedia"] = (400, "Bad Request: message can't be edited")
+    telegram.fehler["deleteMessage"] = (400, "Bad Request: message can't be deleted")
+    telegram.aufrufe.clear()
+    await _abgleich(aktion)
+    [k] = await _karten(aktion)
+    assert k.bild in ("offen", "verdeckt")
+    warnungen = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnungen) == 1 and "Tauern" not in warnungen[0] and str(ANNA) not in warnungen[0]
+    await _abgleich(aktion)
+    assert len(telegram.gesendet("editMessageMedia")) == 1  # erst nach der Pause
+    for h_ in range(1, 48):
+        await _abgleich(aktion, JETZT + timedelta(hours=h_))
+    assert len(telegram.gesendet("editMessageMedia")) == pk.ENTFERNEN_VERSUCHE
+    assert len(await _karten(aktion)) == (0 if beitrag_weg else 1)
+
+
+async def test_bild_geht_beim_zweiten_versuch(aktion, an, telegram):
+    post_id = await _beitrag(an, aktion)
+    await _abgleich(aktion)
+    await _entscheiden(post_id, "ablehnen")
+    telegram.fehler["editMessageMedia"] = (400, "Bad Request: message can't be edited")
+    telegram.fehler["deleteMessage"] = (400, "Bad Request: message can't be deleted")
+    await _abgleich(aktion)
+    telegram.fehler.clear()
+    telegram.aufrufe.clear()
+    await _abgleich(aktion, JETZT + timedelta(hours=2))
+    [d] = telegram.gesendet("editMessageMedia")
+    assert not _ist_rot(d["_dateien"]["bild"]) and "Abgelehnt" in d["media"]["caption"]
+    [k] = await _karten(aktion)
+    assert (k.bild, k.versuche, k.faellig_ab) == ("neutral", 0, None)
+
+
+async def test_album_nach_der_ablehnung_wird_geraeumt(aktion, an, telegram):
+    """Abgelehnt, während „Alle zeigen“ noch hochlädt: Die Karte steht schon auf
+    dem Stand, das Album kommt erst danach."""
+    post_id = await _beitrag(an, aktion, bilder=3)
+    await _abgleich(aktion)
+    await _entscheiden(post_id, "ablehnen")
+    await _abgleich(aktion)
+    [k] = await _karten(aktion)
+    async with AsyncSessionLocal() as db:
+        assert await pk.album_merken(db, k.id, [7001]) is True
+        assert await pk.album_merken(db, k.id, [7002]) is True
+        assert await pk.album_merken(db, uuid.uuid4(), [7003]) is False
+    telegram.aufrufe.clear()
+    await _abgleich(aktion, datetime.now(timezone.utc))
+    assert [(m, d["message_id"]) for m, d in telegram.aufrufe] == [("deleteMessage", 7001), ("deleteMessage", 7002)]
+    [k] = await _karten(aktion)
+    assert (k.weitere_ids, k.faellig_ab) == ([], None)
+
+
+async def test_album_bei_wartendem_beitrag_bleibt(aktion, an, telegram):
+    await _beitrag(an, aktion, bilder=3)
+    await _abgleich(aktion)
+    [k] = await _karten(aktion)
+    async with AsyncSessionLocal() as db:
+        await pk.album_merken(db, k.id, [7001])
+    telegram.aufrufe.clear()
+    await _abgleich(aktion, datetime.now(timezone.utc))
+    assert telegram.aufrufe == []
+    [k] = await _karten(aktion)
+    assert k.weitere_ids == [7001]
 
 
 async def test_karte_nennt_den_presse_link_als_pruefer(aktion, an, telegram):
@@ -638,31 +851,98 @@ async def test_stoerung_bei_einer_person_haelt_niemanden_auf(aktion, an, telegra
     telegram.fehler_chat.clear()
     telegram.aufrufe.clear()
     await _abgleich(aktion)
+    assert telegram.aufrufe == []
+    await _abgleich(aktion, JETZT + timedelta(minutes=1))
     assert [d["chat_id"] for d in telegram.gesendet("sendPhoto")] == [ANNA]
+    [anna] = [e for e in await _eintraege(an) if e.telegram_user_id == ANNA]
+    assert (anna.karten_fehler, anna.karten_faellig_ab) == (0, None)
 
 
 async def test_429_beendet_und_holt_nach(aktion, an, telegram):
     await _presse(an, BERND)
     post_id = await _beitrag(an, aktion, geraet=await _geraet(an, aktion.convoy_id, bekannt=True))
-    telegram.fehler["sendPhoto"] = (429, "Too Many Requests: retry after 5")
+    telegram.fehler["sendPhoto"] = (429, "Too Many Requests: retry after 600", 600)
     telegram.aufrufe.clear()
     await _abgleich(aktion)
     assert len(telegram.aufrufe) == 1
     telegram.fehler.clear()
-    await _abgleich(aktion)
+    # Die Drossel gilt dem Bot: Auch Bernd bekommt vorher nichts.
+    for minuten in (0, 5, 9):
+        await _abgleich(aktion, JETZT + timedelta(minutes=minuten))
+    assert len(telegram.aufrufe) == 1
+    spaeter = JETZT + timedelta(minutes=11)
+    await _abgleich(aktion, spaeter)
     assert len(await _karten(aktion)) == 2
     # Beim Bearbeiten: aus dem dann gültigen Stand, nicht aus dem gedrosselten.
     await _entscheiden(post_id, "ablehnen")
-    telegram.fehler["editMessageMedia"] = (429, "Too Many Requests: retry after 5")
+    telegram.fehler["editMessageMedia"] = (429, "Too Many Requests: retry after 5", 5)
     telegram.aufrufe.clear()
-    await _abgleich(aktion)
+    await _abgleich(aktion, spaeter)
+    await _abgleich(aktion, spaeter)
     assert len(telegram.aufrufe) == 1
     telegram.fehler.clear()
     await _entscheiden(post_id, "frei")
     telegram.aufrufe.clear()
-    await _abgleich(aktion, JETZT + timedelta(minutes=1))
+    await _abgleich(aktion, spaeter + timedelta(minutes=1))
     assert telegram.gesendet("editMessageMedia") == []  # das Bild stand ja noch da
     assert ["Freigegeben" in d["caption"] for d in telegram.gesendet("editMessageCaption")] == [True, True]
+
+
+async def test_ausbleibende_antwort_schickt_nicht_endlos(aktion, an, telegram):
+    """Telegram stellt zu, die Antwort kommt nie an: Jeder Versuch hinterlässt ein
+    Bild im Chat, das niemand mehr zurücknimmt."""
+    await _presse(an, BERND)
+    await _beitrag(an, aktion)
+    telegram.fehler_chat[ANNA] = (0, "Zeit um")
+    telegram.aufrufe.clear()
+    await _abgleich(aktion)
+    # Vierzig Sekunden Warten reichen: Der Durchgang endet, Bernd kommt gleich danach.
+    assert [d["chat_id"] for d in telegram.gesendet("sendPhoto")] == [ANNA]
+    for n in range(1, 24 * 60 * 2):  # ein Tag, alle 30 Sekunden
+        if n % 4 == 1 or n < 40:
+            await _abgleich(aktion, JETZT + timedelta(seconds=30 * n))
+    an_anna = [m for m, d in telegram.aufrufe if d["chat_id"] == ANNA]
+    assert an_anna.count("sendPhoto") == pk.BILD_VERSUCHE  # danach ohne Bild
+    assert len(an_anna) < 35
+    assert len([d for d in telegram.gesendet("sendPhoto") if d["chat_id"] == BERND]) == 1
+
+
+async def test_ein_durchgang_hat_eine_frist(aktion, an, telegram, monkeypatch):
+    for i in range(4):
+        await _beitrag(an, aktion, alter=9 - i)
+    uhr = [0.0]
+    monkeypatch.setattr(pk, "_uhr", lambda: uhr[0])
+    echt = tg.TelegramApi.foto_senden
+
+    async def _langsam(self, *a, **kw):
+        uhr[0] += 35
+        return await echt(self, *a, **kw)
+
+    monkeypatch.setattr(tg.TelegramApi, "foto_senden", _langsam)
+    assert await _abgleich(aktion) == 2
+    assert await _abgleich(aktion) == 2
+
+
+async def test_unzustellbarer_beitrag_haelt_die_naechsten_nicht_auf(aktion, an, telegram, monkeypatch):
+    schlecht = await _beitrag(an, aktion, text_="kaputt", alter=5, bilder=0)
+    await _beitrag(an, aktion, text_="gut", alter=1, bilder=0)
+    echt = tg.TelegramApi.senden
+
+    async def _senden(self, chat, text_, **kw):
+        if "kaputt" in text_:
+            telegram.aufrufe.append(("abgelehnt", {}))
+            raise tg.TelegramFehler(400, "Bad Request: BUTTON_DATA_INVALID")
+        return await echt(self, chat, text_, **kw)
+
+    monkeypatch.setattr(tg.TelegramApi, "senden", _senden)
+    telegram.aufrufe.clear()
+    for _ in range(3):
+        await _abgleich(aktion)
+    assert [m for m, _ in telegram.aufrufe] == ["abgelehnt", "sendMessage"]
+    # Entschieden: Es gibt keine Nachricht, die zu bearbeiten wäre.
+    await _entscheiden(schlecht, "frei")
+    await _abgleich(aktion)
+    assert len(telegram.aufrufe) == 2
 
 
 async def test_blockiert_und_wieder_gestartet_zieht_nach(aktion, an, telegram):
@@ -821,3 +1101,89 @@ async def test_bot_schleife_gleicht_ab(aktion, an, telegram):
     await _beitrag(an, aktion)
     assert await tg.einmal_abholen(aktion.org_id, warten=0) is True
     assert [d["chat_id"] for d in telegram.gesendet("sendPhoto")] == [ANNA]
+
+
+# ── Bot entfernt oder ersetzt ──────────────────────────────────────────────
+
+NEUER_TOKEN = "999:neuer-token-des-anderen-bots"
+
+
+@pytest.mark.parametrize("erst_entfernen", [True, False])
+async def test_anderer_bot_nimmt_bilder_mit_dem_alten_token_zurueck(
+    aktion, an, client, telegram, erst_entfernen
+):
+    wege = "/api/org/aktionsseiten/telegram"
+    bekannt = await _geraet(an, aktion.convoy_id, bekannt=True)
+    await _beitrag(an, aktion, geraet=bekannt, bilder=2, alter=5)
+    await _beitrag(an, aktion, bilder=0, alter=1)
+    await _abgleich(aktion)
+    mit_bild, ohne_bild = await _karten(aktion)
+    await _karte_setzen(mit_bild.id, weitere_ids=[7001])
+    telegram.mit_token.clear()
+    if erst_entfernen:
+        assert (await client.delete(wege, headers=h(aktion.admin))).status_code == 204
+        assert await _karten(aktion) == []
+        [e] = await _eintraege(an)
+        assert e.privat_seit is None
+    else:
+        async with AsyncSessionLocal() as db:
+            (await db.get(PublicTrackerTelegram, aktion.org_id)).bot_username = "AlterBot"
+            await db.commit()
+    r = await client.put(wege, json={"token": NEUER_TOKEN}, headers=h(aktion.admin))
+    assert r.status_code == 200, r.text
+
+    alt = [(m, d["message_id"]) for t, m, d in telegram.mit_token if t == TOKEN and "message_id" in d]
+    assert sorted(alt) == sorted([
+        ("editMessageMedia", mit_bild.message_id), ("deleteMessage", 7001),
+        ("editMessageText", ohne_bild.message_id),
+    ])
+    [bild] = telegram.gesendet("editMessageMedia")
+    assert not _ist_rot(bild["_dateien"]["bild"]) and not _knoepfe(bild)
+    assert bild["media"]["caption"] == pk.TEXT_ENTFERNT
+    assert not any("message_id" in d for t, _, d in telegram.mit_token if t == NEUER_TOKEN)
+
+    # Vor dem Start nichts, danach neue Karten vom neuen Bot.
+    telegram.aufrufe.clear()
+    assert await _abgleich(aktion) == 0 and telegram.aufrufe == []
+    await _update("message", _nachricht("/start", chat=ANNA, von=ANNA, typ="private"))
+    assert await _abgleich(aktion) == 2
+
+
+async def test_alter_bot_antwortet_nicht_neuer_gilt_trotzdem(aktion, an, client, telegram, monkeypatch):
+    for i in range(3):
+        await _beitrag(an, aktion, alter=i)
+    await _abgleich(aktion)
+    telegram.fehler["editMessageMedia"] = (401, "Unauthorized")
+    telegram.aufrufe.clear()
+    r = await client.delete("/api/org/aktionsseiten/telegram", headers=h(aktion.admin))
+    assert r.status_code == 204 and len(telegram.aufrufe) == 1
+    assert await _karten(aktion) == []
+
+
+async def test_zuruecknehmen_ist_befristet(aktion, telegram, monkeypatch):
+    import asyncio
+
+    async def _haengt(self, *a, **kw):
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(tg.TelegramApi, "foto_ersetzen", _haengt)
+    monkeypatch.setattr(pk, "EINZIEHEN_S", 0.05)
+    await asyncio.wait_for(pk.einziehen(TOKEN, [pk.Verschickt(ANNA, 1, "offen", [])]), 5)
+
+
+async def test_bot_entfernt_waehrend_eine_karte_hinausgeht(aktion, an, client, telegram, monkeypatch):
+    """Der Durchgang läuft mit dem alten Token weiter. Seine Karte darf keine
+    Zeile hinterlassen, die der nächste Bot für seine hielte."""
+    await _beitrag(an, aktion, alter=5)
+    await _beitrag(an, aktion, alter=1)
+    echt = tg.TelegramApi.foto_senden
+
+    async def _senden(self, *a, **kw):
+        await client.delete("/api/org/aktionsseiten/telegram", headers=h(aktion.admin))
+        return await echt(self, *a, **kw)
+
+    monkeypatch.setattr(tg.TelegramApi, "foto_senden", _senden)
+    telegram.aufrufe.clear()
+    await _abgleich(aktion)
+    assert [m for m, _ in telegram.aufrufe] == ["sendPhoto", "deleteMessage"]
+    assert await _karten(aktion) == []
