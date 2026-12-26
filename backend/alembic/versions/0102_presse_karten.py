@@ -30,7 +30,9 @@ def upgrade() -> None:
     )
     op.add_column(
         "public_tracker_posts",
-        sa.Column("ohne_telegram", sa.Boolean(), nullable=False, server_default=sa.false()),
+        # Ja, solange niemand etwas anderes sagt: Ein älteres Backend (Rollback)
+        # legt Beiträge an, deren Absender den Hinweis nicht gesehen hat.
+        sa.Column("ohne_telegram", sa.Boolean(), nullable=False, server_default=sa.true()),
     )
     op.add_column(
         "public_tracker_presse", sa.Column("privat_seit", sa.DateTime(timezone=True), nullable=True)

@@ -86,6 +86,8 @@ ANSAGE_WIEDER = timedelta(hours=24)
 UNBEKANNT_PAUSE = timedelta(hours=24)
 # Eingangszeilen, die so alt sind, hängen — weg damit.
 EINGANG_MAX_ALTER = timedelta(hours=24)
+# ``created_at`` einer Verbindung, deren Antwort auf „verbinden“ nicht hinausging.
+_NIE = datetime(1970, 1, 1, tzinfo=timezone.utc)
 # Gesperrte oder abgelaufene Presse- und Foto-Links bleiben so lange sichtbar im Admin.
 PRESSE_LINK_AUFBEWAHRUNG = timedelta(days=30)
 # Aufräumen aus der Schleife höchstens so oft (Sekunden).
@@ -309,15 +311,18 @@ class _Lauf:
         # Nummern, die in diesem Durchgang als verbunden galten.
         self.verbunden: set[str] = set()
 
-    async def senden(self, n: _Nachricht, text_: str) -> None:
+    async def senden(self, n: _Nachricht, text_: str) -> bool:
         """Antwort an den Absender — nur im Fenster, Fehler nur ins Log: Eine
-        Antwort holt niemand nach, und der Beitrag steht schon."""
+        Antwort holt niemand nach, und der Beitrag steht schon. ``True``, wenn
+        sie hinausging."""
         if self.jetzt - n.zeit >= WA_ANTWORTFENSTER:
-            return
+            return False
         try:
             await self.api.text(n.nummer, text_)
         except Exception as e:  # noqa: BLE001 — die Antwort ist Beiwerk
             logger.info("WhatsApp: Antwort an %s nicht gesendet (%s)", n.kurz, _grund(e))
+            return False
+        return True
 
     def zaehlen(self, n: _Nachricht, art: str) -> None:
         _, zahlen = self.angekommen.setdefault(n.wa_hash, (n, Counter()))
@@ -381,15 +386,16 @@ async def _verbinden(lauf: _Lauf, n: _Nachricht, absender: PublicTrackerWaAbsend
         return
     if absender is None:
         absender = PublicTrackerWaAbsender(
-            organization_id=lauf.org_id, wa_hash=n.wa_hash, wa_enc=encrypt_secret(n.nummer),
-            letzte_nachricht_at=n.zeit,
+            id=uuid.uuid4(), organization_id=lauf.org_id, wa_hash=n.wa_hash,
+            wa_enc=encrypt_secret(n.nummer), letzte_nachricht_at=n.zeit,
         )
         db.add(absender)
     absender.tracker_id, absender.convoy_id = code.tracker_id, code.convoy_id
     absender.ansage_grund = absender.ansage_at = None
-    # Jedes „verbinden“ neu: Damit hat die Nummer die Antwort von heute gelesen
-    # (``_ohne_telegram``).
-    absender.created_at = lauf.jetzt
+    # Erst mit der Antwort unten hat die Nummer den Satz über Telegram bekommen
+    # (``_ohne_telegram``); was sie früher las, galt womöglich einer anderen Seite.
+    absender.created_at = _NIE
+    absender_id = absender.id
     _gesehen(absender, n, lauf.jetzt)
     await db.commit()
     lauf.verbunden.add(n.wa_hash)
@@ -402,7 +408,12 @@ async def _verbinden(lauf: _Lauf, n: _Nachricht, absender: PublicTrackerWaAbsend
     )
     if seite.presse_karten_privat:
         antwort += "\n\n" + TEXT_WA_TELEGRAM
-    await lauf.senden(n, antwort)
+    if await lauf.senden(n, antwort):
+        await db.execute(
+            update(PublicTrackerWaAbsender).where(PublicTrackerWaAbsender.id == absender_id)
+            .values(created_at=lauf.jetzt)
+        )
+        await db.commit()
 
 
 def _code_hash(code: str) -> str:
@@ -437,13 +448,18 @@ def _ohne_telegram(seite: PublicTracker, absender: PublicTrackerWaAbsender, n: _
 async def _album(lauf: _Lauf, n: _Nachricht, absender: PublicTrackerWaAbsender) -> PublicTrackerPost | None:
     """Der Beitrag, an den dieses Bild gehört — der letzte desselben Absenders,
     wenn er noch wartet, zum selben Konvoi gehört, Platz hat und sein erstes
-    Bild höchstens ``ALBUM_FENSTER`` vor diesem kam. Sonst ``None``."""
+    Bild höchstens ``ALBUM_FENSTER`` vor diesem kam. Sonst ``None``.
+
+    Gesperrt bis zum Commit: Gibt die Presse ihn im selben Moment frei, ginge
+    sonst ein Bild mit hinaus, das sie nie gesehen hat."""
     post = (await lauf.db.execute(
         select(PublicTrackerPost)
         .where(PublicTrackerPost.sender_wa_id == absender.id, PublicTrackerPost.quelle == "whatsapp")
         .order_by(PublicTrackerPost.taken_at.desc(), PublicTrackerPost.created_at.desc())
         .limit(1)
         .options(selectinload(PublicTrackerPost.photos), selectinload(PublicTrackerPost.video))
+        .with_for_update(of=PublicTrackerPost)
+        .execution_options(populate_existing=True)
     )).scalar_one_or_none()
     if (
         post is None or post.status != "wartet" or post.link_url is not None or post.video is not None

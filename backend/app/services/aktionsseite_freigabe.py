@@ -160,10 +160,11 @@ async def ereignisse_vermerken(
     zusatz: dict | None = None,
 ) -> None:
     """Je Beitrag ein Eintrag. Erst nach dem Commit der Änderung aufrufen."""
+    # Vorab: Scheitert ein Eintrag, rollt er zurück, und ``nutzer`` ist nicht mehr lesbar.
+    wer = {"actor_id": nutzer.id, "actor_email": nutzer.email} if nutzer else {}
     for beitrag_id, aktion, detail in ereignisse:
         await audit.record(
-            db, aktion, request=request, org_id=org_id,
-            actor_id=nutzer.id if nutzer else None, actor_email=nutzer.email if nutzer else None,
+            db, aktion, request=request, org_id=org_id, **wer,
             target_type="aktionsseite_beitrag", target_id=str(beitrag_id),
             detail={**detail, **(zusatz or {})},
         )

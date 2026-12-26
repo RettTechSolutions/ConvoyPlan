@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from PIL import Image
-from sqlalchemy import delete, event, select, update
+from sqlalchemy import delete, event, select, text, update
 
 from app.database import AsyncSessionLocal, engine
 from app.models.public_tracker import (
@@ -118,7 +118,8 @@ async def _beitrag(
         p = PublicTrackerPost(
             public_id=secrets.token_urlsafe(16), tracker_id=seite_id, convoy_id=aktion.convoy_id,
             quelle=quelle, text_raw=text_, text_public=text_, foto_geraet_id=geraet, foto_link_id=link_id,
-            **{"taken_at": JETZT, "created_at": JETZT - timedelta(minutes=alter), "status": "wartet", "ort_quelle": "gps" if quelle == "foto_link" else None, **mehr},
+            **{"taken_at": JETZT, "created_at": JETZT - timedelta(minutes=alter), "status": "wartet", "ort_quelle": "gps" if quelle == "foto_link" else None,
+               "ohne_telegram": False, **mehr},
         )
         db.add(p)
         await db.flush()
@@ -238,6 +239,20 @@ async def test_beitrag_von_vor_dem_einschalten_bekommt_keine_karte(aktion, an, t
     [d] = telegram.gesendet("sendPhoto")
     # Auch weder gezählt noch einen Platz belegt.
     assert "neu" in d["caption"] and "weitere" not in d["caption"]
+
+
+async def test_ohne_angabe_keine_karte(aktion, an, telegram):
+    """Ein älteres Backend (nach einem Rollback) kennt die Spalte nicht und hat
+    niemandem etwas von Telegram gesagt."""
+    async with AsyncSessionLocal() as db:
+        await db.execute(text(
+            "INSERT INTO public_tracker_posts"
+            " (id, public_id, tracker_id, convoy_id, quelle, taken_at, status, ort_quelle)"
+            " VALUES (gen_random_uuid(), 'alt', :t, :c, 'foto_link', now(), 'wartet', 'gps')"
+        ), {"t": an, "c": aktion.convoy_id})
+        await db.commit()
+    assert PublicTrackerPost.__table__.c.ohne_telegram.default.arg is True
+    assert await _abgleich(aktion, datetime.now(timezone.utc)) == 0 and telegram.aufrufe == []
 
 
 async def test_ohne_telegram_heisst_keine_karte(aktion, an, telegram):

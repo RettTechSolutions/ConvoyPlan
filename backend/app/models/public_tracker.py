@@ -555,7 +555,8 @@ class PublicTrackerPost(Base):
     convoy_id: Mapped[uuid.UUID] = mapped_column()
     quelle: Mapped[str] = mapped_column(String(20), default="telegram")
     # Beim Hochladen stand der Hinweis auf Telegram nicht da: nie eine private Karte.
-    ohne_telegram: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Vorgabe ja: Ein älteres Backend kennt weder Spalte noch Hinweis.
+    ohne_telegram: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     chat_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     message_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     media_group_id: Mapped[str | None] = mapped_column(String(64), nullable=True)

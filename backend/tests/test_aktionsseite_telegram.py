@@ -6,6 +6,7 @@ Weitergeleitetes nicht; ein Album ist ein Beitrag; freigeben darf nur die Presse
 **dieser** Seite; „Text ändern“ zählt nur die Antwort dessen, der gedrückt hat;
 und ein Fahrer kann einen freigegebenen Text nicht nachträglich austauschen.
 """
+import asyncio
 import email
 import io
 import json
@@ -15,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 from PIL import Image
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 
 from app.database import AsyncSessionLocal
@@ -308,6 +309,42 @@ async def test_album_ist_ein_beitrag(aktion, seite, telegram):
     assert post.text_public == "Drei Bilder vom Zoll"
     assert len(telegram.gesendet("sendMessage")) == 2  # Verbunden + eine Karte
     assert "3 Bilder" in telegram.gesendet("editMessageText")[-1]["text"]
+
+
+async def _waehrend_der_freigabe(seite_id, aufgabe) -> None:
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(PublicTrackerPost).where(PublicTrackerPost.tracker_id == seite_id)
+                         .values(status="freigegeben"))
+        spaet = asyncio.create_task(aufgabe)
+        await asyncio.sleep(0.7)
+        await db.commit()
+    await asyncio.wait_for(spaet, 20)
+
+
+async def test_albumbild_nach_der_freigabe_ist_ein_eigener_beitrag(aktion, seite, telegram):
+    """Was die Presse nicht gesehen hat, darf nicht mit dem Beitrag hinausgehen."""
+    await _verbunden(aktion, seite)
+    await _update("message", _foto(media_group_id="alb2"))
+    await _waehrend_der_freigabe(
+        seite, _update("message", _foto(media_group_id="alb2", caption="Halt in Tuzla"))
+    )
+    await _update("message", _foto(media_group_id="alb2"))
+    posts = await _beitraege(seite)
+    assert [(p.status, len(p.photos), p.text_public) for p in posts] == [
+        ("freigegeben", 1, None), ("wartet", 1, "Halt in Tuzla"), ("wartet", 1, None),
+    ]
+    assert len({p.card_message_id for p in posts}) == 3
+
+
+async def test_bearbeitete_unterschrift_waehrend_der_freigabe(aktion, seite, telegram):
+    await _verbunden(aktion, seite)
+    foto = _foto(caption="Grenze geschafft")
+    await _update("message", foto)
+    await _waehrend_der_freigabe(seite, _update("edited_message", {**foto, "caption": "Halt in Tuzla"}))
+    [post] = await _beitraege(seite)
+    assert (post.status, post.text_public, post.text_raw) == (
+        "freigegeben", "Grenze geschafft", "Halt in Tuzla"
+    )
 
 
 # ── Presse und Knöpfe ──────────────────────────────────────────────────────

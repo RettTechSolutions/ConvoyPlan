@@ -24,6 +24,7 @@ import logging
 import time
 import uuid
 from collections import defaultdict
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
@@ -42,6 +43,7 @@ from app.models.public_tracker import (
     PublicTrackerPresse,
     PublicTrackerPresseKarte,
     PublicTrackerPresseLink,
+    PublicTrackerTelegram,
     PublicTrackerVideo,
 )
 from app.services import aktionsseite, aktionsseite_link, aktionsseite_video
@@ -50,6 +52,7 @@ from app.services import aktionsseite_freigabe as freigabe
 from app.services import aktionsseite_telegram as tg
 from app.services.aktionsseite_presse import PRESSE_HINWEIS_PAUSE
 from app.services.aktionsseite_whatsapp import HINWEIS_QUELLEN
+from app.services.crypto import decrypt_secret
 from app.services.telegram import TelegramApi, TelegramFehler
 
 logger = logging.getLogger(__name__)
@@ -633,6 +636,35 @@ async def einziehen(token: str, karten: list[Verschickt]) -> None:
         logger.warning("Telegram: %s von %s privaten Karten des alten Bots nicht eingezogen", offen, len(karten))
 
 
+async def vor_dem_loeschen(
+    db: AsyncSession, org_ids: Collection[uuid.UUID]
+) -> list[tuple[str, list[Verschickt]]]:
+    """Organisationen verschwinden, und mit ihnen Token und Karten. Gehört in
+    dieselbe Transaktion, **vor** das Löschen; das Ergebnis nach dem Commit an
+    ``nach_dem_loeschen``. Scheitert es, wird trotzdem gelöscht."""
+    if not org_ids:
+        return []
+    try:
+        async with db.begin_nested():
+            bots = (await db.execute(
+                select(PublicTrackerTelegram.organization_id, PublicTrackerTelegram.bot_token_enc)
+                .where(PublicTrackerTelegram.organization_id.in_(org_ids))
+                .order_by(PublicTrackerTelegram.organization_id)
+            )).all()
+            je_bot = [(decrypt_secret(enc), await bot_abloesen(db, org_id)) for org_id, enc in bots]
+    except Exception as e:  # noqa: BLE001 — das Löschen geht vor
+        logger.warning("Telegram: private Karten vor dem Löschen nicht gelesen (%s)", type(e).__name__)
+        return []
+    return [(token, karten) for token, karten in je_bot if karten]
+
+
+async def nach_dem_loeschen(je_bot: list[tuple[str, list[Verschickt]]]) -> None:
+    """Alle Bots zugleich, zusammen also höchstens ``EINZIEHEN_S``. Wirft nie."""
+    for e in await asyncio.gather(*(einziehen(*b) for b in je_bot), return_exceptions=True):
+        if isinstance(e, Exception):
+            logger.warning("Telegram: private Karten nicht eingezogen (%s)", type(e).__name__)
+
+
 # ── Senden ─────────────────────────────────────────────────────────────────
 
 
@@ -780,9 +812,11 @@ async def abgleichen(
         ~PublicTrackerPresse.karten_aus,
         PublicTracker.id == _K.tracker_id, PublicTracker.presse_karten_privat,
     )
+    # Eine offene Rückfrage setzt ``faellig_ab`` auch; hier ist das keine Pause.
     faellig = _K.faellig_ab <= jetzt
     uebrige = karten.outerjoin(_P, _P.id == _K.post_id).where(or_(
-        and_(or_(_K.post_id.is_(None), ~noch_gueltig), or_(_K.faellig_ab.is_(None), faellig)),
+        and_(or_(_K.post_id.is_(None), ~noch_gueltig),
+             or_(_K.faellig_ab.is_(None), faellig, _K.rueckfrage_bis.is_not(None))),
         and_(_P.status != "wartet", noch_gueltig,
              or_(_P.updated_at.is_distinct_from(_K.beitrag_stand), faellig)),
     ))
@@ -864,8 +898,11 @@ async def abgleichen(
             for k, post in je_person[user_id]:
                 if genug():
                     return anzahl
+                hinfaellig = post is None or (k.tracker_id, user_id) not in gilt
+                if hinfaellig and k.rueckfrage_bis is not None:
+                    k.rueckfrage_bis = k.faellig_ab = None
                 wartet_noch = k.faellig_ab is not None and k.faellig_ab > jetzt
-                if post is None or (k.tracker_id, user_id) not in gilt:
+                if hinfaellig:
                     if wartet_noch:
                         continue
                     if k.faellig_ab is None or k.created_at >= jetzt - _UNERREICHBAR_ENDE:
@@ -950,7 +987,7 @@ async def knopf(lauf: tg._Lauf, cq: dict) -> None:
                 logger.info("Telegram: Karte ohne Eintrag nicht entfernt (%s)", e.beschreibung)
         return
 
-    neu = {"populate_existing": True}
+    org_id, neu = k.organization_id, {"populate_existing": True}
     post = await db.get(_P, k.post_id, **neu) if k.post_id else None
     seite = await db.get(PublicTracker, post.tracker_id, **neu) if post else None
     presse = await db.get(PublicTrackerPresse, (seite.id, von), **neu) if seite else None
@@ -960,12 +997,13 @@ async def knopf(lauf: tg._Lauf, cq: dict) -> None:
             await _quittieren(lauf, cq, tg.TEXT_NUR_PRESSE, alarm=True)
         else:
             await _quittieren(lauf, cq, TEXT_ENTFERNT)
-        await _nachziehen(lauf, k)
+        await _nachziehen(lauf, org_id, k.id)
         return
+    karten_id = k.id
     # Wer drückt, hat den Chat offen, auch wenn Telegram zuletzt etwas anderes sagte.
     await tg._privat_gestartet(lauf, von)
 
-    druck = _Druck(lauf, cq, k, post, seite, von, presse.display_name)
+    druck = _Druck(lauf, cq, k, post, seite, von, presse.display_name, org_id, karten_id)
     aktion = gelesen[1]
     try:
         if aktion in tg.UEBERGAENGE:
@@ -985,11 +1023,11 @@ async def knopf(lauf: tg._Lauf, cq: dict) -> None:
             await _sperren(druck)
         else:  # „Doch nicht“
             await _quittieren(lauf, cq)
-            await _nachziehen(lauf, k, neu_zeichnen=True)
+            await _nachziehen(lauf, org_id, karten_id, neu_zeichnen=True)
     except TelegramFehler as e:
         logger.info("Telegram: Knopf einer privaten Karte (%s)", e.beschreibung)
         if e.code == 429:
-            await _merken(db, k.organization_id, von, e, datetime.now(timezone.utc), 0)
+            await _merken(db, org_id, von, e, datetime.now(timezone.utc), 0)
         await _quittieren(lauf, cq, TEXT_NICHT_GEKLAPPT)
 
 
@@ -1004,6 +1042,9 @@ class _Druck:
     seite: PublicTracker
     von: int
     name: str
+    # Eigens: Scheitert das Protokoll, rollt es zurück, und ``k`` ist nicht mehr lesbar.
+    org_id: uuid.UUID
+    karten_id: uuid.UUID
 
     @property
     def zusatz(self) -> dict:
@@ -1020,15 +1061,17 @@ async def _quittieren(lauf: tg._Lauf, cq: dict, text_: str | None = None, alarm:
         logger.info("Telegram: Knopf nicht quittiert (%s)", e.beschreibung)
 
 
-async def _nachziehen(lauf: tg._Lauf, k: PublicTrackerPresseKarte, *, neu_zeichnen: bool = False) -> None:
+async def _nachziehen(
+    lauf: tg._Lauf, org_id: uuid.UUID, karten_id: uuid.UUID, *, neu_zeichnen: bool = False
+) -> None:
     """Diese eine Karte gleich; die übrigen kommen im nächsten Durchgang.
 
     ``neu_zeichnen``: auch wenn sie nach ihrem ``stand`` schon stimmt — dort
     steht eine Rückfrage, oder ein Knopf, den es nicht mehr geben dürfte."""
     if neu_zeichnen:
         jetzt = datetime.now(timezone.utc)
-        await _frage_bis(lauf.db, k.id, jetzt)
-    await abgleichen(lauf.db, lauf.api, k.organization_id, nur=k.id)
+        await _frage_bis(lauf.db, karten_id, jetzt)
+    await abgleichen(lauf.db, lauf.api, org_id, nur=karten_id)
 
 
 async def _frage_bis(db: AsyncSession, karten_id: uuid.UUID, bis: datetime) -> None:
@@ -1073,11 +1116,13 @@ def _ungesehen(k: PublicTrackerPresseKarte, bilder: int, video: bool, wartet: bo
 
 
 def _frage_ungesehen(n: int, video: bool, wartet: bool) -> str:
-    was = "Das Video" if video else f"{n} {'Foto' if n == 1 else 'Fotos'}"
     if wartet:
+        was = "Das Video" if video else f"{n} {'Foto' if n == 1 else 'Fotos'}"
         return f"{was} hast du noch nicht gesehen. Trotzdem freigeben?"
-    # Nach der Ablehnung nimmt der Bot die Bilder heraus, gesehen oder nicht.
-    return f"{was} {'steht' if n == 1 else 'stehen'} nicht mehr hier. Trotzdem freigeben?"
+    # Nach der Ablehnung nimmt der Bot die Bilder heraus, gesehen oder nicht: Wie
+    # viele fehlen, sagt nichts darüber, was diese Person kennt.
+    was = "Das Video ist hier nicht" if video else "Nicht alle Fotos sind hier"
+    return f"{was} zu sehen. Trotzdem freigeben?"
 
 
 async def _entscheiden(d: _Druck, aktion: str, bestaetigt: int = 0) -> None:
@@ -1089,7 +1134,7 @@ async def _entscheiden(d: _Druck, aktion: str, bestaetigt: int = 0) -> None:
     if post is None:
         await db.commit()
         await _quittieren(lauf, d.cq, TEXT_ENTFERNT)
-        await _nachziehen(lauf, d.k)
+        await _nachziehen(lauf, d.org_id, d.karten_id)
         return
     post_id = post.id
     if aktion == "frei" and post.status != "wartet" and d.k.beitrag_stand != post.updated_at:
@@ -1132,12 +1177,12 @@ async def _entscheiden(d: _Druck, aktion: str, bestaetigt: int = 0) -> None:
 
     _vergessen(slug)
     await _quittieren(lauf, d.cq, tg.QUITTUNG[aktion])
-    await _nachziehen(lauf, d.k)
+    await _nachziehen(lauf, d.org_id, d.karten_id)
 
 
 async def _schon_erledigt(d: _Druck) -> None:
     await _quittieren(d.lauf, d.cq, tg.SCHON_ERLEDIGT)
-    await _nachziehen(d.lauf, d.k, neu_zeichnen=True)
+    await _nachziehen(d.lauf, d.org_id, d.karten_id, neu_zeichnen=True)
 
 
 async def _gezeigt(d: _Druck, nummern: list[int]) -> None:
@@ -1149,7 +1194,7 @@ async def _gezeigt(d: _Druck, nummern: list[int]) -> None:
         await _quittieren(d.lauf, d.cq, TEXT_ENTFERNT)
         return
     await _quittieren(d.lauf, d.cq)
-    await _nachziehen(d.lauf, d.k, neu_zeichnen=d.k.rueckfrage_bis is not None)
+    await _nachziehen(d.lauf, d.org_id, d.karten_id, neu_zeichnen=d.k.rueckfrage_bis is not None)
 
 
 async def _alle_zeigen(d: _Druck) -> None:
@@ -1208,7 +1253,7 @@ async def _darf_hinaus(d: _Druck) -> bool:
     await d.lauf.db.commit()
     if not gilt:
         await _quittieren(d.lauf, d.cq, TEXT_ENTFERNT)
-        await _nachziehen(d.lauf, d.k)
+        await _nachziehen(d.lauf, d.org_id, d.karten_id)
     return gilt
 
 
@@ -1235,7 +1280,7 @@ async def _sperren_erfragen(d: _Druck) -> None:
     geraet = d.post.foto_geraet
     if geraet is None or geraet.gesperrt_at is not None:
         await _quittieren(d.lauf, d.cq, TEXT_KEIN_GERAET if geraet is None else "Dieses Gerät ist schon gesperrt.")
-        await _nachziehen(d.lauf, d.k, neu_zeichnen=True)
+        await _nachziehen(d.lauf, d.org_id, d.karten_id, neu_zeichnen=True)
         return
     await _fragen(d, TEXT_SPERREN, [[("🚫 Ja, sperren", "sperren!")]])
 
@@ -1253,4 +1298,4 @@ async def _sperren(d: _Druck) -> None:
         await d.lauf.db.commit()
         text_ = TEXT_KEIN_GERAET
     await _quittieren(d.lauf, d.cq, text_)
-    await _nachziehen(d.lauf, d.k, neu_zeichnen=True)
+    await _nachziehen(d.lauf, d.org_id, d.karten_id, neu_zeichnen=True)

@@ -9,6 +9,7 @@ Spec: docs/superpowers/specs/2026-12-26-private-presse-karte-design.md.
 import asyncio
 import json
 import secrets
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -571,7 +572,7 @@ async def test_doch_freigeben_fragt_ohne_zu_zeigen(aktion, an, telegram):
     telegram.aufrufe.clear()
     await _tippen(karte, "frei")
     [d] = telegram.gesendet("editMessageCaption")
-    assert d["caption"] == "2 Fotos stehen nicht mehr hier. Trotzdem freigeben?"
+    assert d["caption"] == "Nicht alle Fotos sind hier zu sehen. Trotzdem freigeben?"
     assert _aktionen(d) == ["frei!2", "doch_nicht"]
     # Auch diese Frage verschwindet wieder von selbst.
     jetzt = datetime.now(timezone.utc)
@@ -737,6 +738,136 @@ async def test_rueckfrage_kommt_nicht_an_und_bleibt_nicht_stehen(aktion, an, tel
     telegram.aufrufe.clear()
     assert await _abgleich(aktion, datetime.now(timezone.utc) + timedelta(minutes=11)) == 1
     assert "✅ Freigeben" in _knoepfe(telegram.gesendet("editMessageCaption")[0])
+
+
+@pytest.mark.parametrize("was", ["schalter", "ausgetragen", "abbestellt", "geloescht"])
+@pytest.mark.parametrize("alter", [0, 100])
+async def test_offene_rueckfrage_haelt_das_entfernen_nicht_auf(aktion, an, telegram, was, alter):
+    """Die Frist der Rückfrage ist keine Pause nach einer Störung."""
+    post_id = await _beitrag(an, aktion, bilder=3)
+    karte = await _karte(aktion, telegram)
+    if alter:
+        async with AsyncSessionLocal() as db:
+            (await db.get(PublicTrackerPresseKarte, karte.id)).created_at -= timedelta(days=alter)
+            await db.commit()
+    await _tippen(karte, "frei")
+    async with AsyncSessionLocal() as db:
+        if was == "schalter":
+            (await db.get(PublicTracker, an)).presse_karten_privat = False
+        elif was == "ausgetragen":
+            await db.delete(await db.get(PublicTrackerPresse, (an, ANNA)))
+        elif was == "abbestellt":
+            (await db.get(PublicTrackerPresse, (an, ANNA))).karten_aus = True
+        else:
+            await db.execute(delete(PublicTrackerPost).where(PublicTrackerPost.id == post_id))
+        await db.commit()
+    telegram.aufrufe.clear()
+    jetzt = datetime.now(timezone.utc)
+    if not alter:
+        # Steht das Bild noch, gilt danach wieder die gewöhnliche Pause.
+        telegram.fehler["editMessageMedia"] = (400, "Bad Request: canceled")
+        telegram.fehler["deleteMessage"] = (400, "Bad Request: message can't be deleted")
+        assert await _abgleich(aktion, jetzt) == 1
+        [k] = await _karten(aktion)
+        assert k.rueckfrage_bis is None and k.faellig_ab > jetzt and k.versuche == 1
+        assert await _abgleich(aktion, jetzt + timedelta(seconds=30)) == 0
+        telegram.fehler.clear()
+        telegram.aufrufe.clear()
+        jetzt += timedelta(hours=1)
+    assert await _abgleich(aktion, jetzt) == 1
+    [d] = telegram.gesendet("editMessageMedia")
+    assert not _ist_rot(d["_dateien"]["bild"]) and _knoepfe({"reply_markup": d["reply_markup"]}) == []
+    assert await _karten(aktion) == []
+
+
+async def test_druck_trotz_offener_rueckfrage_raeumt_gleich(aktion, an, telegram):
+    await _beitrag(an, aktion, bilder=3)
+    karte = await _karte(aktion, telegram)
+    await _tippen(karte, "frei")
+    await _schalter(an, False)
+    await _tippen(karte, "frei!2")
+    assert len(telegram.gesendet("editMessageMedia")) == 1 and await _karten(aktion) == []
+
+
+async def test_im_browser_abgelehnt_waehrend_die_rueckfrage_steht(aktion, an, telegram):
+    post_id = await _beitrag(an, aktion, bilder=3)
+    karte = await _karte(aktion, telegram)
+    await _tippen(karte, "frei")
+    await _entscheiden(post_id, "ablehnen")
+    assert await _abgleich(aktion, datetime.now(timezone.utc)) == 1
+    [d] = telegram.gesendet("editMessageMedia")
+    assert not _ist_rot(d["_dateien"]["bild"]) and "Abgelehnt" in d["media"]["caption"]
+
+
+@pytest.mark.parametrize("was", ["ablehnen", "sperren!", "text"])
+async def test_protokoll_scheitert_karte_zieht_trotzdem_nach(aktion, an, telegram, monkeypatch, was):
+    """``audit.record`` rollt dann zurück, und alle Objekte sind veraltet."""
+    from app.services import audit
+
+    geraet = await _geraet(an, aktion.convoy_id, bekannt=True)
+    post_id = await _beitrag(an, aktion, geraet=geraet)
+    karte = await _karte(aktion, telegram)
+
+    # Erst die Datenbank lehnt ab: Nur dann gibt es etwas zurückzurollen.
+    monkeypatch.setattr(audit, "eintrag", lambda *a, **kw: AuditLog(action=None))
+    if was == "text":
+        await _tippen(karte, "text")
+        bezug = {"message_id": telegram.naechste_id, "chat": {"id": ANNA}}
+        await _update("message", _nachricht("Neu", chat=ANNA, von=ANNA, typ="private", reply_to_message=bezug))
+        assert "Neu" in telegram.gesendet("editMessageCaption")[-1]["caption"]
+    else:
+        await _tippen(karte, was)
+        assert (await _post(post_id)).status == "abgelehnt"
+        assert "Abgelehnt" in telegram.gesendet("editMessageMedia")[-1]["media"]["caption"]
+
+
+async def test_protokoll_scheitert_gruppenkarte_zieht_trotzdem_nach(aktion, an, telegram, monkeypatch):
+    from app.services import audit
+
+    await _verbunden(aktion, an)
+    await _update("message", _foto(caption="x"))
+    async with AsyncSessionLocal() as db:
+        post = (await db.execute(
+            select(PublicTrackerPost).where(PublicTrackerPost.tracker_id == an)
+        )).scalar_one()
+    monkeypatch.setattr(audit, "eintrag", lambda *a, **kw: AuditLog(action=None))
+    await _update("callback_query", _gruppen_knopf(post, "ablehnen", von=ANNA))
+    assert _quittung(telegram)["text"] == "Abgelehnt."
+    assert "Abgelehnt" in telegram.gesendet("editMessageText")[-1]["text"]
+
+
+async def test_gleiche_nummer_bei_zwei_organisationen(aktion, an, telegram):
+    """Zwei Aufforderungen mit derselben Nummer im selben Privatchat: Jeder Bot
+    findet seine eigene."""
+    post_id = await _beitrag(an, aktion)
+    karte = await _karte(aktion, telegram)
+    await _tippen(karte, "text")
+    tg._eingabe_merken(uuid.uuid4(), ANNA, telegram.naechste_id, uuid.uuid4(), ANNA)
+    await _update("message", _nachricht(
+        "Neu", chat=ANNA, von=ANNA, typ="private", reply_to_message={"message_id": telegram.naechste_id}
+    ))
+    assert (await _post(post_id)).text_public == "Neu"
+
+
+async def test_gruppenknopf_auf_gerade_geloeschtem_beitrag(aktion, an, telegram, monkeypatch):
+    await _verbunden(aktion, an)
+    await _update("message", _foto(caption="x"))
+    async with AsyncSessionLocal() as db:
+        post = (await db.execute(
+            select(PublicTrackerPost).where(PublicTrackerPost.tracker_id == an)
+        )).scalar_one()
+
+    async def _loeschen():
+        async with AsyncSessionLocal() as db:
+            await db.execute(delete(PublicTrackerPost).where(PublicTrackerPost.id == post.id))
+            await asyncio.sleep(0.7)
+            await db.commit()
+
+    weg = asyncio.create_task(_loeschen())
+    await asyncio.sleep(0.3)
+    await _update("callback_query", _gruppen_knopf(post, "frei", von=ANNA))
+    await weg
+    assert _quittung(telegram)["text"] == "Diesen Beitrag gibt es nicht mehr."
 
 
 async def test_textkarte_wird_als_text_bearbeitet(aktion, an, telegram):

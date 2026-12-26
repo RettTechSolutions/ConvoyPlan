@@ -293,6 +293,32 @@ async def test_nach_dem_schalter_verbunden_darf_nach_telegram(aktion, seite, gra
     assert [p.ohne_telegram for p in await _beitraege(seite)] == [False, False, False]
 
 
+@pytest.mark.parametrize("schon_verbunden", [False, True])
+async def test_hinweis_kam_nicht_an_bleibt_ohne_telegram(
+    aktion, seite, graph, client, monkeypatch, schon_verbunden
+):
+    """Gelesen hat den Satz nur, wer die Antwort auf „verbinden“ bekommen hat —
+    auch, wenn die Nummer vorher an einer anderen Seite hing."""
+    await _karten(seite, T0 - timedelta(minutes=1))
+    if schon_verbunden:
+        andere = uuid.UUID((await seite_anlegen(client, aktion, title="Andere Seite"))["id"])
+        await _verbunden(aktion, andere)
+    echt = wa.WhatsAppApi.text
+
+    async def _scheitert(self, *a, **kw):
+        raise wa.WhatsAppFehler(500, "Service temporarily unavailable")
+
+    monkeypatch.setattr(wa.WhatsAppApi, "text", _scheitert)
+    await _verbunden(aktion, seite)
+    monkeypatch.setattr(wa.WhatsAppApi, "text", echt)
+    await _lauf(aktion, _bild(graph, sek=60))
+    [post] = await _beitraege(seite)
+    assert post.ohne_telegram is True
+    await _verbunden(aktion, seite)
+    await _lauf(aktion, _bild(graph, sek=120))
+    assert sorted(p.ohne_telegram for p in await _beitraege(seite)) == [False, True]
+
+
 async def test_vor_dem_schalter_abgeschickt_bleibt_ohne_telegram(aktion, seite, graph):
     """Ein Bild, das erst nach dem neuen „verbinden“ verarbeitet wird, aber
     älter ist als der Schalter."""
@@ -438,6 +464,22 @@ async def test_album_nur_solange_wartet(aktion, seite, graph):
         await db.commit()
     await _lauf(aktion, _bild(graph, sek=5))
     assert [len(p.photos) for p in await _beitraege(seite)] == [1, 1]
+
+
+async def test_freigabe_im_selben_moment_nimmt_kein_bild_mehr_an(aktion, seite, graph):
+    """Was die Presse nicht gesehen hat, darf nicht mit dem Beitrag hinausgehen."""
+    await _verbunden(aktion, seite)
+    await _lauf(aktion, _bild(graph, sek=0))
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(PublicTrackerPost).where(PublicTrackerPost.tracker_id == seite)
+                         .values(status="freigegeben"))
+        spaet = asyncio.create_task(_lauf(aktion, _bild(graph, "wir stehen in Tuzla", sek=5)))
+        await asyncio.sleep(1)
+        await db.commit()
+    await asyncio.wait_for(spaet, 20)
+    eins, zwei = await _beitraege(seite)
+    assert (eins.status, len(eins.photos), eins.text_public) == ("freigegeben", 1, None)
+    assert (zwei.status, len(zwei.photos), zwei.text_public) == ("wartet", 1, "wir stehen in Tuzla")
 
 
 async def test_eine_bestaetigung_je_schwung(aktion, seite, graph):
