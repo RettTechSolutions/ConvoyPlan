@@ -221,7 +221,7 @@ Organisationsliste.
 - **Nicht enthalten:** Passwort- und Schlüssel-Hashes, MFA-Geheimnisse, die Adressen
   (Slugs) der Tracking-Links, OAuth-Tokens sowie Rückmeldungen an den Betreiber und
   Demo-Kontaktdaten. Von den Beiträgen fehlen Absender und alle Telegram-Kennungen
-  (Gruppe, Nachrichten, Fahrer, Presse) und die WhatsApp-Verbindung — sie gehören
+  (Gruppe, Nachrichten, Fahrer, Presse, private Karten) und die WhatsApp-Verbindung — sie gehören
   Dritten; ebenso Bot-Token, WhatsApp-Zugang, Codes, Presse-Links, Foto-Links samt
   Gerätekennungen, die Liste der Presse und die verbundenen Gruppen.
 - **Nur mit Anmeldung:** Ein API-Key bekommt keinen Export, auch nicht mit Admin-Rolle.
@@ -278,10 +278,44 @@ Menschen öffentlich zeigt, entscheidet vorher, ob sie einverstanden sein dürft
 
 ---
 
+## Private Freigabekarten in Telegram
+
+Je Aktionsseite kann die Organisation einschalten, dass die eingetragene Presse wartende
+Beiträge aus [Foto-Link](Foto-Link) und [WhatsApp](WhatsApp-Fotos-posten) als
+[private Karte](Telegram-Presse-Freigabe#private-karten-foto-link-und-whatsapp) im
+Privatchat mit dem Telegram-Bot bekommt. **Von Haus aus ist das aus**; dann geht von
+diesen Beiträgen weder Bild noch Text an Telegram.
+
+- **Ist der Schalter an, gehen auch ungeprüfte Fotos an Telegram.** Telegram ist ein
+  Dienst außerhalb der Instanz. Ob das zulässig ist, klärt die Organisation, bevor sie
+  einschaltet.
+- **Was mitgeht:** die neu gespeicherte, verkleinerte Fassung der Bilder (beim Video
+  Standbild und, auf Knopfdruck, das Video), Text, Konvoi, Zeit, die Art der
+  Ortsbestimmung („Ort aus GPS“), ein Link samt Vorschaubild und der Absendername, wenn
+  die Seite Absender nennt.
+- **Was nicht mitgeht:** Metadaten der Bilder, Koordinaten, Gerätekennungen,
+  Telefonnummern.
+- **Nur mit Hinweis:** Verschickt werden nur Beiträge, die nach dem Einschalten
+  eingegangen sind und deren Absender den Hinweis vorher bekommen hat (beim Foto-Link
+  über dem Absendeknopf, bei WhatsApp in der Antwort auf `verbinden`).
+- **Zurückholen geht nur begrenzt.** Bei Ablehnung und Zurückziehen ersetzt der Bot das
+  Bild durch ein leeres; antwortet Telegram nicht, kann das bis zu einer Stunde dauern.
+  Ebenso bei Austragen, `/karten aus`, ausgeschaltetem Schalter und gelöschtem Beitrag.
+  Stehen bleiben kann ein Bild trotzdem: wenn die Person den Bot blockiert hat (bis sie
+  wieder schreibt), wenn der Bot entfernt oder ersetzt wird und Telegram dabei nicht
+  antwortet, oder solange der Bot nicht läuft (Modul gesperrt, `TELEGRAM_ENABLED=false`).
+  **Telegram kann Kopien behalten**, und Bildschirmfotos sind möglich. Weiterleiten und
+  Speichern sperrt der Bot bei den Bildern.
+- **In ConvoyPlan** steht je Karte nur die Telegram-Kennung der Person, die Nummer der
+  Nachricht und der Stand. Die Karten sind nicht im Organisations-Export.
+
+---
+
 ## Foto-Link: Fotos von unterwegs
 
 Über den [Foto-Link](Foto-Link) laden Fahrer Fotos im Browser hoch, direkt zur eigenen
-Instanz. Ein Messenger oder ein anderer Dienst ist nicht beteiligt.
+Instanz. Ein Messenger oder ein anderer Dienst ist nur beteiligt, wenn die Organisation
+die [privaten Freigabekarten](#private-freigabekarten-in-telegram) eingeschaltet hat.
 
 - **Ort und Uhrzeit aus dem Foto** liest der Browser, nicht der Server. Er schickt nur
   die Koordinate und das Alter des Fotos mit. ConvoyPlan sucht damit die passende Stelle

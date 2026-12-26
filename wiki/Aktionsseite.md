@@ -241,8 +241,9 @@ die Anleitung für Fahrer in [Fotos posten (WhatsApp)](WhatsApp-Fotos-posten).
   neu kodiert, Videos durch `medien`, Links bereinigt, Verzögerung, Platzierung).
   Bilder derselben Nummer innerhalb von 30 Sekunden sind ein Beitrag, die
   Tagesgrenzen zählen je Konvoi und Kanal.
-- **Freigeben** nur im Browser — im Org-Admin oder mit dem
-  [Presse-Link](Presse-Link). In einer Telegram-Gruppe des Konvois erscheint
+- **Freigeben** im Browser — im Org-Admin oder mit dem
+  [Presse-Link](Presse-Link) —, auf Wunsch auch über
+  [private Karten in Telegram](Telegram-Presse-Freigabe#private-karten-foto-link-und-whatsapp). In einer Telegram-Gruppe des Konvois erscheint
   dafür höchstens alle 15 Minuten eine Zeile mit der Zahl der Beiträge, die im
   Browser warten (WhatsApp und Foto-Link zusammen), ohne Inhalt.
 - **Absender:** Wird ein Beitrag öffentlich, sagt die Nummer es dem Fahrer — nur
@@ -266,8 +267,10 @@ Telefonnummer. Es braucht weder Bot noch Meta-Konto. Alles Weitere steht unter
   Foto liegt immer an der gefahrenen Strecke, und am Beitrag steht, woher der Ort kommt.
 - **Dieselbe Verzögerung.** Zusätzlich zählt, wann das Foto ankam: Was am Halt
   abgeschickt wird, erscheint erst nach der Weiterfahrt, auch wenn es von mittags ist.
-- **Freigeben** nur im Browser. Bilder von Telefonen, von denen noch nichts freigegeben
-  wurde, sind verdeckt.
+- **Freigeben** im Browser, auf Wunsch auch über
+  [private Karten in Telegram](Telegram-Presse-Freigabe#private-karten-foto-link-und-whatsapp)
+  (Schalter an der Seite, von Haus aus aus). Bilder von Telefonen, von denen noch nichts
+  freigegeben wurde, sind verdeckt.
 - **Missbrauch:** Neue Telefone dürfen nur zwei wartende Beiträge haben. Stört eins, hilft
   **Gerät sperren**, haben Fremde den Code, hilft **Ersetzen …**.
 

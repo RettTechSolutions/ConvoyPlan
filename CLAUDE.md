@@ -1553,7 +1553,8 @@ Freigeben und Zurückziehen leeren den Zwischenspeicher der Seite
 **Presse-Link** (Entwurf `docs/superpowers/specs/2026-12-10-presse-link-und-whatsapp-design.md`,
 Teil 1; Wiki `Presse-Link`): Freigabe ohne Konto und ohne Telegram.
 `services/aktionsseite_freigabe.py` ist die **einzige Stelle für Übergänge**
-von Org-Admin und Presse-Link (`aendern()`, ohne eigene Regeln in den Routen);
+von Org-Admin, Presse-Link und privater Karte (`aendern()`, ohne eigene Regeln in den Routen; auch die
+Gerätesperre ist dort eine Funktion, `geraet_sperren`);
 die Tabelle dahinter ist `aktionsseite_telegram.UEBERGAENGE`, dieselbe wie bei
 den Telegram-Knöpfen. `reviewed_by_*` setzt nur `aendern()`: ein Prüfer, die
 anderen werden geleert. `services/aktionsseite_presse.py` hält die Gültigkeit: Token
@@ -1615,9 +1616,9 @@ Beiträgen** — alle drei Kanäle rufen es auf (Tagesgrenzen je Konvoi **und Ka
 `PublicTrackerPost` vorbei umgeht Grenzen und Verzögerung. Die Benachrichtigung
 der Presse-Links steckt nicht dort, sondern in `presse_hinweis_schleife`
 (`services/aktionsseite_presse.py`): Sie fragt kanalunabhängig nach wartenden
-Beiträgen. WhatsApp-Beiträge
-bekommen **keine Karte in Telegram** (`_karte_senden`/`karte_aktualisieren`
-bleiben unberührt, sie werden im Browser freigegeben). Stattdessen die
+Beiträgen. Beiträge aus WhatsApp und
+Foto-Link bekommen **keine Karte in der Gruppe** (`_karte_senden`/`karte_aktualisieren`
+bleiben unberührt; freigegeben wird im Browser oder über die private Karte, unten). Dort steht nur die
 **Hinweiszeile** in der Telegram-Gruppe (`telegram_hinweis`), für WhatsApp und Foto-Link
 zusammen (`HINWEIS_QUELLEN`) und auch mit `WHATSAPP_ENABLED=false`: höchstens eine je
 Gruppe und `PRESSE_HINWEIS_PAUSE`, nur wenn seit der letzten etwas Neues wartet,
@@ -1653,6 +1654,39 @@ Fahrer dieselbe. **Fristen gekoppelt**: `SENDEFRIST_MS` im Browser (11 min) lieg
 Links steht beim Anlegen fest; eine verlängerte Seite braucht *Ersetzen*. Tests: `tests/test_aktionsseite_foto_link*.py`
 (`…_schutz.py`: beide Zeitpunkte), `tests/test_aktionsseite_foto_ort.py`, `frontend/e2e/foto-link.spec.ts`,
 `foto-angaben.spec.ts`, `foto-logik.spec.ts`, `foto-link-verwaltung.spec.ts`.
+**Private Freigabekarte** (Entwurf `docs/superpowers/specs/2026-12-26-private-presse-karte-design.md`, Migration
+`0102`; Wiki `Telegram-Presse-Freigabe`): Wartende Beiträge aus `HINWEIS_QUELLEN` zeigt
+`services/aktionsseite_presse_karte.py` der Presse der Seite im **Privatchat** (Foto, Knöpfe), nie in einer Gruppe —
+über Foto-Link und WhatsApp kann jeder mit dem Code schicken. **Kein Freigabeweg kennt die Karten**: `abgleichen`
+läuft in `einmal_abholen` nach `karten_nachholen`, vergleicht je Karte den gewünschten Stand (`Inhalt.stand()`) mit
+dem gezeigten und bearbeitet nur Abweichungen. Der Stand hängt deshalb **nie an der Uhr** (Zeiten immer mit Datum);
+entschiedene Karten sieht der Durchgang nur an, wenn sich `updated_at` des Beitrags geändert hat (`beitrag_stand`).
+Nur mit laufendem Bot: Bei gesperrtem Modul oder `TELEGRAM_ENABLED=false` bleiben Karten stehen.
+- **Wo der Schalter durchgesetzt wird** (`public_trackers.presse_karten_privat`, Standard aus): neue Karten nur für
+  Beiträge mit `created_at >= presse_karten_seit` und **ohne** `ohne_telegram`; `_gilt_noch` liest Schalter, Presse
+  und Status unmittelbar vor jedem Senden noch einmal; vorhandene Karten verlieren Knöpfe und Bild (auch bei
+  Austragen, `/karten aus`, gelöschtem Beitrag — deshalb `post_id` `SET NULL`).
+- **Telegram nur, wenn der Fahrer den Hinweis sah**: `ohne_telegram` setzt der Foto-Link, außer das Formularfeld
+  `pruefung_telegram` ist genau `1` (der Satz stand beim Drücken da — ältere Tabs bleiben im Browser), WhatsApp,
+  wenn das letzte `verbinden` (`wa_absender.created_at`, bei jedem `verbinden` neu) oder die Nachricht vor
+  `presse_karten_seit` liegt. Ein neuer Kanal entscheidet das beim Anlegen.
+- **Wer Karten bekommt**: `public_tracker_presse.privat_seit` (ein Befehl im Privatchat oder Freigeben des Bots;
+  403/„chat not found“ und `kicked` leeren es) und nicht `karten_aus` (je Person). Eingetragen wird nur privat.
+- **Vor jedem Aufruf an Telegram ist die Transaktion zu Ende** (Ausnahme keine): `_senden` legt die Zeile erst danach
+  an, unter Sperre des Presse-Eintrags, und löscht die Nachricht, wenn das nicht mehr geht. Entfernen oder Ersetzen
+  des Bots geht über `bot_abloesen` **in derselben Transaktion**, danach `einziehen` mit dem alten Token — sonst
+  bearbeitete der neue Bot fremde Nachrichtennummern.
+- **Grenzen**: `KARTEN_OFFEN` 10 je Person und Seite, `KARTEN_JE_DURCHGANG` 20 und `DURCHGANG_S` 60, weil solange
+  nichts abgeholt wird; Ton höchstens je `PRESSE_HINWEIS_PAUSE`. Verdeckt (`has_spoiler`), solange vom Gerät bzw.
+  Absender nichts freigegeben ist. Störungen pausieren je Person (30 s bis 1 h), 429 alle.
+- **Bilder** nur neu kodiert als JPEG, mit `protect_content`; bei Ablehnung oder Zurückziehen ein neutrales Bild
+  (Löschen geht nur 48 h). Kein Name außer bei `show_sender`, keine Koordinate, Kennung oder Nummer.
+- **Knöpfe** (`callback_data` `k:<karte>:<aktion>`, nichts davon wird geglaubt): jeder Druck prüft Presse der Seite,
+  Organisation des Bots, Schalter, Karte dieser Person und privaten Chat; Übergänge nur über
+  `aktionsseite_freigabe.aendern`. Ungesehene Fotos oder Video fragen vor *Freigeben* nach; Alben und Videos hält
+  `album_merken` an der Karte fest, nie direkt `weitere_ids` schreiben. Eine Rückfrage setzt nur `rueckfrage_bis`
+  (10 min), nie `stand`.
+Tests: `tests/test_aktionsseite_presse_karte*.py` (gestellte Bot-API, nicht gegen echtes Telegram geprüft).
 **Link-Beiträge** (Instagram, YouTube, Facebook, TikTok): `services/aktionsseite_link.py`
 erkennt und bereinigt (https, ohne Abfrage außer YouTubes `v`/`t`, keine ähnlich
 klingenden Domains), der CHECK in `0070` kennt dieselben Dienste (`LINK_DIENSTE`).

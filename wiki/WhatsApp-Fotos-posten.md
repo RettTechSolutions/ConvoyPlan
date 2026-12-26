@@ -41,6 +41,17 @@ Code neu verbindet, wechselt.
 Ohne Verbinden nimmt die Nummer nichts an: Wer vorher schreibt, bekommt einmal
 am Tag den Hinweis, zuerst den Link des Konvois zu benutzen.
 
+## Zur Prüfung über Telegram
+
+Sagt die Antwort beim Verbinden „Zur Prüfung gehen deine Beiträge über Telegram an die
+Pressestelle“, zeigt ConvoyPlan eure Bilder der Presse auch in Telegram, schon vor der
+Freigabe. Wer das nicht möchte, schreibt `stopp` und schickt nichts.
+
+Wart ihr schon verbunden, bevor die Organisation das eingeschaltet hat, bleiben eure
+Beiträge bei der Freigabe im Browser. Soll die Presse sie auch in Telegram bekommen,
+schickt noch einmal `verbinden CODE` (ein abgelaufener Code: neuen Link bei der
+Organisation holen) und lest die Antwort.
+
 ## So postet ihr
 
 | Was | Wie |

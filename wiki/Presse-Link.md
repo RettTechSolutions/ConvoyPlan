@@ -6,9 +6,10 @@ ohne Konto und ohne Telegram: Link öffnen, Beiträge ansehen, freigeben.
 Beiträge kommen aus jedem Kanal (Foto-Link, Telegram, WhatsApp); wie sie entstehen, steht
 in [Fotos aus dem Konvoi posten (Foto-Link)](Foto-Link),
 [(Telegram)](Telegram-Fotos-posten) und
-[(WhatsApp)](WhatsApp-Fotos-posten). **Beiträge aus Foto-Link und WhatsApp gebt ihr nur
-hier oder im Org-Admin frei.** Die Freigabe in
-Telegram selbst beschreibt [Presse: Beiträge aus Telegram freigeben](Telegram-Presse-Freigabe).
+[(WhatsApp)](WhatsApp-Fotos-posten). Beiträge aus Foto-Link und WhatsApp gebt ihr hier oder
+im Org-Admin frei, und wenn die Organisation es eingeschaltet hat auch über
+[private Karten in Telegram](Telegram-Presse-Freigabe#private-karten-foto-link-und-whatsapp). Die Freigabe in
+Telegram beschreibt [Presse: Beiträge aus Telegram freigeben](Telegram-Presse-Freigabe).
 
 ## Was ihr entscheidet — und was nicht
 

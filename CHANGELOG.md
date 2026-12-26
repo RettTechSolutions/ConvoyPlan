@@ -23,6 +23,10 @@ ursprünglichen SemVer-Nummern.
 
 ### Neu
 
+- **Presse gibt Fotos aus Foto-Link und WhatsApp privat in Telegram frei.** Je Aktionsseite zuschaltbar (Standard aus):
+  Eingetragene Presseleute bekommen wartende Beiträge als Karte im Privatchat mit dem Bot, mit Bild und Knöpfen, nie in
+  der Gruppe. Dann gehen auch ungeprüfte Fotos an Telegram; die Fahrer lesen das vorher. Wer per WhatsApp schon
+  verbunden ist, schickt dafür noch einmal `verbinden CODE`. Abstellen je Person mit `/karten aus`. Migration `0102`.
 - **Foto-Link: Fotos zur Aktionsseite per QR-Code.** Fahrer scannen einen QR-Code, wählen Fotos aus und schicken sie im
   Browser ab, ohne App, Konto oder Telefonnummer. Weder Telegram-Bot noch Meta-Konto ist nötig; beide Wege laufen
   daneben weiter. Den Link legt der Admin je Konvoi unter *Aktionsseiten → Fotos von unterwegs* an und druckt ihn aus.

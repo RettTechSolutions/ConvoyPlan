@@ -73,7 +73,9 @@ gefahrenen Strecke entfernt, zählt die Uhrzeit.
 
 ### Warum das Foto nicht sofort zu sehen ist
 
-- **Erst prüft die Presse.** Beim ersten Mal wartet sie womöglich eine Weile mit euch:
+- **Erst prüft die Presse.** Steht über dem Absendeknopf „Zur Prüfung geht das Foto über
+  Telegram an die Pressestelle“, zeigt ConvoyPlan es der Presse auch in Telegram, vor der
+  Freigabe. Wer das nicht möchte, schickt es nicht ab. Beim ersten Mal wartet sie womöglich eine Weile mit euch:
   Von einem neuen Telefon nimmt der Link höchstens **zwei Beiträge** an, bis einer davon
   freigegeben ist. Danach könnt ihr mehr schicken.
 - **Dann läuft die Verzögerung der Seite**, mindestens eine Stunde. Wie lange, steht
@@ -155,6 +157,22 @@ Dann auf **Ersetzen …** drücken und den neuen QR-Code verteilen.
 Planung* ist. Deshalb zur Abfahrt den Konvoi
 [aktivieren](Konvoi-Planung#konvoi-aktivieren-und-abschließen).
 
+### Freigabe auch in Telegram
+
+Im Formular der Aktionsseite gibt es den Schalter **Fotos aus Foto-Link und WhatsApp der
+Presse privat in Telegram zeigen**, von Haus aus **aus**. Er braucht den
+[Telegram-Bot](Aktionsseite#fotos-von-unterwegs-telegram) der Organisation. Ist er an,
+bekommt die eingetragene Presse wartende Beiträge als
+[private Karte](Telegram-Presse-Freigabe#private-karten-foto-link-und-whatsapp).
+
+- **Auch ungeprüfte Fotos gehen dann über Telegram.** Klärt das vorher mit eurem
+  Datenschutz ([was dabei mitgeht](Sicherheit-und-Datenschutz#private-freigabekarten-in-telegram)).
+- Es gilt nur für Fotos, die **nach dem Einschalten** und **mit dem Hinweis** abgeschickt
+  wurden. War die Seite bei einem Fahrer schon vorher offen, bleiben seine Fotos im
+  Browser, bis er sie neu lädt.
+- Für WhatsApp: Wer schon vorher verbunden war, schickt noch einmal `verbinden CODE`
+  ([mehr](WhatsApp-Fotos-posten#zur-prüfung-über-telegram)).
+
 ### Sperren und ersetzen
 
 - **Sperren**: Der QR-Code gilt sofort nicht mehr. Schon geschickte Beiträge bleiben.
@@ -203,9 +221,11 @@ bekannten Fahrer weiter senden. Telegram und WhatsApp zählen getrennt.
 ## Für die Presse
 
 Ihr gebt Beiträge aus dem Foto-Link **im Browser** frei, mit dem
-[Presse-Link](Presse-Link) oder im Org-Admin. In Telegram bekommen sie keine Karte mit
-Knöpfen. In der Gruppe steht nur eine Zeile, wie viele Beiträge warten
-([mehr dazu](Telegram-Presse-Freigabe#beiträge-ohne-karte-der-hinweis-in-der-gruppe)).
+[Presse-Link](Presse-Link) oder im Org-Admin. Hat die Organisation die
+[privaten Karten](Telegram-Presse-Freigabe#private-karten-foto-link-und-whatsapp)
+eingeschaltet, geht es auch im Privatchat mit dem Bot. In der Gruppe steht nur eine Zeile,
+wie viele Beiträge warten
+([mehr dazu](Telegram-Presse-Freigabe#foto-link-und-whatsapp-der-hinweis-in-der-gruppe)).
 
 Was anders ist als bei Beiträgen aus Telegram und WhatsApp:
 
@@ -236,6 +256,10 @@ Die [kurze Prüfung vor dem Freigeben](Presse-Link#vor-dem-freigeben-kurze-prüf
 hier genauso.
 
 ## Was gespeichert wird
+
+Die Fotos gehen an die Instanz eurer Organisation. Nur wenn über dem Absendeknopf „Zur
+Prüfung geht das Foto über Telegram an die Pressestelle“ steht, zeigt ConvoyPlan sie der
+Presse auch in Telegram.
 
 Ort und Uhrzeit aus dem Foto nutzt ConvoyPlan nur, um die Stelle an der gefahrenen
 Strecke zu finden. Die Koordinate wird nicht gespeichert. Im Browser liegt eine

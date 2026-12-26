@@ -11,7 +11,9 @@ Fahrer sollen Fotos zur Aktionsseite beisteuern, ohne Telegram und ohne sonst
 etwas einzurichten. WhatsApp gibt es als zweiten Weg, er verlangt von der
 Organisation aber ein Meta-Konto, eine Business-Nummer und Token, und die
 Bilder laufen über Meta. Der Foto-Link braucht nur einen Browser und die
-eigene Instanz.
+eigene Instanz. (Ausnahme seit dem 26. Dezember, je Seite zuschaltbar: Die
+Presse sieht wartende Fotos auch in Telegram, siehe
+`2026-12-26-private-presse-karte-design.md`.)
 
 ## Ziele
 
