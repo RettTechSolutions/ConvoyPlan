@@ -21,6 +21,10 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Security
+
+- **`docker-socket-proxy` auf den gepflegten Stand der Reihe 3.4 gehoben.** Das bisherige Image v0.5.0 trug zwölf bereits behobene CVEs der Stufe HIGH (OpenSSL, musl, busybox, pcre2, zlib) und HAProxy 3.4.2; das neue bringt HAProxy 3.4.10 und keine davon. Umgebungsvariablen und Freigaben bleiben gleich. Festgelegt per Digest, weil es keine neueren Versionstags gibt.
+
 ## [2026.12.26] – 2026-12-26
 
 ### Neu
