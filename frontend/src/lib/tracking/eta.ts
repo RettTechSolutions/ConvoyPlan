@@ -1,10 +1,5 @@
-// Live schedule / delay estimation for the Zeitplan tab.
-//
-// The convoy's progress is derived by projecting the leading vehicle's live
-// position onto the planned route polyline. Comparing the time the convoy
-// *should* have needed to reach that point (a fraction of the total planned
-// driving time) with the time actually elapsed since start yields a delay
-// estimate that is then applied to every upcoming waypoint.
+// Lage auf der Route: Abstände und Projektion auf die Linie. Die Prognose im
+// Zeitplan steht in `prognose.ts`.
 
 import type { Geometry } from 'geojson';
 
@@ -87,33 +82,4 @@ export function projectOnRoute(coords: number[][], point: LatLon): { along: numb
 /** Länge der Linie (m). */
 export function routeLength(coords: number[][]): number {
 	return coords.length < 2 ? 0 : cumulativeDistances(coords)[coords.length - 1];
-}
-
-export interface DelayEstimate {
-	/** Seconds behind schedule (positive) or ahead (negative). */
-	delaySeconds: number;
-	/** Along-route distance covered by the lead vehicle (m). */
-	coveredM: number;
-}
-
-/**
- * Estimate the convoy's current schedule delay from the lead vehicle position.
- * Returns null when there is not enough data (no route, no start time…).
- */
-export function estimateDelay(opts: {
-	coords: number[][];
-	totalDistanceM: number;
-	totalDurationS: number;
-	startTime: Date;
-	leadPos: LatLon;
-	now?: Date;
-}): DelayEstimate | null {
-	const { coords, totalDistanceM, totalDurationS, startTime, leadPos } = opts;
-	if (coords.length < 2 || totalDistanceM <= 0 || totalDurationS <= 0) return null;
-	const covered = distanceAlongRoute(coords, leadPos);
-	if (covered == null) return null;
-	const now = opts.now ?? new Date();
-	const plannedForCovered = (covered / totalDistanceM) * totalDurationS;
-	const actualElapsed = (now.getTime() - startTime.getTime()) / 1000;
-	return { delaySeconds: actualElapsed - plannedForCovered, coveredM: covered };
 }

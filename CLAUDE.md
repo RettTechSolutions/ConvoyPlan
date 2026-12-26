@@ -2059,6 +2059,24 @@ nichts). Wegpunkte werden in Reihenfolge projiziert (`wegpunktStaende`). Fahrer-
 App-Karte sendet dafür nichts): „Nur bis nächsten Wegpunkt“ (`localStorage`), Tracking-Ansicht: Schalter im Kontextmenü. Die Planungskarte bleibt unberührt.
 Tests: `frontend/e2e/restroute.spec.ts` (Rechnung), `frontend/e2e/restroute-auf-der-karte.spec.ts`.
 
+### Prognose im Zeitplan: den Plan entlang, nicht eine Abweichung für alle
+
+`$lib/tracking/prognose.ts` (rein, nur in der Tracking-Ansicht). Vorher galt die Zeit seit Abmarsch minus reine
+Fahrzeit als Verspätung für jeden Wegpunkt: Nach dem ersten Halt stand der Konvoi „hinter Plan", und ein Vorsprung lief
+durch feste Abfahrten hindurch. Vier Dinge:
+
+- **Dieselbe Rechnung wie der Plan im Backend** (`schedule.calculate_schedule`, `zeitplan.setzen`, `faehre.Zeitachse`):
+  Teilstück, Halt, feste Abfahrt, Überfahrt mit eigener Dauer. Wer dort etwas ändert, zieht die Prognose mit. Eine Fähre
+  legt nie vor der geplanten Zeit ab.
+- **Spitze** ist das vorderste Fahrzeug, dessen Fix höchstens zehn Minuten älter ist als der **jüngste im Verband** (nicht
+  als jetzt: Schweigen nachts alle, gilt der letzte Stand weiter). Lage über `Fortschritt`, also mit Gedächtnis.
+- **Gerechnet wird ab der Zeit des Fixes**, frühestens aber jetzt; der 5-s-Takt (`meldungsUhr`) schiebt Überfälliges.
+- **Die Ankunft am Halt** kennt nur ein Browser, der die Anfahrt sah (Lücke ≤ 10 min), sonst gilt die geplante Abfahrt —
+  geraten wird nicht. Deshalb der `$effect`, der auch bei geschlossenem Reiter rechnet.
+
+Tests: `frontend/e2e/prognose.spec.ts` (Rechnung), `frontend/e2e/prognose-im-zeitplan.spec.ts`. Anwenderdoku:
+`wiki/Live-Tracking.md`, „Zeitplan und Verspätungsprognose".
+
 ### Alarmquittung: die Führung quittiert am Server
 
 Ein technischer Halt oder Ausfall löst `alert` aus; **quittiert** wird er seit

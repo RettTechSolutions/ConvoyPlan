@@ -41,7 +41,8 @@
 		STATUS_LABELS, STATUS_COLORS, STATUS_ICONS, HALT_LEVEL_LABELS, BREAKDOWN_LEVEL_LABELS,
 		statusColor, statusSchrift, statusLabel, levelLabel, type HaltLevel, type BreakdownLevel,
 	} from '$lib/tracking/status';
-	import { routeCoords, estimateDelay, haversine } from '$lib/tracking/eta';
+	import { routeCoords, haversine } from '$lib/tracking/eta';
+	import { Prognose, type PrognosePunkt } from '$lib/tracking/prognose';
 	import { prefetchRouteTiles } from '$lib/tracking/tileCache';
 	import { Fortschritt, restLinie } from '$lib/tracking/restroute';
 	import { vermerkeJeWegpunkt } from '$lib/route/halte';
@@ -899,33 +900,27 @@
 		return new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 	}
 
-	function shiftTime(iso: string, deltaS: number): string {
-		return formatTime(new Date(new Date(iso).getTime() + deltaS * 1000).toISOString());
-	}
-
-	// --- Live schedule / delay estimation ---------------------------------
-	// Reference the convoy "front": the live vehicle furthest along the route.
-	let delaySeconds = $derived.by(() => {
-		if (!route?.geojson || !route.distance_m || !route.duration_s || !convoy?.start_time) return null;
-		const coords = routeCoords(route.geojson);
-		if (coords.length < 2) return null;
-		let best: number | null = null;
-		let maxCovered = -1;
-		for (const pos of $livePositions.values()) {
-			const est = estimateDelay({
-				coords,
-				totalDistanceM: route.distance_m,
-				totalDurationS: route.duration_s,
-				startTime: new Date(convoy.start_time),
-				leadPos: { lat: pos.lat, lon: pos.lon },
-			});
-			if (est && est.coveredM > maxCovered) {
-				maxCovered = est.coveredM;
-				best = est.delaySeconds;
-			}
-		}
-		return best;
-	});
+	// --- Prognose im Zeitplan (`$lib/tracking/prognose`) -------------------
+	// Die Uhr (`meldungsUhr`, alle 5 s) rechnet mit: Auch ohne neue Position
+	// wird eine überfällige Ankunft später.
+	const KEINE_WEGPUNKTE: Convoy['waypoints'] = [];
+	const uhrzeit = (ms: number) => formatTime(new Date(ms).toISOString());
+	const prognoseRechner = new Prognose();
+	let prognosePositionen = $derived([...$livePositions.values()]);
+	let prognose = $derived(prognoseRechner.berechnen({
+		coords: blasenLinie,
+		wegpunkte: convoy?.waypoints ?? KEINE_WEGPUNKTE,
+		faehren: route?.faehren,
+		abmarsch: route?.planned_departure ?? convoy?.start_time ?? null,
+		zielAnkunft: route?.planned_arrival ?? null,
+		positionen: prognosePositionen,
+		jetzt: Math.max(meldungsUhr, Date.now()),
+	}));
+	// Auch bei geschlossenem Reiter rechnen, sonst bliebe eine Ankunft unbemerkt.
+	$effect(() => void prognose);
+	let prognoseMin = $derived(prognose?.abweichungMs == null ? null : Math.round(prognose.abweichungMs / 60_000));
+	let prognoseVon = $derived(new Map((prognose?.punkte ?? []).map((p) => [p.id, p])));
+	let zielPrognose = $derived(prognoseVon.get(null) ?? null);
 
 	let hasSchedule = $derived(!!convoy?.waypoints.some(w => w.planned_arrival));
 
@@ -1065,6 +1060,18 @@
 		}
 	});
 </script>
+
+{#snippet ankunft(p: PrognosePunkt | undefined)}
+	{#if p?.erreicht}
+		<span class="eta ontime">✓ {p.angekommen !== null ? uhrzeit(p.angekommen) : 'erreicht'}</span>
+	{:else if p?.eta != null}
+		{@const dm = Math.round((p.eta - p.plan) / 60_000)}
+		<span class="eta" class:late={dm > 2} class:early={dm < -2} class:ontime={Math.abs(dm) <= 2}>
+			{uhrzeit(p.eta)}
+			{#if dm > 2}(+{dm}){:else if dm < -2}({dm}){/if}
+		</span>
+	{:else}–{/if}
+{/snippet}
 
 <div class="app">
 	<!-- Mobile top bar -->
@@ -1380,15 +1387,22 @@
 
 			{:else if activeTab === 'zeitplan'}
 				<div class="section">
-					{#if delaySeconds !== null}
-						{@const dm = Math.round(delaySeconds / 60)}
-						<div class="delay-banner" class:late={dm > 2} class:early={dm < -2} class:ontime={Math.abs(dm) <= 2}>
-							{#if dm > 2}⚠ Konvoi ca. {dm} Min hinter Plan
-							{:else if dm < -2}⏩ Konvoi ca. {Math.abs(dm)} Min vor Plan
-							{:else}✓ Konvoi im Plan{/if}
-						</div>
+					{#if prognose}
+						{#if prognoseMin === null}
+							<div class="delay-banner ontime" data-testid="prognose-banner">✓ Ziel erreicht</div>
+						{:else}
+							<div class="delay-banner" data-testid="prognose-banner" class:late={prognoseMin > 2} class:early={prognoseMin < -2} class:ontime={Math.abs(prognoseMin) <= 2}>
+								{#if prognoseMin > 2}⚠ Konvoi ca. {prognoseMin} Min hinter Plan
+								{:else if prognoseMin < -2}⏩ Konvoi ca. {Math.abs(prognoseMin)} Min vor Plan
+								{:else}✓ Konvoi im Plan{/if}
+							</div>
+						{/if}
+						{@const alter = Math.max(0, Math.floor((meldungsUhr - prognose.stand) / 60_000))}
+						<p class="hint" data-testid="prognose-stand">
+							Spitze: {marschfolge.find((f) => f.id === prognose?.spitzeId)?.name ?? 'Fahrzeug'} · Stand {alter < 1 ? 'gerade eben' : `vor ${alter} min`}
+						</p>
 					{:else}
-						<p class="hint">Live-Prognose sobald Fahrzeuge Positionen senden.</p>
+						<p class="hint">Live-Prognose, sobald ein Fahrzeug auf der Route seine Position sendet.</p>
 					{/if}
 					<table class="schedule-table">
 						<thead><tr><th>Wegpunkt</th><th>Plan</th><th>Prognose</th></tr></thead>
@@ -1397,17 +1411,16 @@
 								<tr>
 									<td>{wp.name}</td>
 									<td>{formatTime(wp.planned_arrival)}</td>
-									<td>
-										{#if wp.planned_arrival && delaySeconds !== null}
-											{@const dm = Math.round(delaySeconds / 60)}
-											<span class="eta" class:late={dm > 2} class:early={dm < -2} class:ontime={Math.abs(dm) <= 2}>
-												{shiftTime(wp.planned_arrival, delaySeconds)}
-												{#if dm > 2}(+{dm}){:else if dm < -2}({dm}){/if}
-											</span>
-										{:else}–{/if}
-									</td>
+									<td>{@render ankunft(prognoseVon.get(wp.id))}</td>
 								</tr>
 							{/each}
+							{#if zielPrognose}
+								<tr>
+									<td>{zielPrognose.name}</td>
+									<td>{formatTime(route?.planned_arrival ?? null)}</td>
+									<td>{@render ankunft(zielPrognose)}</td>
+								</tr>
+							{/if}
 						</tbody>
 					</table>
 				</div>

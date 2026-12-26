@@ -340,16 +340,32 @@ Ohne Live-Position steht sie ohne Stand da.
 
 ## Zeitplan und Verspätungsprognose
 
-Der Reiter **Zeitplan** vergleicht laufend die tatsächlich zurückgelegte
-Strecke des vordersten Fahrzeugs mit der geplanten Fahrzeit und zeigt:
+Der Reiter **Zeitplan** rechnet laufend mit, wann der Konvoi die nächsten
+Wegpunkte und das Ziel erreicht. Grundlage ist das vorderste Fahrzeug, das
+gerade Positionen sendet; welches das ist und wie alt seine Position ist, steht
+unter dem Banner. Angezeigt werden:
 
 - Ein Banner mit der aktuellen Abweichung – **verspätet** (rot), **vor der
   Zeit** (blau) oder **im Plan** (grün, bei bis zu ±2 Minuten)
-- Je Wegpunkt die geplante Zeit und die **Prognose**, also die um die aktuelle
-  Abweichung verschobene Ankunft
+- Je Wegpunkt die geplante Zeit und die **Prognose**. Erreichte Wegpunkte sind
+  abgehakt, mit Uhrzeit, wenn die Ansicht bei der Ankunft offen war.
 
-Die Prognose erscheint, sobald Fahrzeuge Positionen senden; ohne Live-Daten
-bleibt es beim geplanten Zeitplan. Der Reiter wird nur angezeigt, wenn für den
+So wird gerechnet:
+
+- **Haltezeiten** sind eingeplant und zählen nicht als Verspätung.
+- Eine **feste Abfahrt** gilt: Wer früher da ist, wartet, und die Wegpunkte
+  danach bleiben im Plan. Wer später kommt, holt die Wartezeit auf.
+- Eine **Fähre** legt nicht vor der geplanten Zeit ab. Ob eine Verspätung die
+  gebuchte Überfahrt kostet, weiß ConvoyPlan nicht – das bitte selbst prüfen.
+- **Am Halt** zählt die Haltezeit ab der Ankunft. War die Ansicht da noch nicht
+  offen, gilt die geplante Abfahrt.
+- Gefahren wird im Tempo des Plans; Stau kennt die Prognose erst, wenn der
+  Konvoi darin steht.
+- Schweigt ein Fahrzeug mehr als zehn Minuten länger als andere, zählt es nicht
+  als Spitze; ebenso eines, das noch nie auf der Route war.
+
+Die Prognose erscheint, sobald ein Fahrzeug auf der Route Positionen sendet;
+sonst bleibt es beim geplanten Zeitplan. Der Reiter wird nur angezeigt, wenn für den
 Konvoi überhaupt ein Zeitplan hinterlegt ist.
 
 ---
