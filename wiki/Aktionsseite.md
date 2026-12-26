@@ -88,7 +88,7 @@ umstellen — sonst bleibt die öffentliche Seite leer.
 ## Fotos von unterwegs (Telegram)
 
 > **Drei Wege, dieselbe Freigabe:** Am schnellsten eingerichtet ist der
-> [Foto-Link](#fotos-von-unterwegs-foto-link): QR-Code drucken, fertig, nur Fotos.
+> [Foto-Link](#fotos-von-unterwegs-foto-link): QR-Code drucken, fertig, Fotos und Videos.
 > Telegram (dieser Abschnitt) und [WhatsApp](#fotos-von-unterwegs-whatsapp) nehmen
 > auch Videos und Links an. Alle drei gehen zugleich.
 
@@ -266,7 +266,7 @@ die Anleitung für Fahrer in [Fotos posten (WhatsApp)](WhatsApp-Fotos-posten).
 
 ### Fotos von unterwegs (Foto-Link)
 
-Fahrer scannen einen QR-Code und laden Fotos im Browser hoch, ohne App, Konto oder
+Fahrer scannen einen QR-Code und laden Fotos und Videos im Browser hoch, ohne App, Konto oder
 Telefonnummer. Es braucht weder Bot noch Meta-Konto. Alles Weitere steht unter
 [Foto-Link](Foto-Link).
 
@@ -278,6 +278,9 @@ Telefonnummer. Es braucht weder Bot noch Meta-Konto. Alles Weitere steht unter
   Foto liegt immer an der gefahrenen Strecke, und am Beitrag steht, woher der Ort kommt.
 - **Dieselbe Verzögerung.** Zusätzlich zählt, wann das Foto ankam: Was am Halt
   abgeschickt wird, erscheint erst nach der Weiterfahrt, auch wenn es von mittags ist.
+- **Videos** bis 60 Sekunden und 200 MB, neu kodiert wie bei Telegram. Dafür braucht es den
+  Dienst `medien`; ohne ihn bietet die Seite nur Fotos an. Angefangene Uploads belegen auf dem
+  Server höchstens 4 GB. Sind weniger als gut 2 GB frei, nimmt er keine Videos an.
 - **Freigeben** im Browser, auf Wunsch auch über
   [private Karten in Telegram](Telegram-Presse-Freigabe#private-karten-foto-link-und-whatsapp)
   (Schalter an der Seite, von Haus aus aus). Bilder von Telefonen, von denen noch nichts

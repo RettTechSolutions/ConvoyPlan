@@ -20,7 +20,9 @@ Tonspur, keine Untertitel- oder Datenspuren). Gedreht wird nach der
 Drehangabe des Handys, die danach ebenfalls weg ist.
 
 Eins nach dem anderen: Ein Video kostet je nach Rechner zehn bis sechzig
-Sekunden CPU. Was kommt, während eins läuft, wartet.
+Sekunden CPU. Was kommt, während eins läuft, wartet — schon mit dem Körper:
+Zwei große Videos zugleich passten nicht ins tmpfs. Gelesen wird stückweise auf
+die Platte, nie ganz in den Speicher.
 """
 import base64
 import json
@@ -32,16 +34,22 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 PORT = int(os.environ.get("PORT", "8090"))
-# Größer liefert Telegram einem Bot nicht (getFile).
-MAX_BYTES = int(os.environ.get("MEDIEN_MAX_BYTES", str(20 * 1024 * 1024)))
+# Wie ``aktionsseite_video.MAX_DATEI`` im Backend; muss samt Ergebnis (bis 25 MB)
+# ins tmpfs des Containers passen (256 MB in docker-compose.yml).
+MAX_BYTES = int(os.environ.get("MEDIEN_MAX_BYTES", str(200 * 1024 * 1024)))
+STUECK = 1024 * 1024
 MAX_SEKUNDEN_OBERGRENZE = 300
 LANGE_KANTE = 1280
 MAX_FPS = 30
 # Zeitgrenze je ffmpeg-Lauf; danach wird abgebrochen statt den Container zu binden.
-ZEITGRENZE = int(os.environ.get("MEDIEN_ZEITGRENZE", "240"))
+ZEITGRENZE = int(os.environ.get("MEDIEN_ZEITGRENZE", "480"))
 THREADS = os.environ.get("MEDIEN_THREADS", "2")
 
 _eins_nach_dem_anderen = threading.Lock()
+
+
+class Abgebrochen(Exception):
+    """Die Gegenstelle hat aufgehört zu senden."""
 
 
 class Abgelehnt(Exception):
@@ -76,11 +84,20 @@ def _ffmpeg(*argumente: str) -> None:
         raise Abgelehnt("Das Video lässt sich nicht umwandeln.")
 
 
-def umwandeln(daten: bytes, max_sekunden: float) -> dict:
+def _ablegen(quelle, laenge: int, pfad: str) -> None:
+    with open(pfad, "wb") as f:
+        while laenge:
+            stueck = quelle.read(min(STUECK, laenge))
+            if not stueck:
+                raise Abgebrochen
+            f.write(stueck)
+            laenge -= len(stueck)
+
+
+def umwandeln(quelle, laenge: int, max_sekunden: float) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         ein, aus, bild = (os.path.join(tmp, n) for n in ("ein", "aus.mp4", "poster.jpg"))
-        with open(ein, "wb") as f:
-            f.write(daten)
+        _ablegen(quelle, laenge, ein)
         info = _ffprobe(ein)
         if not any(s.get("codec_type") == "video" for s in info.get("streams", [])):
             raise Abgelehnt("Das ist kein Video.")
@@ -96,7 +113,9 @@ def umwandeln(daten: bytes, max_sekunden: float) -> dict:
             f":h='if(gte(iw,ih),-2,min({LANGE_KANTE},ih))',setsar=1,format=yuv420p"
         )
         _ffmpeg(
-            "-i", ein,
+            # Auch fürs Dekodieren: Ohne Angabe nimmt ffmpeg einen Thread je Kern
+            # des Rechners, und jeder hält eigene 4K-Bilder im Speicher.
+            "-threads", THREADS, "-i", ein,
             "-map", "0:v:0", "-map", "0:a:0?",
             "-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn",
             "-t", str(max_sekunden),
@@ -136,6 +155,8 @@ def umwandeln(daten: bytes, max_sekunden: float) -> dict:
 
 class Anfrage(BaseHTTPRequestHandler):
     server_version = "medien"
+    # Wer mitten im Senden verstummt, hielte sonst alle anderen auf.
+    timeout = 60
     sys_version = ""
 
     def _antwort(self, code: int, inhalt: dict) -> None:
@@ -166,10 +187,12 @@ class Anfrage(BaseHTTPRequestHandler):
         except ValueError:
             max_sekunden = 60.0
         max_sekunden = max(1.0, min(max_sekunden, MAX_SEKUNDEN_OBERGRENZE))
-        daten = self.rfile.read(laenge)
         try:
             with _eins_nach_dem_anderen:
-                ergebnis = umwandeln(daten, max_sekunden)
+                ergebnis = umwandeln(self.rfile, laenge, max_sekunden)
+        except (Abgebrochen, TimeoutError):
+            self.close_connection = True
+            return
         except Abgelehnt as e:
             return self._antwort(422, {"grund": str(e)})
         except subprocess.TimeoutExpired:

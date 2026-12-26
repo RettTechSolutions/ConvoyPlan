@@ -169,6 +169,23 @@ def video_vorpruefen(sekunden: float | None) -> None:
         raise VideoZuLang()
 
 
+async def video_anhaengen(
+    db: AsyncSession, post: PublicTrackerPost, video: aktionsseite_video.Video
+) -> str:
+    """Macht das umgewandelte Video zum Inhalt des Beitrags, das Standbild zu
+    seinem einzigen Bild (flush, kein commit). Gibt die Kennung der Datei zurück."""
+    eintrag = PublicTrackerVideo(
+        public_id=secrets.token_urlsafe(16), width=video.breite, height=video.hoehe,
+        seconds=video.sekunden, sound=video.ton, bytes=len(video.mp4),
+    )
+    post.video = eintrag
+    await bild_anhaengen(db, post, video.poster)
+    # Erst die Datei, dann die Zeile: Eine Zeile ohne Datei wäre ein Loch auf
+    # der Seite, eine Datei ohne Zeile räumt ``aufraeumen`` weg.
+    aktionsseite_video.ablegen(eintrag.public_id, video.mp4)
+    return eintrag.public_id
+
+
 async def video_beitrag(
     db: AsyncSession, *, tracker_id, convoy_id, quelle: str, taken_at: datetime,
     text_: str | None, sender_name: str | None, roh: bytes, **kanal,
@@ -183,29 +200,15 @@ async def video_beitrag(
         text_=text_, sender_name=sender_name, **kanal,
     )
     db.add(post)
-    foto = PublicTrackerPhoto(
-        public_id=secrets.token_urlsafe(16), position=0,
-        width=video.poster.breite, height=video.poster.hoehe,
-    )
-    post.photos.append(foto)
-    eintrag = PublicTrackerVideo(
-        public_id=secrets.token_urlsafe(16), width=video.breite, height=video.hoehe,
-        seconds=video.sekunden, sound=video.ton, bytes=len(video.mp4),
-    )
-    post.video = eintrag
     try:
-        await db.flush()
+        kennung = await video_anhaengen(db, post, video)
     except IntegrityError:
         await db.rollback()
         return None
-    db.add(PublicTrackerPhotoData(photo_id=foto.id, gross=video.poster.gross, klein=video.poster.klein))
-    # Erst die Datei, dann die Zeile: Eine Zeile ohne Datei wäre ein Loch auf
-    # der Seite, eine Datei ohne Zeile räumt ``aufraeumen`` weg.
-    aktionsseite_video.ablegen(eintrag.public_id, video.mp4)
     try:
         await db.commit()
     except IntegrityError:
         await db.rollback()
-        aktionsseite_video.loeschen(eintrag.public_id)
+        aktionsseite_video.loeschen(kennung)
         return None
     return post

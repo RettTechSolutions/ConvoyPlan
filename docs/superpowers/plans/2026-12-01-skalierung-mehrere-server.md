@@ -269,6 +269,10 @@ Abruf mehr, sonst nichts. Firmware-Image: jeder Knoten lädt einmal selbst.
 Ebenso die offenen Sendungen am Foto-Link (`api/routes/aktionsseite_foto_link._offen`,
 `_im_speicher`): Sie schützen Speicher und Platte **dieses** Knotens; im Verbund
 gelten die 40 je Prozess und 20 je Link eben je Knoten.
+Die laufenden Umwandlungen von Videos (`aktionsseite_foto_video._auftraege`) auch: Landet
+die Nachfrage auf einem anderen Knoten, wandelt der noch einmal um, und die Kennung der
+Sendung verhindert den zweiten Beitrag. Die angefangenen Dateien selbst müssen dagegen alle
+Knoten sehen (`tile_cache`, `video-eingang/`) oder die Sitzung am selben Knoten bleiben.
 
 ### Der gemeinsame Speicher: Valkey
 

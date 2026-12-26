@@ -20,6 +20,8 @@ export interface FotoSeite {
 	meldung: string | null;
 	/** Ungeprüfte Fotos gehen über Telegram an die Presse. Fehlt bei einem älteren Server. */
 	pruefung_telegram?: boolean;
+	/** Nimmt die Instanz Videos an? Fehlt bei einem älteren Server. */
+	videos?: boolean;
 }
 
 export interface FotoBeitrag {
@@ -70,6 +72,34 @@ async function abrufen(token: string, pfad: string, signal: AbortSignal, init: R
 	}
 }
 
+/** Was neben den Bildern mitgeht. */
+function felder(b: Omit<FotoBeitrag, 'bilder'>): Record<string, string> {
+	const daten: Record<string, string> = {};
+	if (b.text) daten.text = b.text;
+	if (b.name) daten.name = b.name;
+	// Ohne das Feld schickt der Server das Foto nie an Telegram.
+	if (b.pruefungTelegram) daten.pruefung_telegram = '1';
+	// Das Alter statt der Uhrzeit, und bei jedem Versuch neu: So zählt weder
+	// eine falsch gestellte Uhr noch die Wartezeit im Funkloch.
+	if (b.angaben.aufnahme !== null) {
+		const alter = Math.round((Date.now() - b.angaben.aufnahme) / 1000);
+		// Holt das Telefon seine Uhr dazwischen nach, läge ein eben gemachtes
+		// Foto in der Zukunft, und der Server lehnte es ab. Ebenso eine Zeit,
+		// die beim Setzen noch vergangen war.
+		daten.alter_s = String(b.angaben.zeitQuelle === 'foto' ? alter : Math.max(0, alter));
+	}
+	if (b.angaben.gps) {
+		daten.lat = String(b.angaben.gps.lat);
+		daten.lon = String(b.angaben.gps.lon);
+	}
+	// Für die Presse: Von Hand Gesetztes soll sie sich genauer ansehen.
+	if (b.angaben.zeitQuelle === 'hand') daten.zeit_hand = '1';
+	if (b.angaben.ortQuelle === 'hand') daten.ort_hand = '1';
+	return daten;
+}
+
+const kennungen = (b: { geraet: string; uploadId: string }) => ({ 'X-Foto-Geraet': b.geraet, 'X-Foto-Upload': b.uploadId });
+
 export function fotoApi(token: string) {
 	return {
 		async seite(signal: AbortSignal): Promise<FotoSeite> {
@@ -81,39 +111,51 @@ export function fotoApi(token: string) {
 		/** Zahl der angekommenen Bilder. */
 		async senden(b: FotoBeitrag, signal: AbortSignal): Promise<number> {
 			const daten = new FormData();
-			if (b.text) daten.set('text', b.text);
-			if (b.name) daten.set('name', b.name);
-			// Ohne das Feld schickt der Server das Foto nie an Telegram.
-			if (b.pruefungTelegram) daten.set('pruefung_telegram', '1');
-			// Das Alter statt der Uhrzeit, und bei jedem Versuch neu: So zählt weder
-			// eine falsch gestellte Uhr noch die Wartezeit im Funkloch.
-			if (b.angaben.aufnahme !== null) {
-				const alter = Math.round((Date.now() - b.angaben.aufnahme) / 1000);
-				// Holt das Telefon seine Uhr dazwischen nach, läge ein eben gemachtes
-				// Foto in der Zukunft, und der Server lehnte es ab. Ebenso eine Zeit,
-				// die beim Setzen noch vergangen war.
-				daten.set('alter_s', String(b.angaben.zeitQuelle === 'foto' ? alter : Math.max(0, alter)));
-			}
-			if (b.angaben.gps) {
-				daten.set('lat', String(b.angaben.gps.lat));
-				daten.set('lon', String(b.angaben.gps.lon));
-			}
-			// Für die Presse: Von Hand Gesetztes soll sie sich genauer ansehen.
-			if (b.angaben.zeitQuelle === 'hand') daten.set('zeit_hand', '1');
-			if (b.angaben.ortQuelle === 'hand') daten.set('ort_hand', '1');
+			for (const [name, wert] of Object.entries(felder(b))) daten.set(name, wert);
 			// Der eigene Dateiname bleibt hier, er kann Namen oder Daten verraten.
 			b.bilder.forEach((bild, i) => daten.append('bilder', bild, `foto-${i + 1}.jpg`));
 			const antwort = (await abrufen(token, '/api/foto/beitraege', signal, {
 				method: 'POST',
 				// Im Kopf, damit der Server eine Wiederholung erkennt, bevor er den
 				// Körper liest oder die Annahme verweigert.
-				headers: { 'X-Foto-Geraet': b.geraet, 'X-Foto-Upload': b.uploadId },
+				headers: kennungen(b),
 				body: daten,
 			})) as { bilder?: unknown } | null;
 			// Nur diese Bestätigung zählt: Was sonst mit 200 antwortet (etwa eine
 			// Anmeldeseite im WLAN), hat die Fotos nicht.
 			if (typeof antwort?.bilder !== 'number') throw new FotoFehler(null);
 			return antwort.bilder;
+		},
+
+		/**
+		 * Schickt die Bytes ab `stelle` und gibt zurück, wie viele der Server jetzt
+		 * hat. Ohne `stueck` fragt der Aufruf nur danach.
+		 */
+		async stueck(b: FotoBeitrag, groesse: number, stelle: number, stueck: Blob | null, signal: AbortSignal): Promise<number> {
+			const antwort = (await abrufen(token, '/api/foto/videos/stueck', signal, {
+				method: 'PUT',
+				headers: {
+					...kennungen(b),
+					'Content-Type': 'application/octet-stream',
+					'X-Foto-Stelle': String(stelle),
+					'X-Foto-Groesse': String(groesse),
+				},
+				body: stueck,
+			})) as { stand?: unknown } | null;
+			if (typeof antwort?.stand !== 'number' || antwort.stand > groesse) throw new FotoFehler(null);
+			return antwort.stand;
+		},
+
+		/** Fertig hochgeladen: `true`, wenn der Beitrag steht, sonst der Stand am Server. */
+		async videoFertig(b: FotoBeitrag, groesse: number, signal: AbortSignal): Promise<true | number> {
+			const antwort = (await abrufen(token, '/api/foto/videos/fertig', signal, {
+				method: 'POST',
+				headers: { ...kennungen(b), 'Content-Type': 'application/json', 'X-Foto-Groesse': String(groesse) },
+				body: JSON.stringify(felder(b)),
+			})) as { bilder?: unknown; stand?: unknown } | null;
+			if (typeof antwort?.bilder === 'number') return true;
+			if (typeof antwort?.stand !== 'number') throw new FotoFehler(null);
+			return antwort.stand;
 		},
 	};
 }

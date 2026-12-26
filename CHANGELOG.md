@@ -21,6 +21,13 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Foto-Link: auch Videos.** Fahrer schicken im Browser jetzt Videos bis 60 Sekunden und 200 MB. Sie gehen in Stücken
+  hinaus: Reißt das Netz ab, geht es dort weiter, wo es aufgehört hat. Wie bei Telegram und WhatsApp werden sie neu
+  kodiert, ohne Ort und Gerät, und erscheinen erst nach Freigabe und Verzögerung. Braucht den Dienst `medien`; ohne ihn
+  bietet die Seite nur Fotos an.
+
 ## [2026.12.27] – 2026-12-26
 
 ### Geändert

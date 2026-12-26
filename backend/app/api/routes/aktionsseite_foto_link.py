@@ -11,6 +11,7 @@ Spec: docs/superpowers/specs/2026-12-25-foto-link-design.md.
 """
 import asyncio
 import hashlib
+import json
 import re
 import uuid
 from collections import Counter
@@ -25,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import FormData, UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.requests import ClientDisconnect
+from starlette.responses import JSONResponse
 
 from app.api.deps import OrgCtx, get_org_context, require_modul
 from app.api.routes.aktionsseite import _laden, _require_admin, _token_aus
@@ -42,6 +44,8 @@ from app.models.public_tracker import (
     PublicTrackerPost,
 )
 from app.services import aktionsseite_foto_link as foto
+from app.services import aktionsseite_foto_video as foto_video
+from app.services import aktionsseite_video
 from app.services import audit, org_module, rate_limit
 from app.services.aktionsseite_freigabe import Pruefer
 from app.services.audit import client_ip
@@ -292,17 +296,20 @@ def _zu_viele(warten: int) -> HTTPException:
     return _fehler(e.status_code, "zu_viele", e.detail, e.headers)
 
 
-def _sendung_zaehlen(request: Request, link: PublicTrackerFotoLink, geraet: str) -> None:
+def _sendung_zaehlen(
+    request: Request, link: PublicTrackerFotoLink, geraet: str, *,
+    was: str, je_geraet: int, je_adresse: int,
+) -> None:
     if not settings.rate_limit_enabled:
         return
-    adresse = f"foto:{link.id}:adresse:{client_ip(request)}"
+    adresse = f"{was}:{link.id}:adresse:{client_ip(request)}"
     kennung = hashlib.sha256(geraet.encode()).hexdigest()
     # Die Adresse zuerst nur ansehen: Ein Gerät am Anschlag verbraucht nichts von
     # dem, was die anderen am Link teilen, und erfundene Kennungen füllen den Speicher nicht.
     warten = (
-        rate_limit.check(adresse, JE_ADRESSE, FENSTER_S, record=False)
-        or rate_limit.check(f"foto:{link.id}:geraet:{kennung}", JE_GERAET, FENSTER_S, record=True)
-        or rate_limit.check(adresse, JE_ADRESSE, FENSTER_S, record=True)
+        rate_limit.check(adresse, je_adresse, FENSTER_S, record=False)
+        or rate_limit.check(f"{was}:{link.id}:geraet:{kennung}", je_geraet, FENSTER_S, record=True)
+        or rate_limit.check(adresse, je_adresse, FENSTER_S, record=True)
     )
     if warten is not None:
         raise _zu_viele(warten)
@@ -341,6 +348,8 @@ class FotoSeite(BaseModel):
     meldung: str | None
     # Ungeprüfte Fotos gehen dann über Telegram an die Presse, das steht vor dem Abschicken da.
     pruefung_telegram: bool
+    # Ob die Instanz Videos umwandeln kann.
+    videos: bool
 
 
 class FotoAngenommen(BaseModel):
@@ -408,6 +417,7 @@ async def foto_seite(
         "annahme": grund is None,
         "meldung": foto.GRUENDE[grund][1] if grund else None,
         "pruefung_telegram": seite.presse_karten_privat,
+        "videos": aktionsseite_video.an(),
     }
 
 
@@ -434,41 +444,52 @@ class _Leser(MultiPartParser):
         self.vollstaendig = True
 
 
+def _abgebrochen() -> HTTPException:
+    """Unterwegs Alltag. Kommt die Antwort doch an (ein Proxy hat aufgegeben), ist
+    408 die, nach der der Browser es erneut versucht."""
+    return _fehler(408, "abgebrochen", "Die Verbindung ist abgerissen.")
+
+
+async def _strom(
+    request: Request, hoechstens: int, zu_gross: HTTPException
+) -> AsyncGenerator[bytes, None]:
+    """Der Körper, begrenzt in Größe und Zeit. Gezählt wird beim Lesen, denn
+    ``Content-Length`` kann fehlen oder lügen."""
+    try:
+        if int(request.headers.get("content-length", "0")) > hoechstens:
+            raise zu_gross
+    except ValueError:
+        pass  # Unsinn oder tausende Ziffern: Dann zählt eben nur, was kommt.
+    uhr = asyncio.get_running_loop().time
+    schluss = uhr() + LESEN_GESAMT_S
+    gelesen = 0
+    async with aclosing(request.stream()) as strom:
+        while True:
+            try:
+                async with asyncio.timeout_at(min(uhr() + LESEN_STILLE_S, schluss)):
+                    stueck = await anext(strom, None)
+            except TimeoutError:
+                raise _abgebrochen() from None
+            if stueck is None:
+                return
+            gelesen += len(stueck)
+            if gelesen > hoechstens:
+                raise zu_gross
+            yield stueck
+
+
 async def _formular(request: Request) -> FormData:
-    """Liest den Körper, höchstens ``MAX_BYTES``. Gezählt wird beim Lesen, denn
-    ``Content-Length`` kann fehlen oder lügen. Schließen muss der Aufrufer; bei
+    """Liest den Körper, höchstens ``MAX_BYTES``. Schließen muss der Aufrufer; bei
     einem Fehler hat der Parser seine Dateien schon geschlossen."""
     zu_gross = _fehler(
         413, "zu_gross", "Das sind zu viele Daten auf einmal. Bitte weniger Fotos schicken."
     )
     if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
         raise _unlesbar()
-    try:
-        if int(request.headers.get("content-length", "0")) > MAX_BYTES:
-            raise zu_gross
-    except ValueError:
-        pass  # Unsinn oder tausende Ziffern: Dann zählt eben nur, was kommt.
-
-    # Unterwegs Alltag. Kommt die Antwort doch an (ein Proxy hat aufgegeben), ist
-    # 408 die, nach der der Browser es erneut versucht.
-    abgebrochen = _fehler(408, "abgebrochen", "Die Verbindung ist abgerissen.")
-    uhr = asyncio.get_running_loop().time
-    schluss = uhr() + LESEN_GESAMT_S
 
     async def begrenzt() -> AsyncGenerator[bytes, None]:
-        gelesen = 0
-        async with aclosing(request.stream()) as strom:
-            while True:
-                try:
-                    async with asyncio.timeout_at(min(uhr() + LESEN_STILLE_S, schluss)):
-                        stueck = await anext(strom, None)
-                except TimeoutError:
-                    raise abgebrochen from None
-                if stueck is None:
-                    break
-                gelesen += len(stueck)
-                if gelesen > MAX_BYTES:
-                    raise zu_gross
+        async with aclosing(_strom(request, MAX_BYTES, zu_gross)) as strom:
+            async for stueck in strom:
                 yield stueck
         # Ohne Schlussgrenze fehlt das Ende. Der Parser verschluckte das letzte
         # Bild, und der Fahrer läse „angekommen“ für eins, das nicht da ist.
@@ -482,7 +503,7 @@ async def _formular(request: Request) -> FormData:
         except MultiPartException:
             raise _unlesbar() from None
         except ClientDisconnect:
-            raise abgebrochen from None
+            raise _abgebrochen() from None
 
 
 def _auswerten(formular: FormData) -> tuple[_Angaben, list[UploadFile]]:
@@ -499,8 +520,12 @@ def _auswerten(formular: FormData) -> tuple[_Angaben, list[UploadFile]]:
         # NUL nimmt PostgreSQL nicht an.
         elif wert := wert.replace("\r\n", "\n").replace("\x00", "").strip():
             felder[name] = wert
+    return _angaben(felder), dateien
+
+
+def _angaben(felder: dict[str, str]) -> _Angaben:
     try:
-        return _Angaben.model_validate(felder), dateien
+        return _Angaben.model_validate(felder)
     except ValidationError as e:
         # ``from None``: Die Ausnahme trägt die Eingabe, also auch die Koordinate.
         ort = e.errors(include_input=False)[0]["loc"]
@@ -535,7 +560,9 @@ async def foto_hochladen(
 
     with _platz(link.id):
         # Erst mit Platz: Wer nur warten muss, verbraucht dabei nichts.
-        _sendung_zaehlen(request, link, geraet)
+        _sendung_zaehlen(
+            request, link, geraet, was="foto", je_geraet=JE_GERAET, je_adresse=JE_ADRESSE
+        )
         # Gibt die Verbindung zurück: Das Lesen kann im Mobilfunk Minuten dauern.
         await db.commit()
         formular = await _formular(request)
@@ -572,3 +599,156 @@ async def foto_hochladen(
         finally:
             await formular.close()
     return {"bilder": anzahl}
+
+
+# ── Öffentlich: Videos in Stücken ──────────────────────────────────────────
+
+# 200 MB sind hundert Stücke zu 2 MB; dazu kommen Wiederholungen im Funkloch.
+STUECKE_JE_GERAET = 600
+STUECKE_JE_ADRESSE = 6000
+# Der Browser fragt alle paar Sekunden, ob das Umwandeln fertig ist.
+FRAGEN_JE_GERAET = 400
+FRAGEN_JE_ADRESSE = 4000
+# Umwandeln kostet Rechenzeit, auch wenn am Ende nichts angenommen wird.
+VIDEOS_JE_GERAET = 10
+VIDEOS_JE_ADRESSE = 60
+
+
+class VideoStand(BaseModel):
+    """``stand``: so viele Bytes liegen hier. Der Browser macht dort weiter."""
+
+    stand: int
+
+
+def _zahl(request: Request, kopf: str) -> int:
+    wert = request.headers.get(kopf, "")
+    if not re.fullmatch(r"[0-9]{1,12}", wert, re.ASCII):
+        raise _unlesbar()
+    return int(wert)
+
+
+async def _video_sendung(
+    request: Request, db: AsyncSession, authorization: str | None
+) -> tuple[PublicTrackerFotoLink, PublicTracker, str, foto_video.Sendung, int | None]:
+    link, seite = await _link(db, authorization)
+    geraet, upload_id = _kennungen(request)
+    s = foto_video.sendung(link, geraet, upload_id)
+    schon = await foto_video.fertig(db, s)
+    if schon is None:
+        if not aktionsseite_video.an():
+            raise _fehler(409, "ohne_video", "Hier gehen gerade nur Fotos.")
+        grund = await foto.annahme(db, link, seite, datetime.now(timezone.utc))
+        if grund is None and await foto.ist_gesperrt(db, link, geraet):
+            grund = "geraet_gesperrt"
+        if grund is not None:
+            raise abgelehnt(foto.Abgelehnt(grund))
+    return link, seite, geraet, s, schon
+
+
+@public_router.put("/videos/stueck", response_model=VideoStand)
+async def video_stueck(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    """Ein Stück ab ``X-Foto-Stelle``. Ein leeres Stück fragt nur nach dem Stand."""
+    stelle, groesse = _zahl(request, "x-foto-stelle"), _zahl(request, "x-foto-groesse")
+    link, seite, geraet, s, schon = await _video_sendung(request, db, authorization)
+    if schon is not None or foto_video.auftrag(s) is not None:
+        return {"stand": groesse}
+    with _platz(link.id):
+        _sendung_zaehlen(
+            request, link, geraet, was="stueck",
+            je_geraet=STUECKE_JE_GERAET, je_adresse=STUECKE_JE_ADRESSE,
+        )
+        if groesse > aktionsseite_video.MAX_DATEI:
+            raise _fehler(413, "zu_gross", foto_video.ZU_GROSS)
+        try:
+            if not s.datei.exists():
+                await foto_video.beginnen(db, link, seite, s, groesse, datetime.now(timezone.utc))
+            # Gibt die Verbindung zurück, siehe ``foto_hochladen``.
+            await db.commit()
+            stueck = bytearray()
+            try:
+                async with aclosing(_strom(request, foto_video.MAX_STUECK, _unlesbar())) as strom:
+                    async for teil in strom:
+                        stueck += teil
+            except ClientDisconnect:
+                raise _abgebrochen() from None
+            if stelle + len(stueck) > groesse:
+                raise _unlesbar()
+            return {"stand": await foto_video.anhaengen(s, stelle, bytes(stueck))}
+        except foto.Abgelehnt as e:
+            raise abgelehnt(e) from e
+
+
+@public_router.post(
+    "/videos/fertig", response_model=FotoAngenommen, status_code=201,
+    responses={202: {"model": VideoStand}},
+)
+async def video_fertig(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    """Macht aus dem hochgeladenen Video einen Beitrag. 202 heißt: noch nicht. Ist
+    ``stand`` kleiner als das Video, fehlt etwas, sonst wird es umgewandelt, und
+    der Browser fragt mit derselben Anfrage nach."""
+    groesse = _zahl(request, "x-foto-groesse")
+    link, seite, geraet, s, schon = await _video_sendung(request, db, authorization)
+    if schon is not None:
+        return {"bilder": schon}
+    _sendung_zaehlen(
+        request, link, geraet, was="frage",
+        je_geraet=FRAGEN_JE_GERAET, je_adresse=FRAGEN_JE_ADRESSE,
+    )
+    in_arbeit = _antwort_202({"stand": groesse})
+    try:
+        auftrag = foto_video.auftrag(s)
+        if auftrag is not None:
+            if auftrag.done():
+                foto_video.ergebnis(s)
+                # Gelungen, seit oben nachgesehen wurde.
+                return {"bilder": await foto_video.fertig(db, s) or 1}
+            return in_arbeit
+        da = foto_video.stand(s)
+        if da != groesse or not da:
+            return _antwort_202({"stand": da})
+        jetzt = datetime.now(timezone.utc)
+        roh = bytearray()
+        try:
+            async with aclosing(_strom(request, 16 * 1024, _unlesbar())) as strom:
+                async for teil in strom:
+                    roh += teil
+            felder = json.loads(roh or b"{}")
+            # Halbe Ersatzzeichen (\\ud800) nimmt PostgreSQL nicht an.
+            json.dumps(felder, ensure_ascii=False).encode()
+        except ClientDisconnect:
+            raise _abgebrochen() from None
+        except ValueError:
+            raise _unlesbar() from None
+        if not isinstance(felder, dict) or not all(isinstance(w, str) for w in felder.values()):
+            raise _unlesbar()
+        angaben = _angaben({k: w for k, v in felder.items() if (w := v.strip())})
+        _sendung_zaehlen(
+            request, link, geraet, was="video",
+            je_geraet=VIDEOS_JE_GERAET, je_adresse=VIDEOS_JE_ADRESSE,
+        )
+        await foto_video.umwandeln_lassen(
+            db, link, seite, s,
+            text=angaben.text,
+            name=angaben.name,
+            alter_s=angaben.alter_s,
+            gps=None if angaben.lat is None else (angaben.lat, angaben.lon),
+            zeit_von_hand=angaben.zeit_hand is not None,
+            ort_von_hand=angaben.ort_hand is not None,
+            ohne_telegram=angaben.pruefung_telegram != "1",
+            jetzt=jetzt,
+        )
+        return in_arbeit
+    except foto.Abgelehnt as e:
+        raise abgelehnt(e) from e
+
+
+def _antwort_202(inhalt: dict) -> JSONResponse:
+    return JSONResponse(inhalt, status_code=202)

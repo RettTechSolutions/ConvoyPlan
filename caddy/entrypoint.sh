@@ -142,7 +142,7 @@ for eintrag in $(echo "${ADDITIONAL_HOSTS:-}" | tr ',' ' '); do
 done
 
 # Content-Security-Policy. Report-Only by default (safe); CSP_ENFORCE=true enforces.
-CSP_VALUE="default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://nominatim.openstreetmap.org https://photon.komoot.io ws://$DOMAIN wss://$DOMAIN"
+CSP_VALUE="default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://nominatim.openstreetmap.org https://photon.komoot.io ws://$DOMAIN wss://$DOMAIN"
 for host in $ZUSATZ; do
     CSP_VALUE="$CSP_VALUE ws://$host wss://$host"
 done

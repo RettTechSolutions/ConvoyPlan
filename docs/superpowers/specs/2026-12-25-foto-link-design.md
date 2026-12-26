@@ -30,7 +30,7 @@ Presse sieht wartende Fotos auch in Telegram, siehe
 - **Keine Beiträge aus Begleit-App oder Fahrer-Link.** Die Trennung von Einsatz
   und Öffentlichkeit (entschieden am 14. Oktober) bleibt. Der Foto-Link ist
   eine eigene Seite, zu der von dort kein Weg führt.
-- Keine Videos in der ersten Stufe (siehe „Zweite Stufe“) und keine
+- Keine Videos in der ersten Stufe (inzwischen umgesetzt, siehe „Zweite Stufe“) und keine
   Link-Beiträge.
 - Kein Senden im Hintergrund. Wer die Seite schließt, bricht Ausstehendes ab.
 - Kein Zugriff auf schon gesendete Fotos über den Link. Zurückziehen ist Sache
@@ -373,10 +373,25 @@ Wiki-Seite *Fotos per Link posten* (Fahrer), Ergänzungen in `Aktionsseite`,
 `Presse-Link`, `Telegram-Presse-Freigabe` und `Sicherheit-und-Datenschutz`,
 Abschnitt in `CLAUDE.md`, Eintrag im CHANGELOG.
 
-## Zweite Stufe: Videos
+## Zweite Stufe: Videos (umgesetzt am 26. Dezember 2026)
 
-Eigener PR nach den Fotos. Der Browser verkleinert Videos nicht, und
-`aktionsseite_video.MAX_EINGANG` liegt bei 20 MB. Ein 60-Sekunden-Video vom
-Telefon ist oft größer. Dafür braucht es eine höhere Grenze im Medien-Container
-und ein Hochladen in Stücken, das einen Abbruch übersteht. Bis dahin nimmt die
-Seite nur Bilder an.
+Der Browser verkleinert Videos nicht, ein 60-Sekunden-Video vom Telefon ist oft
+größer als 20 MB. Deshalb 200 MB Obergrenze und Hochladen in Stücken
+(`services/aktionsseite_foto_video.py`, `$lib/foto/video.ts`).
+
+- **`PUT /api/foto/videos/stueck`** hängt ein Stück (2 MB) ab `X-Foto-Stelle` an.
+  Der Stand ist die Länge der Datei; passt die Stelle nicht, wird nichts
+  geschrieben und der richtige Stand kommt zurück. Ein leeres Stück fragt nur nach.
+- **`POST /api/foto/videos/fertig`** mit den Angaben startet das Umwandeln und
+  antwortet 202, bis der Beitrag steht (201). Der Browser fragt alle drei Sekunden
+  nach. Eine offene Anfrage überlebte das Umwandeln nicht: Proxys brechen vorher ab.
+- **Keine Tabelle.** Aufträge stehen im Speicher; nach einem Neustart beginnt die
+  nächste Nachfrage von vorn. Wer die Seite vor „angekommen“ schließt, kann bei
+  einem Neustart in diesem Moment sein Video verlieren.
+- **Originale im Cache-Volume**, nicht unter `/uploads`: Das geht ins Backup, und
+  `tar` scheiterte an Dateien, die sich beim Packen ändern.
+- **Eingang ist der Moment, in dem der Beitrag entsteht**, also nach dem Umwandeln.
+- **Länge, Zeit und Ort** liest der Browser aus `moov`. Zu Langes und zu Großes sagt
+  er vor dem ersten Byte.
+- **Grenzen gegen Fremde mit QR-Code**: zwei angefangene Videos je Gerät, fünf je Link
+  für neue Geräte zusammen, 4 GB für alle, 2 GB bleiben frei; was ruht, weicht.

@@ -409,6 +409,28 @@ test.describe('Presse am Telefon', () => {
 		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 	});
 
+	test('Video von einem neuen Gerät: erst aufdecken, dann abspielen; Freigeben fragt nach', async ({ page }) => {
+		const fragen: string[] = [];
+		page.on('dialog', (d) => { fragen.push(d.message()); return d.dismiss(); });
+		const { geladen } = await presse(page, [beitrag('eins', {
+			photos: [{ id: 'f-eins', position: 0, width: 1280, height: 720 }],
+			video: { id: 'v-eins', width: 1280, height: 720, seconds: 42, sound: true },
+		})]);
+		const b = page.getByTestId('beitrag');
+		const knopf = b.getByTestId('beitrag-video');
+		await expect(knopf).toHaveAccessibleName(/Verdeckt: Video/);
+		await expect(b.locator('img')).toHaveCount(0);
+		expect(geladen).toEqual([]);
+		await b.getByRole('button', { name: 'Freigeben' }).tap();
+		expect(fragen[0]).toContain('Das Video ist noch verdeckt');
+
+		await knopf.tap();
+		await expect(b.locator('img')).toHaveAttribute('src', `${API}/bilder/f-eins/klein.webp`);
+		const neu = page.waitForEvent('popup');
+		await knopf.tap();
+		await (await neu).close();
+	});
+
 	test('viele Bilder: die Reihe scrollt, nicht die Seite', async ({ page }) => {
 		const photos = Array.from({ length: 6 }, (_, position) => ({ id: `f-${position}`, position, width: 800, height: 600 }));
 		await presse(page, [beitrag('eins', { photos })]);

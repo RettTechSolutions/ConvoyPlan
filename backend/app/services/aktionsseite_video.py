@@ -19,6 +19,7 @@ Datenbank. Gelöscht wird sie nicht dort, wo die Zeile fällt — das sind zu vi
 Wege, und die Retention läuft in einem Container ohne das Volume —, sondern von
 ``aufraeumen``: Was keine Zeile mehr hat, geht.
 """
+import asyncio
 import base64
 import binascii
 import logging
@@ -28,6 +29,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from typing import AsyncIterator
 
 import httpx
 from sqlalchemy import select
@@ -43,11 +45,17 @@ VIDEOS_DIR = Path("/uploads/aktionsseite/videos")
 MAX_SEKUNDEN = 60
 # Größer liefert Telegram einem Bot nicht (getFile).
 MAX_EINGANG = 20 * 1024 * 1024
+# Angefangene Uploads vom Foto-Link, die so lange ruhen, kommen nicht mehr.
+EINGANG_MAX_RUHE = 24 * 3600
+# Vom Foto-Link, der in Stücken hochlädt (``aktionsseite_foto_video``). Dieselbe
+# Grenze steht im Medien-Container (``MAX_BYTES``).
+MAX_DATEI = 200 * 1024 * 1024
 # Was zurückkommt, ist bei 60 s und 1,5 Mbit/s um 12 MB; mehr ist ein Fehler.
 MAX_AUSGANG = 25 * 1024 * 1024
-# Ein Video kostet im Medien-Container zehn bis sechzig Sekunden; wartet dort
-# schon eins, kommt die Wartezeit dazu.
-TIMEOUT = httpx.Timeout(connect=5.0, read=300.0, write=30.0, pool=5.0)
+# Ein Video kostet im Medien-Container zehn bis sechzig Sekunden, in 4K einige
+# Minuten (Grenze dort: ``ZEITGRENZE``). Wartet dort schon eins, kommt die Wartezeit
+# dazu, bei großen schon beim Senden: Der Container liest erst, wenn er dran ist.
+TIMEOUT = httpx.Timeout(connect=5.0, read=600.0, write=600.0, pool=5.0)
 # Was jünger ist, kann gerade geschrieben werden, bevor seine Zeile steht.
 AUFRAEUMEN_AB = 30 * 60
 # Nur in Tests gesetzt (``httpx.MockTransport``).
@@ -56,6 +64,11 @@ transport: httpx.AsyncBaseTransport | None = None
 
 class VideoFehler(ValueError):
     """Kein brauchbares Video — der Bot sagt der Gruppe genau diesen Satz."""
+
+
+class VideoSpaeter(VideoFehler):
+    """Liegt nicht am Video: Der Medien-Container antwortet nicht. Ein neuer
+    Versuch kann gelingen."""
 
 
 @dataclass(frozen=True)
@@ -76,27 +89,42 @@ def _ist_mp4(daten: bytes) -> bool:
     return len(daten) > 12 and daten[4:8] == b"ftyp"
 
 
-async def umwandeln(daten: bytes) -> Video:
-    """Die Bytes aus Telegram durch den Medien-Container — oder ``VideoFehler``."""
-    if len(daten) > MAX_EINGANG:
+async def _stueckweise(datei: Path) -> AsyncIterator[bytes]:
+    with await asyncio.to_thread(datei.open, "rb") as f:
+        while stueck := await asyncio.to_thread(f.read, 1024 * 1024):
+            yield stueck
+
+
+async def umwandeln(quelle: bytes | Path) -> Video:
+    """Ein Video durch den Medien-Container — oder ``VideoFehler``. Eine Datei
+    wird stückweise gesendet und nie ganz geladen."""
+    if isinstance(quelle, Path):
+        groesse, grenze = quelle.stat().st_size, MAX_DATEI
+    else:
+        groesse, grenze = len(quelle), MAX_EINGANG
+    if groesse > grenze:
         raise VideoFehler("Das Video ist zu groß.")
     try:
         async with httpx.AsyncClient(transport=transport, timeout=TIMEOUT) as client:
             r = await client.post(
                 f"{settings.medien_url.rstrip('/')}/video",
                 params={"max_sekunden": MAX_SEKUNDEN},
-                content=daten,
-                headers={"Content-Type": "application/octet-stream"},
+                content=_stueckweise(quelle) if isinstance(quelle, Path) else quelle,
+                headers={
+                    "Content-Type": "application/octet-stream",
+                    # Der Container verlangt die Länge, auch wenn gestückelt gelesen wird.
+                    "Content-Length": str(groesse),
+                },
             )
     except httpx.HTTPError as e:
         logger.warning("Medien-Container nicht erreichbar (%s)", type(e).__name__)
-        raise VideoFehler("Videos können gerade nicht verarbeitet werden. Bitte später noch einmal.") from e
+        raise VideoSpaeter("Videos können gerade nicht verarbeitet werden. Bitte später noch einmal.") from e
     if r.status_code == 422:
         grund = (r.json() if r.headers.get("content-type", "").startswith("application/json") else {})
         raise VideoFehler(str(grund.get("grund") or "Das Video lässt sich nicht verwenden.")[:200])
     if r.status_code != 200:
         logger.warning("Medien-Container antwortet mit HTTP %s", r.status_code)
-        raise VideoFehler("Videos können gerade nicht verarbeitet werden. Bitte später noch einmal.")
+        raise VideoSpaeter("Videos können gerade nicht verarbeitet werden. Bitte später noch einmal.")
     try:
         d = r.json()
         mp4 = base64.b64decode(d["video"], validate=True)
@@ -147,6 +175,27 @@ def ablegen(public_id: str, mp4: bytes) -> None:
 
 def loeschen(public_id: str) -> None:
     pfad(public_id).unlink(missing_ok=True)
+
+
+def eingang_dir() -> Path:
+    """Originale vom Foto-Link, solange sie hochgeladen und umgewandelt werden:
+    im Cache-Volume, weil ``/uploads`` ins Backup geht."""
+    return Path(settings.tile_cache_dir) / "video-eingang"
+
+
+def eingang_aufraeumen(jetzt: float | None = None) -> int:
+    jetzt = jetzt if jetzt is not None else time.time()
+    weg = 0
+    for datei in eingang_dir().glob("*.teil"):
+        try:
+            if jetzt - datei.stat().st_mtime >= EINGANG_MAX_RUHE:
+                datei.unlink()
+                weg += 1
+        except FileNotFoundError:
+            continue
+    if weg:
+        logger.info("Foto-Link: %d liegen gebliebene Videos gelöscht", weg)
+    return weg
 
 
 async def aufraeumen(db: AsyncSession, jetzt: float | None = None) -> int:
