@@ -21,6 +21,16 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.22] – 2026-12-26
+
+### Behoben
+
+- **Prognose im Zeitplan der Tracking-Ansicht.** Bisher galt eine einzige Verspätung für alle Wegpunkte, gerechnet ohne
+  Halte: Nach der ersten Pause stand der Konvoi „hinter Plan“, obwohl er pünktlich war. Jetzt rechnet die Prognose den
+  Plan ab der Spitze des Verbands durch, mit Haltezeiten, festen Abfahrten und Fähren, und nennt je Wegpunkt und für das
+  Ziel eine eigene Ankunftszeit. Sie läuft alle paar Sekunden mit und zeigt, von wann die Position stammt, auf der sie
+  beruht. Hat der Browser die Ankunft an einem Halt nicht gesehen, gilt dort die geplante Abfahrt.
+
 ## [2026.12.21] – 2026-12-26
 
 ### Neu
@@ -1736,7 +1746,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.21...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.22...HEAD
+[2026.12.22]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.21...v2026.12.22
 [2026.12.21]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.20...v2026.12.21
 [2026.12.20]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.19...v2026.12.20
 [2026.12.19]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.18...v2026.12.19
