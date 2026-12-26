@@ -132,7 +132,7 @@ class OeffentlicheBilanz(_Streng):
     km_together: int
     vehicles: int
     convoys: int
-    countries: list[str]
+    countries: int
     days: int
     figures: list[OeffentlicheZahl]
 ```

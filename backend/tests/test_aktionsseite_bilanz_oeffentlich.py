@@ -195,7 +195,7 @@ async def test_konvoi_aus_der_seite_genommen_faellt_aus_den_summen(aktion, clien
             "title": "Danke", "convoys": konvois[:1]})
         assert r.status_code == 200, r.text
         b = (await _abruf(client, s))["bilanz"]
-        assert (b["convoys"], b["km_together"], b["countries"]) == (1, 200, ["Bosnien"])
+        assert (b["convoys"], b["km_together"], b["countries"]) == (1, 200, 1)
     finally:
         async with AsyncSessionLocal() as db:
             await db.execute(delete(PublicTracker).where(PublicTracker.organization_id == aktion.org_id))
