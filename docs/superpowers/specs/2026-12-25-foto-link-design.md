@@ -184,6 +184,8 @@ Fehlt der Ort, heißt der Knopf „Ort wählen“.
 | fehlt | „Uhrzeit fehlt. Es gilt der Moment des Abschickens.“ | „Kein Ort im Foto. Wir nehmen die Stelle, an der der Konvoi zu dieser Zeit war.“ |
 
 - **Uhrzeit** ist ein `datetime-local`, höchstens jetzt, mindestens vor 14 Tagen.
+- *Karte überholt am 27. Dezember: Nadel statt Antippen, und die Karte zeigt die echte
+  Strecke. Siehe `2026-12-27-foto-ort-karte-design.md`.*
 - **Ort** wird auf einer Karte angetippt. Sie öffnet sich erst auf Knopfdruck und
   zeigt den Ort aus dem Foto oder, auf Wunsch, den eigenen Standort. Kacheln
   kommen wie überall über `/api/tiles` von der eigenen Instanz.

@@ -77,17 +77,21 @@ Unter den Fotos steht, was die Seite darin gefunden hat:
 - **Stimmt die Uhrzeit nicht** oder fehlt sie, tippt auf **Ändern**. Möglich ist alles
   aus den letzten 14 Tagen.
 - **Stimmt der Ort nicht**, tippt auf **Karte ansehen**, fehlt er, auf **Ort wählen**.
-  Tippt dann die Stelle auf der Karte an oder nehmt **Mein Standort** und drückt
-  **Übernehmen**.
+  Schiebt die Karte, bis die Nadel dort steht, wo das Foto entstanden ist, und drückt
+  **Übernehmen**. Ein Tipp auf die Karte rückt diese Stelle unter die Nadel, **Mein
+  Standort** die eure.
 - **Zurücksetzen** holt zurück, was im Foto stand.
 
 Ihr müsst nichts davon ausfüllen. Bei Fotos vom selben Tag, die ohne Uhrzeit ankommen,
 lohnt es sich aber: Sonst liegen sie dort, wo ihr beim Abschicken wart.
 
-**Die Karte zeigt weder Route noch Konvoi**, und die Seite sagt nicht, ob euer Ort an
-der Strecke liegt. Das ist Absicht. Sonst könnte jeder, der den QR-Code fotografiert,
-herausfinden, wo ihr gerade seid. Liegt der Ort weiter als etwa zwei Kilometer von der
-gefahrenen Strecke entfernt, zählt die Uhrzeit.
+**Die blaue Linie ist eure gefahrene Strecke bis jetzt.** Beschriftet ist darauf der Ort
+aus dem Foto oder, wenn das Foto keinen hat, die Stelle, an der der Konvoi zu dieser
+Uhrzeit war. Dort beginnt die Karte. Passt es schon, ändert **Übernehmen** nichts. Liegt
+der Ort weiter als etwa zwei Kilometer von der Strecke entfernt, zählt die Uhrzeit.
+
+**Gebt den QR-Code nicht weiter.** Wer ihn hat, sieht auf dieser Karte, wo ihr gerade
+seid. Auf der öffentlichen Seite erscheint eure Strecke weiterhin erst später.
 
 ### Warum das Foto nicht sofort zu sehen ist
 
@@ -165,7 +169,9 @@ Telegram-Bot oder WhatsApp braucht ihr dafür nicht.
    „Fahrzeug 3“. Er steht nur im Org-Admin.
 2. Der Link steht jetzt mit QR-Code da, **nur dieses eine Mal**. **Drucken** oder
    **Link kopieren**, dann **Fertig**.
-3. Den Ausdruck in die Fahrzeuge hängen. Er nennt den öffentlichen Namen des Konvois,
+3. Den Ausdruck in die Fahrzeuge hängen, **innen und von außen nicht lesbar**: Wer den
+   QR-Code hat, sieht beim Wählen des Orts die gefahrene Strecke bis jetzt, also auch, wo
+   der Konvoi gerade steht. Der Ausdruck nennt den öffentlichen Namen des Konvois,
    den Titel der Seite und eine kurze Anleitung.
 
 Ein Link reicht für alle Fahrer eines Konvois. Mit mehreren könnt ihr einen sperren,

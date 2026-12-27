@@ -332,13 +332,19 @@ die [privaten Freigabekarten](#private-freigabekarten-in-telegram) eingeschaltet
   sind sie weg, und das Original wird sofort gelöscht. Abgebrochene Uploads verfallen nach
   24 Stunden. Beides liegt im Cache-Volume und kommt nicht ins Backup; ausgeliefert wird es
   nie. Der **Ton** bleibt erhalten, die Presse muss ihn vor der Freigabe anhören.
+- **Der Foto-Link zeigt, wo der Konvoi ist.** Auf der Karte zum Ort wählen steht die
+  gefahrene Strecke bis jetzt, ohne die Verzögerung und Vergröberung der Aktionsseite,
+  damit Fahrer die Stelle ihrer Fotos wiederfinden. Behandelt den QR-Code deshalb wie
+  einen Zugang: nicht offen aushängen, bei Verlust **Ersetzen**. Die Karte gibt es nur,
+  solange der Link Fotos annimmt, und nicht für gesperrte Geräte. Fahrzeuge, Namen und
+  Uhrzeiten der Strecke stehen nicht darin.
 - **Karte zum Ort wählen:** Sie öffnet sich nur auf Knopfdruck und lädt ihre Kacheln
   über die eigene Instanz ([siehe oben](#kartenkacheln-über-die-eigene-instanz)). In
   deren Zugriffsprotokoll steht deshalb wie bei jeder Karte in ConvoyPlan, welcher
   Kartenausschnitt mit welcher IP-Adresse abgerufen wurde, umso genauer, je weiter jemand
   hineinzoomt. Die gewählte Stelle selbst steht dort nicht. *Mein Standort* fragt der
   Browser erst nach dem Antippen ab.
-- **Gerätekennung:** Beim ersten Abschicken legt der Browser eine zufällige Kennung im
+- **Gerätekennung:** Beim ersten Abschicken oder Öffnen der Karte legt der Browser eine zufällige Kennung im
   `localStorage` ab (`convoyplan-foto-geraet`). Damit lässt sich ein störendes Telefon
   sperren, ohne die übrigen zu treffen. Sie sagt nichts über Person oder Modell. Auf dem
   Server steht nur ihr SHA-256, und Presse und Org-Admin sehen sie nie. Wer die

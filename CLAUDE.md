@@ -1682,8 +1682,12 @@ hochgeladenes, falsch datiertes Foto den Ort. `created_at` ist deshalb die Serve
 Körpers, sonst zählte bei einem Upload im Funkloch dessen Beginn. **Ort** (`ort_bestimmen`): GPS (nächster Punkt des
 Verlaufs **eines** Fahrzeugs, höchstens 2 km), dann Aufnahmezeit, dann Eingang; von Hand Gesetztes geht denselben Weg
 und heißt nur dann `hand`, wenn es den Ort bestimmt hat. Gespeichert werden nur `taken_at` und `ort_quelle`, die
-Koordinate nirgends, auch nicht im Log. **Keine Rückmeldung, ob ein Ort an der Strecke liegt** — weder Antwort noch
-Karte: Der QR-Code hängt im Fahrzeug, und wer ihn fotografiert, tastete sonst den Konvoi ab. **Das Token steht im
+Koordinate nirgends, auch nicht im Log. **Die Karte zum Ort wählen zeigt die echte Strecke bis jetzt**
+(`GET /api/foto/strecke`, Entscheidung des Auftraggebers, Spec `2026-12-27-foto-ort-karte-design.md`): Fotos entstehen, bevor
+die öffentliche dort ankommt. Der QR-Code ist damit eine Ortung des Konvois — nur solange der Link annimmt, nie für ein
+gesperrtes Gerät, und Org-Admin und Wiki sagen es. Die Pressekarte zeigt weiter nur Öffentliches. `hier` (Konvoi zur Uhrzeit
+des Fotos) und `beitrag_position` rechnen mit derselben `stelle_zur_zeit`. In `OrtWaehlen.svelte` gilt, was unter der festen
+Nadel liegt; unverschoben übernommen ändert nichts. **Das Token steht im
 Fragment** (`/foto#<token>`) und geht als Bearer hinaus, landet also anders als beim Presse-Link in keinem
 Zugriffslog. Unbekannt, gesperrt, abgelaufen: dieselbe 404 ohne Drossel — eine 429 ließe die Seite weiter versuchen.
 **`X-Foto-Upload`** (Kennung der Sendung) steht im Kopf, damit eine Wiederholung nach verlorener Antwort erkannt wird,

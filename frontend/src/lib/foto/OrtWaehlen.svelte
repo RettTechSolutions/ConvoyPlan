@@ -1,11 +1,12 @@
 <script lang="ts">
 	/**
-	 * Karte zum Antippen des Orts. Am Foto-Link zeigt sie nur, was die Fahrerin
-	 * selbst mitbringt: weder Route noch Konvoi, und auch nicht die geladene
-	 * Kartenregion. Sonst wäre der Foto-Link eine Ortung für jeden, der ihn hat.
+	 * Karte zum Wählen des Orts: Die Nadel steht fest in der Mitte, geschoben wird
+	 * die Karte darunter. Was die Nadel zeigt, gilt; ein eigener Schritt zum
+	 * Markieren entfällt.
 	 *
-	 * Mit `strecke` (Presse, „Ort ändern“) kommt die schon öffentliche Strecke
-	 * dazu, und jeder Tipp rastet auf ihrer nächsten Stelle ein.
+	 * Zwei Aufrufer: Die Fahrerin (`laden`) sieht die echte Strecke bis jetzt und
+	 * wo der Konvoi zur Uhrzeit des Fotos war. Die Presse (`strecke`) bekommt nur,
+	 * was schon öffentlich ist, und ihre Wahl rastet darauf ein.
 	 *
 	 * MapLibre lädt erst hier, denn die meisten brauchen die Karte nie.
 	 */
@@ -18,47 +19,53 @@
 	import { themeStore } from '$lib/stores/theme';
 	import type { BeitragStrecke } from '$lib/api';
 	import type { Gps } from './angaben';
+	import type { FotoStrecke } from './api';
 
-	let { start, fertig, strecke = null }: {
+	let { start, fertig, strecke = null, laden, hinweisOrt = null, hierText = '' }: {
+		/** Was gerade gilt. Dort beginnt die Karte. */
 		start: Gps | null;
 		strecke?: Pick<BeitragStrecke, 'weg' | 'stellen'> | null;
-		/** null: abgebrochen */
+		laden?: (signal: AbortSignal) => Promise<FotoStrecke>;
+		/** Der Ort aus dem Foto. Ohne ihn steht der Hinweis dort, wo der Konvoi war. */
+		hinweisOrt?: { punkt: Gps; text: string } | null;
+		hierText?: string;
+		/** null: abgebrochen oder nichts geändert */
 		fertig: (punkt: Gps | null) => void;
 	} = $props();
 
-	/** Ohne Ort im Foto: Deutschland. Näher dran verriete, wo der Konvoi unterwegs ist. */
+	type Rahmen = [[number, number], [number, number]];
+
 	const UEBERSICHT = { center: [10.4, 51.1] as [number, number], zoom: 4.6 };
 	const NAH = 13;
+	/** Weiter weg deckt die Nadel Kilometer ab, und der Server sucht nur zwei weit. */
+	const FEIN = 9;
 	/** Darüber hat das Telefon nur ungefähr Auskunft gegeben (Einstellung am iPhone). */
 	const UNGENAU_M = 1000;
+	const STRECKE_FRIST_MS = 20_000;
 
 	let dialog: HTMLDialogElement;
 	let flaeche: HTMLElement;
 	let karte: Karte | null = null;
-	let neueMarke: (() => Marker) | null = null;
-	let marke: Marker | null = null;
+	let neueMarke: ((text: string, art: string) => Marker) | null = null;
+	let rast: Marker | null = null;
+	/** Wohin ein Tipp die Karte gerade schiebt: Das gilt, auch wenn sie noch unterwegs ist. */
+	let ziel: { lat: number; lng: number } | null = null;
+	/** Der Vorschlag unter der Nadel. Steht sie noch dort, ändert sich nichts. */
+	// svelte-ignore state_referenced_locally
+	let anker: Gps | null = strecke ? null : start;
+	let angefasst = false;
 	let zu = false;
 
 	let bereit = $state(false);
 	let fehler = $state('');
 	let sucht = $state(false);
 	let hinweis = $state('');
-	// svelte-ignore state_referenced_locally
-	let punkt = $state.raw<Gps | null>(start);
+	let gewaehlt = $state(false);
+	let fein = $state(false);
+	let hatAnker = $state(false);
 
-	function markieren(p: Gps) {
-		punkt = p;
-		marke ??= neueMarke!();
-		marke.setLngLat([p.lon, p.lat]).addTo(karte!);
-	}
-
-	function setzen(ort: { lat: number; lng: number }) {
-		// Sechs Stellen sind rund zehn Zentimeter, mehr weiß kein Finger.
-		const rund = (n: number) => Math.round(n * 1e6) / 1e6;
-		markieren(strecke ? naechste(ort) : { lat: rund(ort.lat), lon: rund(ort.lng) });
-		sucht = false;
-		hinweis = 'Ort markiert.';
-	}
+	const zuWeit = $derived(gewaehlt && !fein && !strecke);
+	const uebernehmbar = $derived(bereit && !sucht && (gewaehlt ? !zuWeit : hatAnker));
 
 	function naechste(ort: { lat: number; lng: number }): Gps {
 		const schmal = Math.cos((ort.lat * Math.PI) / 180);
@@ -67,24 +74,101 @@
 		return { lat, lon };
 	}
 
-	function streckeZeichnen() {
-		if (karte!.getSource('strecke')) return;
-		karte!.addSource('strecke', {
-			type: 'geojson',
-			data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: strecke!.weg } },
+	function unterDerNadel(): Gps {
+		const { lat, lng } = ziel ?? karte!.getCenter().wrap();
+		if (strecke) return naechste({ lat, lng });
+		// Sechs Stellen sind rund zehn Zentimeter, mehr weiß kein Finger.
+		const rund = (n: number) => Math.round(n * 1e6) / 1e6;
+		return { lat: rund(lat), lon: rund(lng) };
+	}
+
+	function nachsehen() {
+		fein = karte!.getZoom() >= FEIN;
+		hatAnker = !!anker;
+		if (!angefasst) return void (gewaehlt = false);
+		if (strecke) {
+			const p = unterDerNadel();
+			rast ??= neueMarke!('Neuer Ort', 'rast');
+			rast.setLngLat([p.lon, p.lat]).addTo(karte!);
+			gewaehlt = p.lat !== start?.lat || p.lon !== start?.lon;
+			return;
+		}
+		if (!anker) return void (gewaehlt = true);
+		const da = karte!.project([anker.lon, anker.lat]);
+		const mitte = karte!.project(karte!.getCenter());
+		gewaehlt = Math.hypot(da.x - mitte.x, da.y - mitte.y) > 2;
+	}
+
+	function anfassen() {
+		angefasst = true;
+		// Wer selbst schiebt, meint das, nicht den Standort, der noch gesucht wird.
+		sucht = false;
+		hinweis = '';
+	}
+
+	function hinschieben(ort: { lat: number; lng: number }) {
+		anfassen();
+		const zoom = karte!.getZoom();
+		// Aus der Übersicht getippt: gleich näher heran, dort lässt es sich genau schieben.
+		karte!.easeTo({ center: [ort.lng, ort.lat], zoom: zoom < FEIN ? FEIN + 1 : zoom, duration: 300 });
+		ziel = ort;
+		nachsehen();
+	}
+
+	function linieZeichnen(weg: [number, number][]) {
+		if (weg.length < 2) return;
+		wennStilBereit(karte!, () => {
+			if (zu || karte!.getSource('strecke')) return;
+			karte!.addSource('strecke', {
+				type: 'geojson',
+				data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: weg } },
+			});
+			const linie = { type: 'line', source: 'strecke', layout: { 'line-cap': 'round', 'line-join': 'round' } } as const;
+			karte!.addLayer({ ...linie, id: 'strecke-rand', paint: { 'line-color': '#fff', 'line-width': 8 } });
+			karte!.addLayer({ ...linie, id: 'strecke', paint: { 'line-color': '#1565c0', 'line-width': 5 } });
 		});
-		const linie = { type: 'line', source: 'strecke', layout: { 'line-cap': 'round', 'line-join': 'round' } } as const;
-		karte!.addLayer({ ...linie, id: 'strecke-rand', paint: { 'line-color': '#fff', 'line-width': 8 } });
-		karte!.addLayer({ ...linie, id: 'strecke', paint: { 'line-color': '#1565c0', 'line-width': 5 } });
 	}
 
 	/** Die ganze Strecke im Bild: Wohin der Beitrag gehört, kann weit weg sein. */
-	function rahmen(): [[number, number], [number, number]] {
-		const [x, y] = [0, 1].map((i) => strecke!.weg.map((p) => p[i]));
+	function rahmen(weg: [number, number][]): Rahmen {
+		const [x, y] = [0, 1].map((i) => weg.map((p) => p[i]));
 		const min = (n: number[]) => n.reduce((a, b) => Math.min(a, b));
 		const max = (n: number[]) => n.reduce((a, b) => Math.max(a, b));
 		return [[min(x), min(y)], [max(x), max(y)]];
 	}
+	const IM_BILD = { padding: 40, maxZoom: NAH };
+
+	/** Die Karte wartet nicht darauf: Im Funkloch lässt sich der Ort auch so wählen. */
+	async function streckeHolen() {
+		const abbruch = new AbortController();
+		beenden = () => abbruch.abort();
+		const uhr = setTimeout(beenden, STRECKE_FRIST_MS);
+		let da: FotoStrecke;
+		try {
+			da = await laden!(abbruch.signal);
+		} catch {
+			if (!zu) hinweis ||= 'Die Strecke lädt gerade nicht. Den Ort kannst du trotzdem wählen.';
+			return;
+		} finally {
+			clearTimeout(uhr);
+		}
+		if (zu) return;
+		linieZeichnen(da.weg);
+		if (da.hier && !hinweisOrt) neueMarke!(hierText, 'hinweis').setLngLat(da.hier).addTo(karte!);
+		// Wer schon schiebt oder einen Ort hat, dem springt die Karte nicht weg.
+		if (angefasst || sucht || start) return;
+		if (da.hier) {
+			anker = { lat: da.hier[1], lon: da.hier[0] };
+			karte!.jumpTo({ center: da.hier, zoom: NAH });
+		} else if (da.weg.length) {
+			karte!.fitBounds(rahmen(da.weg), { ...IM_BILD, duration: 0 });
+			hinweis ||= 'Für diese Uhrzeit fehlt die Position des Konvois.';
+		} else {
+			hinweis ||= 'Vom Konvoi gibt es noch keine Strecke.';
+		}
+		nachsehen();
+	}
+	let beenden = () => {};
 
 	function meinStandort() {
 		sucht = true;
@@ -92,17 +176,18 @@
 		const nichts = (satz: string) => {
 			if (zu || !sucht) return;
 			sucht = false;
-			hinweis = `${satz} Tipp den Ort auf der Karte an.`;
+			hinweis = `${satz} Schieb die Karte an die Stelle.`;
 		};
 		if (!navigator.geolocation) return nichts('Dein Telefon gibt keinen Standort her.');
 		navigator.geolocation.getCurrentPosition(
 			({ coords }) => {
-				// Wer inzwischen selbst getippt hat, meint das.
+				// Wer inzwischen selbst geschoben hat, meint das.
 				if (zu || !sucht) return;
-				setzen({ lat: coords.latitude, lng: coords.longitude });
+				anfassen();
 				const ungenau = coords.accuracy > UNGENAU_M;
-				hinweis = ungenau ? 'Dein Standort ist nur ungefähr. Tipp die genaue Stelle an.' : 'Dein Standort ist markiert.';
+				hinweis = ungenau ? 'Dein Standort ist nur ungefähr. Schieb die Karte an die genaue Stelle.' : 'Die Nadel steht an deinem Standort.';
 				karte!.jumpTo({ center: [coords.longitude, coords.latitude], zoom: ungenau ? 10 : NAH });
+				nachsehen();
 			},
 			(e) => nichts(e.code === e.PERMISSION_DENIED ? 'Dein Standort ist nicht freigegeben.' : 'Dein Standort ist gerade nicht zu finden.'),
 			{ enableHighAccuracy: true, timeout: 20_000, maximumAge: 30_000 },
@@ -133,14 +218,18 @@
 					sources: { osm: { type: 'raster', tiles: [tileUrlTemplate()], tileSize: 256, maxzoom: 19, attribution: TILE_ATTRIBUTION } },
 					layers: [{ id: 'osm', type: 'raster', source: 'osm' }],
 				},
-				...(strecke ? { bounds: rahmen(), fitBoundsOptions: { padding: 40, maxZoom: NAH } } : start ? { center: [start.lon, start.lat] as [number, number], zoom: NAH } : UEBERSICHT),
+				...(strecke ? { bounds: rahmen(strecke.weg), fitBoundsOptions: IM_BILD } : start ? { center: [start.lon, start.lat] as [number, number], zoom: NAH } : UEBERSICHT),
 				maxZoom: 19,
 				attributionControl: false,
+				// Zoomen darf die Stelle unter der Nadel nicht verschieben.
+				scrollZoom: { around: 'center' },
+				touchZoomRotate: { around: 'center' },
+				doubleClickZoom: false,
 				// Gedreht oder gekippt träfe der Finger leichter daneben.
 				dragRotate: false,
 				pitchWithRotate: false,
 				touchPitch: false,
-				locale: { 'NavigationControl.ZoomIn': 'Vergrößern', 'NavigationControl.ZoomOut': 'Verkleinern', 'Map.Title': 'Karte', 'Marker.Title': 'Markierter Ort' },
+				locale: { 'NavigationControl.ZoomIn': 'Vergrößern', 'NavigationControl.ZoomOut': 'Verkleinern', 'Map.Title': 'Karte' },
 			});
 		} catch {
 			// Kein WebGL: ältere Telefone, manche Energiesparmodi.
@@ -151,17 +240,35 @@
 		karte.keyboard.disableRotation();
 		karte.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
 		karte.addControl(new maplibregl.AttributionControl({ compact: false }), 'bottom-left');
-		neueMarke = () => new maplibregl.Marker({ color: '#c62828' });
-		karte.on('click', (e) => setzen(e.lngLat.wrap()));
+		neueMarke = (text, art) => {
+			const element = document.createElement('div');
+			element.className = `ort-marke ${art}`;
+			element.append(Object.assign(document.createElement('span'), { textContent: text }));
+			const marke = new maplibregl.Marker({ element });
+			element.setAttribute('aria-label', text);
+			return marke;
+		};
+		karte.on('click', (e) => hinschieben(e.lngLat.wrap()));
+		karte.on('movestart', (e) => {
+			if (!(e as { originalEvent?: Event }).originalEvent) return;
+			ziel = null;
+			anfassen();
+		});
+		karte.on('move', nachsehen);
+		karte.on('moveend', () => { ziel = null; nachsehen(); });
 		karte.on('error', (e) => {
 			if ('sourceId' in e) hinweis ||= 'Die Kartenbilder laden gerade nicht.';
 		});
-		wennStilBereit(karte, () => {
-			applyMapTheme(karte!, get(themeStore));
-			if (strecke && strecke.weg.length > 1) streckeZeichnen();
-		});
-		if (punkt) markieren(punkt);
+		wennStilBereit(karte, () => applyMapTheme(karte!, get(themeStore)));
+		if (strecke) {
+			linieZeichnen(strecke.weg);
+			if (start) neueMarke('Bisher', 'hinweis').setLngLat([start.lon, start.lat]).addTo(karte);
+		} else if (hinweisOrt) {
+			neueMarke(hinweisOrt.text, 'hinweis').setLngLat([hinweisOrt.punkt.lon, hinweisOrt.punkt.lat]).addTo(karte);
+		}
+		nachsehen();
 		bereit = true;
+		if (laden) streckeHolen();
 	}
 
 	onMount(() => {
@@ -169,6 +276,7 @@
 		starten();
 		return () => {
 			zu = true;
+			beenden();
 			karte?.remove();
 		};
 	});
@@ -184,27 +292,31 @@
 				{#if !bereit}
 					Karte lädt …
 				{:else if strecke}
-					Tipp auf die Strecke, wo der Beitrag liegen soll. Zu sehen ist nur, was schon öffentlich ist.
+					Schieb die Karte, bis die Nadel am richtigen Ort steht. Er rastet auf der Strecke ein. Zu sehen ist nur, was schon öffentlich ist.
 				{:else}
-					Tipp auf die Karte, wo die Fotos entstanden sind.
+					Schieb die Karte, bis die Nadel dort steht, wo die Fotos entstanden sind.
 				{/if}
 			</p>
 		{/if}
 	</div>
 	<div class={{ mitte: true, weg: fehler }}>
 		<div class="flaeche" bind:this={flaeche}></div>
-		{#if bereit}<span class="kreuz" aria-hidden="true"></span>{/if}
+		{#if bereit}
+			<svg class="nadel" viewBox="0 0 30 42" aria-hidden="true">
+				<path d="M15 41C15 41 28 24 28 14.5A13 13 0 0 0 2 14.5C2 24 15 41 15 41Z" fill="#c62828" stroke="#fff" stroke-width="2" />
+				<circle cx="15" cy="14.5" r="5" fill="#fff" />
+			</svg>
+		{/if}
 	</div>
 	<div class="unten">
 		{#if fehler}
 			<button onclick={() => schliessen(null)}>Schließen</button>
 		{:else}
-			<p role="status">{hinweis}</p>
-			<div class="paar" class:drei={strecke}>
+			<p role="status">{zuWeit ? 'Zoom näher heran, damit die Nadel genau sitzt.' : hinweis}</p>
+			<div class="paar" class:drei={!strecke}>
 				{#if !strecke}<button disabled={!bereit || sucht} onclick={meinStandort}>Mein Standort</button>{/if}
-				<button disabled={!bereit} aria-label="Kartenmitte markieren" onclick={() => setzen(karte!.getCenter().wrap())}>Kartenmitte</button>
 				<button onclick={() => schliessen(null)}>Abbrechen</button>
-				<button class="fertig" disabled={!bereit || !punkt || (!!strecke && punkt === start)} onclick={() => schliessen(punkt)}>Übernehmen</button>
+				<button class="fertig" disabled={!uebernehmbar} onclick={() => schliessen(gewaehlt ? unterDerNadel() : null)}>Übernehmen</button>
 			</div>
 		{/if}
 	</div>
@@ -235,17 +347,43 @@
 	.mitte { position: relative; flex: 1; min-height: 0; background: var(--surface-2); }
 	.weg { visibility: hidden; }
 	.flaeche { position: absolute; inset: 0; }
-	/* Zeigt, was „Kartenmitte“ meint. Weiß umrandet, damit es auf jeder Kachel zu sehen ist. */
-	.kreuz { position: absolute; top: 50%; left: 50%; pointer-events: none; }
-	.kreuz::before, .kreuz::after {
-		content: '';
+	/* Die Spitze steht genau in der Mitte. */
+	.nadel {
 		position: absolute;
-		background: #222;
-		box-shadow: 0 0 0 1px #fff;
-		transform: translate(-50%, -50%);
+		top: 50%;
+		left: 50%;
+		width: 30px;
+		height: 42px;
+		transform: translate(-50%, -41px);
+		pointer-events: none;
+		filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .4));
 	}
-	.kreuz::before { width: 18px; height: 2px; }
-	.kreuz::after { width: 2px; height: 18px; }
+	/* Unter der Spitze der Nadel beschriftet, damit beides zu lesen ist, wenn sie dort steht. */
+	.flaeche :global(.ort-marke) {
+		width: 16px;
+		height: 16px;
+		box-sizing: border-box;
+		border: 3px solid #fff;
+		border-radius: 50%;
+		background: #1565c0;
+		box-shadow: 0 0 0 1px #222;
+		pointer-events: none;
+	}
+	.flaeche :global(.ort-marke.rast) { background: #c62828; }
+	.flaeche :global(.ort-marke span) {
+		position: absolute;
+		top: 16px;
+		left: 50%;
+		transform: translateX(-50%);
+		padding: .1rem .4rem;
+		border-radius: 6px;
+		background: #fff;
+		color: #222;
+		font-size: .8rem;
+		font-weight: 600;
+		white-space: nowrap;
+		box-shadow: 0 0 0 1px #222;
+	}
 	/* MapLibre lädt sein Stylesheet nach diesem hier, daher die längeren Selektoren. */
 	.flaeche :global(.maplibregl-ctrl-group button.maplibregl-ctrl-zoom-in),
 	.flaeche :global(.maplibregl-ctrl-group button.maplibregl-ctrl-zoom-out) { width: 44px; height: 44px; }
@@ -273,7 +411,6 @@
 		.oben p { margin: 0; }
 		.unten { padding-block: .25rem .5rem; }
 		p[role='status'] { margin-bottom: .25rem; }
-		.paar { grid-template-columns: repeat(4, 1fr); }
 		.paar.drei { grid-template-columns: repeat(3, 1fr); }
 		.drei .fertig { grid-column: auto; }
 		.unten button { min-height: 44px; }

@@ -140,6 +140,10 @@
 		Fahrer scannen den QR-Code und schicken Fotos im Browser, ohne App und ohne Konto. Ein Link reicht für alle Fahrer
 		eines Konvois. Öffentlich wird nichts ohne Freigabe.
 	</p>
+	<p class="hint">
+		<strong>Wer den QR-Code hat, sieht, wo der Konvoi gerade ist:</strong> Beim Wählen des Orts zeigt die Karte die
+		gefahrene Strecke bis jetzt. Den Ausdruck also nicht offen aushängen und bei Verlust <strong>ersetzen</strong>.
+	</p>
 	{#if fehler || ladeFehler}
 		<p class="fehler" role="alert">{fehler || ladeFehler}</p>
 	{/if}

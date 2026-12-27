@@ -24,6 +24,14 @@ export interface FotoSeite {
 	videos?: boolean;
 }
 
+/** Antwort von `GET /api/foto/strecke`, Koordinaten als Länge, Breite. */
+export interface FotoStrecke {
+	/** Die echte Strecke bis jetzt, unverzögert. */
+	weg: [number, number][];
+	/** Wo der Konvoi zur angefragten Zeit war. */
+	hier: [number, number] | null;
+}
+
 export interface FotoBeitrag {
 	geraet: string;
 	/** Bleibt bei jeder Wiederholung gleich, daran erkennt der Server sie. */
@@ -106,6 +114,16 @@ export function fotoApi(token: string) {
 			const seite = (await abrufen(token, '/api/foto', signal)) as FotoSeite | null;
 			if (typeof seite?.annahme !== 'boolean') throw new FotoFehler(null);
 			return seite;
+		},
+
+		/** Ohne `aufnahme` gilt jetzt, wie beim Abschicken. */
+		async strecke(geraet: string, aufnahme: number | null, signal: AbortSignal): Promise<FotoStrecke> {
+			const alter = aufnahme === null ? 0 : Math.max(0, Math.round((Date.now() - aufnahme) / 1000));
+			const da = (await abrufen(token, `/api/foto/strecke?alter_s=${alter}`, signal, {
+				headers: { 'X-Foto-Geraet': geraet },
+			})) as FotoStrecke | null;
+			if (!Array.isArray(da?.weg)) throw new FotoFehler(null);
+			return da;
 		},
 
 		/** Zahl der angekommenen Bilder. */
