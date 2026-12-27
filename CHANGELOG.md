@@ -21,6 +21,19 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.30] – 2026-12-27
+
+### Geändert
+
+- **Foto-Link: Den Ort wählt man jetzt unter einer festen Nadel.** Karte schieben, bis die Stelle unter der Nadel liegt,
+  dann übernehmen; das zusätzliche Antippen entfällt. Zur Orientierung zeigt die Karte die Strecke des Konvois und einen
+  Hinweismarker dort, wo er zur Aufnahmezeit war, oder am GPS-Ort des Fotos. Presse-Link und Org-Admin nutzen dieselbe
+  Karte und zeigen weiter nur die öffentliche Strecke.
+- **Foto-Link: Wer den QR-Code hat, sieht damit, wo der Konvoi gerade ist.** Die Karte zeigt Fahrern die Strecke ohne
+  Verzögerung, weil Fotos entstehen, bevor die öffentliche Strecke dort ankommt. Das gilt auch für schon verteilte Links,
+  solange sie Fotos annehmen. Ist einer in falsche Hände geraten, vor dem Update im Org-Admin ersetzen. An der
+  Aktionsseite und ihrer Verzögerung ändert sich nichts.
+
 ## [2026.12.29] – 2026-12-26
 
 ### Hinzugefügt
@@ -1836,7 +1849,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.29...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.30...HEAD
+[2026.12.30]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.29...v2026.12.30
 [2026.12.29]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.28...v2026.12.29
 [2026.12.28]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.27...v2026.12.28
 [2026.12.27]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.26...v2026.12.27
