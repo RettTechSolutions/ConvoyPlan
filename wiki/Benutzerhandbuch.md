@@ -216,7 +216,7 @@ Die Liste **Vorhandene Links** zeigt Rolle, Passwortschutz, letzten Zugriff und 
 2. Alle Fahrzeugpositionen werden in Echtzeit auf der Karte angezeigt, eingefärbt nach Status.
 3. **Techn. Halt** und **Ausfall** lösen bei allen Verbundenen einen Alarm mit Banner, Ton und Vibration aus; über **Anzeigen** geht es in den Reiter **Status**, **Quittieren** blendet ihn aus.
 4. Erreichte **Wegpunkte** und **Leitstellenwechsel** werden automatisch angekündigt, sobald die Spitze des Verbands den Punkt passiert.
-5. Der Reiter **Zeitplan** zeigt die aus der Position berechnete **Verspätung** und verschiebt die Ankunftszeiten aller Wegpunkte entsprechend.
+5. Der Reiter **Zeitplan** zeigt die aktuelle **Verspätung** und für jeden Wegpunkt und das Ziel eine eigene **Prognose**. Haltezeiten, feste Abfahrten und Fähren sind darin eingerechnet ([so wird gerechnet](Live-Tracking#zeitplan-und-verspätungsprognose)).
 6. Über **Norden** und **Fahrtrichtung** lässt sich die Karte ausrichten; reißt die Verbindung ab, meldet ein Banner den Ausfall der Übertragung.
 
 Ausführlich: [Live-Tracking](Live-Tracking).
