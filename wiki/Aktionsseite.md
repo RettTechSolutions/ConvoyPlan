@@ -32,8 +32,10 @@ Dazu fünf Regeln, die der Server durchsetzt — nicht die Seite im Browser:
 - **Funklöcher.** Kommen vom gezeigten Fahrzeug über mehr als fünf Kilometer
   keine Positionen an, nimmt die Seite dort die eines anderen Fahrzeugs, das
   mitgefahren ist. Je mehr Fahrzeuge senden, desto vollständiger werden Strecke
-  und Fotoorte. Hatte keines Empfang, ergänzt sie das Stück aus der geplanten
-  Route. Passt die nicht zur Fahrt, bleibt dort eine gerade Linie.
+  und Fotoorte. Passen deren Zeiten nicht, etwa weil der Konvoi auseinandergezogen
+  ist, folgt die Linie trotzdem der Straße, die sie gefahren sind. Hatte keines
+  Empfang, ergänzt die Seite das Stück aus der geplanten Route. Passt auch die
+  nicht zur Fahrt, bleibt dort eine gerade Linie.
 - **In Planung heißt: noch nicht losgefahren.** Solange ein Konvoi in Planung
   ist, zeigt die Seite weder Position noch Strecke noch Fotos, auch wenn
   Fahrzeuge schon senden. **Zur Abfahrt den Konvoi aktivieren** („▶ Konvoi
@@ -70,6 +72,15 @@ Der holt den Stand einmal pro Minute mit dem Token ab — egal, wie viele Leute
 zuschauen, ConvoyPlan merkt davon nichts. Einrichtung dort in der README. Die Abruf-Adresse beginnt immer mit `https://`;
 wurde früher eine mit `http://` im EventTracker eingetragen, auf `https://`
 umstellen — sonst bleibt die öffentliche Seite leer.
+
+Einige Funktionen zeigt erst eine neuere Fassung des EventTrackers. Eine ältere läuft
+weiter, nur ohne sie:
+
+| Funktion | EventTracker ab |
+|---|---|
+| Strecke bis zum gezeigten Ort während der Pause | 1.8.0 |
+| Funklöcher folgen der Straße | 1.10.0 |
+| [Bilanz nach der Rückkehr](#bilanz-nach-der-rückkehr) | 1.11.0 |
 
 ## Im Betrieb
 
@@ -235,7 +246,8 @@ Die Presse gibt sie dort frei; erst dann erscheinen sie auf der Aktionsseite —
   Im Org-Admin trägt jeder Beitrag ein Abzeichen **Telegram**, **WhatsApp** oder **Foto-Link**.
 - **Gruppe trennen** nimmt keine neuen Fotos mehr an; vorhandene Beiträge
   bleiben. Fotos werden nach 45 Tagen gelöscht, abgelehnte und
-  zurückgezogene nach 7, nie bearbeitete nach 30 Tagen.
+  zurückgezogene nach 7, nie bearbeitete nach 30 Tagen. Fotos einer
+  veröffentlichten [Bilanz](#bilanz-nach-der-rückkehr) bleiben.
 
 ### Fotos von unterwegs (WhatsApp)
 
@@ -296,7 +308,7 @@ einverstanden sein dürften — Grenzbeamte, Empfänger, Kinder bei der Übergab
 
 
 Positionen werden für die Aktionsseite nur aufgezeichnet, solange ein Konvoi an
-einer eingeschalteten, nicht abgelaufenen Seite hängt — ein Bewegungsprofil
+einer eingeschalteten, nicht abgelaufenen Seite ohne veröffentlichte Bilanz hängt — ein Bewegungsprofil
 jedes Einsatzes entsteht nicht. Die Fahrerinnen und Fahrer sollten vorher
 wissen, dass die Position ihres Konvois verzögert und vergröbert öffentlich
 gezeigt wird.
@@ -305,6 +317,7 @@ gezeigt wird.
 
 Ist die Aktion vorbei, zeigt dieselbe Adresse, was zusammengekommen ist: gemeinsame Kilometer, Lkw, Länder, Tage,
 eigene Zahlen wie Päckchen, die Strecken und ausgewählte Fotos. Dazu gibt es ein Bild zum Teilen.
+Dafür braucht es den EventTracker ab 1.11.0; ein älterer zeigt weiter nur Strecken und Fotos.
 
 **Vor der Abfahrt:** Am Konvoi **Fahrt aufzeichnen** einschalten. Die Kilometer werden damit genauer, vor allem wenn
 die Aktionsseite erst später angelegt wurde.
@@ -328,7 +341,7 @@ Vier Dinge vorab:
 
 - **Bald veröffentlichen.** Der Positionsverlauf wird nach 45 Tagen gelöscht. Der Abschnitt nennt das Datum, bis zu
   dem die Fahrt vollständig ist. Nach der Veröffentlichung sind Strecke und Fotos gesichert.
-- **„Gültig bis“ gilt weiter.** Endet die Seite, ist auch die Bilanz weg. Soll sie stehen bleiben, das Datum leeren.
+- **„Sichtbar bis“ gilt weiter.** Endet die Seite, ist auch die Bilanz weg. Soll sie stehen bleiben, das Datum leeren.
 - **Zurücknehmen** bringt den Live-Stand zurück. Nach den 45 Tagen gehen dabei Strecke und Fotos verloren,
   ebenso Fotos, die Sie dann noch abwählen. Zum Ändern reicht *Änderungen veröffentlichen*.
 - **Konvois nicht löschen.** Mit einem gelöschten Konvoi verschwinden seine Zahlen, Strecke und Fotos aus der Bilanz.

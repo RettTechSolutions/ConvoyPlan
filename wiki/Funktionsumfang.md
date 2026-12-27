@@ -68,7 +68,7 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | Restroute | Live-Karten zeigen nur die Strecke, die noch vor dem eigenen Fahrzeug (sonst vor dem Schluss des Verbands) liegt; im Fahrer-Link wahlweise nur bis zum nächsten Wegpunkt ([Details](Live-Tracking#nur-die-strecke-die-noch-vor-einem-liegt)) | ✅ |
 | Fahrtaufzeichnung | Pro Konvoi zuschaltbar: gefahrene Strecke jedes Fahrzeugs als Kartenebene neben der Route, die zur Fahrt galt, mit Abweichungen, Halten und Lücken; Export als GPX und PDF-Fahrtbericht, Löschfrist je Organisation (Vorgabe 90 Tage) ([Details](Konvoi-Planung#gefahrene-strecke-aufzeichnen)) | ✅ |
 | Kartenansicht der Begleit-App | Reiter „Karte“ in der Begleit-App, nur lesend über `/track/<slug>/karte` – belegt kein Fahrzeug und sendet nichts; Wegpunkte, Fahrzeuge und jede andere Stelle lassen sich in Apple Karten oder Google Maps öffnen ([Details](Live-Tracking#die-karte-in-der-begleit-app)) | ✅ |
-| Verspätungsprognose | Der Zeitplan schätzt aus der Position des vordersten Fahrzeugs die aktuelle Abweichung und verschiebt die Ankunftszeiten aller Wegpunkte | ✅ |
+| Verspätungsprognose | Der Zeitplan rechnet ab der Position des vordersten Fahrzeugs weiter, mit Haltezeiten, festen Abfahrten und Fähren, und nennt je Wegpunkt und fürs Ziel eine eigene Ankunftszeit ([Details](Live-Tracking#zeitplan-und-verspätungsprognose)) | ✅ |
 | Verbindungsüberwachung | Anwendungs-Heartbeat erkennt eine still abgerissene Mobilfunkverbindung binnen Sekunden und meldet sie im Klartext | ✅ |
 | Kartenbedienung | Frei drehbare Karte mit Norden-Rückstellung, Fahrtrichtungs-Modus und Folgen des eigenen Fahrzeugs; Richtungspfeile bleiben zur echten Fahrtrichtung ausgerichtet | ✅ |
 | Wetter | Integration über Open-Meteo ohne API-Key | ✅ |
@@ -78,6 +78,7 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | Roadbook | Übersichtskarte und alle Navigationsanweisungen mit Kilometrierung und Planzeiten als PDF zum Ausdrucken | ✅ |
 | GPX / JSON | Export und Import für Navigation, Dokumentation und Weiterverarbeitung | ✅ |
 | Aktionsseite | Konvois öffentlich zeigen, mindestens eine Stunde verzögert und an Halten versetzt, erst ab dem Aktivieren des Konvois; Fotos und Videos von unterwegs per QR-Code im Browser ([Foto-Link](Foto-Link)), dazu Links per Telegram oder WhatsApp ([Details](Aktionsseite)) | ✅ |
+| Bilanz der Aktionsseite | Nach der Rückkehr zeigt dieselbe Adresse Kilometer, Lkw, Länder, Tage, eigene Zahlen und ausgewählte Fotos; ConvoyPlan schlägt vor, der Org-Admin prüft und veröffentlicht ([Details](Aktionsseite#bilanz-nach-der-rückkehr)) | ✅ |
 | Private Freigabekarten | Je Aktionsseite zuschaltbar (Standard aus): Die Presse bekommt wartende Beiträge aus Foto-Link und WhatsApp als Karte mit Bild und Knöpfen im Privatchat mit dem Telegram-Bot ([Details](Telegram-Presse-Freigabe#private-karten-foto-link-und-whatsapp)) | ✅ |
 | Presse-Link | Die Pressestelle gibt Beiträge im Browser frei, verschiebt sie auf der öffentlichen Strecke und löscht einzelne Bilder — ohne Konto und ohne Telegram; Hinweis per Mail ohne den Link selbst ([Details](Presse-Link)) | ✅ |
 | PWA | Installierbare Web-App mit Tile-Caching | ✅ |

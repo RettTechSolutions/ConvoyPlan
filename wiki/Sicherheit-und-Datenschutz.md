@@ -354,12 +354,31 @@ die [privaten Freigabekarten](#private-freigabekarten-in-telegram) eingeschaltet
 - **Fristen:**
   - Beiträge verfallen wie die aus den anderen Kanälen: nie bearbeitete nach 30 Tagen,
     abgelehnte und zurückgezogene nach 7, alle übrigen mit dem Positionsverlauf
-    (`RETENTION_POSITION_TRAIL_DAYS`, 45 Tage).
+    (`RETENTION_POSITION_TRAIL_DAYS`, 45 Tage). Ausgenommen sind Fotos in einer
+    [Bilanz](#bilanz-der-aktionsseite).
   - Links und die Kennungen ihrer Geräte werden 30 Tage nach Sperre oder Ablauf gelöscht.
     Wird die Seite gelöscht oder der Konvoi von ihr genommen, sind sie sofort weg.
 - **Audit-Log:** Anlegen, Sperren und Ersetzen eines Links, jede Entscheidung über einen
   Beitrag, Sperren und Entsperren eines Geräts. Weder der Link selbst noch die Kennung
   stehen darin.
+
+---
+
+## Bilanz der Aktionsseite
+
+Veröffentlicht ein Org-Admin die [Bilanz](Aktionsseite#bilanz-nach-der-rückkehr), speichert
+ConvoyPlan eine eigene Fassung, die nicht mit dem Positionsverlauf verfällt:
+
+- **Was bleibt:** je Konvoi die Strecke, wie sie auf der Aktionsseite stand (Halte geschützt),
+  Kilometer, Zahl der Lkw und Länder, dazu Tage, eigene Zahlen, Dank und die ausgewählten Fotos.
+- **Was nicht öffentlich wird:** einzelne Fahrzeuge, Halte sowie Lenk- und Pausenzeiten.
+- **Wie lange:** bis die Bilanz zurückgenommen oder die Seite gelöscht wird; mit einem
+  gelöschten Konvoi verschwindet sein Teil. Endet die Seite
+  („Sichtbar bis“), ist die Bilanz nicht mehr öffentlich, aber noch gespeichert. Ein Foto, das
+  die Presse zurückzieht, fällt aus der Bilanz und wird nach 7 Tagen gelöscht.
+- **Positionsverlauf:** Er wird wie sonst nach 45 Tagen gelöscht. Neue Positionen zeichnet
+  ConvoyPlan für eine Seite mit veröffentlichter Bilanz nicht mehr auf.
+- **Audit-Log:** Veröffentlichen, Ändern und Zurücknehmen.
 
 ---
 
@@ -391,7 +410,7 @@ Der `retention`-Container purgt periodisch abgelaufene Daten:
 | `RETENTION_POSITIONS_HOURS` | `24` | Live-Positionen älter als … löschen |
 | `RETENTION_AUDIT_DAYS` | `365` | Audit-Log-Einträge älter als … löschen |
 | `RETENTION_SHARE_LINKS_DAYS` | `30` | Widerrufene Share-Links älter als … löschen |
-| `RETENTION_POSITION_TRAIL_DAYS` | `45` | Positionsverlauf der Aktionsseiten älter als … löschen |
+| `RETENTION_POSITION_TRAIL_DAYS` | `45` | Positionsverlauf und freigegebene Beiträge der Aktionsseiten älter als … löschen (Ausnahme: [Bilanz](#bilanz-der-aktionsseite)) |
 | `RETENTION_DEMO_LEADS_DAYS` | `180` | Kontaktangaben aus dem Demo-Start älter als … löschen |
 | `RETENTION_EMAIL_SPERREN_DAYS` | `365` | Nach Rückläufern gesperrte Adressen … nach dem letzten Rückläufer wieder freigeben ([E-Mail-Versand](E-Mail-Versand)) |
 | `RETENTION_OAUTH_TOKENS_GRACE_DAYS` | `30` | Rotierte und widerrufene MCP-Refresh-Tokens älter als … löschen |
