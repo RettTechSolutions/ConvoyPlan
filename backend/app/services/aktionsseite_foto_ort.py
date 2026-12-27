@@ -21,6 +21,7 @@ from app.services.aktionsseite import (
     STEHEN_RADIUS_M,
     VERLAUF_FENSTER,
     Punkt,
+    stelle_zur_zeit,
 )
 from app.services.positionsverlauf import abstand_m
 
@@ -30,6 +31,8 @@ GPS_NAEHE_M = 2_000.0
 # So weit darf ein Foto aus der Zukunft kommen (Rundung, Uhr während der Fahrt
 # gestellt), ohne dass die Angabe als falsch gilt.
 UHR_TOLERANZ_S = 120
+# Dichter braucht die Karte zum Ort wählen nicht; im Stand fällt so fast alles weg.
+WEG_ABSTAND_M = 100.0
 
 
 class FotoZeitFehler(ValueError):
@@ -121,3 +124,23 @@ def ort_bestimmen(
     # Auch wenn der Verlauf nur noch fehlt (Tracker liefert nach): kein Fehler,
     # die Presse sieht „aus Sendezeit" und prüft.
     return jetzt, "eingang"
+
+
+def weg_und_stelle(
+    punkte: list[Punkt], jetzt: datetime, alter_s: float
+) -> tuple[list[tuple[float, float]], tuple[float, float] | None]:
+    """Für die Karte des Fahrers: die gefahrene Strecke bis jetzt und wo der Konvoi
+    war, als das Foto entstand, je Breite und Länge.
+
+    ``punkte`` der Zeit nach. Die Stelle ist die, an die ``ort_bestimmen`` ein
+    Foto ohne GPS legt; None, wo es sie dort auch nicht gäbe."""
+    weg: list[tuple[float, float]] = []
+    for p in punkte:
+        if not weg or abstand_m(*weg[-1], p.lat, p.lon) >= WEG_ABSTAND_M:
+            weg.append((round(p.lat, 5), round(p.lon, 5)))
+    # Das Ende ist die Stelle, an der gerade fotografiert wird.
+    if punkte and (ende := (round(punkte[-1].lat, 5), round(punkte[-1].lon, 5))) != weg[-1]:
+        weg.append(ende)
+    if not -UHR_TOLERANZ_S <= alter_s <= VERLAUF_FENSTER.total_seconds():
+        return weg, None
+    return weg, stelle_zur_zeit(punkte, jetzt - timedelta(seconds=max(alter_s, 0)))

@@ -102,7 +102,7 @@ Zurückziehen nimmt einen Beitrag sofort von der Seite.
 ### Ort ändern
 
 **Ort ändern** öffnet eine Karte mit der Strecke, die auf der Aktionsseite schon zu sehen
-ist. Tippt an, wo der Beitrag liegen soll: Die Marke rastet auf der Strecke ein.
+ist. Schiebt die Karte, bis die Nadel dort steht, wo der Beitrag liegen soll: Er rastet auf der Strecke ein.
 **Übernehmen** speichert, am Beitrag steht danach „Ort von der Presse gesetzt“.
 
 - **Die Karte zeigt nie mehr als die Seite.** Wo der Konvoi gerade ist, seht ihr dort nicht.

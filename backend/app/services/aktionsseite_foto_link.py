@@ -43,7 +43,7 @@ from app.models.public_tracker import (
 from app.services import aktionsseite, aktionsseite_bild, aktionsseite_video, org_module
 from app.services import aktionsseite_beitrag as beitrag
 from app.services import aktionsseite_freigabe as freigabe
-from app.services.aktionsseite_foto_ort import FotoZeitFehler, ort_bestimmen
+from app.services.aktionsseite_foto_ort import FotoZeitFehler, ort_bestimmen, weg_und_stelle
 from app.services.aktionsseite_freigabe import Pruefer
 
 logger = logging.getLogger(__name__)
@@ -443,6 +443,24 @@ async def ort(
     if (quelle == "gps" and ort_von_hand) or (quelle == "aufnahme" and zeit_von_hand):
         quelle = "hand"
     return taken_at, quelle
+
+
+async def strecke(
+    db: AsyncSession, convoy_id: uuid.UUID, alter_s: float | None, jetzt: datetime
+) -> tuple[list[tuple[float, float]], tuple[float, float] | None]:
+    """Die **echte** Strecke bis jetzt, ohne Verzögerung und ohne Schutz für Halte
+    (Entscheidung des Auftraggebers, Spec 2026-12-27): Fotos entstehen, bevor die
+    öffentliche Strecke dort ankommt. Der Foto-Link zeigt damit, wo der Konvoi ist.
+
+    Dasselbe Fahrzeug wie in ``ort``, sonst läge die Stelle neben der Linie."""
+    zeilen = await aktionsseite.verlauf_des_vertreters(db, convoy_id, jetzt)
+
+    def rechnen():
+        punkte = [aktionsseite.Punkt(*z) for z in zeilen]
+        # Ohne Uhrzeit gilt der Moment des Abschickens, also ungefähr jetzt.
+        return weg_und_stelle(punkte, jetzt, alter_s or 0)
+
+    return await asyncio.to_thread(rechnen)
 
 
 async def annehmen(

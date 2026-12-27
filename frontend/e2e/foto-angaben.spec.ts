@@ -8,7 +8,8 @@ import { uebergaengeAbwarten, zuSchwach } from './kontrast';
  *
  * - Vor dem Abschicken ist zu sehen, welche Uhrzeit und ob ein Ort gilt.
  * - Von Hand gesetzt heißt auch so, auf der Seite wie in der Anfrage.
- * - Die Karte verrät nichts über den Konvoi, sonst wäre der Link eine Ortung.
+ * - Es gilt, was unter der Nadel liegt; markieren muss niemand.
+ * - Die Karte zeigt die Strecke und wo der Konvoi zur Uhrzeit des Fotos war.
  */
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, timezoneId: 'Europe/Berlin' });
@@ -19,6 +20,7 @@ const ort = (page: Page) => page.getByTestId('foto-ort');
 const feld = (page: Page) => page.getByLabel('Wann war das?');
 const karte = (page: Page) => page.getByRole('dialog', { name: 'Wo war das?' });
 const marke = (page: Page) => karte(page).locator('.maplibregl-marker');
+const WEG: [number, number][] = [[12, 48], [12.5, 48.1], [13, 48]];
 const knopf = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const kartenknopf = (page: Page) => page.getByRole('button', { name: /^(Karte ansehen|Ort wählen)$/ });
 const KEIN_ORT = 'Kein Ort im Foto. Wir nehmen die Stelle, an der der Konvoi zu dieser Zeit war.';
@@ -38,6 +40,18 @@ async function karteOeffnen(page: Page) {
 async function antippen(page: Page, rechts: number, runter: number) {
 	const k = (await karte(page).locator('canvas').boundingBox())!;
 	await page.touchscreen.tap(k.x + k.width / 2 + rechts, k.y + k.height / 2 + runter);
+}
+/** Schiebt die Karte mit dem Finger; die Nadel wandert dabei andersherum. */
+async function schieben(page: Page, rechts: number, runter: number) {
+	const k = (await karte(page).locator('canvas').boundingBox())!;
+	const [x, y] = [k.x + k.width / 2, k.y + k.height / 2];
+	await page.mouse.move(x, y);
+	await page.mouse.down();
+	await page.mouse.move(x + rechts / 2, y + runter / 2, { steps: 4 });
+	await page.mouse.move(x + rechts, y + runter, { steps: 4 });
+	// Stehen bleiben, sonst rollt die Karte nach.
+	await page.waitForTimeout(250);
+	await page.mouse.up();
 }
 async function senden(page: Page) {
 	await absenden(page).click();
@@ -175,35 +189,33 @@ test('unverändert übernommen bleibt es die Zeit aus dem Foto', async ({ page }
 	await expect(zeit(page)).toContainText('aus dem Foto');
 });
 
-test('Ort antippen und übernehmen, zurücksetzen, abbrechen', async ({ page }) => {
+test('Karte schieben und übernehmen, ohne zu markieren; zurücksetzen, abbrechen', async ({ page }) => {
 	const { uploads, anfragen } = await oeffnen(page);
 	await galerie(page).setInputFiles([foto('a.jpg', 70, true)]);
 	await expect(absenden(page)).toBeEnabled();
-	// Ohne Tipp keine Karte: Sie kostet Datenvolumen.
-	const kartenteile = () => anfragen.filter((r) => /\/api\/tiles|maplibre/i.test(r.url()));
+	// Ohne Tipp keine Karte: Sie kostet Datenvolumen. Und keine Strecke.
+	const kartenteile = () => anfragen.filter((r) => /\/api\/(tiles|foto\/strecke)|maplibre/i.test(r.url()));
 	expect(kartenteile()).toEqual([]);
 
 	await karteOeffnen(page);
 	await expect.poll(() => kartenteile().length).toBeGreaterThan(0);
-	await expect(marke(page)).toBeVisible();
-	await expect(marke(page)).toHaveAttribute('aria-label', 'Markierter Ort');
-	await antippen(page, -80, 60);
+	await expect(marke(page)).toHaveText('Ort aus dem Foto');
+	await expect(knopf(page, 'Kartenmitte markieren')).toHaveCount(0);
+	await schieben(page, 80, -60);
 	await knopf(page, 'Abbrechen').click();
 	await expect(karte(page)).toHaveCount(0);
 	await expect(ort(page)).toContainText('Ort im Foto gefunden');
 	await expect(knopf(page, 'Karte ansehen')).toBeFocused();
 
 	await karteOeffnen(page);
-	const vorher = (await marke(page).boundingBox())!;
-	await antippen(page, -80, 60);
-	await expect.poll(async () => Math.round((await marke(page).boundingBox())!.x - vorher.x)).toBe(-80);
+	await schieben(page, 80, -60);
 	await knopf(page, 'Übernehmen').click();
 	await expect(ort(page)).toContainText('Ort von dir gesetzt');
 	await knopf(page, 'Ort zurücksetzen').click();
 	await expect(ort(page)).toContainText('Ort im Foto gefunden');
 
 	await karteOeffnen(page);
-	await antippen(page, -80, 60);
+	await schieben(page, 80, -60);
 	await knopf(page, 'Übernehmen').click();
 	await senden(page);
 	const { lat, lon, ort_hand, zeit_hand } = uploads[0].felder;
@@ -216,10 +228,44 @@ test('Ort antippen und übernehmen, zurücksetzen, abbrechen', async ({ page }) 
 	expect(Number(lat)).toBeGreaterThan(48.45);
 });
 
+test('die Spitze der Nadel steht genau in der Mitte der Karte', async ({ page }) => {
+	await oeffnen(page);
+	await galerie(page).setInputFiles([foto('a.jpg', 70, true)]);
+	await karteOeffnen(page);
+	const k = (await karte(page).locator('canvas').boundingBox())!;
+	const n = (await karte(page).locator('.nadel').boundingBox())!;
+	const m = (await marke(page).boundingBox())!;
+	expect(Math.abs(n.x + n.width / 2 - (k.x + k.width / 2))).toBeLessThan(1.5);
+	expect(Math.abs(n.y + 41 - (k.y + k.height / 2))).toBeLessThan(1.5);
+	// Und damit auf dem Ort aus dem Foto.
+	expect(Math.abs(m.x + m.width / 2 - (n.x + n.width / 2))).toBeLessThan(1.5);
+	expect(Math.abs(m.y + m.height / 2 - (n.y + 41))).toBeLessThan(1.5);
+});
+
+test('ein Tipp rückt die Stelle unter die Nadel', async ({ page }) => {
+	const { uploads } = await oeffnen(page);
+	await galerie(page).setInputFiles([foto('a.jpg', 70, true)]);
+	await karteOeffnen(page);
+	await antippen(page, -80, 60);
+	// Sofort, auch wenn die Karte noch rollt.
+	await knopf(page, 'Übernehmen').click();
+	await senden(page);
+	expect(uploads[0].felder.ort_hand).toBe('1');
+	expect(Number(uploads[0].felder.lon)).toBeCloseTo(11.25 - 80 * 360 / (512 * 2 ** 13), 4);
+	expect(Number(uploads[0].felder.lat)).toBeLessThan(48.4995);
+});
+
 test('unverändert übernommen bleibt es der Ort aus dem Foto, Escape bricht ab', async ({ page }) => {
 	await oeffnen(page);
 	await galerie(page).setInputFiles([foto('a.jpg', 70, true)]);
 	await karteOeffnen(page);
+	// Zoomen verschiebt nichts unter der Nadel.
+	await page.getByRole('button', { name: 'Vergrößern' }).click();
+	await page.waitForTimeout(500);
+	const k = (await karte(page).locator('canvas').boundingBox())!;
+	await page.mouse.move(k.x + 40, k.y + 40);
+	await page.mouse.wheel(0, 200);
+	await page.waitForTimeout(500);
 	await knopf(page, 'Übernehmen').click();
 	await expect(ort(page)).toContainText('Ort im Foto gefunden');
 	await karteOeffnen(page);
@@ -227,40 +273,100 @@ test('unverändert übernommen bleibt es der Ort aus dem Foto, Escape bricht ab'
 	await expect(karte(page)).toHaveCount(0);
 });
 
-test('ohne Ort beginnt die Karte neutral, und nichts verrät den Konvoi', async ({ page }) => {
-	const { anfragen, uploads } = await oeffnen(page);
+test('ohne Ort beginnt die Karte dort, wo der Konvoi zur Uhrzeit des Fotos war', async ({ page }) => {
+	const { anfragen, uploads } = await oeffnen(page, { strecke: { weg: WEG, hier: [12.5, 48.1] } });
 	await galerie(page).setInputFiles([foto('a.jpg', 70)]);
 	await expect(absenden(page)).toBeEnabled();
 	anfragen.length = 0;
 	await karteOeffnen(page);
-	await expect(marke(page)).toHaveCount(0);
-	await expect(knopf(page, 'Übernehmen')).toBeDisabled();
-	await antippen(page, 0, 0);
-	await expect(marke(page)).toHaveCount(1);
+	await expect(marke(page)).toHaveText('Konvoi am 27.12., 13:50 Uhr');
+	const strecke = () => anfragen.filter((r) => r.url().includes('/api/foto/strecke'));
+	expect(strecke()).toHaveLength(1);
+	const alter = Number(new URL(strecke()[0].url()).searchParams.get('alter_s'));
+	expect(alter).toBeGreaterThanOrEqual(70 * 60);
+	expect(alter).toBeLessThan(71 * 60);
+
+	// Passt es, ändert sich nichts: Es gilt weiter die Uhrzeit.
+	await knopf(page, 'Übernehmen').click();
+	await expect(ort(page)).toContainText(KEIN_ORT);
+
+	await karteOeffnen(page);
+	await expect(marke(page)).toBeVisible();
+	await schieben(page, -60, 0);
 	await knopf(page, 'Übernehmen').click();
 	await expect(ort(page)).toContainText('Ort von dir gesetzt');
 	await senden(page);
-	// Mitte von Deutschland, nicht die Region der Instanz oder der Konvoi.
-	expect(Number(uploads[0].felder.lat)).toBeCloseTo(51.1, 0);
-	expect(Number(uploads[0].felder.lon)).toBeCloseTo(10.4, 0);
+	expect(Number(uploads[0].felder.lat)).toBeCloseTo(48.1, 3);
+	expect(Number(uploads[0].felder.lon)).toBeGreaterThan(12.505);
+	expect(Number(uploads[0].felder.lon)).toBeLessThan(12.52);
 	for (const r of anfragen) {
 		const url = new URL(r.url());
 		if (['blob:', 'data:'].includes(url.protocol)) continue;
 		expect(url.origin).toBe('http://localhost:4173');
 		expect(url.pathname + url.search).not.toContain(TOKEN);
-		if (url.pathname.startsWith('/api/')) expect(url.pathname).toMatch(/^\/api\/(foto\/beitraege|tiles\/.+)$/);
 	}
 	expect(new URL(page.url()).hash).toBe(`#${TOKEN}`);
 });
 
-test('mit der Tastatur: Karte schieben, Mitte markieren, übernehmen', async ({ page }) => {
+test('mit Ort im Foto zeigt nur er den Hinweis, die Karte springt nicht zum Konvoi', async ({ page }) => {
+	await oeffnen(page, { strecke: { weg: WEG, hier: [12.5, 48.1] } });
+	await galerie(page).setInputFiles([foto('a.jpg', 70, true)]);
+	const da = page.waitForResponse(/\/api\/foto\/strecke/);
+	await karteOeffnen(page);
+	await da;
+	await expect(marke(page)).toHaveText(['Ort aus dem Foto']);
+	await knopf(page, 'Übernehmen').click();
+	await expect(ort(page)).toContainText('Ort im Foto gefunden');
+});
+
+test('fehlt die Position zur Uhrzeit, ist die ganze Strecke zu sehen, und zu grob gilt nicht', async ({ page }) => {
+	const { uploads } = await oeffnen(page, { strecke: { weg: WEG, hier: null } });
+	await galerie(page).setInputFiles([foto('a.jpg', 70)]);
+	await karteOeffnen(page);
+	await expect(karte(page).getByRole('status')).toContainText('fehlt die Position des Konvois');
+	await expect(knopf(page, 'Übernehmen')).toBeDisabled();
+	await schieben(page, 30, 0);
+	await expect(karte(page).getByRole('status')).toContainText('Zoom näher heran');
+	await expect(knopf(page, 'Übernehmen')).toBeDisabled();
+	// Ein Tipp aus der Übersicht holt die Stelle gleich näher heran.
+	await antippen(page, 0, 0);
+	await expect(knopf(page, 'Übernehmen')).toBeEnabled();
+	await knopf(page, 'Übernehmen').click();
+	await senden(page);
+	expect(Number(uploads[0].felder.lon)).toBeGreaterThan(12);
+	expect(Number(uploads[0].felder.lon)).toBeLessThan(13);
+});
+
+test('ohne Netz für die Strecke lässt sich der Ort trotzdem wählen', async ({ page }) => {
+	await oeffnen(page, { strecke: 'kein Netz' });
+	await galerie(page).setInputFiles([foto('a.jpg', 70)]);
+	await karteOeffnen(page);
+	await expect(karte(page).getByRole('status')).toContainText('Die Strecke lädt gerade nicht.');
+	await antippen(page, 0, 0);
+	await knopf(page, 'Übernehmen').click();
+	await expect(ort(page)).toContainText('Ort von dir gesetzt');
+});
+
+test('eine späte Strecke zieht die Karte nicht weg', async ({ page }) => {
+	let da!: (s: { weg: [number, number][]; hier: [number, number] }) => void;
+	const { uploads } = await oeffnen(page, { strecke: new Promise((f) => { da = f; }) });
+	await galerie(page).setInputFiles([foto('a.jpg', 70)]);
+	await karteOeffnen(page);
+	await antippen(page, 0, 0);
+	da({ weg: WEG, hier: [12.5, 48.1] });
+	await expect(marke(page)).toHaveCount(1);
+	await knopf(page, 'Übernehmen').click();
+	await senden(page);
+	expect(Number(uploads[0].felder.lat)).toBeCloseTo(51.1, 0);
+});
+
+test('mit der Tastatur: Karte schieben, übernehmen', async ({ page }) => {
 	const { uploads } = await oeffnen(page);
 	await galerie(page).setInputFiles([foto('a.jpg', 70, true)]);
 	await karteOeffnen(page);
 	await karte(page).locator('canvas').focus();
 	await page.keyboard.press('ArrowRight');
 	await page.clock.runFor(1_000);
-	await knopf(page, 'Kartenmitte markieren').press('Enter');
 	await knopf(page, 'Übernehmen').press('Enter');
 	await senden(page);
 	expect(Number(uploads[0].felder.lon)).toBeGreaterThan(11.251);
@@ -280,7 +386,7 @@ test('der eigene Standort erst auf Knopfdruck', async ({ page, context }) => {
 	await karteOeffnen(page);
 	expect(await page.evaluate(() => (window as unknown as { standortFragen: number }).standortFragen)).toBe(0);
 	await knopf(page, 'Mein Standort').click();
-	await expect(marke(page)).toBeVisible();
+	await expect(karte(page).getByRole('status')).toContainText('Die Nadel steht an deinem Standort.');
 	await knopf(page, 'Übernehmen').click();
 	await senden(page);
 	expect([uploads[0].felder.lat, uploads[0].felder.lon].map(Number)).toEqual([47.25, 12.75]);
@@ -294,13 +400,13 @@ test('Standort abgelehnt: Hinweis, die Karte bleibt bedienbar', async ({ page })
 	await galerie(page).setInputFiles([foto('a.jpg', 70)]);
 	await karteOeffnen(page);
 	await knopf(page, 'Mein Standort').click();
-	await expect(karte(page).getByRole('status')).toContainText('Dein Standort ist nicht freigegeben. Tipp den Ort auf der Karte an.');
+	await expect(karte(page).getByRole('status')).toContainText('Dein Standort ist nicht freigegeben. Schieb die Karte an die Stelle.');
 	await antippen(page, 20, 20);
 	await knopf(page, 'Übernehmen').click();
 	await expect(ort(page)).toContainText('Ort von dir gesetzt');
 });
 
-test('ein später Standort überschreibt nicht, was schon angetippt ist', async ({ page }) => {
+test('ein später Standort überschreibt nicht, was schon gewählt ist', async ({ page }) => {
 	await page.addInitScript(() => {
 		navigator.geolocation.getCurrentPosition = (ja) => { Object.assign(window, { ja }); };
 	});
@@ -431,7 +537,7 @@ test('quer gehalten bleibt genug Karte zum Zielen', async ({ page }) => {
 	await karteOeffnen(page);
 	expect((await karte(page).locator('canvas').boundingBox())!.height).toBeGreaterThanOrEqual(180);
 	const ziele = await Promise.all((await karte(page).locator('.paar button').all()).map((z) => z.boundingBox()));
-	expect(ziele).toHaveLength(4);
+	expect(ziele).toHaveLength(3);
 	expect(new Set(ziele.map((k) => k!.y)).size).toBe(1);
 	for (const k of ziele) {
 		expect(k!.height).toBeGreaterThanOrEqual(44);

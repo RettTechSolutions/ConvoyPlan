@@ -872,6 +872,23 @@ def halt_bei(lg: Lage, t: datetime) -> Haltung | None:
     )
 
 
+def stelle_zur_zeit(punkte: list[Punkt], t: datetime) -> tuple[float, float] | None:
+    """Wo das Fahrzeug zu ``t`` war, zwischen zwei Punkten anteilig. None ohne
+    Punkt in ``BEITRAG_NAEHE``. Kennt keinen Schutz für Halte."""
+    davor = [p for p in punkte if p.t <= t and t - p.t <= BEITRAG_NAEHE]
+    danach = [p for p in punkte if p.t > t and p.t - t <= BEITRAG_NAEHE]
+    if davor and danach:
+        p0, p1 = davor[-1], danach[0]
+        f = (t - p0.t) / (p1.t - p0.t)
+        lat, lon = p0.lat + f * (p1.lat - p0.lat), p0.lon + f * (p1.lon - p0.lon)
+    elif davor or danach:
+        p = davor[-1] if davor else danach[0]
+        lat, lon = p.lat, p.lon
+    else:
+        return None
+    return round(lat, 5), round(lon, 5)
+
+
 def beitrag_position(
     kandidaten: list[Kandidat],
     t: datetime,
@@ -906,18 +923,8 @@ def beitrag_position(
             lat, lon, _ = _parkplatz_von(im_halt, route, schluessel)
         return {"lat": lat, "lon": lon, "coarse": True}
 
-    davor = [p for p in alle if p.t <= t and t - p.t <= BEITRAG_NAEHE]
-    danach = [p for p in alle if p.t > t and p.t - t <= BEITRAG_NAEHE]
-    if davor and danach:
-        p0, p1 = davor[-1], danach[0]
-        f = (t - p0.t) / (p1.t - p0.t)
-        lat, lon = p0.lat + f * (p1.lat - p0.lat), p0.lon + f * (p1.lon - p0.lon)
-    elif davor or danach:
-        p = davor[-1] if davor else danach[0]
-        lat, lon = p.lat, p.lon
-    else:
-        return None
-    return {"lat": round(lat, 5), "lon": round(lon, 5), "coarse": False}
+    wo = stelle_zur_zeit(alle, t)
+    return wo and {"lat": wo[0], "lon": wo[1], "coarse": False}
 
 
 def beitrag_sichtbar(

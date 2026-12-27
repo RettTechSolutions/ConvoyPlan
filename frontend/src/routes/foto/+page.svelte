@@ -10,8 +10,8 @@
 	 */
 	import { onMount, tick } from 'svelte';
 	import { exifLesen } from '$lib/foto/exif';
-	import { alsFeld, angabenVon, fruehestens, ortText, uhrzeit, zeitLesen, zeitText, type AngabenFoto, type Gps } from '$lib/foto/angaben';
-	import { gruppieren } from '$lib/foto/gruppen';
+	import { alsFeld, angabenVon, fruehestens, ortText, uhrzeit, zeitLesen, zeitText, type Angaben, type AngabenFoto, type Gps } from '$lib/foto/angaben';
+	import { gruppenOrt, gruppieren } from '$lib/foto/gruppen';
 	import OrtWaehlen from '$lib/foto/OrtWaehlen.svelte';
 	import { istEndgueltig, NACHFRAGE_MS, STUECK, wartezeit } from '$lib/foto/senden';
 	import { VIDEO_BYTES, VIDEO_SEKUNDEN, videoLesen } from '$lib/foto/video';
@@ -61,7 +61,7 @@
 	/** Offene Eingabe der Uhrzeit, gemerkt an einem Foto der Gruppe. */
 	let zeitEingabe = $state<{ foto: string; vorher: string; wert: string; fehler: string } | null>(null);
 	/** Ebenso: Während die Karte offen ist, können vorbereitete Fotos dazukommen. */
-	let karteFuer = $state.raw<{ foto: string; start: Gps | null } | null>(null);
+	let karteFuer = $state.raw<{ foto: string; gilt: Angaben; ausFoto: Gps | null } | null>(null);
 	let name = $state('');
 	let vorbereitet = $state<{ nr: number; von: number } | null>(null);
 	let hinweise = $state<string[]>([]);
@@ -181,9 +181,9 @@
 	}
 
 	function karteFertig(punkt: Gps | null) {
-		const { foto, start } = karteFuer!;
+		const { foto, gilt } = karteFuer!;
 		const gruppe = gruppen.find((g) => g.some((f) => f.id === foto))!;
-		if (punkt && !gleich(punkt, start)) handSetzen(ortHand, gruppe, punkt);
+		if (punkt && !gleich(punkt, gilt.gps)) handSetzen(ortHand, gruppe, punkt);
 		karteFuer = null;
 		zumKnopf('ort', gruppe);
 	}
@@ -696,7 +696,7 @@
 					<div class="angabe" data-testid="foto-ort">
 						<p aria-live="polite"><span aria-hidden="true">📍</span> <span>{ortText(gilt, !!gruppe[0].video)}</span></p>
 						{#if phase === 'wahl'}
-							<button id="ort-{gruppe[0].id}" class="klein" onclick={() => { karteFuer = { foto: gruppe[0].id, start: gilt.gps }; }}>{gilt.gps ? 'Karte ansehen' : 'Ort wählen'}</button>
+							<button id="ort-{gruppe[0].id}" class="klein" onclick={() => { karteFuer = { foto: gruppe[0].id, gilt, ausFoto: gruppenOrt(gruppe).gps }; }}>{gilt.gps ? 'Karte ansehen' : 'Ort wählen'}</button>
 							{#if gilt.ortQuelle === 'hand'}
 								<button class="klein" aria-label="Ort zurücksetzen" onclick={() => zuruecksetzen('ort', gruppe)}>Zurücksetzen</button>
 							{/if}
@@ -774,7 +774,14 @@
 </main>
 
 {#if karteFuer}
-	<OrtWaehlen start={karteFuer.start} fertig={karteFertig} />
+	{@const { gilt, ausFoto } = karteFuer}
+	<OrtWaehlen
+		start={gilt.gps}
+		laden={(signal) => api.strecke(geraeteKennung(), gilt.aufnahme, signal)}
+		hinweisOrt={ausFoto && { punkt: ausFoto, text: 'Ort aus dem Foto' }}
+		hierText={gilt.aufnahme === null ? 'Konvoi jetzt' : `Konvoi am ${uhrzeit(gilt.aufnahme)}`}
+		fertig={karteFertig}
+	/>
 {/if}
 
 <style>

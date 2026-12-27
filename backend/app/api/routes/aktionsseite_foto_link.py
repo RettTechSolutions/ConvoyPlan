@@ -19,7 +19,7 @@ from contextlib import aclosing, contextmanager
 from datetime import datetime, timezone
 from typing import AsyncGenerator, Iterator, Literal, Self
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, ValidationError, model_validator
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -266,6 +266,9 @@ JE_GERAET = 30
 # Je Link: Hinter einem Tunnel haben alle Fahrer dieselbe Adresse. Deshalb auch
 # so großzügig, und ein Link in falschen Händen trifft nur sich selbst.
 JE_ADRESSE = 300
+# Je geöffneter Karte einmal.
+STRECKEN_JE_GERAET = 60
+STRECKEN_JE_ADRESSE = 600
 
 _GERAET = re.compile(r"[A-Za-z0-9_-]{43}")
 
@@ -273,6 +276,7 @@ UNLESBAR = (
     f"Die Fotos kamen nicht richtig an. Bitte höchstens {BILDER_JE_BEITRAG} auf einmal schicken "
     "und die Seite notfalls neu laden."
 )
+NEU_LADEN = "Bitte die Seite neu laden und noch einmal schicken."
 _FELD_MELDUNG = {
     "text": f"Der Text ist zu lang, höchstens {BEITRAG_TEXT_MAX} Zeichen.",
     "name": "Der Name ist zu lang, höchstens 80 Zeichen.",
@@ -352,6 +356,15 @@ class FotoSeite(BaseModel):
     videos: bool
 
 
+class FotoStrecke(BaseModel):
+    """Koordinaten als Länge, Breite wie im GeoJSON."""
+
+    # Ein Zug bis zur jüngsten Position; leer, solange es keine gibt.
+    weg: list[tuple[float, float]]
+    # Wo der Konvoi beim angefragten Alter war.
+    hier: tuple[float, float] | None
+
+
 class FotoAngenommen(BaseModel):
     bilder: int
 
@@ -421,17 +434,45 @@ async def foto_seite(
     }
 
 
+def _geraet(request: Request) -> str:
+    geraet = request.headers.get("x-foto-geraet", "")
+    if not _GERAET.fullmatch(geraet):
+        raise _fehler(422, "eingabe", NEU_LADEN)
+    return geraet
+
+
 def _kennungen(request: Request) -> tuple[str, uuid.UUID]:
     """Gerät und Sendung, beide vom Browser ausgedacht."""
-    geraet = request.headers.get("x-foto-geraet", "")
+    geraet = _geraet(request)
     try:
-        if not _GERAET.fullmatch(geraet):
-            raise ValueError
         return geraet, uuid.UUID(request.headers.get("x-foto-upload", ""))
     except ValueError:
-        raise _fehler(
-            422, "eingabe", "Bitte die Seite neu laden und noch einmal schicken."
-        ) from None
+        raise _fehler(422, "eingabe", NEU_LADEN) from None
+
+
+@public_router.get("/strecke", response_model=FotoStrecke)
+async def foto_strecke(
+    request: Request,
+    alter_s: float | None = Query(default=None, ge=-1e9, le=1e9, allow_inf_nan=False),
+    authorization: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    """Für die Karte „Wo war das?“. Zeigt, wo der Konvoi **jetzt** ist, deshalb
+    nur, solange der Link Fotos annimmt, und keinem gesperrten Gerät."""
+    link, seite = await _link(db, authorization)
+    geraet = _geraet(request)
+    jetzt = datetime.now(timezone.utc)
+    grund = await foto.annahme(db, link, seite, jetzt)
+    if grund is None and await foto.ist_gesperrt(db, link, geraet):
+        grund = "geraet_gesperrt"
+    if grund is not None:
+        raise abgelehnt(foto.Abgelehnt(grund))
+    _sendung_zaehlen(
+        request, link, geraet, was="strecke",
+        je_geraet=STRECKEN_JE_GERAET, je_adresse=STRECKEN_JE_ADRESSE,
+    )
+    weg, hier = await foto.strecke(db, link.convoy_id, alter_s, jetzt)
+    return {"weg": [(lon, lat) for lat, lon in weg], "hier": hier and (hier[1], hier[0])}
 
 
 class _Leser(MultiPartParser):

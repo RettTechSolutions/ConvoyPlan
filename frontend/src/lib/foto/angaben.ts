@@ -1,9 +1,6 @@
 /**
  * Was für eine Gruppe von Fotos gilt: gelesen, gerade aufgenommen oder von Hand
  * gesetzt. Rein, damit Seite und Anfrage nie Verschiedenes behaupten.
- *
- * Ob ein Ort an der Strecke liegt, steht hier absichtlich nirgends: Mit dieser
- * Auskunft ließe sich über den Link abfragen, wo der Konvoi ist.
  */
 
 import type { Metadaten } from './exif';

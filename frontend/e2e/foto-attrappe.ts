@@ -103,13 +103,15 @@ export const SEITE = {
 	videos: false as boolean | undefined,
 };
 
+type Strecke = { weg: [number, number][]; hier: [number, number] | null };
+
 /**
  * Öffnet die Seite mit gestelltem Server. `antwort` bekommt die Nummer des
  * Versuchs ab 0; ohne Angabe wird alles angenommen.
  */
 export async function oeffnen(
 	page: Page,
-	opts: { seite?: Partial<typeof SEITE>; antwort?: (nr: number, u: Upload) => Antwort; adresse?: string } = {},
+	opts: { seite?: Partial<typeof SEITE>; antwort?: (nr: number, u: Upload) => Antwort; adresse?: string; strecke?: Strecke | 'kein Netz' | Promise<Strecke> } = {},
 ) {
 	const uploads: Upload[] = [];
 	const anfragen: Request[] = [];
@@ -122,6 +124,12 @@ export async function oeffnen(
 		if (pfad === 'GET /api/foto') {
 			if (req.headers().authorization !== `Bearer ${TOKEN}`) return route.fulfill({ status: 404, json: {} });
 			return route.fulfill({ json: { ...SEITE, ...opts.seite } });
+		}
+		if (pfad === 'GET /api/foto/strecke') {
+			expect(req.headers().authorization).toBe(`Bearer ${TOKEN}`);
+			expect(req.headers()['x-foto-geraet']).toMatch(/^[A-Za-z0-9_-]{43}$/);
+			const s = await (opts.strecke ?? { weg: [], hier: null });
+			return s === 'kein Netz' ? route.abort('internetdisconnected') : route.fulfill({ json: s });
 		}
 		if (pfad === 'POST /api/foto/beitraege') {
 			const u = zerlegen(req);

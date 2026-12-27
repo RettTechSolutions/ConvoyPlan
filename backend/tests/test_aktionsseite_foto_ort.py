@@ -180,3 +180,24 @@ def test_grenzen_des_alters(alter_s, fehler):
     with pytest.raises(o.FotoZeitFehler) as geworfen:
         _bestimmen(f, alter_s=alter_s)
     assert str(geworfen.value) == fehler
+
+
+def test_weg_ohne_die_punkte_im_stand():
+    """Acht Stunden am Rastplatz sind auf der Karte ein Punkt."""
+    halt = [a.Punkt(T0 - timedelta(minutes=m), 48.0, 12.0) for m in range(480, 0, -5)]
+    weg, hier = o.weg_und_stelle([*halt, a.Punkt(T0, 48.0, 12.1)], T0, 3600)
+    assert weg == [(48.0, 12.0), (48.0, 12.1)]
+    assert hier == (48.0, 12.0)
+
+
+def test_stelle_ist_die_an_die_das_foto_ohne_gps_kommt():
+    punkte = [a.Punkt(T0 - timedelta(minutes=m), 48.0, 12.0 + (60 - m) / 100) for m in range(60, -1, -2)]
+    for alter in (0, 90, 1000, 3000):
+        t, quelle = o.ort_bestimmen(punkte, T0, alter_s=alter, gps=None, aktiv_seit=None)
+        assert quelle == "aufnahme"
+        assert o.weg_und_stelle(punkte, T0, alter)[1] == a.stelle_zur_zeit(punkte, t)
+
+
+@pytest.mark.parametrize("alter", [-3600, 15 * 86400])
+def test_unmoegliches_alter_hat_keine_stelle(alter):
+    assert o.weg_und_stelle([a.Punkt(T0, 48.0, 12.0)], T0, alter) == ([(48.0, 12.0)], None)

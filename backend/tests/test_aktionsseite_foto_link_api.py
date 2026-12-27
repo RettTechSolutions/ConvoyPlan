@@ -221,6 +221,64 @@ async def test_seite_nennt_nur_acht_dinge(client, token):
         assert r.headers[name] == wert
 
 
+def _strecke(client, token, geraet=None, **frage):
+    return client.get("/api/foto/strecke", headers=_kopf(token, geraet), params=frage)
+
+
+async def test_strecke_reicht_bis_jetzt(client, aktion, token):
+    """Unverzögert, anders als auf der Aktionsseite: Fotografiert wird vorne."""
+    await verlauf(aktion, fahrt(aktion.spitze, _jetzt(), 60))
+    r = await _strecke(client, token)
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert set(j) == {"weg", "hier"}
+    assert j["weg"][0] == [12.1, 48.5] and j["weg"][-1] == pytest.approx([12.69, 48.5])
+    # Ohne Alter: der Moment des Abschickens.
+    assert j["hier"] == pytest.approx([12.69, 48.5])
+    for name, wert in KOPF.items():
+        assert r.headers[name] == wert
+
+    vor30 = (await _strecke(client, token, alter_s=30 * 60)).json()["hier"]
+    assert vor30 == pytest.approx([12.39, 48.5], abs=0.002)
+    # Vor der ersten Position war der Konvoi nirgends.
+    assert (await _strecke(client, token, alter_s=3 * 3600)).json()["hier"] is None
+
+
+async def test_strecke_ohne_positionen_ist_leer(client, token):
+    assert (await _strecke(client, token)).json() == {"weg": [], "hier": None}
+
+
+async def test_strecke_beginnt_mit_der_abfahrt(client, aktion, token):
+    jetzt = _jetzt()
+    await verlauf(aktion, fahrt(aktion.spitze, jetzt, 60))
+    await _setzen(Convoy, aktion.convoy_id, aktiv_seit=jetzt - timedelta(minutes=20))
+    weg = (await _strecke(client, token)).json()["weg"]
+    assert len(weg) <= 21 and weg[0][0] > 12.4
+
+
+async def test_strecke_nur_solange_fotos_angenommen_werden(client, aktion, seite, link, token):
+    await verlauf(aktion, fahrt(aktion.spitze, _jetzt(), 60))
+    ohne = {k: v for k, v in _kopf(token).items() if k != "X-Foto-Geraet"}
+    _fehler(await client.get("/api/foto/strecke", headers=ohne), 422, "eingabe")
+    _fehler(await _strecke(client, "falsch"), 404, "link_ungueltig")
+
+    geraet = _geraet()
+    assert (await _senden(client, token, geraet)).status_code == 201
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(PublicTrackerFotoGeraet).values(gesperrt_at=_jetzt()).where(
+            PublicTrackerFotoGeraet.link_id == uuid.UUID(link["id"])
+        ))
+        await db.commit()
+    _fehler(await _strecke(client, token, geraet), 403, "geraet_gesperrt")
+
+    await _setzen(Convoy, aktion.convoy_id, status="planning")
+    _fehler(await _strecke(client, token), 409, "planung")
+    await _setzen(Convoy, aktion.convoy_id, status="active")
+    await _setzen(PublicTracker, seite["id"], enabled=False)
+    r = await _strecke(client, token)
+    assert r.status_code == 409 and "weg" not in r.json()
+
+
 async def test_name_nur_erfragen_wenn_absender_gezeigt_werden(client, aktion):
     for zeigen in (True, False):
         seite = await seite_anlegen(client, aktion, show_sender=zeigen)

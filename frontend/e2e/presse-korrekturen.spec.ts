@@ -63,7 +63,7 @@ test.describe('Presse am Telefon', () => {
 		const d = ortDialog(page);
 		await expect(d).toContainText('nur, was schon öffentlich ist');
 		await expect(d.getByRole('button', { name: 'Mein Standort' })).toHaveCount(0);
-		await expect(d.locator('.maplibregl-marker')).toHaveCount(1);
+		await expect(d.locator('.maplibregl-marker')).toHaveText(['Bisher']);
 		// Noch nichts gewählt: Es gibt nichts zu übernehmen.
 		const fertig = d.getByRole('button', { name: 'Übernehmen' });
 		await expect(fertig).toBeDisabled();
@@ -74,6 +74,7 @@ test.describe('Presse am Telefon', () => {
 		const k = (await d.locator('canvas').boundingBox())!;
 		await page.touchscreen.tap(k.x + k.width - 40, k.y + k.height * 0.7);
 		await expect(fertig).toBeEnabled();
+		await expect(d.locator('.maplibregl-marker')).toHaveText(['Bisher', 'Neuer Ort']);
 		expect((await fertig.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 		await fertig.tap();
 		await expect(karte.getByTestId('ort-quelle')).toHaveText('Ort von der Presse gesetzt');
