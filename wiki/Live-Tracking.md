@@ -617,6 +617,10 @@ Server ordnet jede Meldung der Gruppe zu, in der das Fahrzeug heute fährt.
 - **Ein Lese-Link** zeigt weiter nur den ursprünglichen Konvoi. Für die Gruppe legst du einen eigenen an.
 - **Sperrst du den Link**, trennt das auch die Geräte, die über ihn in einer Gruppe senden.
 
+**Kommen die Gruppen [wieder zusammen](Konvoi-Planung#gruppen-wieder-zusammenführen)**, geht es genauso zurück: Der Fahrer-Link
+des ursprünglichen Konvois gilt weiter, das Senden läuft durch. Einen eigenen Fahrer-Link der Gruppe sperrt ConvoyPlan, sobald alle
+zurück sind; wer ihn benutzt hat, braucht den des Konvois.
+
 In der Tracking-Ansicht wechselst du mit dem Umschalter zwischen dem Konvoi und seinen Gruppen. Ein Punkt daran heißt: In einer
 anderen Gruppe ist ein Alarm offen.
 

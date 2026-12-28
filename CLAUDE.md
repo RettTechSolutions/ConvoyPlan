@@ -1486,7 +1486,25 @@ Bedingung `geteilt_at` hält einen Fahrer-Link aus fremden Unterkonvois heraus. 
 - **Neue Spalten von `Convoy` gehen beim Teilen von selbst mit** (Ausschlussliste in `services/konvoi_teilen.py`); was je Konvoi
   eindeutig sein muss, gehört auf die Liste.
 
-Tests: `tests/test_gruppen.py`, `test_konvoi_teilen*.py` (`…_kanal.py` am echten Kanal, samt gleichzeitigem Teilen),
+**Zusammenführen** (`services/konvoi_zusammenfuehren.py`, Migration `0108`, Spec
+`docs/superpowers/specs/2026-12-28-konvoi-zusammenfuehren-und-planen-design.md`, Schritt 1; Schritt 2, Teilungen über Wegpunkte planen, ist
+offen): `_umziehen` rückwärts. Sind alle zurück, ist die Gruppe `completed` mit `zusammengefuehrt_at` und bleibt leer stehen. Fünf Dinge:
+
+- **Wer wann in der Gruppe fuhr, steht nur in `gruppen_fahrten`** (gelesen über `gruppen_fahrten.laden`/`Familie.rollen`), nie in
+  `convoy_vehicles`. Wer Fahrzeuge eines Konvois für Vergangenes braucht (Linie, Bilanz, Zahl), liest dort.
+- **`zusammenfuehrungen` hält Ziel, Route und Zielpunkte der Seiten von davor**: Ein Halt nimmt den Stand, der bei seinem Beginn galt,
+  sonst spränge er mit „zurück zum Start“. Vor der Stichzeit gilt auf der Seite alles wie vorher; danach friert die Gruppe ein
+  (`_eingefroren`, `merged: true`, `status` bleibt `pause` wie bei `ferry`).
+- **Der Stamm zeigt den Abstecher nicht** (`ohne_abstecher_der_gruppe`): Bis ein Rückkehrer wieder am Verband ist, gilt der Weg eines
+  Gebliebenen; Halte zählen weiter am echten Verlauf (`Kandidat.echt`).
+- **Fotos bleiben am Zugang gespeichert**, gezeigt werden sie nach `eintrag_des_beitrags`. Nie `convoy_id` umschreiben: Tagesgrenzen, Alben und
+  „Rückgängig“ hängen daran.
+- **Bilanz summiert über `lkw`/`lkw_anteil`** der Fassung (`_anteile`), nicht über `fahrzeuge`; Fassungen von davor haben beides nicht.
+
+Tests: `tests/test_konvoi_zusammenfuehren.py`, `test_aktionsseite_zusammenfuehren.py`, `test_aktionsseite_bilanz_zusammenfuehren.py`,
+`frontend/e2e/konvoi-zusammenfuehren.spec.ts`. Anwenderdoku: `wiki/Konvoi-Planung.md`, „Gruppen wieder zusammenführen“.
+
+Tests zum Teilen: `tests/test_gruppen.py`, `test_konvoi_teilen*.py` (`…_kanal.py` am echten Kanal, samt gleichzeitigem Teilen),
 `test_aktionsseite_teilung.py`, `frontend/e2e/konvoi-teilen.spec.ts`, `fahrer-link-gruppe.spec.ts`, `tracking-gruppen.spec.ts`.
 Gegenstelle in der Begleit-App: Vertrag in `docs/tracking-app-plan.md`, „Geteilter Konvoi“. Anwenderdoku:
 `wiki/Konvoi-Planung.md`, „Konvoi teilen“.
