@@ -147,6 +147,12 @@ entschärfen.
 Statuswechsel und jede Löschung steht im Audit-Log
 (`feedback.submitted`, `admin.feedback.updated`, `admin.feedback.deleted`).
 
+**Von selbst gelöscht** werden Meldungen, die auf *erledigt*, *abgelehnt* oder
+*Duplikat* stehen: zwölf Monate nach der letzten Bearbeitung, samt
+Bildschirmfoto. Jedes Speichern im Portal (Status, Priorität, Notiz, Antwort)
+zählt als Bearbeitung. Offene Meldungen bleiben, bis jemand sie abschließt oder
+löscht.
+
 ---
 
 ## Betrieb
@@ -159,6 +165,12 @@ Statuswechsel und jede Löschung steht im Audit-Log
 - **Sicherung:** die Bilder liegen im Volume, die Meldungen in der Datenbank.
   Wird nur die Datenbank zurückgespielt, steht die Meldung ohne Bild da — das
   Portal sagt das dann und liefert keinen Serverfehler.
+- **Aufbewahrung:** `RETENTION_FEEDBACK_DAYS` (Vorgabe `365`, `0` = nie löschen);
+  `RETENTION_ENABLED=false` schaltet auch diese Frist ab. Das Backend sieht
+  stündlich nach und vermerkt die Anzahl im Audit-Log (`retention.purge`). Eine
+  weitergeleitete Meldung gibt es zweimal, und jede Instanz löscht nur ihre
+  eigene: Entscheidend ist der Status im jeweiligen Portal. In Sicherungen
+  bleiben gelöschte Meldungen, bis die Sicherung selbst verfällt.
 - **Gelöschte Organisationen und Konten** nehmen ihre Meldungen nicht mit: die
   Verweise stehen auf `SET NULL`, Name, Kürzel und Adresse daneben als
   Textkopie. Ein Fehler ist nicht behoben, nur weil die Demo-Umgebung abgelaufen

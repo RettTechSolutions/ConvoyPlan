@@ -84,6 +84,10 @@ services:
       # backend/app/services/betriebsart.py. "hosting" gilt nur mit einer an
       # diese Instanz gebundenen Lizenz mit dem Modul "hosting", sonst selfhost.
       INSTANCE_MODE: ${INSTANCE_MODE:-selfhost}
+      # Abgeschlossene Meldungen löscht das Backend selbst, der retention-Container
+      # hat die Bilder nicht. 0 = nie löschen.
+      RETENTION_ENABLED: ${RETENTION_ENABLED:-true}
+      RETENTION_FEEDBACK_DAYS: ${RETENTION_FEEDBACK_DAYS:-365}
       # Name dieses Servers im Verbund mehrerer (backend/app/services/knoten.py).
       # Leer = Hostname des Containers.
       NODE_ID: ${NODE_ID:-}

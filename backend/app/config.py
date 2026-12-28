@@ -237,6 +237,9 @@ class Settings(BaseSettings):
     # Gesperrte Adressen nach Rückläufern (services/bounces.py): so lange nach
     # dem letzten Rückläufer, dann wird die Adresse wieder angeschrieben.
     retention_email_sperren_days: int = 365
+    # Abgeschlossene Meldungen samt Bild, ab der letzten Bearbeitung
+    # (services/feedback_aufbewahrung.py, läuft im Backend). 0 = nie löschen.
+    retention_feedback_days: int = 365
     retention_wiederherstellung_days: int = 14  # Wiederherstellungspunkte; der jüngste je Organisation bleibt
     # Rotierte und widerrufene Refresh-Tokens des MCP-Servers. Sie bleiben
     # absichtlich eine Weile stehen, nachdem sie tot sind: nur solange erkennt

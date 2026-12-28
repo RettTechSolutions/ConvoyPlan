@@ -2803,6 +2803,12 @@ Vorlage `feedback_status` im Editor (Reiter Meldungen, nur `hosting`); ihre Baus
 was der Melder schreibt, kommt so durch jede Vorlage unverändert als Text an. Im Standard kein Link. Tests:
 `tests/test_melder_benachrichtigen.py`, `frontend/e2e/feedback-antwort-im-admin.spec.ts`.
 
+**Abgeschlossene Meldungen gehen nach `RETENTION_FEEDBACK_DAYS`** (365, ab `handled_at`, 0 = nie) samt Bild
+(`services/feedback_aufbewahrung.py`). Die Schleife läuft im **Backend**: Der `retention`-Container hat
+`/uploads` nicht, dort bliebe das Bild liegen. Offene gehen nie von selbst. Die Datenschutzerklärung auf
+convoyplan.de (Ziffer 9) nennt die zwölf Monate — wer die Vorgabe ändert, zieht sie mit. Tests:
+`tests/test_feedback_aufbewahrung.py`.
+
 `frontend/e2e/feedback-melden.spec.ts` hält die Zusage fest, die man der
 Oberfläche nicht ansieht: der abgeschickte Aufruf enthält die Felder, die der
 Ausklapper „Was mitgeschickt wird" nennt — und kein Feld mehr. Anwenderdoku:
