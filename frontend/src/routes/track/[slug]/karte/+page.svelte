@@ -126,6 +126,11 @@
 	const NACHLADEN_IN_GRUPPE_MS = 10_000;
 	let nachladeTimer: ReturnType<typeof setTimeout> | null = null;
 	let zu = false;
+	/**
+	 * Die letzte Antwort, für die der ganze Stand geladen ist. Nicht `data.gruppe`: Für ein
+	 * unbekanntes Fahrzeug ist sie `null`, während der Stand den Stamm als Gruppe nennt.
+	 */
+	let gemeldeteGruppe: string | null | undefined;
 	function nachladenPlanen(ms: number) {
 		if (nachladeTimer) clearTimeout(nachladeTimer);
 		nachladeTimer = eigenesFahrzeug && !zu ? setTimeout(() => void nachladen(), ms) : null;
@@ -136,10 +141,12 @@
 			if (data && document.visibilityState !== 'hidden') {
 				const { gruppe, positions } = await trackApi.gruppe(slug, gespeichertesToken(), eigenesFahrzeug);
 				// Eine Position von nebenan: Das Fahrzeug wechselte in die eigene Gruppe.
-				if ((gruppe?.id ?? null) !== (data.gruppe?.id ?? null) || positions.some((p) => fremde.has(p.vehicle_id))) {
+				const id = gruppe?.id ?? null;
+				if (id !== (gemeldeteGruppe === undefined ? (data.gruppe?.id ?? null) : gemeldeteGruppe) || positions.some((p) => fremde.has(p.vehicle_id))) {
 					const neu = await trackApi.get(slug, gespeichertesToken(), eigenesFahrzeug);
 					if (!isTrackGate(neu) && data) {
-						standUebernehmen(neu, await linkGruppe.gewechselt(data, neu, () => trackApi.gruppe(slug, gespeichertesToken())));
+						gemeldeteGruppe = id;
+						standUebernehmen(neu, await linkGruppe.gewechselt(data, neu, () => trackApi.get(slug, gespeichertesToken())));
 					}
 				} else if (positions.length) {
 					livePositions = new Map(positions.map((p) => [p.vehicle_id, alsPosition(p)]));

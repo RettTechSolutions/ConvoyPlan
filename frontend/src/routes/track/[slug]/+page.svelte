@@ -171,7 +171,7 @@
 		try {
 			const result = await trackApi.get(slug, loadStoredToken(), fuer);
 			if (isTrackGate(result) || !data) return;
-			const gewechselt = await linkGruppe.gewechselt(data, result, () => trackApi.gruppe(slug, loadStoredToken()));
+			const gewechselt = await linkGruppe.gewechselt(data, result, () => trackApi.get(slug, loadStoredToken()));
 			if (nachladeTimer) return; // inzwischen kam noch etwas: die nächste Antwort gilt
 			if (fuer !== myVehicleId || vorher !== meldungenGezaehlt) return nachladenPlanen(100);
 			if (!fuer) linkGruppe.merken(result);

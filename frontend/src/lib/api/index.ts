@@ -1147,8 +1147,7 @@ export const trackApi = {
 	ueberfahrten: (slug: string, sessionToken?: string, signal?: AbortSignal, fahrzeug?: string | null) =>
 		trackRequest<UeberfahrtLinkAntwort>(`/api/track/${slug}/ueberfahrten${fuerFahrzeug(fahrzeug)}`, { signal }, sessionToken),
 	/**
-	 * In welcher Gruppe das Fahrzeug fährt, ohne `fahrzeug` der Konvoi des Links (`null` =
-	 * nicht geteilt). Zählt nicht als Zugriff. `positions` nur, wenn es nicht der des Links ist.
+	 * In welcher Gruppe das Fahrzeug fährt (`null` = nicht geteilt oder Fahrzeug unbekannt). Zählt nicht als Zugriff. `positions` nur, wenn es nicht der des Links ist.
 	 */
 	gruppe: (slug: string, sessionToken?: string, fahrzeug?: string | null) =>
 		trackRequest<{ gruppe: TrackGruppe | null; positions: TrackPosition[] }>(
