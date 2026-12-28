@@ -142,6 +142,9 @@ noch einmal aus. Durch die wiederholten Versuche kommt nichts doppelt an.
 | „Der Konvoi ist noch nicht losgefahren“ | Fotos gehen erst ab der Abfahrt. |
 | „Das Foto ist von vor der Abfahrt“ | Dieses Foto weglassen. Stimmt nur die Uhrzeit nicht, **Ändern**. |
 | „Das Foto ist zu alt für diese Karte“ | Es ist älter als 14 Tage. Ist die Uhrzeit falsch, **Ändern**. |
+| „Zoom näher heran, damit die Nadel genau sitzt“ | Auf der Karte vergrößern, dann geht **Übernehmen**. |
+| „Die Strecke lädt gerade nicht“ | Den Ort trotzdem wählen, die Karte geht auch ohne Linie. |
+| „Für diese Uhrzeit fehlt die Position des Konvois“ | Die Karte an die richtige Stelle schieben. |
 | „… kann dieses Telefon nicht lesen“ | Dieses Foto geht nicht mit, die übrigen schon. |
 | „Die Aktion ist beendet oder pausiert“ | Bei eurer Organisation nachfragen. |
 | „Von diesem Gerät nehmen wir keine Fotos mehr an“ | Bei eurer Organisation melden. Sie kann das aufheben. |
@@ -208,6 +211,10 @@ bekommt die eingetragene Presse wartende Beiträge als
 - **Ersetzen …**: Der alte Link wird gesperrt, der neue QR-Code erscheint. Nehmt das,
   wenn ein Ausdruck verloren ging oder Fremde den Code haben. Auf Wunsch lehnt
   ConvoyPlan dabei alles ab, was von neuen Geräten noch wartet.
+
+**Seit Version 2026.12.30** zeigt die Karte zum Ort wählen die Strecke bis jetzt, auch bei
+Links, die ihr vorher verteilt habt. Hängt so ein Ausdruck offen oder ist er in fremden
+Händen, ersetzt den Link.
 
 Nach dem Ersetzen brauchen alle Fahrer den neuen Ausdruck, und **jedes Telefon zählt
 wieder als neu**, bis die Presse das erste Foto freigibt.
