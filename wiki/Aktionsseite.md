@@ -289,6 +289,10 @@ Telefonnummer. Es braucht weder Bot noch Meta-Konto. Alles Weitere steht unter
   und QR-Code stehen nur dieses eine Mal da: drucken oder kopieren. Er gilt bis
   „Sichtbar bis“ der Seite, ohne Ende 90 Tage. Verlängert ihr die Seite, gilt der alte
   Ablauf weiter: **Ersetzen …** und den neuen QR-Code verteilen.
+- **Der QR-Code verrät, wo der Konvoi gerade ist.** Beim Wählen des Orts sehen Fahrer die
+  gefahrene Strecke bis jetzt, ohne Verzögerung und Versatz. Die Aktionsseite selbst bleibt
+  verzögert. Den Ausdruck deshalb innen im Fahrzeug und von außen nicht lesbar anbringen
+  und nicht weitergeben ([mehr](Foto-Link#link-anlegen-und-qr-code-drucken)).
 - **Ort und Zeit** kommen hier aus dem Foto, wenn sie darin stehen, oder vom Fahrer. Das
   Foto liegt immer an der gefahrenen Strecke, und am Beitrag steht, woher der Ort kommt.
 - **Dieselbe Verzögerung.** Zusätzlich zählt, wann das Foto ankam: Was am Halt
@@ -301,7 +305,8 @@ Telefonnummer. Es braucht weder Bot noch Meta-Konto. Alles Weitere steht unter
   (Schalter an der Seite, von Haus aus aus). Bilder von Telefonen, von denen noch nichts
   freigegeben wurde, sind verdeckt.
 - **Missbrauch:** Neue Telefone dürfen nur zwei wartende Beiträge haben. Stört eins, hilft
-  **Gerät sperren**, haben Fremde den Code, hilft **Ersetzen …**.
+  **Gerät sperren**. Haben Fremde den Code, gleich **Ersetzen …**: Der alte zeigt dann auch
+  die Strecke nicht mehr.
 
 Auf Fotos sind Menschen. Wer freigibt, entscheidet auch, ob die Abgebildeten
 einverstanden sein dürften — Grenzbeamte, Empfänger, Kinder bei der Übergabe.
@@ -311,7 +316,7 @@ Positionen werden für die Aktionsseite nur aufgezeichnet, solange ein Konvoi an
 einer eingeschalteten, nicht abgelaufenen Seite ohne veröffentlichte Bilanz hängt — ein Bewegungsprofil
 jedes Einsatzes entsteht nicht. Die Fahrerinnen und Fahrer sollten vorher
 wissen, dass die Position ihres Konvois verzögert und vergröbert öffentlich
-gezeigt wird.
+gezeigt wird und dass der QR-Code eines Foto-Links sie ohne Verzögerung zeigt.
 
 ## Bilanz nach der Rückkehr
 
