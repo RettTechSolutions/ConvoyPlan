@@ -12,7 +12,10 @@
  *   Wartezeit auf.
  * - **Fähre:** legt nicht vor der geplanten Zeit ab. Ob eine Verspätung die
  *   Überfahrt kostet, weiß niemand hier; gerechnet wird, als führe die nächste
- *   gleich.
+ *   gleich. Eine eingetragene Abfahrt (`ab_echt`) und Dauer (`dauer_echt_s`) gehen vor.
+ * - **An Bord** (`anBord`, geschätzt nach Fahrplan, `ueberfahrt.ts`) zählt die Lage
+ *   auf See statt der letzten Position am Hafen — aber nie als erreichter Wegpunkt
+ *   und nie im `Fortschritt`: Der läuft nur vorwärts, und eine falsche Schätzung bliebe.
  * - **Am Halt** zählt die Haltezeit ab der Ankunft, wenn dieser Browser sie
  *   mitbekommen hat, sonst gilt die geplante Abfahrt — frühestens aber jetzt.
  * - **Spitze** ist das vorderste Fahrzeug, dessen Position höchstens `FRISCH_MS`
@@ -23,6 +26,7 @@
  */
 import { projectOnRoute } from './eta';
 import { Fortschritt, laenge, wegpunktStaende } from './restroute';
+import type { AnBordStand } from './ueberfahrt';
 
 /** So viel älter als die jüngste Position darf die der Spitze sein. */
 const FRISCH_MS = 10 * 60_000;
@@ -48,7 +52,17 @@ interface WegpunktEingabe {
 export interface PrognoseEingabe {
 	coords: number[][];
 	wegpunkte: WegpunktEingabe[];
-	faehren: { von_m: number; bis_m: number; dauer_s: number }[] | null | undefined;
+	faehren: {
+		von_m: number;
+		bis_m: number;
+		/** Dauer im Plan. */
+		dauer_s: number;
+		/** Eingetragene Abfahrt (ms) und tatsächliche Dauer. */
+		ab_echt?: number | null;
+		dauer_echt_s?: number;
+	}[] | null | undefined;
+	/** Fahrzeuge auf See, geschätzt. */
+	anBord?: ReadonlyMap<string, AnBordStand>;
 	abmarsch: string | null;
 	zielAnkunft: string | null;
 	positionen: { vehicle_id: string; lat: number; lon: number; recorded_at: string }[];
@@ -76,6 +90,8 @@ export interface PrognoseErgebnis {
 	spitzeId: string;
 	/** Zeitpunkt der Position, auf der alles beruht (ms). */
 	stand: number;
+	/** Die Spitze ist auf See, ihre Lage nach Fahrplan geschätzt. */
+	geschaetzt: boolean;
 }
 
 interface Halt {
@@ -125,7 +141,11 @@ function fahren(t: number, vonM: number, vorM: number, vorAb: number, nach: Halt
 	const geplant = Math.max(0, nach.an - vorAb);
 	const see = (faehren ?? [])
 		.filter((f) => f.bis_m > f.von_m)
-		.map((f) => ({ von: Math.max(vorM, f.von_m), bis: Math.min(nach.m, f.bis_m), jeM: (f.dauer_s * 1000) / (f.bis_m - f.von_m) }))
+		.map((f) => ({ von: Math.max(vorM, f.von_m), bis: Math.min(nach.m, f.bis_m), 
+			jeM: (f.dauer_s * 1000) / (f.bis_m - f.von_m),
+			echtJeM: ((f.dauer_echt_s ?? f.dauer_s) * 1000) / (f.bis_m - f.von_m),
+			ab: f.ab_echt ?? null,
+		}))
 		.filter((f) => f.bis > f.von)
 		.sort((a, b) => a.von - b.von);
 	const seeM = see.reduce((s, f) => s + f.bis - f.von, 0);
@@ -139,11 +159,11 @@ function fahren(t: number, vonM: number, vorM: number, vorAb: number, nach: Halt
 	for (const f of see) {
 		plan += (f.von - planOrt) * jeM;
 		if (ort < f.von) {
-			t = Math.max(t + (f.von - ort) * jeM, plan);
+			t = Math.max(t + (f.von - ort) * jeM, f.ab ?? plan);
 			ort = f.von;
 		}
 		if (ort < f.bis) {
-			t += (f.bis - ort) * f.jeM;
+			t += (f.bis - ort) * f.echtJeM;
 			ort = f.bis;
 		}
 		plan += (f.bis - f.von) * f.jeM;
@@ -174,31 +194,36 @@ export class Prognose {
 		const { halte } = this;
 
 		const fixe = gueltig
-			.filter((p) => this.staende.has(p.vehicle_id))
-			.map((p) => ({ id: p.vehicle_id, m: this.staende.get(p.vehicle_id)!, t: zeit(p.recorded_at)! }));
-		if (!fixe.length || !halte.length) return null;
+			.filter((p) => this.staende.has(p.vehicle_id) && !e.anBord?.has(p.vehicle_id))
+			.map((p) => ({ id: p.vehicle_id, m: this.staende.get(p.vehicle_id)!, t: zeit(p.recorded_at)!, seeAb: null as number | null }));
 		const juengste = Math.max(...fixe.map((f) => f.t));
-		const spitze = fixe.filter((f) => juengste - f.t <= FRISCH_MS).reduce((a, b) => (b.m > a.m ? b : a));
+		const kandidaten = fixe.filter((f) => juengste - f.t <= FRISCH_MS);
+		// An Bord gilt die Schätzung für jetzt, egal wie alt die letzte Position ist.
+		for (const [id, s] of e.anBord ?? []) kandidaten.push({ id, m: s.m, t: e.jetzt, seeAb: s.von_m });
+		if (!kandidaten.length || !halte.length) return null;
+		const spitze = kandidaten.reduce((a, b) => (b.m > a.m ? b : a));
+		const aufSee = spitze.seeAb !== null;
 
 		// Der letzte erreichte Punkt; -1 heißt: noch vor dem ersten.
-		const i = halte.findLastIndex((h) => spitze.m >= h.m - AM_HALT_M);
+		// Auf See endet das am Abfahrtshafen: Am Zielhafen ist erst, wer dort sendet.
+		const i = halte.findLastIndex((h) => (spitze.seeAb ?? spitze.m) >= h.m - AM_HALT_M);
 		const v = this.vorher;
-		if (v && spitze.t > v.t && spitze.t - v.t <= LUECKE_MS) {
+		if (v && !aufSee && spitze.t > v.t && spitze.t - v.t <= LUECKE_MS) {
 			for (const h of halte.slice(0, i + 1)) {
 				if (v.m < h.m - AM_HALT_M && !this.angekommen.has(h.id)) this.angekommen.set(h.id, spitze.t);
 			}
 		}
-		this.vorher = { m: spitze.m, t: spitze.t };
+		this.vorher = aufSee ? null : { m: spitze.m, t: spitze.t };
 
 		const punkte: PrognosePunkt[] = halte.map((h, k) => ({
 			id: h.id, name: h.name, plan: h.an, eta: null, erreicht: k <= i,
 			angekommen: k <= i ? this.angekommen.get(h.id) ?? null : null,
 		}));
-		const ergebnis = { punkte, abweichungMs: null as number | null, spitzeId: spitze.id, stand: spitze.t };
+		const ergebnis = { punkte, abweichungMs: null as number | null, spitzeId: spitze.id, stand: spitze.t, geschaetzt: aufSee };
 		if (i === halte.length - 1) return ergebnis;
 
 		const vor = i >= 0 ? { m: halte[i].m, ab: halte[i].ab } : { m: 0, ab: abmarsch };
-		const steht = spitze.m <= vor.m + AM_HALT_M;
+		const steht = !aufSee && spitze.m <= vor.m + AM_HALT_M;
 		let t: number;
 		if (steht) {
 			t = i >= 0 ? this.abfahrt(halte[i], e.jetzt) : Math.max(e.jetzt, abmarsch);
@@ -206,7 +231,7 @@ export class Prognose {
 		} else {
 			t = spitze.t;
 		}
-		let vonM = steht ? vor.m : spitze.m;
+		let vonM = steht ? vor.m : Math.max(vor.m, spitze.m);
 		let { m: vorM, ab: vorAb } = vor;
 		for (let k = i + 1; k < halte.length; k++) {
 			const h = halte[k];

@@ -33,6 +33,8 @@ from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from shapely.geometry import LineString, Point
+
 from app.services.faehre import _kumuliert
 from app.services.fuel import haversine_m
 
@@ -47,6 +49,8 @@ MIN_DAUER_S = 600
 SCHWEIGEN_S = 120
 # So nah am Anleger gilt ein Fahrzeug als am Hafen (Wartespuren, Verladung).
 HAFEN_M = 3000.0
+# So weit hinter dem Beginn der Überfahrt zählt ein Wegpunkt noch als Halt davor.
+AM_ANLEGER_M = 1000.0
 # Schiffe fahren nicht auf der Linie aus der Karte.
 SEE_M = 10_000.0
 # So nah an der Landstrecke der Route ist es keine Position auf See.
@@ -73,6 +77,14 @@ class Linie:
         self.coords = coords
         self._cum = _kumuliert(coords)
         self.laenge_m = self._cum[-1] if coords else 0.0
+        self._grad = LineString([c[:2] for c in coords])
+
+    def naeher_als(self, lat: float, lon: float, m: float) -> bool:
+        # Der Abstand in Grad, gestaucht, ist nie zu groß: ein schneller Ausschluss,
+        # denn die Landstrecke hat Tausende Punkte und jedes Fahrzeug fragt.
+        if self._grad.distance(Point(lon, lat)) * math.cos(math.radians(lat)) * 111_195 > m:
+            return False
+        return self.lot(lat, lon)[1] <= m
 
     def lot(self, lat: float, lon: float) -> tuple[float, float]:
         """Anteil (0–1) der nächsten Stelle und ihr Abstand in Metern."""
@@ -175,7 +187,7 @@ def aufbauen(
     faehren: list[dict] | None,
     coords: list[list[float]],
     angaben: list[dict] | None,
-    zeit: Callable[[float], datetime | None] | None,
+    zeit: Callable[[float], datetime] | None,
 ) -> list[Ueberfahrt]:
     """Die Überfahrten einer Route mit ihren Angaben.
 
@@ -202,7 +214,11 @@ def aufbauen(
         if ab is None and an is not None:
             ab, quelle = an - timedelta(seconds=dauer), "eingetragen"
         if ab is None and zeit is not None:
-            ab = ortszeit(zeit(f["von_m"]))
+            # Ein Halt am Hafen liegt selten genau am Anfang der Fährlinie: ein Stück
+            # dahinter fragen und diese Fahrzeit wieder abziehen, sonst fehlte er.
+            laenge = f["bis_m"] - f["von_m"]
+            dahinter = min(AM_ANLEGER_M, laenge / 10)
+            ab = ortszeit(zeit(f["von_m"] + dahinter) - timedelta(seconds=f["dauer_s"] * dahinter / laenge))
             quelle = "zeitplan" if ab else None
         out.append(Ueberfahrt(
             nr=nr, faehre=f, linie=Linie(see), land=land, dauer_s=dauer, ab=ab, ab_quelle=quelle,
@@ -233,7 +249,7 @@ def _auf_see(ue: Ueberfahrt, fix: Fix) -> float | None:
         return None
     if ue.ab is not None and fix.t < ue.ab - SEE_VOR_ABFAHRT:
         return None
-    if any(stueck.lot(fix.lat, fix.lon)[1] <= LAND_M for stueck in ue.land):
+    if any(stueck.naeher_als(fix.lat, fix.lon, LAND_M) for stueck in ue.land):
         return None
     return anteil
 

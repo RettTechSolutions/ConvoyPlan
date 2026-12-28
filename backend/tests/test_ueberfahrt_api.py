@@ -4,13 +4,14 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from geoalchemy2.shape import from_shape
-from shapely.geometry import LineString
+from shapely.geometry import LineString, Point
 from sqlalchemy import delete, select
 
 from app.database import AsyncSessionLocal
 from app.models.convoy import Convoy, ConvoyVehicle
 from app.models.route import Route
 from app.models.vehicle_position import VehiclePosition
+from app.models.waypoint import Waypoint
 from app.services import ueberfahrt as svc
 from tests.aktionsseite_fixtures import aktion, client, h, reset_db_engine  # noqa: F401
 from tests.test_ueberfahrt import COORDS, _faehre
@@ -94,6 +95,19 @@ async def test_ohne_eintrag_gilt_der_zeitplan(see, client):  # noqa: F811
     ab = datetime.fromisoformat(ue["ab"]).astimezone(svc.ORTSZEIT).replace(tzinfo=None)
     assert ue["ab_quelle"] == "zeitplan" and abs(ab - datetime(2026, 12, 28, 20, 0)) < timedelta(minutes=2)
     assert ue["ab_eingetragen"] is None
+
+
+@pytest.mark.parametrize("lon", [0.999, 1.002])
+async def test_halt_am_hafen_zaehlt_zur_abfahrt(see, client, lon):  # noqa: F811
+    # Die Lage am Anleger trifft den Anfang der Fährlinie nie genau.
+    async with AsyncSessionLocal() as db:
+        (await db.get(Convoy, see.convoy_id)).start_time = datetime(2026, 12, 28, 18, 0)
+        db.add(Waypoint(convoy_id=see.convoy_id, name="Hafen", type="stop", hold_duration_min=120, order_index=0,
+                        location=from_shape(Point(lon, 50.0), srid=4326)))
+        await db.commit()
+    [ue] = (await client.get(_url(see), headers=h(see.admin))).json()["ueberfahrten"]
+    ab = datetime.fromisoformat(ue["ab"]).astimezone(svc.ORTSZEIT).replace(tzinfo=None)
+    assert abs(ab - datetime(2026, 12, 28, 22, 0)) < timedelta(minutes=2)
 
 
 async def test_neue_route_behaelt_die_angaben_und_ohne_faehre_ist_niemand_an_bord(see, client):  # noqa: F811

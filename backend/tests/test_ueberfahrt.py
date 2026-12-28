@@ -28,7 +28,7 @@ def _faehre(von=10, bis=30, coords=COORDS):
 
 
 def _ueberfahrten(ab=AB, dauer_s=8 * 3600):
-    ue = u.aufbauen([_faehre()], COORDS, [], lambda m: None)
+    ue = u.aufbauen([_faehre()], COORDS, [], None)
     ue[0].ab, ue[0].dauer_s = ab, dauer_s
     return ue
 
@@ -115,7 +115,7 @@ def test_nach_der_rueckfahrt_nicht_wieder_an_bord_der_hinfahrt():
     coords = hin + hin[::-1]
     faehren = [_faehre(10, 30, coords), _faehre(51, 71, coords)]
     ab = {0: AB, 1: AB + 48 * H}
-    ue = u.aufbauen(faehren, coords, [], lambda m: None)
+    ue = u.aufbauen(faehren, coords, [], None)
     for x in ue:
         x.ab = ab[x.nr]
     # Zurück am ersten Hafen, dann still.
@@ -135,7 +135,7 @@ def test_angaben_finden_ihre_ueberfahrt_nach_neuer_route_wieder():
               "ab": "2026-12-28T21:00", "an": "2026-12-28T22:00"}
     # Neue Route: Die Kantenpunkte liegen ein paar hundert Meter anders.
     neu = {**f, "lat": f["lat"] + 0.004, "von_m": f["von_m"] + 700}
-    ue = u.aufbauen([neu], COORDS, [angabe], lambda m: None)
+    ue = u.aufbauen([neu], COORDS, [angabe], None)
     assert (ue[0].art, ue[0].name, ue[0].dauer_s, ue[0].ab) == ("autozug", "Sylt Shuttle", 3600, AB)
     assert ue[0].ab_quelle == "eingetragen"
     # Eine andere Fähre bekommt sie nicht.
