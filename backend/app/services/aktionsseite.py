@@ -1118,6 +1118,12 @@ def lage(
     aktuell = hg.halt
     platz = _platz(hg, punkte, route, schluessel, angekommen, stern, herkunft)
     s_halt = platz.route.entlang(aktuell.lat, aktuell.lon) if platz.route else None
+    # Nach der Ankunft geteilt gilt für den Halt die Route des Stamms. Liegt er weit
+    # neben ihr, läge ihre nächste Stelle am Abzweig, und die Linie endete dort.
+    if platz.am_ziel and s_halt is not None and (
+        platz.route.linie.distance(platz.route.meter(aktuell.lat, aktuell.lon)) > LINIE_ABSTAND_ZUM_HALT_M
+    ):
+        s_halt = None
     versatz = platz.versatz
     if not platz.am_ziel and s_halt is not None:
         # Ab dem eigenen Halt gemessen, nicht ab dem gemeinsamen Stand.

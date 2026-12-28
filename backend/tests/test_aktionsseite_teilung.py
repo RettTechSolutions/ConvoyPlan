@@ -304,6 +304,29 @@ async def test_vor_dem_teilen_am_eigenen_ziel(fahrt, zeigen):
     assert ort == (g["destination_point"] if zeigen else {k: vorher["position"][k] for k in ort})
 
 
+@pytest.mark.parametrize("genau", [False, True])
+async def test_erst_nach_der_ankunft_geteilt_die_linie_geht_bis_ans_ziel(fahrt, genau):
+    """Gemeldet: abgebogen, angekommen, dann geteilt. Der Halt lag nur auf die Route des Stamms
+    projiziert kurz hinter dem Abzweig, und die Linie der Gruppe endete schon dort."""
+    ziel = (48.6, 11.6)
+    n = round(abstand_m(*START, *HALT) / 1000) + 10
+    k = round(abstand_m(*HALT, *ziel) / 1000) + n
+    await verlauf(fahrt, weg(fahrt.schluss, 10, START, HALT) + weg(fahrt.schluss, n, HALT, ziel)
+                  + halt(fahrt.schluss, k + 5, 500, ziel))
+    await _sql(update(PublicTracker).where(PublicTracker.id == uuid.UUID(fahrt.seite["id"]))
+               .values(show_destination=True, destination_exact=genau))
+    gruppe = await teilen(
+        fahrt, 480, fahrt.schluss, ziel=ziel, route=[(10.0, 48.0), (11.2, 48.0), (11.6, 48.6)],
+    )
+    if genau:
+        await _sql(update(PublicTrackerConvoy).where(PublicTrackerConvoy.convoy_id == gruppe)
+                   .values(destination_lat=ziel[0], destination_lon=ziel[1]))
+    _, g = await nutz(fahrt, 500)
+    assert g["status"] == "angekommen"
+    lon, lat = g["trail"][-1]
+    assert a.LINIE_ABSTAND_ZUM_HALT_M <= abstand_m(lat, lon, *ziel) < 12_000
+
+
 def test_umgezogene_fuellen_loecher_bis_zum_teilen_und_vertreten_nie():
     """Spitze ist ein Umgezogener; das Bleibende hat zwei Löcher, eins vor und eins
     nach dem Teilen. Nur das erste darf er füllen."""
