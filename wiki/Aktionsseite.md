@@ -58,7 +58,7 @@ Dazu fünf Regeln, die der Server durchsetzt — nicht die Seite im Browser:
    **Zielpunkt auf der Karte:** Ohne Angabe gilt das 🏁 Ziel aus der
    Konvoi-Planung, und fehlt auch das, der letzte Wegpunkt. Wer nur bis zur
    Fähre in Bari plant, fährt aber nach Albanien weiter: dann den Zielort über
-   die Ortssuche setzen. Am Ziel (3 km Umkreis) zeigt die Seite „angekommen"
+   die Ortssuche setzen (auch als Koordinate, z. B. `42.08748, 19.50783`). Am Ziel (3 km Umkreis) zeigt die Seite „angekommen"
    statt „Pause"; liegt das Ziel am Startort, erst nach der Rückkehr.
    Planst du Hin- und Rückfahrt in einem Konvoi und soll die Ankunft beim Empfänger
    zählen, setze dessen Ort als Zielpunkt; das Formular weist darauf hin.
@@ -386,3 +386,10 @@ Die Seite ist nur so gut wie die Positionen, die ankommen:
   sind mehr als 10 km voraus), zeigt die Seite das vorderste Fahrzeug der
   Marschfolge, das gerade sendet. Stehen beide auf demselben Rastplatz (keine 2 km
   auseinander), bleibt der gezeigte Pausenort derselbe.
+- Teilt sich der Konvoi, folgt die Seite dem Teil auf der geplanten Route: Ein
+  Fahrzeug, das mehr als 10 km neben ihr fährt, wird nicht mehr gezeigt, sobald ein
+  anderes auf ihr mehr als 10 km weiter ist als bis zum Abzweig. Biegen mehr
+  Fahrzeuge ab, als weiterfahren, gilt es als Umleitung, bis eines das Ende der
+  Route erreicht. Kommt das abgebogene
+  Fahrzeug später auf die Route zurück, kann es wieder gezeigt werden — fährt es
+  dauerhaft eigene Wege, nimm es aus dem Verband.

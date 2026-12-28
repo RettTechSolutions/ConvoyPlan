@@ -418,7 +418,7 @@ def _spur(fahrzeug, ende, minuten, lat):
 @pytest.mark.parametrize("fall", [
     "ohne Verlauf", "Spitze frisch", "Spitze veraltet", "Spitze ohne Verlauf",
     "Schluss frischer", "erst ab Abfahrt", "Spitze nur vor der Abfahrt", "in Planung",
-    "Punkte aus der Zukunft", "uralt", "Spitze abgehängt",
+    "Punkte aus der Zukunft", "uralt", "Spitze abgehängt", "Spitze abgebogen",
 ])
 async def test_verlauf_ist_der_des_vertreters(sid, aktion, fall):
     """Dasselbe Fahrzeug und dieselben Punkte wie auf der Karte, nur ohne die
@@ -442,6 +442,13 @@ async def test_verlauf_ist_der_des_vertreters(sid, aktion, fall):
         "Spitze abgehängt": (
             [*spitze(jetzt), *fahrt(aktion.schluss, jetzt, 30, LAT, LON0 + 0.5)], {}
         ),
+        "Spitze abgebogen": (
+            [
+                *fahrt(aktion.spitze, minuten(60), 30, LAT, LON0),
+                *fahrt(aktion.spitze, jetzt, 60, LAT + 0.5, LON0),
+                *fahrt(aktion.schluss, jetzt, 90, LAT, LON0),
+            ], {}
+        ),
         "uralt": ([*spitze(minuten(15 * 1440)), *schluss(minuten(14 * 1440 - 10))], {}),
     }[fall]
     await verlauf(aktion, punkte)
@@ -458,7 +465,7 @@ async def test_verlauf_ist_der_des_vertreters(sid, aktion, fall):
             await aktionsseite._kandidaten(db, aktion.convoy_id, jetzt, jetzt),
             aktionsseite.strecke([(LON0, LAT), (LON0 + 2, LAT)]),
         )
-        if fall == "Spitze abgehängt":
+        if fall in ("Spitze abgehängt", "Spitze abgebogen"):
             assert not erwartet.spitze
         zeilen = await aktionsseite.verlauf_des_vertreters(db, aktion.convoy_id, jetzt)
     assert [aktionsseite.Punkt(*z) for z in zeilen] == (erwartet.punkte if erwartet else [])

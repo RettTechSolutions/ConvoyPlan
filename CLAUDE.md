@@ -1500,7 +1500,10 @@ Filter beim Empfänger ließe sich mit den Entwicklertools aushebeln:
   Marschfolge, jeweils solange es frisch sendet (15 min) — aber keines, dem mehr als
   die Hälfte der anderen auf der Route über 10 km voraus ist. Dafür zählen auch
   Vorausfahrende, die bis zu 2 h schweigen; sonst führe der Konvoi auf der Seite
-  rückwärts, sobald sich eine abgehängte Spitze zurückmeldet. Test:
+  rückwärts, sobald sich eine abgehängte Spitze zurückmeldet. Und keines, das abgebogen
+  ist (`_nicht_abgebogen`: über 10 km neben der Route, während mindestens ebenso viele andere
+  seither auf ihr weiterkamen; sonst ist es eine Umleitung, bis eines am Ende der Route ist). Dafür braucht `vertreter` den
+  Verlauf, nicht nur den letzten Punkt — `verlauf_des_vertreters` lädt ihn nur dann nach. Test:
   `tests/test_aktionsseite_rast.py`.
 - **Funklöcher füllen die anderen Fahrzeuge** (`auffuellen`, in `lage`): Fehlen im
   Verlauf des Vertreters über 5 km, kommen die Punkte eines Fahrzeugs hinein, das
@@ -3017,7 +3020,9 @@ den ISO-Codes); freischaltbar ist, was zu ≥ 15 % in der Region liegt.
   außerhalb heraus (`kartengebiet.treffer_filtern`), beim Anbieter wird dafür das
   Doppelte angefragt (bis 10), und `ausgeblendet`/`kartengebiet` gehen mit hinaus —
   `LocationSearch.svelte` nennt sie, statt „keine Treffer" zu zeigen. Nicht
-  bestimmbar: ungefiltert.
+  bestimmbar: ungefiltert. Eine eingegebene Koordinate ist selbst der Treffer (`geocoding.koordinate_lesen`,
+  `provider: koordinate`), ohne Anbieter und HERE-Budget, aber mit Gebietsfilter; ihr `label` ist leer, sonst stünde
+  sie als öffentlicher Zielname auf der Aktionsseite. Test: `tests/test_koordinaten_in_der_suche.py`.
 - **Leitstellen** (`GET /api/org/leitstellen/` und `/geojson`): zusätzlich zu
   `anpassung.sichtbar` `kartengebiet.leitstellen_filter` — eigene und solche ohne Gebiet
   immer, globale ab `LEITSTELLE_MIN_ANTEIL` (20 %) ihrer Fläche im Gebiet (eine bloße

@@ -26,9 +26,16 @@ ursprünglichen SemVer-Nummern.
 - **Aktionsseite: Am genau gezeigten Ziel fehlen die letzten Kilometer nicht mehr.** Mit „Ziel genau zeigen" stand der
   Konvoi nach der Ankunft am Zielpunkt, die Strecke endete aber zehn Kilometer davor. Jetzt reicht sie bis 4 km an den
   Zielpunkt, der Rest ist gestrichelt. Wo die Lkw wirklich parken, zeigt sie weiter nicht.
+- **Aktionsseite: Teilt sich der Konvoi, zeigt die Karte den Teil, der zum Ziel fährt.** Bog das Spitzenfahrzeug
+  unterwegs ab, folgte ihm die Seite auch dann, wenn andere der geplanten Route bis ans Ziel folgten. Jetzt vertritt den
+  Konvoi, wer auf der Route weitergefahren ist. Biegen mehr Fahrzeuge ab, als weiterfahren, gilt es als Umleitung,
+  bis eines das Ende der Route erreicht.
 - **Aktionsseite: „Ziel genau zeigen" gilt auch für eine freigegebene Bilanz.** Wer den Haken nach der Freigabe
   herausnahm, bekam nur den Zielpunkt wieder grob; Fotos vom Ziel zeigten weiter den genauen Ort. Jetzt folgen sie
   dem Haken, auch in schon freigegebenen Bilanzen.
+- **Koordinaten in der Adresssuche.** Wer `42.08748, 19.50783` eingab, bekam „liegen nur außerhalb des
+  Kartengebiets", auch wenn das Land freigeschaltet war. Die Suche nimmt jetzt genau diesen Punkt,
+  auch in Grad, Minuten und Sekunden, und fragt dafür keinen Anbieter.
 
 ## [2026.12.32] – 2026-12-28
 
