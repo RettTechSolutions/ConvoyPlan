@@ -21,6 +21,12 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Behoben
+
+- **Koordinaten in der Adresssuche.** Wer `42.08748, 19.50783` eingab, bekam „liegen nur außerhalb des
+  Kartengebiets", auch wenn das Land freigeschaltet war. Die Suche nimmt jetzt genau diesen Punkt,
+  auch in Grad, Minuten und Sekunden, und fragt dafür keinen Anbieter.
+
 ## [2026.12.32] – 2026-12-28
 
 ### Hinzugefügt

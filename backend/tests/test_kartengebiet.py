@@ -564,6 +564,36 @@ async def test_adresssuche_ohne_umriss_filtert_nicht(org, client, hosting, anbie
     assert len(r.json()["results"]) == 3
 
 
+async def test_koordinate_in_der_adresssuche(org, client, hosting, umrisse, monkeypatch):
+    """Ohne Anbieter und ohne HERE-Budget; das Kartengebiet gilt trotzdem."""
+    from app.services import geocoding as geo_svc
+
+    async def verboten(*a, **k):
+        raise AssertionError("kein HERE-Budget für eine Koordinate")
+
+    async def key(db):
+        return "key"
+
+    monkeypatch.setattr(geo_svc, "resolve_here_key", key)
+    monkeypatch.setattr(geo_svc, "reserve_here_quota", verboten)
+
+    async def fragen(punkt):
+        r = await client.get(
+            "/api/geocode/search", params={"q": f"{punkt[0]}, {punkt[1]}"}, headers=h(org.admin),
+        )
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    drin = await fragen(MUENCHEN)
+    assert drin["provider"] == "koordinate"
+    assert [(t["lat"], t["lon"]) for t in drin["results"]] == [MUENCHEN]
+    assert drin["ausgeblendet"] == 0
+
+    draussen = await fragen(TIRANA)
+    assert draussen["results"] == []
+    assert draussen["ausgeblendet"] == 1
+
+
 # ── Leitstellen-Liste ────────────────────────────────────────────────────
 
 
