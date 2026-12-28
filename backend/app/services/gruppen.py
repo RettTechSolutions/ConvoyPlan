@@ -99,6 +99,35 @@ async def sperren_alle(db: AsyncSession, convoy_ids: Collection[uuid.UUID]) -> N
             await sperren(db, stamm_id)
 
 
+async def _finden(db: AsyncSession, convoy_id: uuid.UUID, vehicle_id: uuid.UUID, was, sperre: dict | None):
+    """``was`` aus der Zuordnung des Fahrzeugs in der Familie, oder None."""
+    stamm_id = _stamm_von(convoy_id)
+    abfrage = (
+        select(was, ConvoyVehicle.convoy_id, stamm_id)
+        .join(Convoy, Convoy.id == ConvoyVehicle.convoy_id)
+        .where(ConvoyVehicle.vehicle_id == vehicle_id, _in_familie(stamm_id))
+    )
+    if sperre is not None:
+        abfrage = abfrage.with_for_update(of=ConvoyVehicle, **sperre)
+    # Nach dem Warten gilt der Stand unter der Sperre, nicht ein schon geladener.
+    abfrage = abfrage.execution_options(populate_existing=sperre is not None)
+    zeile = (await db.execute(abfrage)).first()
+    if zeile is None and sperre is not None:
+        # Wartete die Sperre auf einen Umzug, fällt die Zeile aus dem Ergebnis statt
+        # an ihrem neuen Platz zu erscheinen. Erst eine neue Abfrage sieht sie dort.
+        zeile = (await db.execute(abfrage)).first()
+    if zeile is None:
+        return None
+    gefunden, konvoi_id, stamm_gefunden = zeile
+    merken(str(konvoi_id), str(stamm_gefunden))
+    merken(str(convoy_id), str(stamm_gefunden))
+    return gefunden
+
+
+# Hält die Zuordnung fest: Ein Umzug (``FOR UPDATE``) wartet, andere Meldungen nicht.
+_HALTEN = {"read": True, "key_share": True}
+
+
 async def konvoi_des_fahrzeugs(
     db: AsyncSession, convoy_id: uuid.UUID, vehicle_id: uuid.UUID, *, sperren: bool = False
 ) -> uuid.UUID | None:
@@ -107,22 +136,17 @@ async def konvoi_des_fahrzeugs(
     ``sperren`` hält die Zuordnung bis zum Ende der Transaktion fest
     (``FOR KEY SHARE``): Ein Umzug wartet dann, bis geschrieben ist.
     """
-    stamm_id = _stamm_von(convoy_id)
-    abfrage = (
-        select(ConvoyVehicle.convoy_id, stamm_id)
-        .join(Convoy, Convoy.id == ConvoyVehicle.convoy_id)
-        .where(ConvoyVehicle.vehicle_id == vehicle_id, _in_familie(stamm_id))
-    )
-    if sperren:
-        abfrage = abfrage.with_for_update(read=True, key_share=True, of=ConvoyVehicle)
-    zeile = (await db.execute(abfrage)).first()
-    if zeile is None and sperren:
-        # Wartete die Sperre auf einen Umzug, fällt die Zeile aus dem Ergebnis statt
-        # an ihrem neuen Platz zu erscheinen. Erst eine neue Abfrage sieht sie dort.
-        zeile = (await db.execute(abfrage)).first()
-    if zeile is None:
-        return None
-    konvoi_id, stamm_gefunden = zeile
-    merken(str(konvoi_id), str(stamm_gefunden))
-    merken(str(convoy_id), str(stamm_gefunden))
-    return konvoi_id
+    return await _finden(db, convoy_id, vehicle_id, ConvoyVehicle.convoy_id, _HALTEN if sperren else None)
+
+
+async def zuordnung(
+    db: AsyncSession, convoy_id: uuid.UUID, vehicle_id: uuid.UUID, *, allein: bool = False
+) -> ConvoyVehicle | None:
+    """Die Zeile des Fahrzeugs in seiner Familie, festgehalten wie bei ``konvoi_des_fahrzeugs``.
+
+    Für jeden Weg, der für ein Fahrzeug schreibt, und **vor** dem ersten Schreiben: Das
+    Teilen sperrt erst die Zuordnungen und fasst dann die Positionen an, andersherum
+    warteten beide aufeinander. Geschrieben und verteilt wird in ``.convoy_id``, nicht in
+    dem Konvoi, unter dem gefragt wurde. ``allein`` lässt auch keinen zweiten Schreiber zu.
+    """
+    return await _finden(db, convoy_id, vehicle_id, ConvoyVehicle, {"key_share": True} if allein else _HALTEN)

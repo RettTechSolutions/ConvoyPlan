@@ -6,6 +6,8 @@ from typing import Callable
 
 from fastapi import WebSocket
 
+from app.services import gruppen
+
 logger = logging.getLogger(__name__)
 
 
@@ -127,15 +129,19 @@ class TrackingManager:
             pass
 
     def mark_cleared(self, convoy_id: str, vehicle_id: str) -> None:
-        """Remember that a vehicle's GPS sharing was just reset by an admin."""
-        self._cleared[(convoy_id, vehicle_id)] = time.monotonic()
+        """Remember that a vehicle's GPS sharing was just reset by an admin.
+
+        Unter dem Stamm: Der verspätete Tick kommt womöglich über einen anderen Konvoi der
+        Familie als das Zurücksetzen."""
+        self._cleared[(gruppen.stamm(convoy_id), vehicle_id)] = time.monotonic()
 
     def is_recently_cleared(self, convoy_id: str, vehicle_id: str) -> bool:
-        ts = self._cleared.get((convoy_id, vehicle_id))
+        schluessel = (gruppen.stamm(convoy_id), vehicle_id)
+        ts = self._cleared.get(schluessel)
         if ts is None:
             return False
         if time.monotonic() - ts > self._CLEAR_SUPPRESS_S:
-            self._cleared.pop((convoy_id, vehicle_id), None)
+            self._cleared.pop(schluessel, None)
             return False
         return True
 

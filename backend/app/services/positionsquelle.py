@@ -44,7 +44,7 @@ from typing import Literal
 
 from fastapi import WebSocket
 
-from app.services import belegung
+from app.services import belegung, gruppen
 
 logger = logging.getLogger(__name__)
 
@@ -68,34 +68,44 @@ def entscheiden(quelle: Quelle, tracker_sendet: bool, uebersteuert: bool) -> Ent
 
 
 class Positionsquellen:
-    """Welche Tracker gerade senden. Je Konvoi und Fahrzeug, im Speicher, mit Ablauf."""
+    """Welche Tracker gerade senden. Je Konvoi und Fahrzeug, im Speicher, mit Ablauf.
 
-    def __init__(self, uhr: Callable[[], float] = time.monotonic, vorrang_s: float = VORRANG_S):
+    Geführt unter dem Stamm (``services/gruppen.py``): Der Tracker meldet sich in der Gruppe,
+    das Telefon fragt über den alten Link, und der Vorrang überlebt das Teilen."""
+
+    def __init__(
+        self,
+        uhr: Callable[[], float] = time.monotonic,
+        vorrang_s: float = VORRANG_S,
+        stamm: Callable[[str], str] = lambda convoy_id: convoy_id,
+    ):
+        self._stamm = stamm
         self._uhr = uhr
         self._vorrang_s = vorrang_s
         self._zuletzt: dict[tuple[str, str], float] = {}
 
     def tracker_gesehen(self, convoy_id: str, vehicle_id: str) -> None:
-        self._zuletzt[(convoy_id, vehicle_id)] = self._uhr()
+        self._zuletzt[(self._stamm(convoy_id), vehicle_id)] = self._uhr()
 
     def tracker_sendet(self, convoy_id: str, vehicle_id: str) -> bool:
-        zuletzt = self._zuletzt.get((convoy_id, vehicle_id))
+        schluessel = (self._stamm(convoy_id), vehicle_id)
+        zuletzt = self._zuletzt.get(schluessel)
         if zuletzt is None:
             return False
         if self._uhr() - zuletzt > self._vorrang_s:
-            del self._zuletzt[(convoy_id, vehicle_id)]
+            del self._zuletzt[schluessel]
             return False
         return True
 
     def vergessen(self, convoy_id: str, vehicle_id: str) -> None:
         """Nach „GPS-Freigabe zurücksetzen": der Tracker fängt von vorn an."""
-        self._zuletzt.pop((convoy_id, vehicle_id), None)
+        self._zuletzt.pop((self._stamm(convoy_id), vehicle_id), None)
 
     def leeren(self) -> None:
         self._zuletzt.clear()
 
 
-positionsquellen = Positionsquellen()
+positionsquellen = Positionsquellen(stamm=gruppen.stamm)
 
 
 def tracker_sendet(convoy_id: str, vehicle_id: str, uebersteuert_at: datetime | None) -> bool:

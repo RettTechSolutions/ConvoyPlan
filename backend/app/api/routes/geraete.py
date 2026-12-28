@@ -55,7 +55,8 @@ from app.models.share_link import ConvoyShareLink
 from app.models.vehicle import Vehicle
 from app.models.vehicle_position import VehiclePosition
 from app.services import (
-    alarm_quittung, audit, fahrtaufzeichnung, firmware_angebot, org_module, positionsquelle, positionsverlauf,
+    alarm_quittung, audit, fahrtaufzeichnung, firmware_angebot, gruppen, org_module, positionsquelle,
+    positionsverlauf,
 )
 from app.services import belegung
 from app.services import nahfunk
@@ -108,12 +109,17 @@ async def _geraet_aus_token(
     return geraet
 
 
-async def _laufende_konvois(db: AsyncSession, geraet: Ortungsgeraet) -> list[uuid.UUID]:
+async def _laufende_konvois(
+    db: AsyncSession, geraet: Ortungsgeraet, *, sperren: bool = False
+) -> list[uuid.UUID]:
     """Konvois der eigenen Organisation mit Status ``active``/``running``, in
-    denen das gekoppelte Fahrzeug eingeplant ist (E7)."""
+    denen das gekoppelte Fahrzeug eingeplant ist (E7).
+
+    ``sperren``, wo danach geschrieben wird: hält die Zuordnungen bis zum Commit fest
+    (``gruppen.zuordnung``)."""
     if geraet.vehicle_id is None:
         return []
-    rows = await db.execute(
+    abfrage = (
         select(ConvoyVehicle.convoy_id)
         .join(Convoy, Convoy.id == ConvoyVehicle.convoy_id)
         .where(
@@ -125,7 +131,12 @@ async def _laufende_konvois(db: AsyncSession, geraet: Ortungsgeraet) -> list[uui
         # und zwei Bündel sollen sie in derselben Reihenfolge nehmen.
         .order_by(Convoy.id)
     )
-    return list(rows.scalars().all())
+    if sperren:
+        abfrage = abfrage.with_for_update(read=True, key_share=True, of=ConvoyVehicle)
+        # Immer zweimal: Wartete die Sperre auf einen Umzug, fehlt dieser Konvoi im ersten
+        # Ergebnis — und neben einem zweiten laufenden Konvoi fiele das nicht auf.
+        await db.execute(abfrage)
+    return list((await db.execute(abfrage)).scalars().all())
 
 
 async def _org_takt(db: AsyncSession, geraet: Ortungsgeraet) -> int | None:
@@ -354,7 +365,7 @@ async def _positionen_verarbeiten(
         fixes = []
     ereignisse: list[tuple[str, dict[str, Any]]] = []
     if fixes:
-        for convoy_id in await _laufende_konvois(db, geraet):
+        for convoy_id in await _laufende_konvois(db, geraet, sperren=True):
             ereignisse += await _eintragen(db, convoy_id, geraet.vehicle_id, fixes)
     # Unabhängig von der Antwort: ein Bündel aus dem Funkloch, das erst nach dem
     # Abschluss ankommt, gehört noch zur Fahrt (nur in die Fahrtaufzeichnung).
@@ -439,6 +450,9 @@ async def meldungen(
     antwort = await _anweisung(db, geraet, jetzt, og.netz_lesen(daten))
     konvois = await _laufende_konvois(db, geraet) if antwort["modus"] == "senden" else []
     await db.commit()
+    # Unter dem Stamm wie der Fahrer-Link, über den dieselbe Meldung schon gekommen sein kann:
+    # gleiche Quittung, gleiche Belegung, je Familie einmal. In die Gruppe bucht ``_ingest_acked``.
+    konvois = sorted({uuid.UUID(gruppen.stamm(str(k))) for k in konvois})
 
     ergebnisse: list[dict[str, Any]] = []
     for m in liste:
