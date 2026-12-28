@@ -324,7 +324,14 @@ async def test_erst_nach_der_ankunft_geteilt_die_linie_geht_bis_ans_ziel(fahrt, 
     _, g = await nutz(fahrt, 500)
     assert g["status"] == "angekommen"
     lon, lat = g["trail"][-1]
-    assert a.LINIE_ABSTAND_ZUM_HALT_M <= abstand_m(lat, lon, *ziel) < 12_000
+    if genau:
+        # „Ziel genau zeigen“: bis 4 km davor, das letzte Stück führt zum Zielpunkt.
+        assert a.LINIE_ABSTAND_ZUM_STERN_M < abstand_m(lat, lon, *ziel) < 6_000
+        assert g["gap"] == [g["trail"][-1], [ziel[1], ziel[0]]]
+        assert (g["position"]["lat"], g["position"]["lon"]) == ziel
+    else:
+        assert a.LINIE_ABSTAND_ZUM_HALT_M <= abstand_m(lat, lon, *ziel) < 12_000
+        assert g["gap"] == []
 
 
 def test_umgezogene_fuellen_loecher_bis_zum_teilen_und_vertreten_nie():

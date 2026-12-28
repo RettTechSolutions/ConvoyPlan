@@ -920,7 +920,7 @@ def _platz(
         if zweig is None and am_ziel and herkunft.ankunft is not None:
             # Beim Teilen schon am eigenen Ziel. Der Punkt ist ohnehin öffentlich und
             # hängt nicht am Halt, ist also kein zweiter Versatz.
-            return Platz(*herkunft.ankunft, 0.0, route, True)
+            return Platz(*herkunft.ankunft, 0.0, route, True, stern)
         am_ziel, stern = zweig is not None, zweig and zweig.stern
     if am_ziel:
         # Am Ziel kein Versatz die Route zurück: Die Lagerhalle steht nicht
