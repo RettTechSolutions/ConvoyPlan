@@ -100,8 +100,8 @@ Nur Links mit `scope = driver` des Stamms folgen den Fahrzeugen. Ein Lese-Link z
   Ohne eigenes Fahrzeug bleibt sie beim Stamm.
 - **Beim Teilen** ziehen Belegung samt letztem Halter und Reserve, laufende Quittungen und die Marke „GPS zurückgesetzt“
   mit. Eine Meldung, die vor dem Teilen ankam und danach wiederholt wird, zählt nicht zweimal.
-- **Zwischenspeicher** der Zuordnung nur kurz (höchstens 60 s) und beim Teilen und Verschieben geleert. Er ist
-  prozesslokal und kommt in die Bestandsaufnahme des Skalierungsplans.
+- **Kein Zwischenspeicher** der Zuordnung: Sie wird je Frame aus der Datenbank gelesen. Prozesslokal ist nur die Tabelle
+  Gruppe → Stamm; sie kommt in die Bestandsaufnahme des Skalierungsplans.
 - `GET /api/track/{slug}` nennt für einen Fahrer-Link **alle** Fahrzeuge aus Stamm und Gruppen, damit auch eine alte App ihr
   Fahrzeug findet. Neu und optional je Fahrzeug: `gruppe` (Kennung, Name). Mit `?fahrzeug=<id>` kommen Name, Route, Wegpunkte,
   Überfahrten und Positionen der Gruppe dieses Fahrzeugs; `/ueberfahrten` ebenso, `/baken` nennt alle.
@@ -133,7 +133,8 @@ zusieht, bleibt, wo er ist.
 - **Ein Halt, der vor dem Teilen begann, bleibt genau, wo ihn die Seite schon zeigte.** Parkplatz und Schutzbereich werden
   für beide Linien gerechnet wie vor dem Teilen: Schlüssel und Route des Stamms, Fahrzeuge aus Stamm und Gruppen zusammen.
   Das gilt auch für einen Halt, den die Gruppe nach dem Abzweig, aber vor dem nachträglichen Teilen machte. Es zählt der
-  Zeitpunkt, zu dem das jeweilige Fahrzeug umzog. Danach rechnet jede Gruppe mit eigener Route und eigenem Schlüssel.
+  Zeitpunkt, zu dem das jeweilige Fahrzeug umzog. Danach rechnet jede Gruppe mit eigener Route, der
+  Schlüssel bleibt der des Stamms: Halten beide später am selben Platz, verriete ein zweiter Versatz den Ort.
   Es gilt auch, wenn nur eine der beiden auf der Seite steht.
 - Umgezogene Fahrzeuge vertreten den Stamm nicht mehr, füllen aber bis zum Teilen seine Funklöcher.
 - Verzögerung, Vergröberung und Positivliste bleiben, wie sie sind. Kein neues Feld im Vertrag.
