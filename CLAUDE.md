@@ -1471,6 +1471,8 @@ Bedingung `geteilt_at` hält einen Fahrer-Link aus fremden Unterkonvois heraus. 
 - **Belegung, Quittungen, Tracker-Vorrang und „GPS zurückgesetzt“ laufen unter dem Stamm** (`gruppen.stamm`, synchron, im
   Speicher). Deshalb zieht beim Teilen davon nichts um; nur die WebSocket wechselt den Raum (`tracking_manager.umziehen`, Frame
   `gruppe`). `broadcast` geht an eine Gruppe, `broadcast_familie` an alle.
+  Am angemeldeten Kanal gehen `gruppe` und `gruppen_geaendert` nur an Verbindungen mit `gruppen=1`: Ein vor dem Update
+  geöffneter Tab schickt schon `client`, liest Unbekanntes aber als Position ohne Koordinaten, und seine Karte bricht.
 - **Ein Link wird über seinen Slug getrennt** (`link_trennen`), nicht über den Raum: In dem der Gruppe hängen auch andere.
 - **Verlauf und Fahrtaufzeichnung werden kopiert** und bleiben im Stamm: Er braucht sie für Funklöcher und gemeinsame Halte.
 - **Aktionsseite: ein Halt, ein Parkplatz.** Wo ein Halt steht, hängt nur an ihm und der Familie (`Herkunft.route_fuer`,
