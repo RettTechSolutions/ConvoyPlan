@@ -23,6 +23,9 @@ ursprünglichen SemVer-Nummern.
 
 ### Behoben
 
+- **Aktionsseite: Am genau gezeigten Ziel fehlen die letzten Kilometer nicht mehr.** Mit „Ziel genau zeigen" stand der
+  Konvoi nach der Ankunft am Zielpunkt, die Strecke endete aber zehn Kilometer davor. Jetzt reicht sie bis 4 km an den
+  Zielpunkt, der Rest ist gestrichelt. Wo die Lkw wirklich parken, zeigt sie weiter nicht.
 - **Aktionsseite: „Ziel genau zeigen" gilt auch für eine freigegebene Bilanz.** Wer den Haken nach der Freigabe
   herausnahm, bekam nur den Zielpunkt wieder grob; Fotos vom Ziel zeigten weiter den genauen Ort. Jetzt folgen sie
   dem Haken, auch in schon freigegebenen Bilanzen.

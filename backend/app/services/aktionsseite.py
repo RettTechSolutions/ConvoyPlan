@@ -72,6 +72,10 @@ STEHEN_RADIUS_M = 300.0
 RASTER_GRAD = 0.1
 # Die Linie endet so weit vor einem Halt, dass sie ihn nicht verrät.
 LINIE_ABSTAND_ZUM_HALT_M = 10_000.0
+# Am genau gezeigten Ziel (``ziel_genau``) endet sie so weit vor *diesem* Punkt,
+# egal wo im Umkreis die Lkw stehen. Größer als ``ANKUNFT_RADIUS_M``, sonst
+# könnte das Ende neben dem echten Halt liegen.
+LINIE_ABSTAND_ZUM_STERN_M = 4_000.0
 # Ziel erreicht, wenn der Konvoi so nah am Ziel ist (``rahmen``, ``_am_ziel``).
 ANKUNFT_RADIUS_M = 3_000.0
 # Ein Fahrzeug, allen voran die Spitze, vertritt den Konvoi, solange seine
@@ -580,6 +584,35 @@ def luecke(
     return _routenstueck(linie_letzter, [platz[1], platz[0]], route, LUECKE_MAX_M)
 
 
+def zum_stern(
+    linie_letzter: list[float], stern: tuple[float, float], route: Strecke | None
+) -> list[list[float]]:
+    """Vom Ende der Linie zum genau gezeigten Ziel, [lon, lat].
+
+    Wie ``luecke`` nur aus Öffentlichem. Das letzte Stück ist eine Gerade und
+    nicht die Route: Die endet oft am Lager, nicht am Zielpunkt. Fehlen davor
+    mehr Positionen (Funkloch), führt die Route bis an den Umkreis; passt sie
+    nicht, bleibt es leer."""
+    lon, lat = linie_letzter
+    ziel = [stern[1], stern[0]]
+    if abstand_m(lat, lon, *stern) <= LINIE_ABSTAND_ZUM_HALT_M:
+        return [linie_letzter, ziel]
+    if route is None:
+        return []
+    m = route.entlang(lat, lon)
+    ende = min(route.linie.length, m + LUECKE_MAX_M)
+    rand = None
+    while m < ende and abstand_m(*route.bei(m), *stern) > LINIE_ABSTAND_ZUM_STERN_M:
+        rand = route.bei(m)
+        m += LUECKE_SCHRITT_M
+    if rand is None or m >= ende:
+        return []
+    stueck = _routenstueck(
+        linie_letzter, [round(rand[1], 4), round(rand[0], 4)], route, LUECKE_MAX_M
+    )
+    return [*stueck, ziel] if stueck else []
+
+
 def _spur(
     a: Punkt, b: Punkt, verlaeufe: list[list[Punkt]], stich: datetime, jetzt: datetime
 ) -> Strecke | None:
@@ -730,6 +763,7 @@ class Lage:
     haltungen: list[Haltung] = field(default_factory=list)  # alle, bis jetzt
     stern: tuple[float, float] | None = None  # genau gezeigtes Ziel (``Rahmen``)
     weg_ab: float | None = None  # nur bei einer Rundfahrt (``_weg_ab``)
+    am_stern: bool = False  # hält am genau gezeigten Ziel, die Linie führt hin
 
 
 def _weg_ab(
@@ -850,7 +884,20 @@ def lage(
         route,
         None if s_halt is None else s_halt + min(versatz, 0.0),
     )
-    return Lage(punkte, alle, angekommen, aktuell, lat, lon, versatz, ende, alle_h, stern, weg_ab)
+    # Der Halt selbst muss am Ziel liegen: Gilt noch der Schutzbereich einer
+    # Rast kurz davor, bleibt die Linie vor ihr stehen.
+    am_stern = stern is not None and angekommen and _am_ziel(
+        aktuell.lat, aktuell.lon, alle[: aktuell.anfang + 1], ziel, weg_ab
+    )
+    if am_stern:
+        ende = min(len(punkte), aktuell.anfang + 1)
+        while ende and (
+            abstand_m(punkte[ende - 1].lat, punkte[ende - 1].lon, *stern) <= LINIE_ABSTAND_ZUM_STERN_M
+        ):
+            ende -= 1
+    return Lage(
+        punkte, alle, angekommen, aktuell, lat, lon, versatz, ende, alle_h, stern, weg_ab, am_stern
+    )
 
 
 def konvoi(
@@ -896,14 +943,20 @@ def konvoi(
             "gap": [],
             "driven_km": strecke_km(lg.punkte),
         }
+    # Am Ziel nur zum genau gezeigten Punkt: Sonst führte das Stück zur Lagerhalle.
+    if not trail:
+        gap = []
+    elif lg.am_stern:
+        gap = zum_stern(trail[-1], lg.stern, route)
+    else:
+        gap = [] if lg.angekommen else luecke(trail[-1], (lg.lat, lg.lon), route)
     gefahren = strecke_km(lg.alle[: lg.halt.anfang + 1]) + lg.versatz / 1000
     return {
         "status": "angekommen" if lg.angekommen else "pause",
         "position": {"lat": lg.lat, "lon": lg.lon, "coarse": True, "at": letzter.t},
         "trail": trail,
         "holes": loecher(trail, nach, route, spuren),
-        # Nicht am Ziel: Dort führte das Stück zur Lagerhalle.
-        "gap": luecke(trail[-1], (lg.lat, lg.lon), route) if trail and not lg.angekommen else [],
+        "gap": gap,
         # Ganze Kilometer, passend zum Parkplatz — der genaue Stand verriete
         # mit der Gesamtlänge der Route die Stelle des Halts.
         "driven_km": float(max(round(gefahren), 0)),
