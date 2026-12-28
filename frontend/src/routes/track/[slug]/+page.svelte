@@ -36,6 +36,8 @@
 	} from '$lib/tracking/alarme';
 	import AlarmEinstellungen from '$lib/components/AlarmEinstellungen.svelte';
 	import type { ConnectionState } from '$lib/tracking/connection';
+	import { ART_ICON, mitSchaetzung, ueberfahrtName } from '$lib/tracking/ueberfahrt';
+	import { linkUeberfahrten } from '$lib/tracking/link-ueberfahrten.svelte';
 	import { createLiveSocket, CLOSE_UNAUTHORIZED, type LiveSocket } from '$lib/tracking/socket';
 	import { createBelegung, geraeteKennung, BELEGT_HINWEIS, belegtZusatz } from '$lib/tracking/belegung';
 	import { TRACKER_HINWEIS, istPositionAbgelehnt, istPositionsquelle, trackerHaeltPosition } from '$lib/tracking/positionsquelle';
@@ -281,6 +283,18 @@
 	const LEBENSZEICHEN_MS = 60_000;
 	let letzteNachricht = 0;
 	let verbundenSeit = $state<number | null>(null);
+
+	// --- Fähre und Autozug (`$lib/tracking/ueberfahrt`) -----------------------
+	// An Bord kommt kein GPS an. Die geschätzte Lage ist nur Anzeige: Ansagen,
+	// Restroute und Abbiegehinweis rechnen weiter mit echten Positionen, und
+	// gesendet wird sie nie.
+	const ueberfahrt = linkUeberfahrten(() => slug, loadStoredToken);
+	let anBord = $derived(new Map(ueberfahrt.stand.fahrzeuge.map((f) => [f.vehicle_id, f])));
+	let anzeigePositionen = $derived(
+		mitSchaetzung(livePositions, ueberfahrt.stand.fahrzeuge, ueberfahrt.stand.ueberfahrten, stilleUhr)
+	);
+	const ueberfahrtVon = (nr: number) => ueberfahrt.stand.ueberfahrten.find((u) => u.nr === nr);
+
 	$effect(() => {
 		const offen = wsState === 'open' || wsState === 'stale';
 		untrack(() => {
@@ -297,7 +311,7 @@
 		const eigenes = isDriver ? myVehicleId : '';
 		const lebt = jetzt - letzteNachricht < LEBENSZEICHEN_MS;
 		const neu = funkstille(gehoert, livePositions, (id) => status.get(id) ?? '', jetzt, lebt ? verbundenSeit : null)
-			.filter((f) => f.id !== eigenes);
+			.filter((f) => f.id !== eigenes && !anBord.has(f.id));
 		untrack(() => {
 			const vorher = new Set(stillen.map((f) => f.id));
 			if (neu.some((f) => !vorher.has(f.id) && !stilleAusgeblendet.has(f.id))) notifySignal(false);
@@ -318,6 +332,8 @@
 			const st = statusOf(v);
 			const felder = staerkeVon(v);
 			const pos = livePositions.get(v.id);
+			const bord = anBord.get(v.id);
+			const schiff = bord && ueberfahrtVon(bord.nr);
 			return [v.id, fahrzeugBlase({
 				name: v.callsign ? v.name : null,
 				status: st,
@@ -325,7 +341,8 @@
 				soll: sollAus(felder),
 				ist: istAus(felder),
 				betriebsstoff: betriebsstoffVon(v),
-				naechster: pos ? naechsterHalt(blasenLinie, blasenHalte, pos, data?.start_time ?? null, Date.now()) : null,
+				anBord: bord && schiff ? { name: ueberfahrtName(schiff), an: fmtTime(bord.an), ueberfaellig: bord.ueberfaellig } : null,
+				naechster: pos && !bord?.geschaetzt ? naechsterHalt(blasenLinie, blasenHalte, pos, data?.start_time ?? null, Date.now()) : null,
 				vordermann: vordermann(marschfolge, blasenStaende, v.id),
 				stilleSeitMin: stilleSeit.has(v.id) ? minutenSeit(stilleSeit.get(v.id)!) : null,
 			}, Date.now())];
@@ -400,6 +417,7 @@
 				liveStaerken = new Map();
 				liveBetriebsstoff = new Map();
 				alarmeVorbelegen(result);
+				ueberfahrt.starten(result.hat_ueberfahrt);
 				connectWs(token);
 				restoreDriverSession();
 			}
@@ -455,6 +473,7 @@
 				// 4001: die Sitzung des Passwortlinks ist abgelaufen — zurück zur
 				// Abfrage statt endlos gegen eine geschlossene Tür zu klopfen.
 				if (code === CLOSE_UNAUTHORIZED) { clearToken(); void load(); return; }
+				ueberfahrt.stoppen();
 				error = 'Dieser Tracking-Link ist nicht mehr gültig.';
 			},
 			onMessage: (raw) => {
@@ -862,6 +881,7 @@
 		belegung.stop();
 		if (stilleTakt) clearInterval(stilleTakt);
 		if (typeof window !== 'undefined') {
+			ueberfahrt.stoppen();
 			window.removeEventListener('online', wakeSocket);
 			window.removeEventListener('pagehide', freigebenBeimVerlassen);
 			window.removeEventListener('pageshow', belegenBeimZurueckkehren);
@@ -1091,6 +1111,22 @@
 						{/each}
 					</div>
 					<div class="section">
+						{#each ueberfahrt.stand.ueberfahrten as u (u.nr)}
+							{@const bord = ueberfahrt.stand.fahrzeuge.filter((f) => f.nr === u.nr)}
+							<div class="ueberfahrt" data-testid="ueberfahrt-{u.nr}">
+								<strong>{ART_ICON[u.art]} {ueberfahrtName(u)}</strong>
+								{#if bord.length}
+									<span>{bord.length} von {data.vehicles.length} an Bord · Ankunft etwa {fmtTime(bord[0].an)}</span>
+									{#if bord.some((f) => f.geschaetzt)}
+										<span>Position nach Fahrplan geschätzt, solange an Bord kein GPS ankommt.</span>
+									{/if}
+								{:else if u.ab && u.an}
+									<span>Abfahrt {fmtTime(u.ab)} · Ankunft {fmtTime(u.an)}</span>
+								{:else}
+									<span>Keine Abfahrtszeit bekannt</span>
+								{/if}
+							</div>
+						{/each}
 						{#each data.vehicles as v}
 							<div class="vehicle-row">
 								<div class="veh-left">
@@ -1098,7 +1134,11 @@
 									<span class="vname">{v.name}</span>
 									{#if v.callsign}<span class="tag">{v.callsign}</span>{/if}
 									{#if v.sonderfunktion}<span class="tag">{v.sonderfunktion}</span>{/if}
-									{#if livePositions.has(v.id)}<span class="live-badge">LIVE</span>{/if}
+									{#if anzeigePositionen.get(v.id)?.geschaetzt}
+										<span class="live-badge geschaetzt" title="An Bord: Position nach Fahrplan geschätzt" data-testid="geschaetzt-{v.id}">
+											{ART_ICON[anzeigePositionen.get(v.id)!.geschaetzt!]} geschätzt
+										</span>
+									{:else if livePositions.has(v.id)}<span class="live-badge">LIVE</span>{/if}
 								</div>
 								<div class="veh-right">
 									<StaerkeBadge fahrzeugId={v.id} felder={staerkeVon(v)} />
@@ -1181,7 +1221,7 @@
 						📍 Nur bis nächsten Wegpunkt
 					</button>
 				{/if}
-				{#if livePositions.size > 0}
+				{#if anzeigePositionen.size > 0}
 					<button class="map-ctrl-btn" onclick={() => mapView?.showConvoy()} title="Auf alle Fahrzeuge des Konvois zoomen">
 						🚐 Konvoi
 					</button>
@@ -1256,7 +1296,7 @@
 				waypoints={data.waypoints as unknown as Waypoint[]}
 				routeGeojson={data.geojson}
 				{routeAnzeige}
-				livePositions={livePositions}
+				livePositions={anzeigePositionen}
 				vehicleNames={vehicleNames}
 				vehicleColors={vehicleColors}
 				vehicleInfo={vehicleInfo}
@@ -1363,6 +1403,8 @@
 	.vname { font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.tag { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: .05rem .3rem; background: var(--surface-2); border-radius: 3px; font-size: var(--text-xs); flex-shrink: 0; color: var(--text-2); }
 	.live-badge { background: #1b7a43; color: white; border-radius: 3px; padding: .05rem .3rem; font-size: var(--text-xs); font-weight: 700; flex-shrink: 0; animation: live 1.5s infinite; }
+	.live-badge.geschaetzt { background: none; border: 1px dashed currentColor; color: var(--hinweis-blau); animation: none; }
+	.ueberfahrt { display: flex; flex-direction: column; gap: .15rem; padding: .4rem 0; border-bottom: 1px solid var(--border); font-size: .8rem; color: var(--text-1); }
 	.status-label { font-size: var(--text-xs); font-weight: 600; white-space: nowrap; flex-shrink: 0; }
 
 	/* Schedule table */

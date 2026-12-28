@@ -396,8 +396,12 @@ See kommt. Der Konvoi muss dafür aktiv sein.
 
 Die Schätzung weiß nur, was im Fahrplan steht. Liegt das Schiff nach der
 Abfahrtszeit noch im Hafen und kein Gerät sendet, fährt sie zu früh los.
-Überfahrten unter zehn Minuten schätzt ConvoyPlan nicht von selbst. Fahrer-Link, Lese-Link
-und Begleit-App zeigen weiter die letzte gemeldete Position.
+Überfahrten unter zehn Minuten schätzt ConvoyPlan nicht von selbst.
+
+**Fahrer-Link, Lese-Link und Begleit-App** zeigen dieselbe Schätzung, fragen aber nur alle 30
+Sekunden nach. Bricht an Bord das Netz weg, rechnen sie mit dem letzten Stand weiter. Fahrplan und
+„An Bord" trägt nur die Führung in der Tracking-Ansicht ein. Im Reiter „Karte" der Begleit-App
+steht die Schätzung sofort, in Fahrzeugliste und Marschstreifen ab der nächsten App-Fassung.
 
 ---
 

@@ -41,7 +41,7 @@ function stelle(linie: number[][], x: number): number[] {
 export function mitSchaetzung(
 	positionen: Map<string, VehiclePosition>,
 	fahrzeuge: FahrzeugAnBord[],
-	ueberfahrten: UeberfahrtZeile[],
+	ueberfahrten: Pick<UeberfahrtZeile, 'nr' | 'linie' | 'art'>[],
 	jetzt: number,
 ): Map<string, VehiclePosition> {
 	const je = new Map(ueberfahrten.map((u) => [u.nr, u]));

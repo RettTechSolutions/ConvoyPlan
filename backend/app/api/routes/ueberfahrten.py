@@ -4,25 +4,15 @@ Lesen darf, wer den Konvoi sieht; eintragen ``admin`` und ``planer``. Die Ansich
 fragt alle 15 s ab, wie bei den Trackern — kein neuer Nachrichtentyp im Live-Kanal.
 """
 import uuid
-from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Body, Depends, HTTPException
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import OrgCtx, get_org_context
 from app.api.guards import get_convoy_access
 from app.database import get_db
 from app.models.convoy import Convoy, ConvoyVehicle
-from app.models.vehicle_position import VehiclePosition
-from app.schemas.ueberfahrt import (
-    AnBord,
-    FahrzeugAnBord,
-    UeberfahrtAngaben,
-    UeberfahrtAntwort,
-    UeberfahrtZeile,
-)
-from app.services import ortungsgeraet as og
+from app.schemas.ueberfahrt import AnBord, UeberfahrtAngaben, UeberfahrtAntwort
 from app.services import ueberfahrt as svc
 from app.services import ueberfahrt_lauf
 
@@ -40,53 +30,11 @@ async def _konvoi(convoy_id: uuid.UUID, ctx: OrgCtx, db: AsyncSession, require: 
     return convoy
 
 
-def _zeile(ue: svc.Ueberfahrt) -> UeberfahrtZeile:
-    f = ue.faehre
-    return UeberfahrtZeile(
-        nr=ue.nr, km=f["km"], laenge_km=f["laenge_km"], von_m=f["von_m"], bis_m=f["bis_m"],
-        lat=f["lat"], lon=f["lon"], ziel_lat=f["ziel_lat"], ziel_lon=f["ziel_lon"],
-        linie=ue.linie.coords, dauer_s=ue.dauer_s, art=ue.art, name=ue.name, schiff=ue.schiff,
-        mmsi=ue.mmsi, ab_eingetragen=ue.ab_eingetragen, an_eingetragen=ue.an_eingetragen,
-        ab=ue.ab, an=ue.ab + timedelta(seconds=ue.dauer_s) if ue.ab else None, ab_quelle=ue.ab_quelle,
-    )
-
-
-async def _antwort(db: AsyncSession, convoy: Convoy) -> UeberfahrtAntwort:
-    ueberfahrten = await ueberfahrt_lauf.laden(db, convoy.id)
-    fahrzeuge: list[FahrzeugAnBord] = []
-    von_hand: dict[uuid.UUID, bool] = {}
-    if ueberfahrten and convoy.status in og.LAUFEND:
-        jetzt = datetime.now(timezone.utc)
-        zeilen = (await db.execute(
-            select(ConvoyVehicle, VehiclePosition)
-            .outerjoin(VehiclePosition, (VehiclePosition.convoy_id == ConvoyVehicle.convoy_id)
-                       & (VehiclePosition.vehicle_id == ConvoyVehicle.vehicle_id))
-            .where(ConvoyVehicle.convoy_id == convoy.id)
-            .order_by(ConvoyVehicle.position)
-        )).all()
-        for cv, pos in zeilen:
-            hand = cv.ueberfahrt
-            if hand and any(svc.gleich(ue.faehre, hand) for ue in ueberfahrten):
-                von_hand[cv.vehicle_id] = bool(hand.get("an_bord"))
-            elif cv.vehicle_status == "arrived":
-                continue
-            fix = svc.Fix(pos.recorded_at, pos.lat, pos.lon) if pos is not None else None
-            st = svc.stand(ueberfahrten, fix, hand, jetzt)
-            if st is not None:
-                fahrzeuge.append(FahrzeugAnBord(
-                    vehicle_id=cv.vehicle_id, nr=st.nr, ab=st.ab, an=st.an, quelle=st.quelle,
-                    geschaetzt=st.geschaetzt, ueberfaellig=st.ueberfaellig,
-                ))
-    return UeberfahrtAntwort(
-        ueberfahrten=[_zeile(ue) for ue in ueberfahrten], fahrzeuge=fahrzeuge, von_hand=von_hand,
-    )
-
-
 @router.get("/{convoy_id}/ueberfahrten", response_model=UeberfahrtAntwort)
 async def ueberfahrten_lesen(
     convoy_id: uuid.UUID, ctx: OrgCtx = Depends(get_org_context), db: AsyncSession = Depends(get_db),
 ):
-    return await _antwort(db, await _konvoi(convoy_id, ctx, db, "read"))
+    return await ueberfahrt_lauf.antwort(db, await _konvoi(convoy_id, ctx, db, "read"))
 
 
 @router.put("/{convoy_id}/ueberfahrten", response_model=UeberfahrtAntwort)
@@ -112,7 +60,7 @@ async def ueberfahrten_setzen(
     ]
     convoy.ueberfahrten = (neu + bleiben)[:MAX_ANGABEN]
     await db.commit()
-    return await _antwort(db, convoy)
+    return await ueberfahrt_lauf.antwort(db, convoy)
 
 
 @router.put("/{convoy_id}/vehicles/{vehicle_id}/ueberfahrt", response_model=UeberfahrtAntwort)
@@ -142,4 +90,4 @@ async def an_bord_setzen(
             "ab": daten.ab.isoformat() if daten.ab and daten.an_bord else None,
         }
     await db.commit()
-    return await _antwort(db, convoy)
+    return await ueberfahrt_lauf.antwort(db, convoy)
