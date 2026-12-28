@@ -172,6 +172,14 @@ Führt die Route über eine Fähre, erkennt ConvoyPlan die Überfahrt aus den Ka
 - **Die Überfahrt ist selbst ein Halt:** ab 45 Minuten als Lenkpause, ab **9 Stunden als Tagesruhe**. Das ist die reduzierte Tagesruhezeit der VO (EG) 561/2006; an Bord gilt sie nur mit **Schlafkabine** (Art. 9). Ob der Verband Kabinen gebucht hat, weiß die Planung nicht — ohne Kabine ist vor oder nach der Fähre eine Tagesruhe einzuplanen.
 - Routen, die vor dieser Funktion berechnet wurden, rechnen wie bisher, bis sie neu berechnet werden.
 
+Auch **Autozüge** (Sylt, Alpentunnel mit Verladung) erkennt ConvoyPlan, wenn die Route über sie führt.
+
+**Fahrplan eintragen** nimmt je Überfahrt auf, was die Karte nicht weiß: Fähre oder Autozug, Name, Abfahrt und Ankunft (deutsche Zeit), bei Fähren auch Schiff und MMSI. Nach diesem Fahrplan zeigt das Tracking die Fahrzeuge, solange an Bord kein GPS ankommt ([Live-Tracking](Live-Tracking#auf-fähre-und-autozug)). Ohne Eintrag gelten Abfahrt laut Zeitplan und Dauer aus der Karte.
+
+- Die Angaben bleiben, wenn die Route neu berechnet wird, solange sie über dieselben Häfen führt.
+- **Den Zeitplan ändern sie nicht.** Soll er mit der gebuchten Abfahrt rechnen, am Hafen einen Wegpunkt mit fester Abfahrt setzen.
+- Mit der **MMSI** (neunstellige Schiffskennung) erscheint ein Link zur Schiffsposition bei MarineTraffic. ConvoyPlan selbst fragt dort nichts ab.
+
 ### Nach einer Umplanung: Halte neu verteilen
 
 Ein übernommener Halt steht dort, wo er für die Route **zum Zeitpunkt der Übernahme** fällig war. Ändert sich die Route danach — anderer Weg, weil Höhe oder Gewicht sperren, ein zusätzlicher Wegpunkt —, kann er zu spät kommen. Die Empfehlung legt dann einen neuen Halt davor, und ohne Eingreifen stünden zwei Tagesruhezeiten kurz hintereinander in der Planung.

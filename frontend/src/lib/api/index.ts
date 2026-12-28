@@ -310,6 +310,62 @@ export interface FaehreEntry {
 	geschaetzt: boolean;
 }
 
+/** Eine Überfahrt mit ihrem Fahrplan (Backend: services/ueberfahrt.py). */
+export interface UeberfahrtZeile {
+	nr: number;
+	km: number;
+	laenge_km: number;
+	von_m: number;
+	bis_m: number;
+	lat: number;
+	lon: number;
+	ziel_lat: number;
+	ziel_lon: number;
+	/** Die Fährlinie, `[lon, lat]`. */
+	linie: number[][];
+	dauer_s: number;
+	art: 'faehre' | 'autozug';
+	name: string | null;
+	schiff: string | null;
+	mmsi: string | null;
+	/** Wie eingetragen: deutsche Ortszeit ohne Zone. */
+	ab_eingetragen: string | null;
+	an_eingetragen: string | null;
+	/** Was gilt: eingetragen, sonst aus dem Zeitplan. */
+	ab: string | null;
+	an: string | null;
+	ab_quelle: 'eingetragen' | 'zeitplan' | null;
+}
+
+export interface UeberfahrtAngaben {
+	nr: number;
+	art: 'faehre' | 'autozug';
+	name: string | null;
+	schiff: string | null;
+	mmsi: string | null;
+	/** Deutsche Ortszeit ohne Zone. */
+	ab: string | null;
+	an: string | null;
+}
+
+export interface FahrzeugAnBord {
+	vehicle_id: string;
+	nr: number;
+	ab: string;
+	an: string;
+	quelle: 'automatisch' | 'manuell';
+	/** Falsch: Es sendet selbst, die echte Position gilt. */
+	geschaetzt: boolean;
+	ueberfaellig: boolean;
+}
+
+export interface UeberfahrtAntwort {
+	ueberfahrten: UeberfahrtZeile[];
+	fahrzeuge: FahrzeugAnBord[];
+	/** Von Hand eingetragen: an Bord oder ausdrücklich nicht. */
+	von_hand: Record<string, boolean>;
+}
+
 /** Gewichtsgrenze entlang der Route (Backend: services/gewichtsgrenzen.py). */
 export interface GewichtsgrenzeEntry {
 	km: number;
@@ -445,6 +501,9 @@ export interface VehiclePosition {
 	// Woher die Position kam: 'tracker' für ein festes Ortungsgerät, sonst App
 	// oder Fahrer-Link (`$lib/tracking/positionsquelle`). Fehlt auf älteren Servern.
 	quelle?: 'tracker' | null;
+	// Nur im Browser gesetzt (`$lib/tracking/ueberfahrt`): keine Meldung, sondern
+	// nach Fahrplan geschätzt. `recorded_at` ist dann die letzte echte Position, oder leer.
+	geschaetzt?: 'faehre' | 'autozug';
 }
 
 export interface WeatherCurrent {
@@ -745,6 +804,15 @@ export const trackingApi = {
 	// Akku und Empfang der Tracker an den Fahrzeugen dieses Konvois.
 	getTracker: (convoyId: string, signal?: AbortSignal) =>
 		api.get<TrackerAmFahrzeug[]>(`/api/convoys/${convoyId}/tracker`, 'seite', signal),
+	/** Fähren und Autozüge: Fahrplan und wer an Bord ist. */
+	getUeberfahrten: (convoyId: string, signal?: AbortSignal) =>
+		api.get<UeberfahrtAntwort>(`/api/convoys/${convoyId}/ueberfahrten`, 'seite', signal),
+	/** Fahrplan der genannten Überfahrten ersetzen; die übrigen bleiben. */
+	setUeberfahrten: (convoyId: string, angaben: UeberfahrtAngaben[]) =>
+		api.put<UeberfahrtAntwort>(`/api/convoys/${convoyId}/ueberfahrten`, angaben),
+	/** „An Bord", „nicht an Bord" oder (`null`) wieder automatisch. */
+	setAnBord: (convoyId: string, vehicleId: string, daten: { nr?: number; an_bord: boolean | null; ab?: string | null }) =>
+		api.put<UeberfahrtAntwort>(`/api/convoys/${convoyId}/vehicles/${vehicleId}/ueberfahrt`, daten),
 	// Tracker übersteuern (Führung): dann gilt für dieses Fahrzeug das Telefon.
 	setPositionsquelle: (convoyId: string, vehicleId: string, trackerUebersteuern: boolean) =>
 		api.patch<{ status: string; tracker_uebersteuert_at: string | null; tracker_uebersteuert_von: string | null }>(

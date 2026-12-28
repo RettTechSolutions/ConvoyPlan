@@ -26,6 +26,7 @@
 	import type { Waypoint, VehiclePosition, ZusammengelegterHalt } from '$lib/api';
 	import type { Geometry, Feature, FeatureCollection, MultiPolygon } from 'geojson';
 	import { positionsZeile, type BlasenZeile } from '$lib/tracking/fahrzeugblase';
+	import { ART_ICON } from '$lib/tracking/ueberfahrt';
 
 	interface Props {
 		startPoint?: { lat: number; lon: number } | null;
@@ -147,6 +148,7 @@
 		heading: number;
 		label: string | undefined;
 		color: string;
+		geschaetzt: VehiclePosition['geschaetzt'];
 		/** Inhalt der Blase — bleibt dasselbe Element und wird bei jeder Änderung neu gefüllt. */
 		popup: HTMLDivElement;
 	}
@@ -650,9 +652,15 @@
 			el = document.createElement('div');
 			el.style.cssText = `width:18px;height:18px;border-radius:50%;background:${color};border:3px solid white;box-shadow:0 2px 6px rgba(0,0,0,.4);cursor:pointer`;
 		}
-		if (label) el.appendChild(labelEl(label));
+		if (label) el.appendChild(labelEl(pos.geschaetzt ? `${ART_ICON[pos.geschaetzt]} ${label} · geschätzt` : label));
+		if (pos.geschaetzt) {
+			// Blasser und gestrichelt: Das ist keine Meldung.
+			el.classList.add('geschaetzt');
+			el.style.opacity = '.7';
+			el.style.borderStyle = 'dashed';
+		}
 		const popup = document.createElement('div');
-		const lm: LiveMarker = { marker: new maplibregl.Marker({ element: el }), arrow, svg, hasHeading, heading, label, color, popup };
+		const lm: LiveMarker = { marker: new maplibregl.Marker({ element: el }), arrow, svg, hasHeading, heading, label, color, geschaetzt: pos.geschaetzt, popup };
 		applyArrowRotation(lm);
 		return lm;
 	}
@@ -859,7 +867,7 @@
 			// (a dot gains a heading) or the label arrives (the convoy names often load
 			// after the first position on a fresh page load / reconnect).
 			let lm = existing;
-			if (lm && lm.hasHeading === hasHeading && lm.label === label) {
+			if (lm && lm.hasHeading === hasHeading && lm.label === label && lm.geschaetzt === pos.geschaetzt) {
 				lm.marker.setLngLat([pos.lon, pos.lat]);
 				if (lm.color !== color) {
 					lm.color = color;

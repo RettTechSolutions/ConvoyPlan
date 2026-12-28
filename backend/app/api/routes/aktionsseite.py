@@ -147,6 +147,9 @@ class OeffentlicherKonvoi(_Streng):
     # Nur in der Pause: geplante Route vom Ende der Linie bis zum Parkplatz,
     # geglättet (``aktionsseite.luecke``). Nicht gefahren, nur ergänzt.
     gap: list[list[float]]
+    # An Bord von Fähre oder Autozug (``status`` bleibt ``pause``): ``position``
+    # ist nach Fahrplan geschätzt, ``gap`` führt bis dorthin. Nie Name oder Schiff.
+    ferry: Literal["faehre", "autozug"] | None
     driven_km: float
     total_km: float | None
     # Wie viele Fahrzeuge eingeplant sind — die Zahl, kein Fahrzeug selbst.

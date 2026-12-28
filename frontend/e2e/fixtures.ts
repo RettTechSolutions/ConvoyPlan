@@ -248,6 +248,8 @@ export async function mockOrgPortal(
 		betriebsstoffMeldungen?: BetriebsstoffMeldung[];
 		/** Akku und Empfang der Tracker (`GET …/tracker`); ohne Angabe keiner. */
 		tracker?: object[];
+		/** Fähren und wer an Bord ist (`GET …/ueberfahrten`); eine Funktion bekommt auch die Eintragungen (`PUT`). */
+		ueberfahrten?: (eintrag: { pfad: string; koerper: unknown } | null) => object;
 		/** Die berechnete Route (`GET …/route`); ohne Angabe keine. */
 		route?: object;
 		/** Wegpunkte des Marschverbands; ohne Angabe keine. */
@@ -295,6 +297,10 @@ export async function mockOrgPortal(
 		const pfad = new URL(route.request().url()).pathname;
 		if (pfad.endsWith('/route')) return void route.fulfill({ json: opts.route ?? null });
 		if (pfad.endsWith('/positions')) return void route.fulfill({ json: opts.positionen ?? [] });
+		if (pfad.endsWith('/ueberfahrten') || pfad.endsWith('/ueberfahrt')) {
+			const eintrag = route.request().method() === 'PUT' ? { pfad, koerper: route.request().postDataJSON() } : null;
+			return void route.fulfill({ json: opts.ueberfahrten?.(eintrag) ?? { ueberfahrten: [], fahrzeuge: [], von_hand: {} } });
+		}
 		if (pfad.endsWith('/tracker')) return void route.fulfill({ json: opts.tracker ?? [] });
 		if (pfad.endsWith('/betriebsstoff')) {
 			const fahrzeugId = pfad.split('/vehicles/')[1]!.replace('/betriebsstoff', '');

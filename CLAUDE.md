@@ -2146,6 +2146,32 @@ durch feste Abfahrten hindurch. Vier Dinge:
 Tests: `frontend/e2e/prognose.spec.ts` (Rechnung), `frontend/e2e/prognose-im-zeitplan.spec.ts`. Anwenderdoku:
 `wiki/Live-Tracking.md`, „Zeitplan und Verspätungsprognose".
 
+### Fähre und Autozug: geschätzt nach Fahrplan, nie gespeichert
+
+An Bord kommt kein GPS an; die Fahrzeuge standen am Hafen und lösten „Funkstille" aus. Die Regel steht einmal, rein, in
+`services/ueberfahrt.py` (`stand`), aus der Datenbank geladen von `ueberfahrt_lauf.laden`; Tracking-Ansicht
+(`GET /api/convoys/{id}/ueberfahrten`, alle 15 s) und Aktionsseite (`auf_der_faehre`) benutzen beide sie. Spec
+`docs/superpowers/specs/2026-12-28-tracking-auf-der-faehre-design.md`, Migration `0105`. Sechs Dinge:
+
+- **Wo Überfahrten liegen, sagt `routes.faehren`** (GraphHopper führt `route=shuttle_train` auch als `ferry`), was
+  eingetragen ist, `convoys.ueberfahrten` — zugeordnet über beide Häfen (`gleich`, 5 km), weil jede Berechnung `faehren`
+  neu schreibt. Uhrzeiten sind Ortszeit ohne Zone. Der Zeitplan ändert sich durch die Angaben nicht.
+- **Eine Schätzung geht nie in `vehicle_positions`, Verlauf, Fahrtaufzeichnung oder den Store** `livePositions` — das
+  Frontend überlagert nur die Anzeige (`$lib/tracking/ueberfahrt.ts`, `geschaetzt` an der Position).
+- **Eine echte Position gewinnt**: am Hafen nach `ab` schiebt sie die Abfahrt, auf See eicht sie, an Land dahinter beendet
+  sie auch „an Bord" von Hand (`convoy_vehicles.ueberfahrt`; `an_bord: false` schlägt die Automatik, NULL = automatisch).
+  `stand` geht von der letzten Überfahrt zur ersten, sonst wäre man nach der Rückkehr wieder auf der Hinfahrt.
+- **Die Prognose bekommt die Lage an Bord getrennt** (`anBord`), nie über `Fortschritt`: Der läuft nur vorwärts, und eine
+  falsche Schätzung bliebe. Ein Wegpunkt gilt durch eine Schätzung nie als erreicht.
+- **`SCHWEIGEN_S` (120) liegt unter `FUNKSTILLE_MS`** (3 min) und steht zweimal (`SCHWEIGEN_MS` in `ueberfahrt.ts`).
+- **Aktionsseite**: `ferry` ist additiv, `status` bleibt `pause`, damit ein alter EventTracker weiterläuft; gerechnet nur mit
+  Punkten bis zur Stichzeit, überfällig heißt wieder Pause. Name, Schiff, MMSI gehen nie hinaus.
+
+Kein AIS: günstige Dienste empfangen meist nur küstennah, bei Zügen hilft es nicht; die MMSI ergibt nur einen Link. Fahrer- und
+Lese-Link und Begleit-App zeigen die Schätzung nicht. Tests: `tests/test_ueberfahrt.py` (Regel), `test_ueberfahrt_api.py`,
+`test_aktionsseite_faehre.py`, `frontend/e2e/ueberfahrt.spec.ts` (Rechnung), `ueberfahrt-im-tracking.spec.ts`,
+`faehre.spec.ts`, `prognose.spec.ts`. Anwenderdoku: `wiki/Live-Tracking.md`, „Auf Fähre und Autozug".
+
 ### Alarmquittung: die Führung quittiert am Server
 
 Ein technischer Halt oder Ausfall löst `alert` aus; **quittiert** wird er seit

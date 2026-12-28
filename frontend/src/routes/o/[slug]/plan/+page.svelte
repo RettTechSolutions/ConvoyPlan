@@ -18,6 +18,7 @@
 	import { get } from 'svelte/store';
 	import { page } from '$app/state';
 	import { orgStore } from '$lib/stores/org';
+	import Ueberfahrten from '$lib/components/Ueberfahrten.svelte';
 	import { activeConvoy, activeRoute, convoys } from '$lib/stores/convoy';
 	import { mapMode } from '$lib/stores/map';
 	import {
@@ -1949,6 +1950,7 @@
 										{/each}
 									</ul>
 									<p class="th-detail">Auf See vergeht Reisezeit, aber keine Lenkzeit. Die Überfahrt ist im Zeitplan enthalten{route.faehren.some((f) => f.geschaetzt) ? '; ohne Fahrplandauer in OpenStreetMap ist sie mit 25 km/h geschätzt' : ''}.</p>
+									{#if selected}<Ueberfahrten convoyId={selected.id} faehren={route.faehren} darfAendern={darfKonvoiStatus} />{/if}
 								</section>
 							{/if}
 							<DurchfahrtsHoehen

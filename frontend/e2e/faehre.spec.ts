@@ -42,6 +42,43 @@ test('Überfahrt mit Dauer und Wertung für die Lenkzeiten', async ({ page }) =>
 	await expect(eintraege.nth(0).getByRole('button', { name: 'Fähre bei km 1252 auf der Karte zeigen' })).toBeVisible();
 });
 
+test('Fahrplan der Überfahrt eintragen', async ({ page }) => {
+	const f = faehre(1252, 9.5 * 3600);
+	const zeile = {
+		...f, nr: 0, linie: [[16.87, 41.13], [19.45, 41.31]], art: 'faehre', name: null, schiff: null, mmsi: null,
+		ab_eingetragen: null, an_eingetragen: null, ab: '2026-12-28T22:00:00+01:00', an: '2026-12-29T07:30:00+01:00', ab_quelle: 'zeitplan',
+	};
+	const pfad = `/api/convoys/${CONVOY}/ueberfahrten`;
+	const aufrufe = await planung(page, {
+		[`GET /api/convoys/${CONVOY}/route`]: route([f]),
+		[`GET ${pfad}`]: { ueberfahrten: [zeile], fahrzeuge: [], von_hand: {} },
+		[`PUT ${pfad}`]: {
+			ueberfahrten: [{ ...zeile, name: 'Bari–Durrës', schiff: 'MS Test', mmsi: '247000001', ab_quelle: 'eingetragen' }],
+			fahrzeuge: [], von_hand: {},
+		},
+	});
+	await tab(page, 'Route').click();
+	const karte = page.getByTestId('ueberfahrt-0');
+	await expect(karte).toContainText('Fähre bei km 1252');
+	await expect(karte).toContainText('28.12., 22:00 – 29.12., 07:30 (laut Zeitplan)');
+	await karte.getByRole('button', { name: 'Fahrplan eintragen' }).click();
+	await karte.getByLabel('Name').fill('Bari–Durrës');
+	await karte.getByLabel('Schiff').fill('MS Test');
+	await karte.getByLabel('MMSI').fill('12345');
+	await karte.getByRole('button', { name: 'Fahrplan speichern' }).click();
+	await expect(karte.getByRole('alert')).toContainText('neun Ziffern');
+	await karte.getByLabel('MMSI').fill('247000001');
+	await karte.getByLabel('Abfahrt').fill('2026-12-28T22:30');
+	await karte.getByRole('button', { name: 'Fahrplan speichern' }).click();
+	await expect(karte).toContainText('Bari–Durrës (Fähre)');
+	expect(aufrufe.filter((a) => a.pfad === pfad)).toEqual([{
+		methode: 'PUT', pfad,
+		koerper: [{ nr: 0, art: 'faehre', name: 'Bari–Durrës', schiff: 'MS Test', mmsi: '247000001', ab: '2026-12-28T22:30', an: null }],
+	}]);
+	await expect(karte.getByRole('link', { name: 'Schiffsposition ansehen' })).toHaveAttribute('href', /mmsi:247000001$/);
+	await expect(block(page)).toContainText('Den Zeitplan ändert er nicht');
+});
+
 test('ohne Fähre kein Block', async ({ page }) => {
 	await planung(page, { [`GET /api/convoys/${CONVOY}/route`]: route([]) });
 	await tab(page, 'Route').click();

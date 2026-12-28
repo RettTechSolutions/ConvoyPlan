@@ -355,7 +355,8 @@ So wird gerechnet:
 - **Haltezeiten** sind eingeplant und zählen nicht als Verspätung.
 - Eine **feste Abfahrt** gilt: Wer früher da ist, wartet, und die Wegpunkte
   danach bleiben im Plan. Wer später kommt, holt die Wartezeit auf.
-- Eine **Fähre** legt nicht vor der geplanten Zeit ab. Ob eine Verspätung die
+- Eine **Fähre** legt nicht vor der geplanten Zeit ab; eingetragene Abfahrt und Ankunft
+  der [Überfahrt](#auf-fähre-und-autozug) gehen vor. Ob eine Verspätung die
   gebuchte Überfahrt kostet, weiß ConvoyPlan nicht – das bitte selbst prüfen.
 - **Am Halt** zählt die Haltezeit ab der Ankunft. War die Ansicht da noch nicht
   offen, gilt die geplante Abfahrt.
@@ -367,6 +368,36 @@ So wird gerechnet:
 Die Prognose erscheint, sobald ein Fahrzeug auf der Route Positionen sendet;
 sonst bleibt es beim geplanten Zeitplan. Der Reiter wird nur angezeigt, wenn für den
 Konvoi überhaupt ein Zeitplan hinterlegt ist.
+
+---
+
+## Auf Fähre und Autozug
+
+An Bord kommt kein GPS an. Führt die Route über eine Fähre oder einen Autozug,
+zeigt die Tracking-Ansicht die Fahrzeuge deshalb **geschätzt nach Fahrplan**: Sie
+wandern von der Abfahrt bis zur Ankunft gleichmäßig die Fährlinie entlang. Die
+Marke ist blasser und gestrichelt und trägt „⛴ … geschätzt"; in der Blase steht,
+wann zuletzt wirklich eine Position kam. Gespeichert wird die Schätzung nie.
+
+**An Bord** ist ein Fahrzeug von selbst, wenn es zuletzt am Abfahrtshafen war, die
+Abfahrt vorbei ist und es seit zwei Minuten schweigt — oder wenn eine Position auf
+See kommt. Der Konvoi muss dafür aktiv sein.
+
+- **Echte Positionen gelten immer.** Sendet das Schiff (Bord-WLAN, Küstennähe),
+  rückt die Schätzung danach zurecht. Eine Position im Hafen nach der Abfahrtszeit
+  heißt: Es geht später los. Die erste Position an Land beendet die Überfahrt.
+- **Keine Funkstille, kein Abriss** für Fahrzeuge an Bord. Kommt 15 Minuten nach
+  der erwarteten Ankunft noch nichts, erscheint „Überfahrt überfällig".
+- **Fährt das Schiff anders als geplant:** Reiter **Fahrzeuge** → **Fahrplan** an
+  der Überfahrt, Abfahrt und Ankunft eintragen. Das gilt für alle an Bord.
+- **Einzelne Fahrzeuge:** ✎ an der Zeile, dann **An Bord** mit der tatsächlichen
+  Abfahrt oder **Nicht an Bord**, wenn eines zurückblieb. **Automatisch** nimmt
+  die Eintragung zurück. Eintragen können Planer und Admins.
+
+Die Schätzung weiß nur, was im Fahrplan steht. Liegt das Schiff nach der
+Abfahrtszeit noch im Hafen und kein Gerät sendet, fährt sie zu früh los.
+Überfahrten unter zehn Minuten schätzt ConvoyPlan nicht von selbst. Fahrer-Link, Lese-Link
+und Begleit-App zeigen weiter die letzte gemeldete Position.
 
 ---
 

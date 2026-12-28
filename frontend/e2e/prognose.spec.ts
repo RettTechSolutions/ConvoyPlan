@@ -134,3 +134,38 @@ test('am Ziel ist alles erreicht, eine Abweichung gibt es nicht mehr', () => {
 	expect(e!.punkte.every((p) => p.erreicht)).toBe(true);
 	expect(abw).toBeNull();
 });
+
+// Km 150 bis 170 auf See, 40 min; geplante Abfahrt der Fähre bei 240, Ziel bei 290.
+const SEE = { von_m: 150_000, bis_m: 170_000, dauer_s: 2400 };
+
+test('eingetragene Abfahrt und Dauer der Fähre gehen vor', () => {
+	const mehr = (ab: number, dauer: number) => ({
+		faehren: [{ ...SEE, ab_echt: min(ab), dauer_echt_s: dauer * 60 }], zielAnkunft: iso(290),
+	});
+	expect(rechne([fix(30, 30)], 30, mehr(300, 40)).eta(2)).toBe(350);
+	expect(rechne([fix(30, 30)], 30, mehr(300, 60)).eta(2)).toBe(370);
+});
+
+test('an Bord zählt die Schätzung statt der alten Position am Hafen', () => {
+	const mehr = (km: number) => ({
+		faehren: [SEE], zielAnkunft: iso(290), anBord: new Map([['v1', { von_m: 150_000, m: km * 1000 }]]),
+	});
+	const { e, eta, abw } = rechne([fix(150, 230)], 260, mehr(160));
+	expect(e).toMatchObject({ geschaetzt: true, spitzeId: 'v1' });
+	expect(eta(2)).toBe(290);
+	expect(abw).toBe(0);
+	// Eine Stunde später abgelegt.
+	expect(rechne([fix(150, 230)], 320, mehr(160)).abw).toBe(60);
+	// Am Ziel angekommen ist nur, wer dort sendet.
+	const amEnde = { ...mehr(180), faehren: [{ ...SEE, bis_m: 180_000 }] };
+	expect(rechne([fix(150, 230)], 400, amEnde).e!.punkte[2]).toMatchObject({ erreicht: false, eta: min(400) });
+});
+
+test('nach einer falschen Schätzung gilt wieder die echte, weiter hinten liegende Position', () => {
+	const p = new Prognose();
+	const see = { faehren: [SEE], zielAnkunft: iso(290) };
+	rechne([fix(150, 230)], 270, { ...see, anBord: new Map([['v1', { von_m: 150_000, m: 169_000 }]]) }, p);
+	const { e, eta } = rechne([fix(150, 300)], 300, see, p);
+	expect(e!.geschaetzt).toBe(false);
+	expect(eta(2)).toBe(350);
+});
