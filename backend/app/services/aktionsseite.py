@@ -920,7 +920,7 @@ def _platz(
         if zweig is None and am_ziel and herkunft.ankunft is not None:
             # Beim Teilen schon am eigenen Ziel. Der Punkt ist ohnehin öffentlich und
             # hängt nicht am Halt, ist also kein zweiter Versatz.
-            return Platz(*herkunft.ankunft, 0.0, route, True)
+            return Platz(*herkunft.ankunft, 0.0, route, True, stern)
         am_ziel, stern = zweig is not None, zweig and zweig.stern
     if am_ziel:
         # Am Ziel kein Versatz die Route zurück: Die Lagerhalle steht nicht
@@ -1118,6 +1118,12 @@ def lage(
     aktuell = hg.halt
     platz = _platz(hg, punkte, route, schluessel, angekommen, stern, herkunft)
     s_halt = platz.route.entlang(aktuell.lat, aktuell.lon) if platz.route else None
+    # Nach der Ankunft geteilt gilt für den Halt die Route des Stamms. Liegt er weit
+    # neben ihr, läge ihre nächste Stelle am Abzweig, und die Linie endete dort.
+    if platz.am_ziel and s_halt is not None and (
+        platz.route.linie.distance(platz.route.meter(aktuell.lat, aktuell.lon)) > LINIE_ABSTAND_ZUM_HALT_M
+    ):
+        s_halt = None
     versatz = platz.versatz
     if not platz.am_ziel and s_halt is not None:
         # Ab dem eigenen Halt gemessen, nicht ab dem gemeinsamen Stand.

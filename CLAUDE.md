@@ -1479,7 +1479,8 @@ Bedingung `geteilt_at` hält einen Fahrer-Link aus fremden Unterkonvois heraus. 
   `ziel_am`), nie an dem Eintrag oder Fahrzeug, das ihn zeigt: `_schluessel` nimmt immer den Stamm (aus der Datenbank), die
   Route ist die des Stamms, wenn der Halt an ihr liegt (`LUECKE_NAEHE_M`), sonst die nächste unter ihr und den Gruppen, die es
   bei Beginn des Halts schon gab. `umgezogen_at` entscheidet nur, wie weit Verwandte Löcher füllen — hinge der Ort daran,
-  bekäme ein Halt nach einem Umzug zurück einen zweiten Platz und wäre eingegrenzt. Steht eine Gruppe **derselben Seite** noch
+  bekäme ein Halt nach einem Umzug zurück einen zweiten Platz und wäre eingegrenzt. Wer erst nach der Ankunft teilt, hat am
+  Ziel der Gruppe also die Route des Stamms; liegt der Halt über 10 km neben ihr, kürzt sie die Linie nicht (`lage`). Steht eine Gruppe **derselben Seite** noch
   an einem gemeinsamen Halt, sparen Linie und Fotos der anderen ihn aus (`_noch_besetzt`, höchstens 24 h, nicht in der
   Bilanz). Wer einen weiteren Leser von `lage` baut, reicht `herkunft` aus `rahmen` mit.
 - **Neue Spalten von `Convoy` gehen beim Teilen von selbst mit** (Ausschlussliste in `services/konvoi_teilen.py`); was je Konvoi

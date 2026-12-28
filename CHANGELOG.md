@@ -21,6 +21,8 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.35] – 2026-12-28
+
 ### Hinzugefügt
 
 - **Abgeschlossene Meldungen werden nach zwölf Monaten gelöscht**, samt Bildschirmfoto. Gezählt wird ab der letzten
@@ -29,6 +31,8 @@ ursprünglichen SemVer-Nummern.
 
 ### Behoben
 
+- **Aktionsseite: Wird ein Konvoi erst nach der Ankunft geteilt, fehlt der Gruppe die Strecke ab dem Abzweig nicht mehr.**
+- **Aktionsseite: „Ziel genau zeigen“ führt die Strecke auch dann bis zum Zielpunkt, wenn erst nach der Ankunft geteilt wurde.**
 - **Aktionsseite: Nach einem Funkloch bis ans Ziel fehlt die Strecke nicht mehr.** Meldete sich das gezeigte Fahrzeug erst am
   Ziel wieder, endete die Linie dort, wo der Empfang abriss, auch wenn ein anderes Fahrzeug den ganzen Weg aufgezeichnet hatte.
   Jetzt folgt sie dessen Weg, sonst der geplanten Route. Wo die Lkw am Ziel stehen, verrät sie weiterhin nicht.
@@ -1941,7 +1945,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.34...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.35...HEAD
+[2026.12.35]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.34...v2026.12.35
 [2026.12.34]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.33...v2026.12.34
 [2026.12.33]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.32...v2026.12.33
 [2026.12.32]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.31...v2026.12.32
