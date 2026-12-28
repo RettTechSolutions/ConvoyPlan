@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, onDestroy, tick, untrack } from 'svelte';
 	import { page } from '$app/state';
+	import { goto } from '$app/navigation';
 	import MapView, { type KartenKontext } from '$lib/components/MapView.svelte';
 	import { kontextmenue, oeffnen as menueOeffnen, kopieren, ortEintraege, koordinatenText, TRENNER, type Eintraege } from '$lib/kontextmenue/menue';
 	import AppLogo from '$lib/components/AppLogo.svelte';
@@ -13,7 +14,7 @@
 		alarmQuittungen,
 		acknowledgeAllAlerts, beiNeuemAlarm, alarmeVorbelegen, vehicleStaerken, vehicleBetriebsstoff, fremdBelegt, fremdVoll, belegungAbgelehnt,
 		positionAbgelehnt, trackerUebersteuert, fahrtAufzeichnung,
-		fahrzeugWaehlen, type VehicleStatusInfo,
+		fahrzeugWaehlen, beiGruppen, kanalFolgt, type VehicleStatusInfo,
 	} from '$lib/stores/tracking';
 	import FahrtHinweis from '$lib/fahrt/FahrtHinweis.svelte';
 	import { planFeatureCollection, zuFeatureCollection } from '$lib/fahrt/ebene';
@@ -28,6 +29,7 @@
 	import { betriebsstoffAus, mitStammdaten, type Betriebsstoff, type BetriebsstoffFelder } from '$lib/tracking/betriebsstoff';
 	import StaerkeForm from '$lib/components/StaerkeForm.svelte';
 	import { orgStore } from '$lib/stores/org';
+	import { familie } from '$lib/konvoi/gruppen';
 	import {
 		formatStaerke, istAus, sollAus, verbandsStaerke, type Staerke, type StaerkeFelder,
 	} from '$lib/tracking/staerke';
@@ -55,7 +57,9 @@
 	import AlarmEinstellungen from '$lib/components/AlarmEinstellungen.svelte';
 	import { reiterMerken } from '$lib/reiter-merken.svelte';
 
-	const convoyId = page.params.convoy_id!;
+	// Der gezeigte Konvoi. Wechselt innerhalb der Seite (Umschalter, Umzug des eigenen
+	// Fahrzeugs in eine Gruppe): Ein Neuaufbau beendete GPS und Belegung.
+	let convoyId = $state(page.params.convoy_id!);
 
 	// Radius (m) around the destination within which a vehicle auto-switches to "Angekommen".
 	const ARRIVAL_RADIUS_M = 150;
@@ -75,7 +79,7 @@
 		gefahreneAusblenden = !gefahreneAusblenden;
 		try { localStorage.setItem(GEFAHRENE_KEY, gefahreneAusblenden ? '1' : '0'); } catch { /* ignore */ }
 	}
-	const fortschritt = new Fortschritt();
+	let fortschritt = $state.raw(new Fortschritt());
 	let routeAnzeige = $derived.by(() => {
 		const coords = routeCoords(routeGeojson);
 		const staende = fortschritt.aktualisieren(coords, $livePositions.values());
@@ -202,10 +206,10 @@
 	}
 
 	// Persist the active assignment per convoy so a page reload resumes it.
-	const SESSION_KEY = `cp-tracking-session-${convoyId}`;
+	const SESSION_KEY = $derived(`cp-tracking-session-${convoyId}`);
 	// Capture the saved session synchronously at init, before the persistence
 	// effect (which clears it while not transmitting) can run.
-	const savedSessionRaw = typeof localStorage !== 'undefined' ? localStorage.getItem(SESSION_KEY) : null;
+	const savedSessionRaw = typeof localStorage !== 'undefined' ? localStorage.getItem(`cp-tracking-session-${page.params.convoy_id}`) : null;
 
 	const isSecure = typeof window !== 'undefined' && window.isSecureContext;
 
@@ -279,7 +283,10 @@
 	async function fahrtUmschalten() {
 		if (zeigeFahrt) { zeigeFahrt = false; return; }
 		try {
-			fahrt = await fahrtApi.fahrt(convoyId);
+			const fuer = convoyId;
+			const antwort = await fahrtApi.fahrt(fuer);
+			if (fuer !== convoyId) return;
+			fahrt = antwort;
 			fahrtBasis = new Map([...$livePositions.values()].map((p) => [p.vehicle_id, p.recorded_at]));
 			fahrtLive = new Map();
 			zeigeFahrt = true;
@@ -384,7 +391,8 @@
 		return statusOf(cv);
 	});
 
-	let activeAlerts = $derived($trackingAlerts.filter((a) => !a.acknowledged));
+	// Was in eine andere Gruppe zog, meldet dort weiter; in der Liste bleibt es stehen.
+	let activeAlerts = $derived($trackingAlerts.filter((a) => !a.acknowledged && !nebenan.has(a.vehicle_id)));
 
 	// Hat die Führung den Alarm meines Fahrzeugs gesehen? Live aus dem Kanal,
 	// sonst vom Fahrzeug selbst — dann aber nur, solange kein neuerer Status
@@ -494,15 +502,17 @@
 	 * jede Quelle allein, und der Kanal hängt an keiner davon (siehe `onMount`).
 	 */
 	async function loadConvoyData() {
+		const lauf = ++ladeLauf; // inzwischen ein anderer Konvoi gezeigt? Dann gilt nichts davon
 		loading = true;
 		error = '';
 		const [convoyResult, routeResult, positionsResult] = await Promise.allSettled([
 			withTimeout(convoysApi.get(convoyId)),
-			withTimeout(convoysApi.getRoute(convoyId)).then(r => { route = r ?? null; }),
+			withTimeout(convoysApi.getRoute(convoyId)).then(r => { if (lauf === ladeLauf) route = r ?? null; }),
 			withTimeout(trackingApi.getPositions(convoyId)).then(positions => {
-				livePositions.set(new Map(positions.map(p => [p.vehicle_id, p])));
+				if (lauf === ladeLauf) livePositions.set(new Map(positions.map(p => [p.vehicle_id, p])));
 			}),
 		]);
+		if (lauf !== ladeLauf) return;
 		loading = false;
 
 		if (convoyResult.status !== 'fulfilled') {
@@ -527,6 +537,202 @@
 			positionsResult.status === 'rejected' ? 'letzte Positionen' : null,
 		].filter((x): x is string => x !== null);
 		if (fehlend.length) error = `Nicht geladen: ${fehlend.join(' und ')}.`;
+	}
+
+	// ── Geteilter Konvoi: Stamm und Gruppen ──────────────────────────
+	// Die Konvoiliste sagt, wer dazugehört und wo nebenan ein Alarm offen ist. Der Live-Kanal
+	// kennt nur den gezeigten Konvoi, deshalb wird sie abgefragt — nur, wenn es Gruppen gibt.
+	let gruppen = $state.raw<Convoy[]>([]);
+	const fahrzeugIds = (c: Convoy) => c.convoy_vehicles.map((cv) => cv.vehicle.id);
+	const alarmOffen = (c: Convoy) => c.convoy_vehicles.some((cv) =>
+		(cv.vehicle_status === 'technical_halt' || cv.vehicle_status === 'breakdown') && !cv.alarm_quittiert_von);
+	const alarmNebenan = $derived(new Set(
+		gruppen.filter((k) => k.id !== convoyId && k.status !== 'completed' && alarmOffen(k)).map((k) => k.id)));
+	/** Fahrzeuge, die inzwischen in einer anderen Gruppe fahren. */
+	const nebenan = $derived.by(() => {
+		const hier = new Set((convoy?.convoy_vehicles ?? []).map((cv) => cv.vehicle.id));
+		return new Set(gruppen.filter((k) => k.id !== convoyId).flatMap(fahrzeugIds).filter((id) => !hier.has(id)));
+	});
+
+	let ladeLauf = 0;
+	let gruppenLauf = 0;
+	/** In welche Gruppe das eigene Fahrzeug zog, solange ihr Stand noch nicht geladen ist. */
+	let ziehtNach: string | null = null;
+	let nachladeTimer: ReturnType<typeof setTimeout> | null = null;
+
+	/** Holt die Liste. `true`, wenn die Ansicht damit schon neu geladen ist oder umzieht. */
+	async function gruppenLaden(): Promise<boolean> {
+		const lauf = ++gruppenLauf;
+		let liste: Convoy[];
+		try { liste = await withTimeout(convoysApi.list(), TRACKER_FRIST_MS); } catch { return false; }
+		if (lauf !== gruppenLauf || !Array.isArray(liste)) return false;
+		gruppen = familie(liste, convoyId);
+		const hier = gruppen.find((k) => k.id === convoyId);
+		if (!hier || !convoy) return false;
+		// Der Frame `gruppe` kann im Funkloch verloren gehen; die Liste sagt dasselbe.
+		if (myVehicleId && !fahrzeugIds(hier).includes(myVehicleId)) {
+			const ziel = gruppen.find((k) => fahrzeugIds(k).includes(myVehicleId));
+			if (ziel) { void mitziehen(ziel.id); return true; }
+		}
+		if (fahrzeugIds(hier).sort().join() === fahrzeugIds(convoy).sort().join()) return false;
+		void standLaden();
+		return true;
+	}
+
+	/** Alle drei Teile eines Konvois; `null`, wenn er selbst nicht kam. */
+	async function standHolen(id: string) {
+		const [c, r, p] = await Promise.allSettled([
+			withTimeout(convoysApi.get(id)), withTimeout(convoysApi.getRoute(id)), withTimeout(trackingApi.getPositions(id)),
+		]);
+		if (c.status !== 'fulfilled') return null;
+		return {
+			konvoi: c.value,
+			route: r.status === 'fulfilled' ? (r.value ?? null) : undefined,
+			positionen: p.status === 'fulfilled' ? p.value : undefined,
+		};
+	}
+
+	function standUebernehmen(neu: NonNullable<Awaited<ReturnType<typeof standHolen>>>) {
+		const ids = new Set(fahrzeugIds(neu.konvoi));
+		livePositions.update((alt) => {
+			// Was der Kanal inzwischen brachte, ist jünger als die Antwort.
+			const m = new Map((neu.positionen ?? []).map((p): [string, VehiclePosition] => [p.vehicle_id, p]));
+			for (const [id, p] of alt) {
+				if (!ids.has(id)) continue;
+				const vomServer = m.get(id);
+				if (!neu.positionen || id === myVehicleId || (vomServer && Date.parse(p.recorded_at ?? '') > Date.parse(vomServer.recorded_at ?? ''))) m.set(id, p);
+			}
+			return m;
+		});
+		if (neu.route !== undefined && JSON.stringify(neu.route) !== JSON.stringify(route)) route = neu.route;
+		convoy = neu.konvoi;
+		vehicleStatuses.set(new Map(neu.konvoi.convoy_vehicles.map((cv): [string, VehicleStatusInfo] => [
+			cv.vehicle.id, { status: cv.vehicle_status, level: cv.status_level, note: cv.status_note },
+		])));
+		alarmeAusKonvoi(neu.konvoi);
+	}
+
+	/** Den gezeigten Konvoi neu holen, ohne Kanal, GPS, Belegung oder Meldungsliste anzufassen. */
+	async function standLaden() {
+		const lauf = ++ladeLauf;
+		const neu = await standHolen(convoyId);
+		if (lauf !== ladeLauf) return;
+		loading = false;
+		// Fehlt das eigene Fahrzeug, zieht es gerade um: `gruppe` oder die Liste sagt, wohin.
+		if (!neu || (myVehicleId && !fahrzeugIds(neu.konvoi).includes(myVehicleId))) return;
+		standUebernehmen(neu);
+		restoreSession();
+	}
+
+	/** Das eigene Fahrzeug fährt jetzt in dieser Gruppe: Die Ansicht folgt, das Senden läuft weiter. */
+	async function mitziehen(id: string) {
+		if (id === convoyId || id === ziehtNach) return;
+		ziehtNach = id;
+		gruppenLauf++;
+		const lauf = ++ladeLauf;
+		kanalFolgt(id);
+		const neu = await standHolen(id);
+		if (lauf !== ladeLauf) { if (ziehtNach === id) ziehtNach = null; return; }
+		ziehtNach = null;
+		loading = false;
+		// Im Funkloch bleibt der alte Stand stehen, bis der neue da ist.
+		if (!neu) {
+			if (nachladeTimer) clearTimeout(nachladeTimer);
+			if (myVehicleId) nachladeTimer = setTimeout(() => { nachladeTimer = null; void mitziehen(id); }, 5_000);
+			return;
+		}
+		try { localStorage.removeItem(SESSION_KEY); } catch { /* ignore */ }
+		anzeigeZuruecksetzen();
+		convoyId = id;
+		standUebernehmen(neu);
+		if (neu.route === undefined) error = 'Nicht geladen: Route.';
+		void goto(`/o/${page.params.slug}/tracking/${id}`, { replaceState: true });
+		void trackerLaden();
+		void gruppenLaden();
+	}
+
+	/** `gruppe` und `gruppen_geaendert` kommen kurz nacheinander: einmal laden. */
+	function nachladenPlanen(ms = 400) {
+		if (nachladeTimer) clearTimeout(nachladeTimer);
+		nachladeTimer = setTimeout(async () => {
+			nachladeTimer = null;
+			if (loading && !convoy) return nachladenPlanen(1_000); // der Erstabruf läuft noch
+			const fuer = convoyId;
+			if (!(await gruppenLaden()) && fuer === convoyId && !ziehtNach) void standLaden();
+		}, ms);
+	}
+	onMount(() => beiGruppen((n) => {
+		if (n.art === 'geaendert') { if (!ziehtNach) nachladenPlanen(); return; }
+		if (n.vehicleId !== myVehicleId || n.konvoiId === convoyId) return;
+		if (nachladeTimer) { clearTimeout(nachladeTimer); nachladeTimer = null; }
+		void mitziehen(n.konvoiId);
+	}));
+
+	/** Alles, was am gezeigten Konvoi hängt — nicht Kanal, Senden, Fahrzeugwahl, Meldungsliste. */
+	function anzeigeZuruecksetzen() {
+		convoy = null;
+		route = null;
+		zeigeFahrt = false;
+		fahrt = null;
+		fahrtLive = new Map();
+		fahrtBasis = new Map();
+		fahrtWarAn = false;
+		fahrtAufzeichnung.set(null);
+		trackerZustand = new Map();
+		trackerAbruf = false;
+		trackerUebersteuert.set(new Set());
+		ueberfahrt = KEINE_UEBERFAHRT;
+		ueberfahrtLauf++;
+		ueberfahrtOffen = null;
+		abrissSeitMap = new Map();
+		gehoert = new Map();
+		meldungen = [];
+		ausgeblendet = new Set();
+		fortschritt = new Fortschritt();
+		prognoseRechner = new Prognose();
+		maxFrontM = 0;
+		announcedIds = new Set();
+		seededAnnouncements = false;
+		pointEvent = null;
+		staerkeOffenFuer = null;
+		pendingStatus = null;
+		autoArrived = false;
+		vehicleStatuses.set(new Map());
+		vehicleStaerken.set(new Map());
+		vehicleBetriebsstoff.set(new Map());
+		livePositions.update((m) => {
+			const eigene = m.get(myVehicleId);
+			return eigene ? new Map([[myVehicleId, eigene]]) : new Map();
+		});
+	}
+
+	/** Einen anderen Konvoi zeigen (Umschalter, Zurück im Browser), mit eigenem Live-Kanal. */
+	function konvoiWechseln(id: string) {
+		const sendete = transmitting;
+		if (sendete) stopTransmitting();
+		fahrzeugWaehlen(''); // solange der alte Kanal steht
+		myVehicleId = '';
+		followMyVehicle = false;
+		sessionRestored = true;
+		if (nachladeTimer) { clearTimeout(nachladeTimer); nachladeTimer = null; }
+		ziehtNach = null;
+		warVerbunden = warWeg = false;
+		anzeigeZuruecksetzen();
+		convoyId = id;
+		if (!gruppen.some((k) => k.id === id)) gruppen = [];
+		connectTracking(id);
+		void loadConvoyData();
+		void trackerLaden();
+		void gruppenLaden();
+		if (sendete) error = 'Das Senden wurde beendet, weil ein anderer Konvoi geöffnet ist.';
+	}
+	$effect(() => {
+		const id = page.params.convoy_id;
+		untrack(() => { if (id && id !== convoyId) konvoiWechseln(id); });
+	});
+	function gruppeZeigen(id: string) {
+		sidebarOpen = false;
+		if (id !== convoyId) void goto(`/o/${page.params.slug}/tracking/${id}`);
 	}
 
 	/** Begründung eines fehlgeschlagenen Abrufs, soweit vorzeigbar. */
@@ -697,20 +903,26 @@
 	async function trackerLaden() {
 		if (trackerAbruf) return;
 		trackerAbruf = true;
+		const fuer = convoyId;
 		try {
-			const liste = await trackingApi.getTracker(convoyId, AbortSignal.timeout(TRACKER_FRIST_MS));
+			const liste = await trackingApi.getTracker(fuer, AbortSignal.timeout(TRACKER_FRIST_MS));
+			if (fuer !== convoyId) return;
 			trackerZustand = new Map(liste.map((t) => [t.vehicle_id, t]));
 		} catch {
 			/* keine Tracker-Anzeige — der Rest der Seite hängt nicht daran */
 		} finally {
-			trackerAbruf = false;
+			if (fuer === convoyId) trackerAbruf = false;
 		}
 		trackerJetzt = Date.now();
 	}
 
 	onMount(() => {
 		void trackerLaden();
-		trackerTimer = setInterval(() => { void trackerLaden(); void ueberfahrtLaden(); }, TRACKER_ABFRAGE_MS);
+		trackerTimer = setInterval(() => {
+			void trackerLaden();
+			void ueberfahrtLaden();
+			if (gruppen.length > 1 && !ziehtNach) void gruppenLaden();
+		}, TRACKER_ABFRAGE_MS);
 		meldungsTakt = setInterval(() => (meldungsUhr = trackerJetzt = Date.now()), 5_000);
 		requestWakeLock();
 		document.addEventListener('visibilitychange', handleVisibility);
@@ -724,11 +936,15 @@
 		// der im Einsatz zählt, und er braucht nichts von ihnen.
 		connectTracking(convoyId);
 		void loadConvoyData();
+		void gruppenLaden();
 	});
 
 	onDestroy(() => {
 		if (trackerTimer) clearInterval(trackerTimer);
 		if (meldungsTakt) clearInterval(meldungsTakt);
+		if (nachladeTimer) clearTimeout(nachladeTimer);
+		ladeLauf++;
+		gruppenLauf++;
 		disconnectTracking();
 		// Reload-safe stop: end the GPS watch but keep the saved session so a
 		// page reload can resume; an explicit "stop" button press clears it.
@@ -762,12 +978,24 @@
 			sessionRestored = true;
 			const saved = JSON.parse(savedSessionRaw) as { vehicleId: string };
 			const known = (convoy?.convoy_vehicles ?? []).some((cv) => cv.vehicle.id === saved.vehicleId);
-			if (!known) { localStorage.removeItem(SESSION_KEY); return; }
+			if (!known) { void inGruppeFortsetzen(saved.vehicleId); return; }
 			myVehicleId = saved.vehicleId;
 			startTransmitting();
 		} catch {
 			localStorage.removeItem(SESSION_KEY);
 		}
+	}
+
+	/** Beim Neuladen steht das Fahrzeug nicht mehr hier — womöglich fährt es inzwischen in einer Gruppe. */
+	async function inGruppeFortsetzen(vehicleId: string) {
+		const start = convoyId;
+		if (!gruppen.length) await gruppenLaden();
+		const ziel = gruppen.find((k) => k.id !== start && fahrzeugIds(k).includes(vehicleId));
+		if (!ziel || convoyId !== start || myVehicleId) return;
+		await mitziehen(ziel.id);
+		if (convoyId !== ziel.id || myVehicleId) return;
+		myVehicleId = vehicleId;
+		startTransmitting();
 	}
 
 	// Persist the active assignment while transmitting; clear it once stopped.
@@ -951,7 +1179,7 @@
 	// wird eine überfällige Ankunft später.
 	const KEINE_WEGPUNKTE: Convoy['waypoints'] = [];
 	const uhrzeit = (ms: number) => formatTime(new Date(ms).toISOString());
-	const prognoseRechner = new Prognose();
+	let prognoseRechner = $state.raw(new Prognose());
 	let prognoseFaehren = $derived((route?.faehren ?? []).map((f, nr) => {
 		const u = ueberfahrtVon(nr);
 		return {
@@ -1017,7 +1245,10 @@
 		untrack(() => {
 			if (st === 'open' || st === 'stale') {
 				if (warVerbunden && warWeg) {
-					convoysApi.get(convoyId).then((c) => {
+					void gruppenLaden();
+					const fuer = convoyId;
+					convoysApi.get(fuer).then((c) => {
+						if (fuer !== convoyId) return;
 						// Status aus dem Funkloch übernehmen, dann die Alarme samt Quittung.
 						vehicleStatuses.set(new Map((c?.convoy_vehicles ?? []).map((cv): [string, VehicleStatusInfo] => [
 							cv.vehicle.id, { status: cv.vehicle_status, level: cv.status_level, note: cv.status_note },
@@ -1130,7 +1361,9 @@
 <div class="app">
 	<!-- Mobile top bar -->
 	<div class="topbar">
-		<button class="hamburger" onclick={() => (sidebarOpen = !sidebarOpen)} aria-label="Menü">☰</button>
+		<button class="hamburger" onclick={() => (sidebarOpen = !sidebarOpen)} aria-label={alarmNebenan.size ? 'Menü, offener Alarm in einer anderen Gruppe' : 'Menü'}>
+			☰{#if alarmNebenan.size}<span class="gruppen-punkt"></span>{/if}
+		</button>
 		<span class="topbar-name">{convoy?.name ?? 'Tracking'}</span>
 		<span class="topbar-live"><LiveIndicator state={$trackingConnection} dotOnly /></span>
 	</div>
@@ -1142,7 +1375,7 @@
 
 	<!-- Collapsed-sidebar opener (desktop/tablet) -->
 	{#if sidebarCollapsed}
-		<button class="rail-open" onclick={() => (sidebarCollapsed = false)} aria-label="Menü einblenden" title="Menü einblenden">›</button>
+		<button class="rail-open" onclick={() => (sidebarCollapsed = false)} aria-label="Menü einblenden" title="Menü einblenden">›{#if alarmNebenan.size}<span class="gruppen-punkt"></span>{/if}</button>
 	{/if}
 
 	<!-- Sidebar -->
@@ -1158,6 +1391,26 @@
 				<button class="collapse-btn" onclick={() => (sidebarCollapsed = true)} aria-label="Menü einklappen" title="Menü einklappen">‹</button>
 			</div>
 		</div>
+
+		{#if gruppen.length > 1}
+			<nav class="gruppen" aria-label="Gruppen">
+				<div class="gruppen-knoepfe">
+					{#each gruppen as k (k.id)}
+						<button
+							class="gruppe" class:aktiv={k.id === convoyId}
+							aria-current={k.id === convoyId ? 'true' : undefined}
+							aria-label={alarmNebenan.has(k.id) ? `${k.name}, offener Alarm` : k.name}
+							disabled={transmitting && k.id !== convoyId}
+							onclick={() => gruppeZeigen(k.id)}
+						>
+							<span class="gruppe-name">{k.name}</span>
+							{#if alarmNebenan.has(k.id)}<span class="gruppen-punkt"></span>{/if}
+						</button>
+					{/each}
+				</div>
+				{#if transmitting}<p class="hint">Zum Umschalten erst das Senden stoppen.</p>{/if}
+			</nav>
+		{/if}
 
 		{#if error}
 			<div class="error-bar">
@@ -1750,6 +2003,13 @@
 	.tabs::-webkit-scrollbar { display: none; }
 	.tab { flex: 0 0 auto; padding: .5rem .75rem; background: none; border: none; color: var(--text-2); font-size: var(--text-sm); cursor: pointer; white-space: nowrap; border-radius: 4px; display: inline-flex; align-items: center; gap: .35rem; }
 	.tab.active { color: var(--text-1); background: var(--surface-2); font-weight: 600; }
+	.gruppen { padding: .6rem 1rem; border-bottom: 1px solid var(--border); display: grid; gap: .4rem; }
+	.gruppen-knoepfe { display: flex; flex-wrap: wrap; gap: .4rem; }
+	.gruppe { position: relative; min-height: 40px; max-width: 100%; padding: .4rem .8rem; border: 1px solid var(--border); border-radius: 8px; background: none; color: var(--text-2); font-size: var(--text-sm); cursor: pointer; }
+	.gruppe.aktiv { border-color: var(--marke-schrift); color: var(--marke-schrift); font-weight: 600; cursor: default; }
+	.gruppe:disabled { color: var(--text-muted); border-style: dashed; cursor: not-allowed; }
+	.gruppe-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.gruppen-punkt { position: absolute; top: -4px; right: -4px; width: 11px; height: 11px; border-radius: 50%; background: #E23D28; border: 2px solid var(--sidebar-bg); box-sizing: border-box; }
 	.tab-badge { background: #E23D28; color: #fff; border-radius: 999px; font-size: 10px; font-weight: 700; min-width: 16px; height: 16px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center; }
 
 	/* Tab content */
@@ -1909,7 +2169,7 @@
 	   sideways) so the map gets the full screen and the menu is collapsible. */
 	@media (max-width: 700px), (orientation: landscape) and (max-height: 600px) {
 		.topbar { display: flex; align-items: center; gap: .75rem; padding: .75rem 1rem; background: var(--sidebar-bg); color: var(--text-1); border-bottom: 1px solid var(--border); position: fixed; top: 0; left: 0; right: 0; z-index: 50; height: 48px; box-sizing: border-box; }
-		.hamburger { background: none; border: none; color: var(--text-1); font-size: 1.3rem; cursor: pointer; padding: 0; }
+		.hamburger { position: relative; background: none; border: none; color: var(--text-1); font-size: 1.3rem; cursor: pointer; padding: 0; }
 		.topbar-name { flex: 1; font-size: var(--text-sm); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 		.topbar .topbar-live { margin-left: auto; display: flex; align-items: center; }
 
