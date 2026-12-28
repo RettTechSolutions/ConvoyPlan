@@ -87,6 +87,12 @@ class Convoy(Base):
     gemiedene_kreuzungen: Mapped[list] = mapped_column(
         JSON, default=list, server_default=text("'[]'"), nullable=False
     )
+    # Angaben zu Fähren und Autozügen (Migration 0105, services/ueberfahrt.py):
+    # ``[{lat, lon, ziel_lat, ziel_lon, art, name, schiff, mmsi, ab, an}]``,
+    # Uhrzeiten als Ortszeit. Die Überfahrt selbst steht in ``routes.faehren``.
+    ueberfahrten: Mapped[list] = mapped_column(
+        JSON, default=list, server_default=text("'[]'"), nullable=False
+    )
 
     owner: Mapped["User"] = relationship(back_populates="convoys")
     org: Mapped["Organization | None"] = relationship(back_populates="convoys", foreign_keys=[organization_id])
@@ -145,6 +151,9 @@ class ConvoyVehicle(Base):
     # er sendet. In der Datenbank, weil ein Neustart das nicht zurücknehmen darf.
     tracker_uebersteuert_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     tracker_uebersteuert_von: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # „An Bord" bzw. „nicht an Bord" von Hand (Migration 0105, services/ueberfahrt.py):
+    # ``{lat, lon, ziel_lat, ziel_lon, an_bord, ab}``. NULL = automatisch.
+    ueberfahrt: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     convoy: Mapped["Convoy"] = relationship(back_populates="convoy_vehicles")
     vehicle: Mapped["Vehicle"] = relationship(back_populates="convoy_vehicles")

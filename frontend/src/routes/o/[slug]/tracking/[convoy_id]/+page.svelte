@@ -5,7 +5,7 @@
 	import { kontextmenue, oeffnen as menueOeffnen, kopieren, ortEintraege, koordinatenText, TRENNER, type Eintraege } from '$lib/kontextmenue/menue';
 	import AppLogo from '$lib/components/AppLogo.svelte';
 	import LiveIndicator from '$lib/components/LiveIndicator.svelte';
-	import { convoysApi, fahrtApi, trackingApi, type Convoy, type FahrtAntwort, type FahrtPunkt, type VehiclePosition, type RouteResult, type TrackerAmFahrzeug } from '$lib/api';
+	import { convoysApi, fahrtApi, trackingApi, type Convoy, type FahrtAntwort, type FahrtPunkt, type VehiclePosition, type RouteResult, type TrackerAmFahrzeug, type UeberfahrtAntwort } from '$lib/api';
 	import { ApiError } from '$lib/api/client';
 	import {
 		livePositions, vehicleStatuses, trackingAlerts, connectTracking, disconnectTracking,
@@ -43,6 +43,9 @@
 	} from '$lib/tracking/status';
 	import { routeCoords, haversine } from '$lib/tracking/eta';
 	import { Prognose, type PrognosePunkt } from '$lib/tracking/prognose';
+	import { ART_ICON, mitSchaetzung, staendeAnBord, ueberfahrtName } from '$lib/tracking/ueberfahrt';
+	import AnBordForm from '$lib/components/AnBordForm.svelte';
+	import UeberfahrtForm from '$lib/components/UeberfahrtForm.svelte';
 	import { prefetchRouteTiles } from '$lib/tracking/tileCache';
 	import { Fortschritt, restLinie } from '$lib/tracking/restroute';
 	import { vermerkeJeWegpunkt } from '$lib/route/halte';
@@ -556,6 +559,37 @@
 	const TRACKER_ABFRAGE_MS = 15_000;
 	const TRACKER_FRIST_MS = 10_000;
 
+	// Der Takt für alles, was auch ohne neue Position weiterläuft (alle 5 s).
+	let meldungsUhr = $state(Date.now());
+
+	// --- Fähre und Autozug (`$lib/tracking/ueberfahrt`) ----------------------
+	// An Bord kommt kein GPS an. Wer das ist, sagt der Server, abgefragt im Takt
+	// der Tracker und nur, wenn die Route über eine Fähre führt.
+	const KEINE_UEBERFAHRT: UeberfahrtAntwort = { ueberfahrten: [], fahrzeuge: [], von_hand: {} };
+	let ueberfahrt = $state.raw(KEINE_UEBERFAHRT);
+	const darfUeberfahrt = $derived(darfKonvoiStatus && ueberfahrt.ueberfahrten.length > 0);
+	let ueberfahrtOffen = $state<number | null>(null);
+	// Eine Abfrage von vor dem Speichern darf dessen Antwort nicht überschreiben.
+	let ueberfahrtLauf = 0;
+	async function ueberfahrtLaden() {
+		if (!route?.faehren?.length) return;
+		const lauf = ++ueberfahrtLauf;
+		try {
+			const a = await trackingApi.getUeberfahrten(convoyId, AbortSignal.timeout(TRACKER_FRIST_MS));
+			if (lauf === ueberfahrtLauf && a?.ueberfahrten) ueberfahrt = a;
+		} catch { /* der letzte Stand rechnet weiter */ }
+	}
+	async function ueberfahrtSetzen(antwort: Promise<UeberfahrtAntwort>) {
+		const a = await antwort;
+		ueberfahrtLauf++;
+		ueberfahrt = a;
+	}
+	$effect(() => { if (route?.faehren?.length) untrack(() => void ueberfahrtLaden()); });
+	let anBord = $derived(new Map(ueberfahrt.fahrzeuge.map((f) => [f.vehicle_id, f])));
+	let anzeigePositionen = $derived(mitSchaetzung($livePositions, ueberfahrt.fahrzeuge, ueberfahrt.ueberfahrten, meldungsUhr));
+	let anBordStaende = $derived(staendeAnBord(ueberfahrt.fahrzeuge, ueberfahrt.ueberfahrten, meldungsUhr));
+	const ueberfahrtVon = (nr: number) => ueberfahrt.ueberfahrten.find((u) => u.nr === nr);
+
 	// Wegpunkte entlang der Route — einmal je Route, nicht je Position.
 	let blasenLinie = $derived(routeCoords(route?.geojson));
 	let blasenHalte = $derived(routenHalte(blasenLinie, convoy?.waypoints ?? [], route?.planned_arrival ?? null));
@@ -564,7 +598,11 @@
 		[...(convoy?.convoy_vehicles ?? [])].sort((a, b) => a.position - b.position)
 			.map((cv) => ({ id: cv.vehicle.id, name: cv.vehicle.callsign || cv.vehicle.name }))
 	);
-	let blasenStaende = $derived(streckenstaende(blasenLinie, $livePositions));
+	let blasenStaende = $derived(streckenstaende(
+		blasenLinie,
+		// An Bord gibt es keine Marschfolge, und die Position am Hafen ist alt.
+		anBord.size ? new Map([...$livePositions].filter(([id]) => !anBord.has(id))) : $livePositions,
+	));
 	let vordermaenner = $derived(
 		new Map<string, Vordermann | null>(marschfolge.map((f) => [f.id, vordermann(marschfolge, blasenStaende, f.id)]))
 	);
@@ -576,9 +614,9 @@
 	// auch kommt, wenn keine neue Position eintrifft — bei Funkstille ist das
 	// der Normalfall. Ausblenden gilt für diese Meldung auf diesem Gerät; endet
 	// sie und kommt neu, erscheint sie wieder.
-	type Meldung = { art: 'abriss' | 'funkstille'; id: string; seit: number; kmh?: number };
+	// Auf der Fähre schweigen alle: gemeldet wird erst, wer nach der Ankunft stumm bleibt.
+	type Meldung = { art: 'abriss' | 'funkstille' | 'faehre'; id: string; seit: number; kmh?: number };
 	const meldungsKey = (m: Pick<Meldung, 'art' | 'id'>) => `${m.art}:${m.id}`;
-	let meldungsUhr = $state(Date.now());
 	let meldungsTakt: ReturnType<typeof setInterval> | null = null;
 	let abrissSeitMap = new Map<string, number>();
 	let gehoert = new Map<string, Gehoert>();
@@ -603,7 +641,10 @@
 		const neu: Meldung[] = [
 			...abrisse(abrissSeitMap, jetzt).map((id) => ({ art: 'abriss' as const, id, seit: abrissSeitMap.get(id)! })),
 			...funkstille(gehoert, $livePositions, (id) => status.get(id) ?? '', jetzt, verbundenSeit)
+				.filter((f) => !anBord.has(f.id))
 				.map((f) => ({ art: 'funkstille' as const, id: f.id, seit: f.seit, kmh: f.kmh })),
+			...ueberfahrt.fahrzeuge.filter((f) => f.ueberfaellig && f.geschaetzt)
+				.map((f) => ({ art: 'faehre' as const, id: f.vehicle_id, seit: Date.parse(f.an) })),
 		].sort((x, y) => x.seit - y.seit);
 		untrack(() => {
 			const vorher = new Set(meldungen.map(meldungsKey));
@@ -632,6 +673,7 @@
 			// Ein Live-Status ersetzt auch die Bemerkung — eine fehlende inklusive.
 			const live = $vehicleStatuses.get(cv.vehicle.id);
 			const pos = $livePositions.get(cv.vehicle.id);
+			const bord = anBord.get(cv.vehicle.id);
 			const abmarsch = route?.planned_departure ?? convoy?.start_time ?? null;
 			return [cv.vehicle.id, fahrzeugBlase({
 				name: cv.vehicle.callsign ? cv.vehicle.name : null,
@@ -642,7 +684,10 @@
 				ist: istAus(felder),
 				betriebsstoff: betriebsstoffVon(cv),
 				tracker: trackerZustand.get(cv.vehicle.id) ?? null,
-				naechster: pos ? naechsterHalt(blasenLinie, blasenHalte, pos, abmarsch, Date.now()) : null,
+				anBord: bord ? {
+					name: ueberfahrtName(ueberfahrtVon(bord.nr)!), an: formatTime(bord.an), ueberfaellig: bord.ueberfaellig,
+				} : null,
+				naechster: pos && !bord?.geschaetzt ? naechsterHalt(blasenLinie, blasenHalte, pos, abmarsch, Date.now()) : null,
 				vordermann: vordermaenner.get(cv.vehicle.id) ?? null,
 				stilleSeitMin: stilleSeit.has(cv.vehicle.id) ? minutenSeit(stilleSeit.get(cv.vehicle.id)!) : null,
 			}, trackerJetzt)];
@@ -665,7 +710,7 @@
 
 	onMount(() => {
 		void trackerLaden();
-		trackerTimer = setInterval(() => void trackerLaden(), TRACKER_ABFRAGE_MS);
+		trackerTimer = setInterval(() => { void trackerLaden(); void ueberfahrtLaden(); }, TRACKER_ABFRAGE_MS);
 		meldungsTakt = setInterval(() => (meldungsUhr = trackerJetzt = Date.now()), 5_000);
 		requestWakeLock();
 		document.addEventListener('visibilitychange', handleVisibility);
@@ -826,6 +871,7 @@
 			{ label: 'Auf Karte zeigen', icon: '🔍', aus: pos ? false : 'Keine Position gemeldet', aktion: () => { sidebarOpen = false; mapView?.zeigeFahrzeug(vehicleId); } },
 			meins && pos && { label: 'Karte folgt meinem Fahrzeug', art: 'schalter', an: followMyVehicle, aktion: () => (followMyVehicle = !followMyVehicle) },
 			TRENNER,
+			darfUeberfahrt && { label: 'Überfahrt eintragen', icon: '⛴', aktion: () => { activeTab = 'fahrzeuge'; sidebarOpen = true; staerkeOffenFuer = vehicleId; } },
 			kopieren('Funkrufname kopieren', cv.vehicle.callsign),
 			pos && kopieren('Position kopieren', koordinatenText(pos.lat, pos.lon)),
 		];
@@ -906,11 +952,19 @@
 	const KEINE_WEGPUNKTE: Convoy['waypoints'] = [];
 	const uhrzeit = (ms: number) => formatTime(new Date(ms).toISOString());
 	const prognoseRechner = new Prognose();
+	let prognoseFaehren = $derived((route?.faehren ?? []).map((f, nr) => {
+		const u = ueberfahrtVon(nr);
+		return {
+			...f, dauer_echt_s: u?.dauer_s ?? f.dauer_s,
+			ab_echt: u?.ab_quelle === 'eingetragen' && u.ab ? Date.parse(u.ab) : null,
+		};
+	}));
 	let prognosePositionen = $derived([...$livePositions.values()]);
 	let prognose = $derived(prognoseRechner.berechnen({
 		coords: blasenLinie,
 		wegpunkte: convoy?.waypoints ?? KEINE_WEGPUNKTE,
-		faehren: route?.faehren,
+		faehren: prognoseFaehren,
+		anBord: anBordStaende,
 		abmarsch: route?.planned_departure ?? convoy?.start_time ?? null,
 		zielAnkunft: route?.planned_arrival ?? null,
 		positionen: prognosePositionen,
@@ -1182,6 +1236,31 @@
 							{/if}
 						</div>
 					{/if}
+					{#each ueberfahrt.ueberfahrten as u (u.nr)}
+						{@const bord = ueberfahrt.fahrzeuge.filter((f) => f.nr === u.nr)}
+						<div class="ueberfahrt" data-testid="ueberfahrt-{u.nr}">
+							<div class="ue-kopf">
+								<strong>{ART_ICON[u.art]} {ueberfahrtName(u)}</strong>
+								{#if darfUeberfahrt}
+									<button class="link-btn" aria-expanded={ueberfahrtOffen === u.nr} onclick={() => (ueberfahrtOffen = ueberfahrtOffen === u.nr ? null : u.nr)}>Fahrplan</button>
+								{/if}
+							</div>
+							{#if bord.length}
+								<span>{bord.length} von {convoy?.convoy_vehicles.length ?? 0} an Bord · Ankunft etwa {formatTime(bord[0].an)}</span>
+							{:else if u.ab && u.an}
+								<span>Abfahrt {formatTime(u.ab)}{u.ab_quelle === 'zeitplan' ? ' (laut Zeitplan)' : ''} · Ankunft {formatTime(u.an)}</span>
+							{:else}
+								<span>Keine Abfahrtszeit bekannt</span>
+							{/if}
+							{#if ueberfahrtOffen === u.nr}
+								<UeberfahrtForm
+									{u}
+									onSpeichern={async (angaben) => { await ueberfahrtSetzen(trackingApi.setUeberfahrten(convoyId, [angaben])); ueberfahrtOffen = null; }}
+									onAbbrechen={() => (ueberfahrtOffen = null)}
+								/>
+							{/if}
+						</div>
+					{/each}
 					{#each (convoy?.convoy_vehicles ?? []) as cv}
 						{@const st = statusOf(cv)}
 						{@const lvl = levelOf(cv)}
@@ -1192,7 +1271,11 @@
 								<span class="status-dot" style="background:{statusColor(st)}"></span>
 								<span class="vname">{cv.vehicle.name}</span>
 								{#if cv.vehicle.callsign}<span class="tag">{cv.vehicle.callsign}</span>{/if}
-								{#if $livePositions.has(cv.vehicle.id)}
+								{#if anzeigePositionen.get(cv.vehicle.id)?.geschaetzt}
+									<span class="live-badge geschaetzt" title="An Bord: Position nach Fahrplan geschätzt" data-testid="geschaetzt-{cv.vehicle.id}">
+										{ART_ICON[anzeigePositionen.get(cv.vehicle.id)!.geschaetzt!]} geschätzt
+									</span>
+								{:else if $livePositions.has(cv.vehicle.id)}
 									{@const vomTracker = $livePositions.get(cv.vehicle.id)?.quelle === 'tracker'}
 									<span class="live-badge" class:tracker={vomTracker} title={vomTracker ? 'Position vom Fahrzeugtracker' : undefined}>
 										{vomTracker ? 'TRACKER' : 'LIVE'}
@@ -1258,6 +1341,16 @@
 									testid="betriebsstoff-form-{cv.vehicle.id}"
 									onMelden={(lage) => meldeBetriebsstoff(cv.vehicle.id, lage)}
 								/>
+								{#if darfUeberfahrt}
+									<AnBordForm
+										titel="Fähre/Autozug {fzLabel}"
+										ueberfahrten={ueberfahrt.ueberfahrten}
+										stand={anBord.get(cv.vehicle.id) ?? null}
+										vonHand={ueberfahrt.von_hand[cv.vehicle.id]}
+										testid="an-bord-form-{cv.vehicle.id}"
+										onSetzen={(daten) => ueberfahrtSetzen(trackingApi.setAnBord(convoyId, cv.vehicle.id, daten))}
+									/>
+								{/if}
 							</div>
 						{/if}
 					{/each}
@@ -1399,7 +1492,7 @@
 						{/if}
 						{@const alter = Math.max(0, Math.floor((meldungsUhr - prognose.stand) / 60_000))}
 						<p class="hint" data-testid="prognose-stand">
-							Spitze: {marschfolge.find((f) => f.id === prognose?.spitzeId)?.name ?? 'Fahrzeug'} · Stand {alter < 1 ? 'gerade eben' : `vor ${alter} min`}
+							Spitze: {marschfolge.find((f) => f.id === prognose?.spitzeId)?.name ?? 'Fahrzeug'} · {#if prognose.geschaetzt}auf See, geschätzt nach Fahrplan{:else}Stand {alter < 1 ? 'gerade eben' : `vor ${alter} min`}{/if}
 						</p>
 					{:else}
 						<p class="hint">Live-Prognose, sobald ein Fahrzeug auf der Route seine Position sendet.</p>
@@ -1473,18 +1566,21 @@
 			{@const m = sichtbareMeldungen[0]}
 			{@const vm = vordermaenner.get(m.id)}
 			<div class="alert-banner {m.art}" class:with-net={offline || backOnline} data-testid="{m.art}-banner" role="alert">
-				<span class="ab-icon">{m.art === 'abriss' ? '⛓️‍💥' : '📵'}</span>
+				<span class="ab-icon">{m.art === 'abriss' ? '⛓️‍💥' : m.art === 'faehre' ? '⛴' : '📵'}</span>
 				<div class="ab-text">
 					{#if m.art === 'abriss'}
 						<strong>Abriss: {vehicleNames.get(m.id) ?? 'Fahrzeug'}</strong>
 						{#if vm?.abstandM != null} · {formatDistance(vm.abstandM)} hinter {vm.name}{/if}
+					{:else if m.art === 'faehre'}
+						<strong>Überfahrt überfällig: {vehicleNames.get(m.id) ?? 'Fahrzeug'}</strong>
+						· kein Signal seit der Ankunft {formatTime(new Date(m.seit).toISOString())}
 					{:else}
 						<strong>Funkstille: {vehicleNames.get(m.id) ?? 'Fahrzeug'}</strong>
 						· keine Position, zuletzt {Math.round(m.kmh ?? 0)} km/h
 					{/if}
 					<div class="ab-note">seit {minutenSeit(m.seit)} min{#if sichtbareMeldungen.length > 1} · {sichtbareMeldungen.length - 1} weitere{/if}</div>
 				</div>
-				<button class="ab-btn" onclick={() => mapView?.showVehicle(m.id)}>{m.art === 'abriss' ? 'Zeigen' : 'Letzte Position'}</button>
+				<button class="ab-btn" onclick={() => mapView?.showVehicle(m.id)}>{m.art === 'funkstille' ? 'Letzte Position' : 'Zeigen'}</button>
 				<button class="ab-btn dim" onclick={() => (ausgeblendet = new Set([...ausgeblendet, meldungsKey(m)]))} aria-label="Ausblenden">✕</button>
 			</div>
 		{/if}
@@ -1595,7 +1691,7 @@
 			{routeAnzeige}
 			fahrtGeojson={fahrtGeojson}
 			fahrtPlanGeojson={fahrtPlanGeojson}
-			livePositions={$livePositions}
+			livePositions={anzeigePositionen}
 			vehicleNames={vehicleNames}
 			vehicleColors={vehicleColors}
 			vehicleInfo={vehicleInfo}
@@ -1691,6 +1787,9 @@
 	.vname { font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.tag { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: .05rem .3rem; background: var(--surface-2); border-radius: 3px; font-size: var(--text-xs); flex-shrink: 0; color: var(--text-2); }
 	.live-badge { background: #1b7a43; color: white; border-radius: 3px; padding: .05rem .3rem; font-size: var(--text-xs); font-weight: 700; flex-shrink: 0; animation: live 1.5s infinite; }
+	.live-badge.geschaetzt { background: none; border: 1px dashed currentColor; color: var(--hinweis-blau); animation: none; }
+	.ueberfahrt { display: flex; flex-direction: column; gap: .15rem; padding: .4rem 0; border-bottom: 1px solid var(--border); font-size: .8rem; color: var(--text-1); }
+	.ue-kopf { display: flex; justify-content: space-between; gap: .5rem; }
 	.live-badge.tracker { background: #1f6f8b; animation: none; }
 	.status-chip { font-size: var(--text-xs); font-weight: 600; padding: .15rem .4rem; border: 1.5px solid; border-radius: 999px; white-space: nowrap; flex-shrink: 0; }
 
@@ -1765,6 +1864,9 @@
 	.alert-banner.breakdown .ab-btn { background: rgba(255,255,255,.25); }
 	.alert-banner.abriss, .alert-banner.funkstille { background: #e67e22; color: #fff; }
 	.alert-banner.funkstille { background: #8e44ad; }
+	.alert-banner.faehre { background: #1f5f8b; color: #fff; }
+	.alert-banner.faehre .ab-btn { background: rgba(255,255,255,.25); }
+	.alert-banner.faehre .ab-btn.dim { background: transparent; }
 	.alert-banner.abriss .ab-btn, .alert-banner.funkstille .ab-btn { background: rgba(255,255,255,.25); }
 	.alert-banner.abriss .ab-btn.dim, .alert-banner.funkstille .ab-btn.dim { background: transparent; }
 	.ab-btn.dim { background: transparent; }

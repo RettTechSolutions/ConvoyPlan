@@ -23,6 +23,17 @@ ursprünglichen SemVer-Nummern.
 
 ## [2026.12.31] – 2026-12-28
 
+### Hinzugefügt
+
+- **Tracking auf Fähre und Autozug.** Auf See und im Autozug kommt kein GPS an; die Fahrzeuge blieben am Hafen stehen und
+  lösten „Funkstille" aus. Die Tracking-Ansicht zeigt sie jetzt **geschätzt nach Fahrplan** auf der Fährlinie, deutlich
+  gekennzeichnet, ohne Fehlalarm und mit erwarteter Ankunft. Eine echte Position gewinnt immer. Bleibt ein Fahrzeug nach der
+  Ankunft stumm, kommt ein Hinweis.
+- **Fahrplan je Überfahrt** (Planung → Route → Fähren, und in der Tracking-Ansicht): Fähre oder Autozug, Name, Schiff, MMSI,
+  Abfahrt, Ankunft. Die Führung kann je Fahrzeug „an Bord" oder „nicht an Bord" eintragen.
+- **Aktionsseite:** Während der Überfahrt steht der Konvoi auf See statt auf einem Parkplatz vor dem Hafen. „Auf der Fähre"
+  als Text zeigt erst eine neuere Fassung des EventTrackers.
+
 ### Geändert
 
 - **Aktionsseite: Videos dürfen jetzt fünf Minuten lang sein** statt 60 Sekunden, über Telegram, WhatsApp und

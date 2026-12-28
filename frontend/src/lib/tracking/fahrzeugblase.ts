@@ -39,6 +39,8 @@ export interface FahrzeugAngaben {
 	vordermann?: Vordermann | null;
 	/** Funkstille seit so vielen Minuten (`funkstille.ts`), null ohne. */
 	stilleSeitMin?: number | null;
+	/** An Bord von Fähre oder Autozug (`ueberfahrt.ts`): Name, Ankunft, überfällig. */
+	anBord?: { name: string; an: string; ueberfaellig: boolean } | null;
 }
 
 const ALARM = new Set(['technical_halt', 'breakdown']);
@@ -53,6 +55,14 @@ export function fahrzeugBlase(a: FahrzeugAngaben, jetzt: number): BlasenZeile[] 
 	// Ganz oben, direkt unter „… km/h · Stand …“ aus `MapView`: Alles darunter
 	// beruht auf dieser Position, und die ist alt.
 	if (a.stilleSeitMin != null) zeilen.unshift({ text: `Funkstille: keine Position seit ${a.stilleSeitMin} min`, warnung: true });
+	if (a.anBord) {
+		zeilen.unshift({
+			text: a.anBord.ueberfaellig
+				? `An Bord: ${a.anBord.name} · kein Signal seit der Ankunft ${a.anBord.an}`
+				: `An Bord: ${a.anBord.name} · Ankunft etwa ${a.anBord.an}`,
+			warnung: a.anBord.ueberfaellig,
+		});
+	}
 	if (a.naechster) zeilen.push(naechsterHaltText(a.naechster));
 	if (a.vordermann) zeilen.push(vordermannText(a.vordermann));
 
@@ -85,12 +95,13 @@ export function fahrzeugBlase(a: FahrzeugAngaben, jetzt: number): BlasenZeile[] 
 
 /** „50 km/h · Stand 14:32:05" — die Zeile, die `MapView` aus der Position selbst baut. */
 export function positionsZeile(
-	pos: { speed_kmh: number | null; recorded_at: string; quelle?: 'tracker' | null },
+	pos: { speed_kmh: number | null; recorded_at: string; quelle?: 'tracker' | null; geschaetzt?: string },
 ): string {
 	const tempo = pos.speed_kmh == null ? '– km/h' : `${pos.speed_kmh.toFixed(0)} km/h`;
 	const zeit = new Date(pos.recorded_at);
 	const stand = Number.isNaN(zeit.getTime())
 		? ''
 		: ` · Stand ${zeit.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+	if (pos.geschaetzt) return `Position geschätzt nach Fahrplan${stand.replace('Stand', 'zuletzt gemeldet')}`;
 	return `${tempo}${stand}${pos.quelle === 'tracker' ? ' · Tracker' : ''}`;
 }
