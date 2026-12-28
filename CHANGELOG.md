@@ -34,6 +34,9 @@ ursprünglichen SemVer-Nummern.
 
 - **Planung: Unterkonvois stehen in der Liste jetzt eingerückt unter ihrem Konvoi.** Die Angabe dazu fehlte in der Antwort des Servers.
 - **Fahrer-Link sperren trennt nur noch die Geräte dieses Links.** Bisher flogen alle Verbindungen des Konvois heraus.
+- **Aktionsseite: Am genau gezeigten Ziel fehlen die letzten Kilometer nicht mehr.** Mit „Ziel genau zeigen" stand der
+  Konvoi nach der Ankunft am Zielpunkt, die Strecke endete aber zehn Kilometer davor. Jetzt reicht sie bis 4 km an den
+  Zielpunkt, der Rest ist gestrichelt. Wo die Lkw wirklich parken, zeigt sie weiter nicht.
 - **Aktionsseite: Teilt sich der Konvoi, zeigt die Karte den Teil, der zum Ziel fährt.** Bog das Spitzenfahrzeug
   unterwegs ab, folgte ihm die Seite auch dann, wenn andere der geplanten Route bis ans Ziel folgten. Jetzt vertritt den
   Konvoi, wer auf der Route weitergefahren ist. Biegen mehr Fahrzeuge ab, als weiterfahren, gilt es als Umleitung,

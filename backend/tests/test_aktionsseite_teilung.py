@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import delete, event, select, update
+from sqlalchemy import delete, event, func, select, update
 from sqlalchemy.orm import selectinload
 
 from app.database import AsyncSessionLocal, engine
@@ -123,8 +123,12 @@ async def teilen(f, minuten, *fahrzeuge, ziel=(48.5, 13.0), route=ROUTE_GRUPPE, 
                 geometry="SRID=4326;LINESTRING(" + ", ".join(f"{x} {y}" for x, y in route) + ")",
             ))
         if auf_seite:
+            seite = uuid.UUID(f.seite["id"])
+            letzte = await db.scalar(
+                select(func.max(PublicTrackerConvoy.position)).where(PublicTrackerConvoy.tracker_id == seite)
+            )
             db.add(PublicTrackerConvoy(
-                tracker_id=uuid.UUID(f.seite["id"]), convoy_id=gruppe, display_name="Ost", position=1, **eintrag,
+                tracker_id=seite, convoy_id=gruppe, display_name="Ost", position=letzte + 1, **eintrag,
             ))
         await db.commit()
     return gruppe
@@ -589,3 +593,40 @@ async def test_ohne_teilung_keine_weitere_abfrage(fahrt, monkeypatch):
     finally:
         event.remove(engine.sync_engine, "before_cursor_execute", zaehlen)
     assert sum("vehicle_position_trail" in x for x in abfragen) == 1
+
+
+def _am_genauen_ziel(halt_lon, *, route=True):
+    """Beide Einträge für einen Halt am genau gezeigten Ziel des Stamms; das Ziel der Gruppe liegt woanders."""
+    linie = a.strecke([(12.0, 48.5), (14.0, 48.5)]) if route else None
+    stern = (48.505, 12.81)
+    n = round((halt_lon - 12.0) * 100)
+    k = [
+        a.Kandidat(i == 0, i, [a.Punkt(m(i + t), 48.5, min(12.0 + t * 0.01, halt_lon)) for t in range(n + 90)])
+        for i in range(2)
+    ]
+    jetzt, stich, raus = k[0].punkte[-1].t, k[0].punkte[-1].t - timedelta(minutes=10), []
+    zweige = [
+        a.Zweig(None, linie, stern, stern=stern, ziel_oeffentlich=True),
+        a.Zweig(m(10), linie, (49.0, 14.0)),
+    ]
+    for eigen, fremd, ziel, eigener_stern in ((k[0], k[1], stern, stern), (k[1], k[0], (49.0, 14.0), None)):
+        wie = dict(jetzt=jetzt, route=linie, schluessel=b"x")
+        lg = a.lage([eigen], stich, ziel, stern=eigener_stern, herkunft=a.Herkunft(zweige, None, [fremd]), **wie)
+        raus.append(a.konvoi([eigen], stich, ziel, lg=lg, **wie))
+    return raus, stern
+
+
+@pytest.mark.parametrize("route", [True, False])
+def test_am_genauen_ziel_fuehrt_die_strecke_in_beiden_eintraegen_dorthin(route):
+    """Der Halt gehört zu einem Ort: Endete die Linie der Gruppe zehn Kilometer vor dem
+    Halt und die des Stamms vier vor dem Zielpunkt, sagten beide zusammen, wo er liegt."""
+    bilder = []
+    for lon in (12.78, 12.80, 12.84):
+        eintraege, stern = _am_genauen_ziel(lon, route=route)
+        for e in eintraege:
+            assert (e["position"]["lat"], e["position"]["lon"]) == stern
+            x, y = e["trail"][-1]
+            assert a.LINIE_ABSTAND_ZUM_STERN_M < a.abstand_m(y, x, *stern) < 6_000
+            assert e["gap"] == [e["trail"][-1], [stern[1], stern[0]]]
+        bilder.append(str([(e["trail"], e["gap"]) for e in eintraege]))
+    assert len(set(bilder)) == 1, "wo im Umkreis die Lkw stehen, ändert nichts"
