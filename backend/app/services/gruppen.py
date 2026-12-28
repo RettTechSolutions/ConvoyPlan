@@ -76,6 +76,20 @@ async def familie(db: AsyncSession, convoy_id: uuid.UUID) -> list[uuid.UUID]:
     return [stamm_id, *kinder]
 
 
+async def sperren(db: AsyncSession, convoy_id: uuid.UUID) -> uuid.UUID | None:
+    """Sperrt den Stamm der Familie bis zum Ende der Transaktion und nennt ihn.
+
+    Unter dieser Sperre ändert sich keine Zuordnung in der Familie: Jeder Weg, der eine
+    anlegt, umzieht oder neu nummeriert, nimmt sie zuerst, danach die Zeilen von
+    ``convoy_vehicles`` nach Fahrzeug-ID. ``FOR NO KEY UPDATE``, weil ein laufender Frame
+    die Zeile seines Fahrzeugs hält und über den Fremdschlüssel seiner Position den Stamm
+    braucht — mit ``FOR UPDATE`` warteten beide aufeinander. None: Konvoi gibt es nicht."""
+    abfrage = select(Convoy.id).where(Convoy.id == _stamm_von(convoy_id)).with_for_update(key_share=True)
+    # Zweimal: Wartete die Sperre, während der Stamm gelöscht wurde, steht der Konvoi
+    # jetzt allein und ist sein eigener.
+    return (await db.scalar(abfrage)) or (await db.scalar(abfrage))
+
+
 async def konvoi_des_fahrzeugs(
     db: AsyncSession, convoy_id: uuid.UUID, vehicle_id: uuid.UUID, *, sperren: bool = False
 ) -> uuid.UUID | None:

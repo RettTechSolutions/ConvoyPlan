@@ -225,6 +225,8 @@ class ConvoyResponse(BaseModel):
     gemiedene_kreuzungen: list[KreuzungPunkt] = []
     # Liegen Punkte der Fahrtaufzeichnung vor? Steuert Kartenebene und Exporte.
     fahrt_vorhanden: bool = False
+    # Gesetzt = durch Teilen entstandene Gruppe (services/gruppen.py).
+    geteilt_at: datetime | None = None
 
     model_config = {"from_attributes": True}
 

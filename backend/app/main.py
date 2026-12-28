@@ -41,6 +41,7 @@ from app.api.routes import org_wiederherstellung as org_wiederherstellung_router
 from app.api.routes import org_plans as org_plans_router
 from app.api.routes import org_module as org_module_router
 from app.api.routes import fahrt as fahrt_router
+from app.api.routes import konvoi_teilen as konvoi_teilen_router
 from app.api.routes import ueberfahrten as ueberfahrten_router
 from app.api.routes import kartengebiet as kartengebiet_router
 from app.api.routes import aktionsseite as aktionsseite_router
@@ -404,6 +405,7 @@ app.include_router(passkeys_router.router, prefix="/api")
 app.include_router(app_oauth_router.router, prefix="/api")
 app.include_router(vehicles.router, prefix="/api")
 app.include_router(convoys.router, prefix="/api")
+app.include_router(konvoi_teilen_router.router, prefix="/api")
 app.include_router(fahrt_router.router, prefix="/api")
 app.include_router(ueberfahrten_router.router, prefix="/api")
 app.include_router(fahrt_router.org_router, prefix="/api")

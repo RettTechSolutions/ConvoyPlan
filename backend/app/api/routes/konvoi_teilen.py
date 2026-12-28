@@ -1,0 +1,147 @@
+"""Konvoi teilen und Fahrzeuge zwischen den Gruppen verschieben.
+
+Die Regeln und die Transaktion stehen in ``services/konvoi_teilen.py``. Bewusst kein
+MCP-Werkzeug: Wer während der Fahrt teilt, soll den Dialog vor sich haben.
+"""
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import OrgCtx, get_org_context
+from app.api.guards import get_convoy_access
+from app.api.routes import convoys as konvoi_routen
+from app.database import get_db
+from app.models.convoy import Convoy
+from app.schemas.convoy import ConvoyResponse
+from app.services import audit, konvoi_teilen
+from app.services import geometry as geo_svc
+
+router = APIRouter(prefix="/convoys", tags=["convoys"])
+
+
+class Zielpunkt(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+
+
+class VorschlagAnfrage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    vehicle_ids: list[uuid.UUID]
+
+
+class VorschlagAntwort(BaseModel):
+    wegpunkte: list[uuid.UUID]
+
+
+class TeilenAnfrage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    ziel: Zielpunkt
+    vehicle_ids: list[uuid.UUID]
+    wegpunkt_ids: list[uuid.UUID] = []
+
+
+class TeilenAntwort(BaseModel):
+    konvoi: ConvoyResponse
+    hinweise: list[str]
+
+
+class VerschiebenAnfrage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    nach: uuid.UUID
+
+
+class VerschiebenAntwort(BaseModel):
+    hinweise: list[str]
+
+
+async def _konvoi(convoy_id: uuid.UUID, ctx: OrgCtx, db: AsyncSession) -> Convoy:
+    user, org, role = ctx
+    convoy = await get_convoy_access(convoy_id, user, db, require="write", role=role)
+    if convoy.organization_id != org.id:
+        raise HTTPException(status_code=404, detail="Convoy not found")
+    return convoy
+
+
+@router.post("/{convoy_id}/teilen/vorschlag", response_model=VorschlagAntwort)
+async def teilen_vorschlag(
+    convoy_id: uuid.UUID,
+    data: VorschlagAnfrage,
+    ctx: OrgCtx = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+):
+    """Welche Wegpunkte die gewählten Fahrzeuge schon hinter sich haben."""
+    await _konvoi(convoy_id, ctx, db)
+    return {"wegpunkte": await konvoi_teilen.vorauswahl(db, convoy_id, data.vehicle_ids)}
+
+
+@router.post("/{convoy_id}/teilen", response_model=TeilenAntwort, status_code=status.HTTP_201_CREATED)
+async def teilen(
+    convoy_id: uuid.UUID,
+    data: TeilenAnfrage,
+    request: Request,
+    ctx: OrgCtx = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+):
+    user, org, _ = ctx
+    convoy = await _konvoi(convoy_id, ctx, db)
+    start = geo_svc.wkb_to_point(convoy.start_point)
+    # Vor der Transaktion: Das Gebiet nachzuladen kann dauern, und so lange soll
+    # niemand auf den Stamm warten.
+    await konvoi_routen._gebiet_pruefen(
+        db, org.id, [("Der Startpunkt", Zielpunkt(**start) if start else None), ("Das Ziel", data.ziel)]
+    )
+    try:
+        ergebnis = await konvoi_teilen.teilen(
+            db, convoy_id, name=data.name, ziel=(data.ziel.lat, data.ziel.lon),
+            vehicle_ids=data.vehicle_ids, wegpunkt_ids=data.wegpunkt_ids,
+        )
+    except konvoi_teilen.Abgelehnt as e:
+        raise HTTPException(e.status, e.grund) from e
+    await db.commit()
+    konvoi_teilen.nachziehen(ergebnis.konvoi_id, convoy_id)
+    await audit.record(
+        db, audit.CONVOY_GETEILT, request=request, actor_id=user.id, actor_email=user.email,
+        org_id=org.id, target_type="convoy", target_id=convoy_id,
+        detail={
+            "name": convoy.name, "gruppe": data.name, "gruppe_id": str(ergebnis.konvoi_id),
+            "fahrzeuge": sorted(str(v) for v in set(data.vehicle_ids)),
+        },
+    )
+    gruppe = (await db.execute(
+        konvoi_routen._convoy_query_for_org(org.id)
+        .where(Convoy.id == ergebnis.konvoi_id)
+        .execution_options(populate_existing=True)
+    )).scalar_one()
+    return {"konvoi": await konvoi_routen._serialize_one(db, gruppe), "hinweise": ergebnis.hinweise}
+
+
+@router.post("/{convoy_id}/vehicles/{vehicle_id}/verschieben", response_model=VerschiebenAntwort)
+async def verschieben(
+    convoy_id: uuid.UUID,
+    vehicle_id: uuid.UUID,
+    data: VerschiebenAnfrage,
+    request: Request,
+    ctx: OrgCtx = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+):
+    user, org, _ = ctx
+    convoy = await _konvoi(convoy_id, ctx, db)
+    try:
+        ergebnis = await konvoi_teilen.verschieben(db, convoy_id, vehicle_id, data.nach)
+    except konvoi_teilen.Abgelehnt as e:
+        raise HTTPException(e.status, e.grund) from e
+    await db.commit()
+    konvoi_teilen.nachziehen()
+    await audit.record(
+        db, audit.CONVOY_FAHRZEUG_VERSCHOBEN, request=request, actor_id=user.id, actor_email=user.email,
+        org_id=org.id, target_type="convoy", target_id=convoy_id,
+        detail={"name": convoy.name, "nach": str(data.nach), "fahrzeug": str(vehicle_id)},
+    )
+    return {"hinweise": ergebnis.hinweise}

@@ -39,7 +39,7 @@ from app.models.public_tracker import (
     PublicTrackerPhotoData,
     PublicTrackerPost,
 )
-from app.services import aktionsseite, aktionsseite_video, audit, org_module, positionsverlauf
+from app.services import aktionsseite, aktionsseite_video, audit, gruppen, org_module, positionsverlauf
 
 public_router = APIRouter(prefix="/public/aktion", tags=["aktionsseite"])
 org_router = APIRouter(
@@ -514,6 +514,14 @@ async def _konvois_setzen(
             # Fremde und unbekannte Konvois gleich behandeln: ob es einen
             # Konvoi in einer anderen Organisation gibt, geht niemanden an.
             raise HTTPException(status_code=422, detail="Unbekannter Konvoi")
+        # Zwei Konvois einer Teilung zeigten ihren gemeinsamen Halt an zwei Parkplätzen
+        # und grenzten ihn damit ein. Entfällt, sobald die Seite mit der Familie rechnet.
+        staemme = [(await gruppen.familie(db, i))[0] for i in ids]
+        if len(set(staemme)) < len(set(ids)):
+            raise HTTPException(
+                status_code=409,
+                detail="Ein geteilter Konvoi und seine Gruppen können noch nicht auf derselben Aktionsseite stehen.",
+            )
     # Bleibende Konvois werden geändert, nicht ersetzt: An ihrer Zeile hängen
     # Telegram-Gruppen und Beiträge, und ein neuer Titel der Seite darf die
     # nicht löschen. Nur wer aus der Liste fällt, nimmt seine mit.

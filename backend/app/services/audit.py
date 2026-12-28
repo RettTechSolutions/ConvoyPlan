@@ -69,6 +69,8 @@ LICENSE_ACTIVATION_REQUESTED = "license.activation_requested"
 CONVOY_CREATED = "convoy.created"
 CONVOY_UPDATED = "convoy.updated"
 CONVOY_DELETED = "convoy.deleted"
+CONVOY_GETEILT = "convoy.geteilt"
+CONVOY_FAHRZEUG_VERSCHOBEN = "convoy.fahrzeug_verschoben"
 # Sondergenehmigung für die Zufahrt zu einem Wegpunkt gesetzt oder entfernt
 # (Start und Ziel stehen in ``convoy.updated`` unter ``changed``).
 WAYPOINT_ZUFAHRT_AUSNAHME = "waypoint.zufahrt_ausnahme"
