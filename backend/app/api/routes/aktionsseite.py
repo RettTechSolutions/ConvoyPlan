@@ -99,7 +99,7 @@ class OeffentlicherLink(_Streng):
 
 
 class OeffentlichesVideo(_Streng):
-    """Ein Video (§ 15): neu kodiert, ohne Metadaten, höchstens 60 s. Das
+    """Ein Video (§ 15): neu kodiert, ohne Metadaten, höchstens fünf Minuten. Das
     Standbild kommt über den Bildendpunkt, das Video über ``/video/{id}.mp4``."""
 
     id: str

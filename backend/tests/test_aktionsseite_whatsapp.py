@@ -925,7 +925,7 @@ def test_kurzfassungen_sagen_das_noetige():
     assert "stopp" in verbunden and "hilfe" in verbunden
     hilfe = aw.TEXT_WA_HILFE
     assert "Fotos" in hilfe
-    assert "Videos bis 60 Sekunden" in hilfe
+    assert "Videos bis 5 Minuten" in hilfe
     assert "Links" in hilfe
     assert "stopp" in hilfe and "Verzögerung" in hilfe
 

@@ -119,7 +119,7 @@ TEXT_WA_VERBUNDEN = (
     "📌 So geht's\n"
     "• Fotos einfach hierher schicken, ein paar Worte in die Bildunterschrift. Mehrere kurz "
     "hintereinander = ein Beitrag.\n"
-    "• Videos bis 60 Sekunden. Der Ton geht mit.\n"
+    "• Videos bis 5 Minuten. Der Ton geht mit.\n"
     "• Links zu Instagram, YouTube, Facebook oder TikTok.\n"
     "• Nicht weiterleiten, direkt schicken.\n\n"
     "🔒 Was dann passiert\n"
@@ -136,7 +136,7 @@ TEXT_WA_HILFE = (
     "📖 So postest du für die Aktionsseite\n\n"
     "• Fotos hierher schicken, ein paar Worte in die Bildunterschrift. Mehrere kurz hintereinander "
     "= ein Beitrag (bis 10).\n"
-    "• Videos bis 60 Sekunden. Der Ton geht mit.\n"
+    "• Videos bis 5 Minuten. Der Ton geht mit.\n"
     "• Links zu Instagram, YouTube, Facebook oder TikTok.\n"
     "• Nicht weiterleiten, direkt schicken.\n\n"
     "Die Presse gibt frei, erscheinen tut alles erst mit Verzögerung.\n"
@@ -154,7 +154,7 @@ TEXT_WA_CODE_FALSCH = (
     "Der Code ist unbekannt oder abgelaufen. Einen neuen Link gibt es bei eurer Organisation."
 )
 TEXT_WA_NICHT_UNTERSTUETZT = (
-    "Das kann ich nicht übernehmen. Was geht: Fotos, Videos bis 60 Sekunden und Links zu "
+    "Das kann ich nicht übernehmen. Was geht: Fotos, Videos bis 5 Minuten und Links zu "
     "Instagram, YouTube, Facebook oder TikTok."
 )
 TEXT_WA_SEITE_ZU = (

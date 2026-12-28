@@ -42,7 +42,9 @@ from app.services import aktionsseite_bild
 logger = logging.getLogger(__name__)
 
 VIDEOS_DIR = Path("/uploads/aktionsseite/videos")
-MAX_SEKUNDEN = 60
+# Fünf Minuten (bis 2026-12-28: 60 s). Dieselbe Grenze steht im Browser
+# (``VIDEO_SEKUNDEN``); der EventTracker nimmt nicht mehr als 300.
+MAX_SEKUNDEN = 300
 # Größer liefert Telegram einem Bot nicht (getFile).
 MAX_EINGANG = 20 * 1024 * 1024
 # Angefangene Uploads vom Foto-Link, die so lange ruhen, kommen nicht mehr.
@@ -50,10 +52,10 @@ EINGANG_MAX_RUHE = 24 * 3600
 # Vom Foto-Link, der in Stücken hochlädt (``aktionsseite_foto_video``). Dieselbe
 # Grenze steht im Medien-Container (``MAX_BYTES``).
 MAX_DATEI = 200 * 1024 * 1024
-# Was zurückkommt, ist bei 60 s und 1,5 Mbit/s um 12 MB; mehr ist ein Fehler.
+# Der Medien-Container hält jedes Ergebnis unter 24 MB: Über zwei Minuten sinkt
+# die Bitrate (``MAX_KBIT`` dort). Mehr ist ein Fehler.
 MAX_AUSGANG = 25 * 1024 * 1024
-# Ein Video kostet im Medien-Container zehn bis sechzig Sekunden, in 4K einige
-# Minuten (Grenze dort: ``ZEITGRENZE``). Wartet dort schon eins, kommt die Wartezeit
+# Ein Video kostet im Medien-Container zehn Sekunden bis einige Minuten (Grenze dort: ``ZEITGRENZE``). Wartet dort schon eins, kommt die Wartezeit
 # dazu, bei großen schon beim Senden: Der Container liest erst, wenn er dran ist.
 TIMEOUT = httpx.Timeout(connect=5.0, read=600.0, write=600.0, pool=5.0)
 # Was jünger ist, kann gerade geschrieben werden, bevor seine Zeile steht.
@@ -142,7 +144,12 @@ async def umwandeln(quelle: bytes | Path) -> Video:
         poster = aktionsseite_bild.verarbeiten(jpeg)
     except aktionsseite_bild.BildFehler as e:
         raise VideoFehler("Das Video lässt sich nicht verwenden.") from e
-    return Video(mp4=mp4, poster=poster, breite=breite, hoehe=hoehe, sekunden=sekunden, ton=ton)
+    return Video(
+        mp4=mp4, poster=poster, breite=breite, hoehe=hoehe, ton=ton,
+        # Beim Kodieren wird es leicht ein paar Hundertstel länger; der EventTracker
+        # ließe ein Video über 300 s ganz weg.
+        sekunden=min(sekunden, float(MAX_SEKUNDEN)),
+    )
 
 
 _KENNUNG = re.compile(r"[A-Za-z0-9_-]{1,64}")

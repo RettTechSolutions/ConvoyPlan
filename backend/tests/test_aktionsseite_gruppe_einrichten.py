@@ -325,7 +325,7 @@ async def test_angeheftete_anleitung_erklaert_das_posten(aktion, seite, telegram
     [anleitung] = [t for t in _texte(telegram) if t.startswith("Verbunden mit")]
     for zusage in (
         "Album",                 # mehrere Fotos = ein Beitrag
-        "60 Sekunden",           # Grenze für Videos
+        "5 Minuten",           # Grenze für Videos
         "Ton geht mit",          # wer filmt, soll das wissen
         "Nicht weiterleiten",    # nimmt der Bot nicht an
         "freigibt",              # nichts geht ohne Presse hinaus
@@ -380,7 +380,7 @@ async def test_start_anleitung_schickt_die_anleitung_privat(aktion, seite, teleg
     [antwort] = telegram.gesendet("sendMessage")
     assert antwort["chat_id"] == 301
     assert antwort["text"] == tg.TEXT_ANLEITUNG
-    for zusage in ("Album", "60 Sekunden", "Nicht weiterleiten", "nicht wo ihr", "Löschen in Telegram",
+    for zusage in ("Album", "5 Minuten", "Nicht weiterleiten", "nicht wo ihr", "Löschen in Telegram",
                    "sage ich dir hier Bescheid"):
         assert zusage in tg.TEXT_ANLEITUNG, zusage
     assert len(tg.TEXT_ANLEITUNG) < 4096

@@ -11,7 +11,7 @@ export interface VideoInfo extends Metadaten {
 }
 
 /** Wie `MAX_SEKUNDEN` und `MAX_DATEI` im Backend. */
-export const VIDEO_SEKUNDEN = 60;
+export const VIDEO_SEKUNDEN = 300;
 export const VIDEO_BYTES = 200 * 1024 * 1024;
 
 const MOOV_HOECHSTENS = 16 * 1024 * 1024;

@@ -195,7 +195,7 @@ Die Presse gibt sie dort frei; erst dann erscheinen sie auf der Aktionsseite —
   nie — eine frühere Zeit beantwortet der Bot mit der, die ohnehin gilt. Im
   Org-Admin heißt es *Erst ab …*.
 - **Alben** sind ein Beitrag. **Weitergeleitete** Fotos nimmt der Bot nicht an.
-- **Videos** bis 60 Sekunden werden ebenfalls ein Beitrag. ConvoyPlan rechnet
+- **Videos** bis 5 Minuten werden ebenfalls ein Beitrag. ConvoyPlan rechnet
   sie neu (höchstens 720p, ohne GPS-Daten, Gerät und Aufnahmezeit) — dafür
   läuft der Dienst `medien` mit. Der **Ton bleibt drin**; auf der Seite startet
   ein Video stumm, Zuschauer können ihn einschalten. Die Karte des Bots sagt
@@ -298,7 +298,7 @@ Telefonnummer. Es braucht weder Bot noch Meta-Konto. Alles Weitere steht unter
   Foto liegt immer an der gefahrenen Strecke, und am Beitrag steht, woher der Ort kommt.
 - **Dieselbe Verzögerung.** Zusätzlich zählt, wann das Foto ankam: Was am Halt
   abgeschickt wird, erscheint erst nach der Weiterfahrt, auch wenn es von mittags ist.
-- **Videos** bis 60 Sekunden und 200 MB, neu kodiert wie bei Telegram. Dafür braucht es den
+- **Videos** bis 5 Minuten und 200 MB, neu kodiert wie bei Telegram. Dafür braucht es den
   Dienst `medien`; ohne ihn bietet die Seite nur Fotos an. Angefangene Uploads belegen auf dem
   Server höchstens 4 GB. Sind weniger als gut 2 GB frei, nimmt er keine Videos an.
 - **Freigeben** im Browser, auf Wunsch auch über
