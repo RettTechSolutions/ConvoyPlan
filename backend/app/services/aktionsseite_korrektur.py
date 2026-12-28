@@ -24,7 +24,7 @@ from app.models.public_tracker import (
     PublicTrackerPost,
     PublicTrackerPresseKarte,
 )
-from app.services import aktionsseite
+from app.services import aktionsseite, aktionsseite_bilanz
 from app.services.aktionsseite import STEHEN_RADIUS_M, Lage
 from app.services.aktionsseite_freigabe import FreigabeFehler
 from app.services.positionsverlauf import abstand_m
@@ -128,7 +128,7 @@ async def strecke(
         PublicTrackerConvoy.tracker_id == seite.id, PublicTrackerConvoy.convoy_id == post.convoy_id,
     ))).scalar_one()
     if _in_bilanz(seite, post) and tc.bilanz is not None:
-        weg, pos = _weg(tc.bilanz["trail"], tc.bilanz["holes"]), post.bilanz_position
+        weg, pos = _weg(tc.bilanz["trail"], tc.bilanz["holes"]), aktionsseite_bilanz.ort(seite, tc, post)
         return Strecke(weg, _aufgefuellt(weg), Stelle(pos["lat"], pos["lon"]) if pos else None)
 
     stich = aktionsseite.stichzeit(jetzt, seite.delay_minutes)

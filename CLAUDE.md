@@ -1457,6 +1457,37 @@ die App in `sessionStorage`, Schlüssel `track_token_<slug>` wie die Track-Seite
 ergänzt, das sendet, bricht die Belegung. Test: `frontend/e2e/track-karte.spec.ts`. Anwenderdoku:
 `wiki/Live-Tracking.md`, „Die Karte in der Begleit-App".
 
+### Konvoi teilen: die Gruppe ist ein eigener Konvoi, der Fahrer-Link gilt weiter
+
+Spec `docs/superpowers/specs/2026-12-28-konvoi-teilen-design.md`, Migration `0107`. Eine **Gruppe** ist ein Unterkonvoi mit
+`geteilt_at`; Stamm und Gruppen sind die **Familie** (`services/gruppen.py`). Andere Unterkonvois gehören nie dazu — die
+Bedingung `geteilt_at` hält einen Fahrer-Link aus fremden Unterkonvois heraus. Sieben Dinge:
+
+- **Ein Fahrzeug steht in höchstens einem Konvoi der Familie.** Wer einen Weg baut, der ein `ConvoyVehicle` anlegt, sperrt mit
+  `gruppen.sperren` und prüft es.
+- **Jede Schreibstelle fragt `gruppen.zuordnung` (`FOR KEY SHARE`), bevor sie die Position schreibt**, und bucht und sendet nach
+  `cv.convoy_id`, nie nach dem Konvoi des Links. Die Sperre vor dem Upsert ist die Reihenfolge des Teilens; umgekehrt ist es ein
+  Deadlock. Der Stamm wird mit `FOR NO KEY UPDATE` gesperrt, sonst wartet der Fremdschlüssel der Position auf ihn.
+- **Belegung, Quittungen, Tracker-Vorrang und „GPS zurückgesetzt“ laufen unter dem Stamm** (`gruppen.stamm`, synchron, im
+  Speicher). Deshalb zieht beim Teilen davon nichts um; nur die WebSocket wechselt den Raum (`tracking_manager.umziehen`, Frame
+  `gruppe`). `broadcast` geht an eine Gruppe, `broadcast_familie` an alle.
+- **Ein Link wird über seinen Slug getrennt** (`link_trennen`), nicht über den Raum: In dem der Gruppe hängen auch andere.
+- **Verlauf und Fahrtaufzeichnung werden kopiert** und bleiben im Stamm: Er braucht sie für Funklöcher und gemeinsame Halte.
+- **Aktionsseite: ein Halt, ein Parkplatz.** Wo ein Halt steht, hängt nur an ihm und der Familie (`Herkunft.route_fuer`,
+  `ziel_am`), nie an dem Eintrag oder Fahrzeug, das ihn zeigt: `_schluessel` nimmt immer den Stamm (aus der Datenbank), die
+  Route ist die des Stamms, wenn der Halt an ihr liegt (`LUECKE_NAEHE_M`), sonst die nächste unter ihr und den Gruppen, die es
+  bei Beginn des Halts schon gab. `umgezogen_at` entscheidet nur, wie weit Verwandte Löcher füllen — hinge der Ort daran,
+  bekäme ein Halt nach einem Umzug zurück einen zweiten Platz und wäre eingegrenzt. Steht eine Gruppe **derselben Seite** noch
+  an einem gemeinsamen Halt, sparen Linie und Fotos der anderen ihn aus (`_noch_besetzt`, höchstens 24 h, nicht in der
+  Bilanz). Wer einen weiteren Leser von `lage` baut, reicht `herkunft` aus `rahmen` mit.
+- **Neue Spalten von `Convoy` gehen beim Teilen von selbst mit** (Ausschlussliste in `services/konvoi_teilen.py`); was je Konvoi
+  eindeutig sein muss, gehört auf die Liste.
+
+Tests: `tests/test_gruppen.py`, `test_konvoi_teilen*.py` (`…_kanal.py` am echten Kanal, samt gleichzeitigem Teilen),
+`test_aktionsseite_teilung.py`, `frontend/e2e/konvoi-teilen.spec.ts`, `fahrer-link-gruppe.spec.ts`, `tracking-gruppen.spec.ts`.
+Gegenstelle in der Begleit-App: Vertrag in `docs/tracking-app-plan.md`, „Geteilter Konvoi“. Anwenderdoku:
+`wiki/Konvoi-Planung.md`, „Konvoi teilen“.
+
 ### Aktionsseite: öffentlich, verzögert, vergröbert
 
 Eine Organisation kann Konvois öffentlich zeigen (Hilfskonvois, Presse,
@@ -1844,7 +1875,9 @@ Löcher und Lkw-Zahl kommen aus `aktionsseite.konvoi` bzw. der Einplanung, nie v
 `aktionsseite_bilanz.nutzlast`. `_fahrt` nimmt beide Quellen erst
 ab `aktiv_seit`, das Spitzenfahrzeug (nicht das zuletzt sendende) und rechnet Halte mit **allen** Fahrzeugen aus dem
 Verlauf wie die Live-Seite: ein zweiter Parkplatz für denselben Halt grenzte ihn ein. Gesperrt, solange ein Konvoi nicht `completed` ist oder Punkte jünger als die
-Verzögerung hat. Freigegebene Seiten schreiben keinen Verlauf mehr (`aktive_konvois`); `purge_old_beitraege` behält
+Verzögerung hat. Der Ort eines Fotos (`bilanz_position`) wird **grob** gespeichert, am Ziel mit `am_ziel`; genau macht
+ihn erst `aktionsseite_bilanz.ort` beim Ausliefern, solange `ziel_genau` gilt — sonst überlebte der genaue Punkt das
+Ausschalten. Wer `bilanz_position` liest, geht darüber. Freigegebene Seiten schreiben keinen Verlauf mehr (`aktive_konvois`); `purge_old_beitraege` behält
 `in_bilanz`, ein zurückgezogener Beitrag fällt trotzdem heraus. Tests: `tests/test_aktionsseite_bilanz*.py`,
 `frontend/e2e/aktionsseite-bilanz.spec.ts`.
 
@@ -3016,7 +3049,9 @@ den ISO-Codes); freischaltbar ist, was zu ≥ 15 % in der Region liegt.
   außerhalb heraus (`kartengebiet.treffer_filtern`), beim Anbieter wird dafür das
   Doppelte angefragt (bis 10), und `ausgeblendet`/`kartengebiet` gehen mit hinaus —
   `LocationSearch.svelte` nennt sie, statt „keine Treffer" zu zeigen. Nicht
-  bestimmbar: ungefiltert.
+  bestimmbar: ungefiltert. Eine eingegebene Koordinate ist selbst der Treffer (`geocoding.koordinate_lesen`,
+  `provider: koordinate`), ohne Anbieter und HERE-Budget, aber mit Gebietsfilter; ihr `label` ist leer, sonst stünde
+  sie als öffentlicher Zielname auf der Aktionsseite. Test: `tests/test_koordinaten_in_der_suche.py`.
 - **Leitstellen** (`GET /api/org/leitstellen/` und `/geojson`): zusätzlich zu
   `anpassung.sichtbar` `kartengebiet.leitstellen_filter` — eigene und solche ohne Gebiet
   immer, globale ab `LEITSTELLE_MIN_ANTEIL` (20 %) ihrer Fläche im Gebiet (eine bloße

@@ -92,6 +92,7 @@ def _serialize_convoy(convoy: Convoy, *, fahrt_vorhanden: bool = False) -> dict:
         "name": convoy.name,
         "organization": convoy.organization,
         "organization_id": convoy.organization_id,
+        "parent_convoy_id": convoy.parent_convoy_id,
         "start_time": convoy.start_time,
         "speed_urban_kmh": convoy.speed_urban_kmh,
         "speed_rural_kmh": convoy.speed_rural_kmh,
@@ -359,18 +360,22 @@ async def delete_convoy(
         raise HTTPException(status_code=404, detail="Convoy not found")
     convoy_name = convoy.name
     # Unter der Sperre: Sonst entstünde während des Löschens eine neue Gruppe.
-    if await gruppen.sperren(db, convoy_id) is None:
+    stamm_id = await gruppen.sperren(db, convoy_id)
+    if stamm_id is None:
         raise HTTPException(status_code=404, detail="Convoy not found")
     await _stamm_loeschbar(db, convoy_id)
     await db.delete(convoy)
     await db.commit()
-    gruppen.vergessen(str(convoy_id))
-
     await audit.record(
         db, audit.CONVOY_DELETED, request=request, actor_id=user.id,
         actor_email=user.email, org_id=org.id, target_type="convoy",
         target_id=convoy_id, detail={"name": convoy_name},
     )
+    if stamm_id != convoy_id:
+        # Vor dem Vergessen, sonst gehörte ihr Raum nicht mehr zur Familie.
+        gruppen.merken(str(convoy_id), str(stamm_id))
+        await tracking_manager.broadcast_familie(str(convoy_id), {"type": "gruppen_geaendert"})
+    gruppen.vergessen(str(convoy_id))
 
 
 # --- Vehicle assignment ---

@@ -46,6 +46,7 @@ from typing import Callable, Literal
 
 from fastapi import WebSocket
 
+from app.services import gruppen
 from app.services.tracking import tracking_manager
 
 logger = logging.getLogger(__name__)
@@ -88,6 +89,9 @@ def alt_kennung() -> str:
 class Belegungen:
     """Wer hält welches Fahrzeug. Je Verband, im Speicher, mit Ablauf.
 
+    Geführt unter dem Stamm (``services/gruppen.py``), in jeder Methode: Wird der Konvoi
+    geteilt, bleiben Halter, Reserve und letzter Halter, ohne dass etwas umziehen muss.
+
     Ein Fahrzeug hat bis zu **zwei** Plätze: das Erstgerät und eine Reserve für die Position
     (Zweitgerät). Ein Gerät, das mit Kennzeichen belegt (``teilen=True``), erklärt sich
     einverstanden, sein Fahrzeug zu teilen; das ist Einverständnis, kein Rang. Ein Gerät ohne
@@ -96,7 +100,13 @@ class Belegungen:
     Reserve zuerst gemeldet hat. Jeder Platz läuft für sich ab.
     """
 
-    def __init__(self, uhr: Callable[[], float] = time.monotonic, ablauf_s: float = ABLAUF_S):
+    def __init__(
+        self,
+        uhr: Callable[[], float] = time.monotonic,
+        ablauf_s: float = ABLAUF_S,
+        stamm: Callable[[str], str] = lambda convoy_id: convoy_id,
+    ):
+        self._stamm = stamm
         self._uhr = uhr
         self._ablauf_s = ablauf_s
         # (convoy_id, vehicle_id) → geordnete Plätze [Kennung, zuletzt gesehen, teilt, kann_reserve]; wer
@@ -113,6 +123,9 @@ class Belegungen:
         # (oder None)]. Der Halter fällt nur weg, wenn sein Platz verschwindet (freigeben,
         # ablaufen, leeren), nie schon in beanspruchen.
         self._recht: dict[tuple[str, str], list] = {}
+
+    def _schluessel(self, convoy_id: str, vehicle_id: str) -> tuple[str, str]:
+        return self._stamm(convoy_id), vehicle_id
 
     def _recht_pruefen(self, schluessel: tuple[str, str]) -> None:
         """Räumt den Halter ab, dessen Platz verschwunden ist.
@@ -143,7 +156,7 @@ class Belegungen:
         ``fremd``: abgewiesen (ein Gerät ohne Kennzeichen hält, oder beide Plätze sind besetzt).
         """
         jetzt = self._uhr()
-        schluessel = (convoy_id, vehicle_id)
+        schluessel = self._schluessel(convoy_id, vehicle_id)
         plaetze = self._halter.get(schluessel, [])
         eigener = next((p for p in plaetze if p[0] == kennung), None)
         # Abgelaufene Plätze anderer Geräte sind frei und rücken nicht mehr nach.
@@ -177,7 +190,7 @@ class Belegungen:
         ein ``freigeben``-Frame, um jemandem sein Fahrzeug wegzunehmen. Gibt das Erstgerät
         frei, rückt das zweite auf.
         """
-        schluessel = (convoy_id, vehicle_id)
+        schluessel = self._schluessel(convoy_id, vehicle_id)
         plaetze = self._halter.get(schluessel)
         if not plaetze:
             # Abgelaufen, aber ausdrücklich freigegeben: Der Weg über den Tracker endet auch.
@@ -209,7 +222,8 @@ class Belegungen:
         """
         grenze = self._uhr() - self._ablauf_s
         betroffen: list[tuple[str, int]] = []
-        for s in [s for s in self._halter if s[0] == convoy_id]:
+        stamm = self._stamm(convoy_id)
+        for s in [s for s in self._halter if s[0] == stamm]:
             plaetze = self._halter[s]
             rest = [p for p in plaetze if p[1] >= grenze]
             if len(rest) == len(plaetze):
@@ -237,7 +251,7 @@ class Belegungen:
         Frischt den Platz nicht auf; das tut vorher ``beanspruchen``.
         """
         jetzt = self._uhr()
-        schluessel = (convoy_id, vehicle_id)
+        schluessel = self._schluessel(convoy_id, vehicle_id)
         aktive = [p[0] for p in self._halter.get(schluessel, []) if self._aktiv(p, jetzt)]
         if kennung not in aktive:
             # Ein Gerät ohne Platz (älterer Client, den die Belegung nie abweist) ändert nichts.
@@ -267,7 +281,7 @@ class Belegungen:
 
     def positionshalter(self, convoy_id: str, vehicle_id: str) -> str | None:
         """Wer die Position gerade schreiben darf, oder ``None``."""
-        schluessel = (convoy_id, vehicle_id)
+        schluessel = self._schluessel(convoy_id, vehicle_id)
         recht = self._recht.get(schluessel)
         jetzt = self._uhr()
         if recht and any(p[0] == recht[0] and self._aktiv(p, jetzt) for p in self._halter.get(schluessel, [])):
@@ -279,7 +293,7 @@ class Belegungen:
         grenze = self._uhr() - self._ablauf_s
         return any(
             p[0] == kennung and p[1] >= grenze and p[2]
-            for p in self._halter.get((convoy_id, vehicle_id), [])
+            for p in self._halter.get(self._schluessel(convoy_id, vehicle_id), [])
         )
 
     def kann_reserve(self, convoy_id: str, vehicle_id: str, kennung: str) -> bool:
@@ -287,20 +301,21 @@ class Belegungen:
         grenze = self._uhr() - self._ablauf_s
         return any(
             p[0] == kennung and p[1] >= grenze and p[3]
-            for p in self._halter.get((convoy_id, vehicle_id), [])
+            for p in self._halter.get(self._schluessel(convoy_id, vehicle_id), [])
         )
 
     def geraete(self, convoy_id: str, vehicle_id: str) -> int:
         """Wie viele Geräte das Fahrzeug gerade halten (0–2)."""
         grenze = self._uhr() - self._ablauf_s
-        return sum(1 for p in self._halter.get((convoy_id, vehicle_id), []) if p[1] >= grenze)
+        return sum(1 for p in self._halter.get(self._schluessel(convoy_id, vehicle_id), []) if p[1] >= grenze)
 
     def belegte(self, convoy_id: str, ausser: str | None = None) -> list[str]:
         """Fahrzeuge, die ein anderes Gerät hält — ohne die, die ``ausser`` selbst hält."""
         grenze = self._uhr() - self._ablauf_s
+        stamm = self._stamm(convoy_id)
         ergebnis = []
         for (cid, vehicle_id), plaetze in self._halter.items():
-            if cid != convoy_id:
+            if cid != stamm:
                 continue
             aktiv = [p[0] for p in plaetze if p[1] >= grenze]
             if aktiv and ausser not in aktiv:
@@ -310,9 +325,10 @@ class Belegungen:
     def voll(self, convoy_id: str, ausser: str | None = None) -> list[str]:
         """Fahrzeuge mit zwei aktiven Plätzen, von denen ``ausser`` keinen hält."""
         grenze = self._uhr() - self._ablauf_s
+        stamm = self._stamm(convoy_id)
         ergebnis = []
         for (cid, vehicle_id), plaetze in self._halter.items():
-            if cid != convoy_id:
+            if cid != stamm:
                 continue
             aktiv = [p[0] for p in plaetze if p[1] >= grenze]
             if len(aktiv) >= 2 and ausser not in aktiv:
@@ -322,15 +338,16 @@ class Belegungen:
     def gehalten(self, convoy_id: str, kennung: str) -> list[str]:
         """Fahrzeuge, die ``kennung`` selbst hält — für „wer hat quittiert"."""
         grenze = self._uhr() - self._ablauf_s
+        stamm = self._stamm(convoy_id)
         return sorted(
             vehicle_id
             for (cid, vehicle_id), plaetze in self._halter.items()
-            if cid == convoy_id and any(p[0] == kennung and p[1] >= grenze for p in plaetze)
+            if cid == stamm and any(p[0] == kennung and p[1] >= grenze for p in plaetze)
         )
 
     def letzter_halter(self, convoy_id: str, vehicle_id: str) -> str | None:
         """Wer das Fahrzeug zuletzt hielt, auch wenn die Belegung abgelaufen ist (Nahfunk)."""
-        return self._letzter.get((convoy_id, vehicle_id))
+        return self._letzter.get(self._schluessel(convoy_id, vehicle_id))
 
     def leeren(self) -> None:
         self._halter.clear()
@@ -338,12 +355,14 @@ class Belegungen:
         self._recht.clear()
 
 
-belegungen = Belegungen()
+belegungen = Belegungen(stamm=gruppen.stamm)
 
 
 async def _melden(convoy_id: str, vehicle_id: str, geraete: int) -> None:
-    """Meldet die Platzzahl eines Fahrzeugs (0 = frei) an alle Verbindungen mit Kennung."""
-    await tracking_manager.broadcast_belegung(
+    """Meldet die Platzzahl eines Fahrzeugs (0 = frei) an alle Verbindungen mit Kennung.
+
+    An die ganze Familie: Der Fahrer-Link bietet die Fahrzeuge aller Gruppen zur Wahl an."""
+    await tracking_manager.broadcast_familie(
         convoy_id,
         {"type": "belegung", "vehicle_id": vehicle_id, "belegt": geraete > 0, "geraete": geraete},
     )

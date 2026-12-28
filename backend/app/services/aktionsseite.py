@@ -1197,6 +1197,17 @@ def stelle_zur_zeit(punkte: list[Punkt], t: datetime) -> tuple[float, float] | N
     return round(lat, 5), round(lon, 5)
 
 
+def _halt_am_ziel(lg: Lage, hg: Haltung, ziel: tuple[float, float] | None) -> bool:
+    h = hg.halt
+    return _am_ziel(h.lat, h.lon, lg.alle[: h.anfang + 1], ziel, lg.weg_ab)
+
+
+def beitrag_am_ziel(lg: Lage, t: datetime, ziel: tuple[float, float] | None) -> bool:
+    """Ob ein Beitrag vom Zeitpunkt ``t`` am Ziel entstand (für die Bilanz)."""
+    hg = halt_bei(lg, t)
+    return hg is not None and _halt_am_ziel(lg, hg, ziel)
+
+
 def beitrag_position(
     kandidaten: list[Kandidat],
     t: datetime,
@@ -1224,10 +1235,9 @@ def beitrag_position(
     alle = lg.alle
     im_halt = halt_bei(lg, t)
     if im_halt is not None:
-        h = im_halt.halt
-        bisher = alle[: h.anfang + 1]
         platz = _platz(
-            im_halt, bisher, route, schluessel, _am_ziel(h.lat, h.lon, bisher, ziel, lg.weg_ab), lg.stern, lg.herkunft
+            im_halt, alle[: im_halt.halt.anfang + 1], route, schluessel,
+            _halt_am_ziel(lg, im_halt, ziel), lg.stern, lg.herkunft,
         )
         return {"lat": platz.lat, "lon": platz.lon, "coarse": True}
 

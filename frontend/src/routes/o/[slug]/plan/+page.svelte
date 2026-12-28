@@ -15,6 +15,9 @@
 	import InfoPill from '$lib/components/InfoPill.svelte';
 	import ShareLinkModal from '$lib/components/ShareLinkModal.svelte';
 	import ConvoyFormModal from '$lib/components/ConvoyFormModal.svelte';
+	import KonvoiTeilenDialog from '$lib/components/KonvoiTeilenDialog.svelte';
+	import GruppeWaehlen from '$lib/components/GruppeWaehlen.svelte';
+	import { eingerueckt, familie, istGruppe } from '$lib/konvoi/gruppen';
 	import { get } from 'svelte/store';
 	import { page } from '$app/state';
 	import { orgStore } from '$lib/stores/org';
@@ -706,6 +709,7 @@
 			}),
 			TRENNER,
 			fz && { label: 'Fahrzeug bearbeiten', icon: '✏️', aktion: () => (fahrzeugDialog = { fahrzeug: fz }) },
+			andereGruppen.length > 0 && { label: 'In andere Gruppe verschieben…', icon: '⇄', aktion: () => (verschiebt = cv.vehicle) },
 			kopieren('Funkrufname kopieren', cv.vehicle.callsign),
 			TRENNER,
 			{ label: 'Aus dem Verband nehmen', icon: '–', gefahr: true, aktion: () => removeVehicleFromConvoy(cv.vehicle.id) },
@@ -718,6 +722,7 @@
 		return [
 			{ titel: r.name },
 			{ label: 'Bearbeiten…', icon: '✎', aktion: openEditConvoyForm },
+			darfTeilen && { label: 'Konvoi teilen…', icon: '⑂', aktion: () => (zeigeTeilen = true) },
 			{ label: 'Route berechnen', icon: '🗺', aus: !r.start_point || !r.end_point ? 'Start und Ziel fehlen noch' : loading, aktion: () => calculateRoute() },
 			{ label: 'Marschbefehl…', icon: '📋', aktion: openBefehlModal },
 			{ label: 'Roadbook (PDF)', icon: '🧭', aus: routeGeojson ? false : 'Zuerst die Route berechnen', aktion: () => downloadExport('roadbook') },
@@ -1043,6 +1048,38 @@
 	// oder Punkte vorliegen (`fahrt_vorhanden` vom Server) — auch bei einem
 	// Konvoi, der wieder in Planung steht.
 	const darfFahrt = $derived(darfKonvoiStatus);
+
+	// ── Konvoi teilen ─────────────────────────────────────────────────
+	let zeigeTeilen = $state(false);
+	let verschiebt = $state<{ id: string; name: string } | null>(null);
+	/** Was der Server nach Teilen oder Verschieben zu sagen hat, etwa eine fehlende Spitze. */
+	let gruppenHinweise = $state<string[]>([]);
+	const darfTeilen = $derived(
+		darfKonvoiStatus && !!selected && !istGruppe(selected) && selected.status !== 'completed' && selected.convoy_vehicles.length >= 2
+	);
+	/** Wohin ein Fahrzeug des gewählten Konvois wechseln kann: Stamm und Gruppen, ohne ihn selbst. */
+	const andereGruppen = $derived(
+		darfKonvoiStatus && selected && selected.status !== 'completed'
+			? familie(convoyList, selected.id).filter((k) => k.id !== selected!.id && k.status !== 'completed')
+			: []
+	);
+
+	async function nachTeilen(gruppe: Convoy, hinweise: string[]) {
+		zeigeTeilen = false;
+		await loadData();
+		if (!convoyList.some((c) => c.id === gruppe.id)) convoyList = [...convoyList, gruppe];
+		selectConvoy(convoyList.find((c) => c.id === gruppe.id)!);
+		gruppenHinweise = hinweise;
+		// Scheitert die Route, bleibt die Gruppe; die Meldung zeigt `calculateRoute` selbst.
+		await calculateRoute();
+	}
+
+	async function nachVerschieben(hinweise: string[]) {
+		verschiebt = null;
+		gruppenHinweise = hinweise;
+		await loadData();
+		try { await refreshConvoy(); } catch { error = 'Fehler beim Laden'; }
+	}
 	const fahrtKnopf = $derived(
 		darfFahrt && !!selected && (!!selected.fahrt_aufzeichnen || !!selected.fahrt_vorhanden || zeigeFahrt),
 	);
@@ -1612,9 +1649,9 @@
 		<div class="convoy-selector" data-tour="convoy-selector" use:kontextmenue={verbandEintraege}>
 			<select onchange={(e) => { const c = convoyList.find(x => x.id === (e.target as HTMLSelectElement).value); if (c) selectConvoy(c); }}>
 				{#if convoyList.length === 0}<option value="">Kein Marschverband</option>{/if}
-				{#each convoyList as c}
+				{#each eingerueckt(convoyList) as { konvoi: c, tiefe } (c.id)}
 					<option value={c.id} selected={selected?.id === c.id}>
-						{c.parent_convoy_id ? '  ↳ ' : ''}{c.name}
+						{'  '.repeat(tiefe)}{c.parent_convoy_id ? '↳ ' : ''}{c.name}
 					</option>
 				{/each}
 			</select>
@@ -1632,6 +1669,12 @@
 			<div class="error-bar">
 				<span>{error}</span>
 				<button onclick={() => (error = '')}>✕</button>
+			</div>
+		{/if}
+		{#if gruppenHinweise.length}
+			<div class="gruppen-hinweise" role="status" data-testid="gruppen-hinweise">
+				<ul>{#each gruppenHinweise as h}<li>{h}</li>{/each}</ul>
+				<button onclick={() => (gruppenHinweise = [])} aria-label="Hinweise schließen">✕</button>
 			</div>
 		{/if}
 		{#if routeDiagnose}
@@ -1669,11 +1712,14 @@
 							<span>Marschverband</span>
 							<button class="btn-small" onclick={openEditConvoyForm}>✎ Bearbeiten</button>
 						</div>
+						{#if darfTeilen}
+							<button class="btn-small teilen-knopf" onclick={() => (zeigeTeilen = true)}><span aria-hidden="true">⑂</span> Konvoi teilen</button>
+						{/if}
 						<p class="plan-kurz">
 							{selected.start_time ? new Date(selected.start_time).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ' Uhr' : 'Startzeit offen'}
 							· {selected.speed_urban_kmh}/{selected.speed_rural_kmh} km/h
 							· {ROUTENWAHL[selected.road_preference] ?? selected.road_preference}
-							{#if selected.parent_convoy_id}<span class="tag-pill">Teilverband</span>{/if}
+							{#if selected.parent_convoy_id}<span class="tag-pill">{istGruppe(selected) ? 'Gruppe' : 'Teilverband'}</span>{/if}
 						</p>
 						<details class="plan-details">
 							<summary>Alle Eckdaten</summary>
@@ -2069,7 +2115,12 @@
 												{/if}
 											</div>
 										</div>
-										<span class="status-dot" style="background:{STATUS_COLORS[cv.vehicle_status] ?? '#95a5a6'}" title={STATUS_LABELS[cv.vehicle_status] ?? cv.vehicle_status}></span>
+										<div class="veh-rechts">
+											{#if andereGruppen.length}
+												<button class="btn-small gruppe-wechseln" title="In andere Gruppe verschieben" aria-label="{cv.vehicle.name} in andere Gruppe verschieben" onclick={() => (verschiebt = cv.vehicle)}>⇄</button>
+											{/if}
+											<span class="status-dot" style="background:{STATUS_COLORS[cv.vehicle_status] ?? '#95a5a6'}" title={STATUS_LABELS[cv.vehicle_status] ?? cv.vehicle_status}></span>
+										</div>
 									</li>
 								{/each}
 							</ul>
@@ -2806,6 +2857,20 @@
 	/>
 {/if}
 
+{#if zeigeTeilen && selected}
+	<KonvoiTeilenDialog konvoi={selected} istAdmin={$orgStore?.user_role === 'admin'} onGeteilt={nachTeilen} onClose={() => (zeigeTeilen = false)} />
+{/if}
+
+{#if verschiebt && selected}
+	<GruppeWaehlen
+		konvoiId={selected.id}
+		fahrzeug={verschiebt}
+		ziele={andereGruppen}
+		onVerschoben={nachVerschieben}
+		onClose={() => (verschiebt = null)}
+	/>
+{/if}
+
 {#if showShareLinkModal && selected}
 	<ShareLinkModal convoyId={selected.id} convoyName={selected.name} onClose={() => (showShareLinkModal = false)} />
 {/if}
@@ -2837,6 +2902,15 @@
 
 <style>
 	:global(body) { margin: 0; font-family: system-ui, sans-serif; }
+	.teilen-knopf { margin: .1rem 0 .4rem; }
+	.veh-rechts { display: flex; align-items: center; gap: .5rem; flex-shrink: 0; }
+	.gruppe-wechseln { min-width: 32px; min-height: 32px; }
+	.gruppen-hinweise {
+		display: flex; align-items: flex-start; gap: .5rem; flex-shrink: 0; padding: .5rem .75rem; font-size: var(--text-xs);
+		color: var(--hinweis-gelb); background: rgba(212, 160, 23, .12); border-bottom: 1px solid rgba(212, 160, 23, .45);
+	}
+	.gruppen-hinweise ul { flex: 1; margin: 0; padding: 0; list-style: none; display: grid; gap: .25rem; }
+	.gruppen-hinweise button { min-width: 32px; min-height: 32px; padding: 0; background: none; border: none; color: inherit; cursor: pointer; }
 	/* 100dvh follows the iOS Safari URL bar so content (FAB, sidebar footer) stays reachable.
 	   100vh kept as a fallback for browsers without dvh support. */
 	.app { display: flex; height: 100vh; height: 100dvh; overflow: hidden; }

@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 
 from app.database import AsyncSessionLocal
 from app.models.convoy import ConvoyVehicle
+from app.services import gruppen
 from app.services import vehicle_status as vs
 from app.services.tracking import tracking_manager
 
@@ -117,7 +118,8 @@ async def quittieren(
         return _abgelehnt("own-alert")
 
     async with AsyncSessionLocal() as db:
-        cv = await db.get(ConvoyVehicle, (convoy_uuid, vehicle_id), with_for_update=True)
+        # ``allein``, weil die erste Quittung zählt.
+        cv = await gruppen.zuordnung(db, convoy_uuid, vehicle_id, allein=True)
         if cv is None:
             return _abgelehnt("vehicle-not-in-convoy")
         laufend = alarm_ts(cv)
@@ -133,5 +135,5 @@ async def quittieren(
         antwort = _ergebnis(cv)
         meldung = nachricht(vehicle_id, laufend, cv.alarm_quittiert_von, cv.alarm_quittiert_at)
 
-    await tracking_manager.broadcast_neu(str(convoy_uuid), meldung)
+    await tracking_manager.broadcast_neu(str(cv.convoy_id), meldung)
     return antwort

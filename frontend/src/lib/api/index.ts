@@ -164,6 +164,8 @@ export interface ConvoyVehicleItem {
 export interface Convoy {
 	id: string; name: string; organization: string | null;
 	organization_id: string | null; parent_convoy_id: string | null;
+	/** Gesetzt, wenn der Konvoi durch Teilen entstand: Er ist eine Gruppe von `parent_convoy_id`. */
+	geteilt_at?: string | null;
 	start_time: string | null; speed_urban_kmh: number; speed_rural_kmh: number;
 	road_preference: RoadPreference;
 	spacing_urban_m: number;
@@ -716,6 +718,28 @@ export const vehiclesApi = {
 	delete: (id: string) => api.delete(`/api/vehicles/${id}`),
 };
 
+/** Körper von `POST …/teilen`; der Server lehnt jedes weitere Feld ab. */
+export interface KonvoiTeilen {
+	name: string;
+	ziel: Point;
+	vehicle_ids: string[];
+	wegpunkt_ids: string[];
+	/** Nur Org-Admin; ohne gewählte Seite fehlt das Feld. */
+	aktionsseiten?: { tracker_id: string; display_name: string; destination_label: string | null; color: string | null }[];
+}
+
+/** Eine Aktionsseite, auf der der Stamm steht (`GET …/teilen/seiten`). */
+export interface TeilenSeite {
+	tracker_id: string;
+	title: string;
+	aktiv: boolean;
+	display_name: string;
+	destination_label: string | null;
+	color: string | null;
+	/** Warum die Gruppe dort nicht erscheinen kann. */
+	gesperrt: string | null;
+}
+
 // Convoys
 export const convoysApi = {
 	list: () => api.get<Convoy[]>('/api/convoys/'),
@@ -739,6 +763,16 @@ export const convoysApi = {
 	) => api.patch(`/api/convoys/${id}/vehicles/${vehicleId}`, data),
 	removeVehicle: (id: string, vehicleId: string) =>
 		api.delete(`/api/convoys/${id}/vehicles/${vehicleId}`),
+	/** Welche Wegpunkte die gewählten Fahrzeuge schon hinter sich haben. */
+	teilenVorschlag: (id: string, vehicle_ids: string[]) =>
+		api.post<{ wegpunkte: string[] }>(`/api/convoys/${id}/teilen/vorschlag`, { vehicle_ids }),
+	/** Nur Org-Admin (sonst 403). */
+	teilenSeiten: (id: string) => api.get<TeilenSeite[]>(`/api/convoys/${id}/teilen/seiten`),
+	teilen: (id: string, daten: KonvoiTeilen) =>
+		api.post<{ konvoi: Convoy; hinweise: string[] }>(`/api/convoys/${id}/teilen`, daten),
+	/** Ein Fahrzeug in eine andere Gruppe derselben Familie, `nach` ist deren Konvoi. */
+	fahrzeugVerschieben: (id: string, vehicleId: string, nach: string) =>
+		api.post<{ hinweise: string[] }>(`/api/convoys/${id}/vehicles/${vehicleId}/verschieben`, { nach }),
 	reorderVehicles: (id: string, items: { vehicle_id: string; position: number }[]) =>
 		api.patch<Convoy>(`/api/convoys/${id}/vehicles/reorder`, items),
 	createWaypoint: (id: string, data: Record<string, unknown>) =>
@@ -961,7 +995,8 @@ export interface GeocodeResult {
 	secondary: string;
 }
 export interface GeocodeResponse {
-	provider: 'here' | 'photon' | null;
+	/** `koordinate`: die Eingabe war selbst ein Punkt, kein Anbieter gefragt. */
+	provider: 'here' | 'photon' | 'koordinate' | null;
 	results: GeocodeResult[];
 	/** Treffer außerhalb des Kartengebiets der Organisation, herausgefiltert. */
 	ausgeblendet?: number;
@@ -1033,7 +1068,11 @@ export interface TrackVehicle {
 	betriebsstoff_tank?: number | null;
 	betriebsstoff_fuellstand?: number | null;
 	betriebsstoff_gemeldet_at?: string | null;
+	/** Gruppe, in der das Fahrzeug fährt; `null`, solange der Konvoi nie geteilt wurde. */
+	gruppe?: TrackGruppe | null;
 }
+/** Eine Gruppe eines geteilten Konvois, auch der Stamm selbst. */
+export interface TrackGruppe { id: string; name: string }
 export interface TrackPosition {
 	vehicle_id: string; lat: number; lon: number;
 	speed_kmh: number | null; heading: number | null; recorded_at: string;
@@ -1073,6 +1112,8 @@ export interface TrackPayload {
 	fahrt_aufzeichnen?: boolean;
 	/** Führt die Route über Fähre oder Autozug? Fehlt bei älteren Servern. */
 	hat_ueberfahrt?: boolean;
+	/** Der gezeigte Konvoi, sobald er geteilt ist; `vehicles` nennt dann auch die anderen Gruppen. */
+	gruppe?: TrackGruppe | null;
 }
 export interface TrackGate {
 	requires_password: true;
@@ -1097,11 +1138,14 @@ async function trackRequest<T>(path: string, init: RequestInit = {}, sessionToke
 	return res.json();
 }
 
+/** `fahrzeug` wählt nach dem Teilen die Gruppe, von der die Antwort handelt. */
+const fuerFahrzeug = (fahrzeug?: string | null) => (fahrzeug ? `?${new URLSearchParams({ fahrzeug })}` : '');
+
 export const trackApi = {
-	get: (slug: string, sessionToken?: string) =>
-		trackRequest<TrackPayload | TrackGate>(`/api/track/${slug}`, {}, sessionToken),
-	ueberfahrten: (slug: string, sessionToken?: string, signal?: AbortSignal) =>
-		trackRequest<UeberfahrtLinkAntwort>(`/api/track/${slug}/ueberfahrten`, { signal }, sessionToken),
+	get: (slug: string, sessionToken?: string, fahrzeug?: string | null) =>
+		trackRequest<TrackPayload | TrackGate>(`/api/track/${slug}${fuerFahrzeug(fahrzeug)}`, {}, sessionToken),
+	ueberfahrten: (slug: string, sessionToken?: string, signal?: AbortSignal, fahrzeug?: string | null) =>
+		trackRequest<UeberfahrtLinkAntwort>(`/api/track/${slug}/ueberfahrten${fuerFahrzeug(fahrzeug)}`, { signal }, sessionToken),
 	auth: (slug: string, password: string) =>
 		trackRequest<{ token: string }>(`/api/track/${slug}/auth`, {
 			method: 'POST',

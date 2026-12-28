@@ -23,6 +23,32 @@ ursprünglichen SemVer-Nummern.
 
 ### Hinzugefügt
 
+- **Konvoi teilen.** Fährt ein Teil des Konvois woanders hin, wird daraus vor, während oder nach der Trennung eine eigene
+  Gruppe mit eigenem Ziel, eigener Route, eigenem Zeitplan und eigenen Alarmen. Der Fahrer-Link gilt für alle weiter, das Senden
+  läuft ohne Unterbrechung durch. Fahrzeuge lassen sich zwischen den Gruppen verschieben. Auf der Aktionsseite
+  bekommt die Gruppe ein eigenes Ziel und ein eigenes „Angekommen". Eine ältere Begleit-App sendet richtig, zeigt
+  aber bis zum Update die Route des ursprünglichen Konvois.
+- **Tracking-Ansicht: Umschalter zwischen Konvoi und Gruppen**, mit Punkt, solange nebenan ein Alarm offen ist.
+
+### Behoben
+
+- **Planung: Unterkonvois stehen in der Liste jetzt eingerückt unter ihrem Konvoi.** Die Angabe dazu fehlte in der Antwort des Servers.
+- **Fahrer-Link sperren trennt nur noch die Geräte dieses Links.** Bisher flogen alle Verbindungen des Konvois heraus.
+- **Aktionsseite: Teilt sich der Konvoi, zeigt die Karte den Teil, der zum Ziel fährt.** Bog das Spitzenfahrzeug
+  unterwegs ab, folgte ihm die Seite auch dann, wenn andere der geplanten Route bis ans Ziel folgten. Jetzt vertritt den
+  Konvoi, wer auf der Route weitergefahren ist. Biegen mehr Fahrzeuge ab, als weiterfahren, gilt es als Umleitung,
+  bis eines das Ende der Route erreicht.
+- **Aktionsseite: „Ziel genau zeigen" gilt auch für eine freigegebene Bilanz.** Wer den Haken nach der Freigabe
+  herausnahm, bekam nur den Zielpunkt wieder grob; Fotos vom Ziel zeigten weiter den genauen Ort. Jetzt folgen sie
+  dem Haken, auch in schon freigegebenen Bilanzen.
+- **Koordinaten in der Adresssuche.** Wer `42.08748, 19.50783` eingab, bekam „liegen nur außerhalb des
+  Kartengebiets", auch wenn das Land freigeschaltet war. Die Suche nimmt jetzt genau diesen Punkt,
+  auch in Grad, Minuten und Sekunden, und fragt dafür keinen Anbieter.
+
+## [2026.12.32] – 2026-12-28
+
+### Hinzugefügt
+
 - **Aktionsseite: „Ziel genau zeigen".** Der Zielort lag auf der öffentlichen Karte immer in der Mitte eines Feldes von
   rund 11 km. Auf Wunsch steht er jetzt genau am eigenen Zielpunkt. Nach der Ankunft
   stehen dann auch Konvoi und Fotos dort. Standard ist aus, das Ziel aus der Planung bleibt grob.
@@ -30,6 +56,10 @@ ursprünglichen SemVer-Nummern.
   geschätzt auf der Fährlinie, mit Ankunft und ohne falsche „Funkstille". Meldet sich eines 15 Minuten nach der
   Ankunft noch nicht, erscheint „Überfahrt überfällig". Dasselbe zeigt der Reiter „Karte" der Begleit-App;
   ihre Fahrzeugliste braucht dafür eine neue App-Fassung.
+
+### Geändert
+
+- Backend: `fastapi` 0.169.0. Build-Werkzeuge des Frontends: `postcss` 8.5.35, `serialize-javascript` 7.1.6.
 
 ### Behoben
 
@@ -1890,7 +1920,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.31...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.32...HEAD
+[2026.12.32]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.31...v2026.12.32
 [2026.12.31]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.30...v2026.12.31
 [2026.12.30]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.29...v2026.12.30
 [2026.12.29]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.28...v2026.12.29

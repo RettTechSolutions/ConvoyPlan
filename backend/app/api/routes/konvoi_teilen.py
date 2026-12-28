@@ -20,6 +20,7 @@ from app.models.convoy import Convoy
 from app.schemas.convoy import ConvoyResponse
 from app.services import aktionsseite, audit, konvoi_teilen, org_module
 from app.services import geometry as geo_svc
+from app.services.tracking import tracking_manager
 
 router = APIRouter(prefix="/convoys", tags=["convoys"])
 
@@ -173,12 +174,14 @@ async def teilen(
         },
     )
     for t in ergebnis.seiten:
-        seiten_routen._vergessen(t.slug)
         await audit.record(
             db, seiten_routen.UPDATED, request=request, actor_id=user.id, actor_email=user.email,
             org_id=org.id, target_type="aktionsseite", target_id=str(t.id),
             detail={"enabled": t.enabled, "delay_minutes": t.delay_minutes, "convoys": len(t.convoys)},
         )
+    await tracking_manager.broadcast_familie(str(convoy_id), {"type": "gruppen_geaendert"})
+    for t in ergebnis.seiten:
+        seiten_routen._vergessen(t.slug)
     gruppe = (await db.execute(
         konvoi_routen._convoy_query_for_org(org.id)
         .where(Convoy.id == ergebnis.konvoi_id)
@@ -209,4 +212,5 @@ async def verschieben(
         org_id=org.id, target_type="convoy", target_id=convoy_id,
         detail={"name": convoy.name, "nach": str(data.nach), "fahrzeug": str(vehicle_id)},
     )
+    await tracking_manager.broadcast_familie(str(convoy_id), {"type": "gruppen_geaendert"})
     return {"hinweise": ergebnis.hinweise}

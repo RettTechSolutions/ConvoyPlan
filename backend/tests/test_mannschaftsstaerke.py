@@ -307,11 +307,17 @@ async def test_nachtrag_verlangt_mindestens_die_rolle_fahrer(gesendet, monkeypat
     monkeypatch.setattr(tracking_module, "get_convoy_access", _access)
 
     cv = SimpleNamespace(
+        convoy_id=uuid.uuid4(),
         staerke_ist_fuehrer=None,
         staerke_ist_unterfuehrer=None,
         staerke_ist_mannschaften=None,
         staerke_gemeldet_at=None,
     )
+
+    async def _zuordnung(*_args, **_kwargs):
+        return cv
+
+    monkeypatch.setattr(tracking_module.gruppen, "zuordnung", _zuordnung)
     antwort = await tracking_module.update_vehicle_staerke(
         uuid.uuid4(),
         uuid.uuid4(),

@@ -539,6 +539,36 @@ async def test_bilanz_kennt_keinen_besetzten_halt(fahrt):
     assert s["holes"] == [] and len(s["posts"]) == 1
 
 
+async def test_bilanz_speichert_kein_genaues_ziel(fahrt):
+    """Die Gruppe war beim Teilen schon am Ziel. Genau steht das Foto dort nur, solange
+    der Schalter es sagt."""
+    ziel = (48.01234, 11.20123)
+    await verlauf(fahrt, anfahrt(fahrt))
+    await _sql(update(PublicTracker).where(PublicTracker.id == uuid.UUID(fahrt.seite["id"]))
+               .values(show_destination=True, destination_exact=True))
+    gruppe = await teilen(
+        fahrt, 290, fahrt.schluss, ziel=ziel, destination_lat=ziel[0], destination_lon=ziel[1])
+    await beitrag(fahrt.seite, gruppe, m(200))
+    await _sql(update(Convoy).where(Convoy.id.in_([fahrt.convoy_id, gruppe])).values(status="completed"))
+    async with AsyncSessionLocal() as db:
+        t = await _seite(db, fahrt)
+        v = await aktionsseite_bilanz.vorschlag(db, t, m(3000))
+        await aktionsseite_bilanz.freigeben(
+            db, t, dank=None, zahlen=[], tage=1,
+            konvois={z["convoy_id"]: {"km": z["km"], "laender": []} for z in v["konvois"]},
+            beitraege={b["id"] for b in v["beitraege"]}, user_id=fahrt.users[0], jetzt=m(3000),
+        )
+        await db.commit()
+        genau = (await a.nutzlast(db, await _seite(db, fahrt), m(3001)))["convoys"][1]["posts"][0]["position"]
+        await db.execute(update(PublicTracker).values(destination_exact=False)
+                         .where(PublicTracker.id == uuid.UUID(fahrt.seite["id"])))
+        await db.commit()
+        db.expire_all()
+        grob = (await a.nutzlast(db, await _seite(db, fahrt), m(3001)))["convoys"][1]["posts"][0]["position"]
+    assert genau == {"lat": ziel[0], "lon": ziel[1]}
+    assert grob == dict(zip(("lat", "lon"), a.vergroebern(*ziel)))
+
+
 # ── Aufwand ───────────────────────────────────────────────────────────────
 
 

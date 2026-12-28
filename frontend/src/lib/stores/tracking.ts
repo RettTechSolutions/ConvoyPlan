@@ -95,6 +95,29 @@ const belegung = createBelegung({
 /** Das eigene Fahrzeug wählen (`''` = keins). Belegt es für dieses Gerät. */
 export function fahrzeugWaehlen(vehicleId: string) {
 	belegung.waehlen(vehicleId);
+	// Zog der Kanal mit dem Fahrzeug um, gehört er ohne es wieder dem Konvoi, mit dem er
+	// aufgebaut wurde. Gezeigt wird aber die Gruppe: neu verbinden.
+	if (!vehicleId && ws && desiredConvoyId && socketConvoyId !== desiredConvoyId) void openSocket(desiredConvoyId);
+}
+
+/**
+ * Geteilter Konvoi (`services/gruppen.py`): `gruppe` = die eigene Verbindung zog mit ihrem
+ * Fahrzeug um, `geaendert` = die Aufteilung ist neu, bitte neu laden.
+ */
+export type GruppenNachricht = { art: 'gruppe'; vehicleId: string; konvoiId: string } | { art: 'geaendert' };
+type GruppenHoerer = (n: GruppenNachricht) => void;
+const gruppenHoerer = new Set<GruppenHoerer>();
+export function beiGruppen(fn: GruppenHoerer): () => void {
+	gruppenHoerer.add(fn);
+	return () => gruppenHoerer.delete(fn);
+}
+
+/**
+ * Das eigene Fahrzeug fährt jetzt in dieser Gruppe. Der offene Kanal bleibt — der Server
+ * hat ihn schon umgezogen —, nur ein Neuverbinden geht ab jetzt dorthin.
+ */
+export function kanalFolgt(convoyId: string) {
+	if (desiredConvoyId) desiredConvoyId = convoyId;
 }
 
 const connection = createConnectionTracker((state) => trackingConnection.set(state));
@@ -148,6 +171,8 @@ let connectionGen = 0;
 // Non-null while we want to stay connected (i.e. between connect/disconnect).
 // Drives the auto-reconnect, the online-event recovery and the watchdog.
 let desiredConvoyId: string | null = null;
+// Womit der offene Socket aufgebaut wurde; nach einem Umzug (`kanalFolgt`) nicht dasselbe.
+let socketConvoyId: string | null = null;
 let onlineHandlerAttached = false;
 
 // Retry every few seconds while disconnected; a background watchdog re-checks
@@ -194,8 +219,9 @@ async function openSocket(convoyId: string) {
 	// stream ticket in the URL instead of the long-lived access token.
 	let ticket: string | null = null;
 	try { ticket = await getStreamTicket(); } catch { ticket = null; }
-	if (myGen !== connectionGen || desiredConvoyId !== convoyId) return; // superseded
-	if (!ticket) { connection.connecting(); scheduleReconnect(convoyId); return; }
+	if (myGen !== connectionGen || !desiredConvoyId) return; // superseded
+	convoyId = desiredConvoyId; // während des Ticketabrufs umgezogen (`kanalFolgt`)
+	if (!ticket) { connection.connecting(); scheduleReconnect(); return; }
 
 	// WebSocket connects through the same origin (e.g. via Caddy reverse-proxy).
 	// For local dev without Caddy set VITE_WS_HOST=localhost:8000 in .env.local.
@@ -206,6 +232,7 @@ async function openSocket(convoyId: string) {
 			`?token=${encodeURIComponent(ticket)}&client=${encodeURIComponent(geraeteKennung())}`
 	);
 	ws = socket;
+	socketConvoyId = convoyId;
 
 	// Guard against a socket that connects but never opens (half-open on a flaky
 	// network): force it closed after a timeout so the reconnect path kicks in.
@@ -216,7 +243,7 @@ async function openSocket(convoyId: string) {
 			try { socket.close(); } catch { /* ignore */ }
 			if (ws === socket) ws = null;
 			connection.connecting();
-			scheduleReconnect(convoyId);
+			scheduleReconnect();
 		}
 	}, OPEN_TIMEOUT_MS);
 
@@ -244,6 +271,16 @@ async function openSocket(convoyId: string) {
 		};
 		if (data.type === 'pong') {
 			// Heartbeat reply — the timestamp above is all we need.
+			return;
+		} else if (data.type === 'gruppen_geaendert') {
+			// Beide Gruppenframes vor dem Positionszweig, wie `alarm_quittiert`.
+			for (const fn of gruppenHoerer) fn({ art: 'geaendert' });
+			return;
+		} else if (data.type === 'gruppe') {
+			const id = (parsed as { gruppe?: { id?: unknown } | null }).gruppe?.id;
+			if (typeof id === 'string' && typeof data.vehicle_id === 'string') {
+				for (const fn of gruppenHoerer) fn({ art: 'gruppe', vehicleId: data.vehicle_id, konvoiId: id });
+			}
 			return;
 		} else if (istPositionAbgelehnt(parsed)) {
 			// Vor dem Positionszweig unten, aus demselben Grund wie `alarm_quittiert`.
@@ -348,18 +385,18 @@ async function openSocket(convoyId: string) {
 		// connection that was intentionally torn down (disconnect/reconnect).
 		if (myGen !== connectionGen || ws !== socket) return;
 		connection.connecting();
-		scheduleReconnect(convoyId);
+		scheduleReconnect();
 	};
 }
 
 // Schedule the next reconnect attempt (deduplicated). Keeps retrying as long as
 // a connection is still desired — recovers once the network returns.
-function scheduleReconnect(convoyId: string) {
-	if (desiredConvoyId !== convoyId) return;
+function scheduleReconnect() {
+	if (!desiredConvoyId) return;
 	if (reconnectTimer) return; // already scheduled
 	reconnectTimer = setTimeout(() => {
 		reconnectTimer = null;
-		openSocket(convoyId);
+		if (desiredConvoyId) openSocket(desiredConvoyId);
 	}, RECONNECT_DELAY_MS);
 }
 
@@ -389,11 +426,10 @@ function ensureHeartbeat() {
 			// No reply within the timeout → treat as offline and force a reconnect.
 			if (lastMessageAt && Date.now() - lastMessageAt > HEARTBEAT_TIMEOUT_MS) {
 				connection.connecting();
-				const convoyId = desiredConvoyId;
 				socket.onclose = null;
 				try { socket.close(); } catch { /* ignore */ }
 				if (ws === socket) ws = null;
-				scheduleReconnect(convoyId);
+				scheduleReconnect();
 			}
 		}
 	}, HEARTBEAT_INTERVAL_MS);

@@ -58,7 +58,7 @@ Dazu fünf Regeln, die der Server durchsetzt — nicht die Seite im Browser:
    **Zielpunkt auf der Karte:** Ohne Angabe gilt das 🏁 Ziel aus der
    Konvoi-Planung, und fehlt auch das, der letzte Wegpunkt. Wer nur bis zur
    Fähre in Bari plant, fährt aber nach Albanien weiter: dann den Zielort über
-   die Ortssuche setzen. Am Ziel (3 km Umkreis) zeigt die Seite „angekommen"
+   die Ortssuche setzen (auch als Koordinate, z. B. `42.08748, 19.50783`). Am Ziel (3 km Umkreis) zeigt die Seite „angekommen"
    statt „Pause"; liegt das Ziel am Startort, erst nach der Rückkehr.
    Planst du Hin- und Rückfahrt in einem Konvoi und soll die Ankunft beim Empfänger
    zählen, setze dessen Ort als Zielpunkt; das Formular weist darauf hin.
@@ -70,9 +70,9 @@ Dazu fünf Regeln, die der Server durchsetzt — nicht die Seite im Browser:
    Privatadressen: Der Punkt steht schon vor der Ankunft im Netz. Das Ziel aus
    der Planung bleibt immer grob, genau wird nur ein eigener Zielpunkt. Nach
    der Ankunft stehen auch der Konvoi und die Fotos vom Ziel an diesem Punkt,
-   nicht dort, wo die Lkw tatsächlich parken. Fotos in einer freigegebenen
-   Bilanz behalten ihren Ort, wenn der Haken später wechselt; neu gesetzt wird
-   er mit Zurücknehmen und erneutem Freigeben.
+   nicht dort, wo die Lkw tatsächlich parken. Der Haken gilt auch für eine
+   schon freigegebene Bilanz: Ausgeschaltet liegen Zielpunkt und Fotos vom Ziel
+   wieder grob.
 4. Anlegen. Danach steht das **Abruf-Token genau einmal** da, zusammen mit dem
    fertigen Eintrag für den EventTracker. Übernehmen, bevor die Seite verlassen
    wird — gespeichert ist nur ein Hash. Der Eintrag enthält auch die Adresse
@@ -113,6 +113,20 @@ hinaus. Der EventTracker muss dafür nicht neu sein; er schreibt bis zur passend
   sagt „beendet" und zeigt nichts mehr.
 - **Löschen** entfernt Seite und Zuordnung. Der Positionsverlauf geht nach
   45 Tagen von selbst (`RETENTION_POSITION_TRAIL_DAYS`).
+
+### Wenn sich der Konvoi teilt
+
+[Teilst du einen Konvoi](Konvoi-Planung#konvoi-teilen), der auf einer aktiven Aktionsseite steht, kann die neue Gruppe gleich mit
+auf die Seite: mit eigenem Anzeigenamen, eigenem Ziel, eigener Farbe und eigenem „Angekommen“. Das darf nur ein Org-Admin.
+Teilt ein Planer, muss ein Admin die Gruppe danach in der Aktionsseite ergänzen.
+
+- Beide Linien beginnen am gemeinsamen Start und liegen bis zum Abzweig übereinander.
+- Ein gemeinsamer Halt steht für beide an derselben, ungenauen Stelle, auch wenn später Fahrzeuge zwischen den Gruppen
+  wechseln. Halte aus der Zeit vor dem Teilen bleiben, wo die Seite sie schon zeigte.
+- Fährt eine Gruppe weiter, während die andere noch am gemeinsamen Halt steht, zeigt ihre Linie dort nur die geplante
+  Strecke. Ihre Fotos von diesem Halt erscheinen, sobald auch die andere weg ist, spätestens nach 24 Stunden.
+- Fotos, Telegram-Gruppe, WhatsApp-, Foto- und Presse-Link bleiben beim ursprünglichen Konvoi. Die Gruppe kann eigene bekommen.
+- Ist die Bilanz der Seite schon freigegeben, musst du sie zuerst zurücknehmen.
 
 ## Fotos von unterwegs (Telegram)
 

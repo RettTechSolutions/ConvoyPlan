@@ -38,6 +38,10 @@
 	let mapView = $state<ReturnType<typeof MapView>>();
 	let live: LiveSocket | null = null;
 
+	/** Nach dem Teilen nennt die Antwort auch die anderen Gruppen; gezeigt wird nur die eigene. */
+	const fremde = $derived(new Set(
+		(data?.vehicles ?? []).filter((v) => v.gruppe && data?.gruppe && v.gruppe.id !== data.gruppe.id).map((v) => v.id)
+	));
 	const vehicleNames = $derived(new Map((data?.vehicles ?? []).map((v) => [v.id, v.callsign || v.name])));
 	const vehicleColors = $derived(
 		new Map((data?.vehicles ?? []).map((v) => [v.id, statusColor(liveStatuses.get(v.id) ?? v.vehicle_status ?? 'planned')]))
@@ -49,7 +53,7 @@
 
 	// Nur der Rest der Route: ab dem eigenen Fahrzeug der App, sonst ab dem
 	// Schluss des Verbands (`$lib/tracking/restroute`, wie der Fahrer-Link).
-	const fortschritt = new Fortschritt();
+	let fortschritt = $state.raw(new Fortschritt());
 	const routeLinie = $derived(routeCoords(data?.geojson));
 	// „Nur bis nächsten Wegpunkt" wie im Fahrer-Link, nur mit eigenem Fahrzeug.
 	// Eine reine Anzeigewahl im `localStorage` des WebViews — sie sendet nichts.
@@ -77,7 +81,7 @@
 
 	// Fähre und Autozug: An Bord kommt kein GPS an, die Lage ist dann nach Fahrplan
 	// geschätzt. Nur für die Marker; die Restroute rechnet weiter mit echten Positionen.
-	const ueberfahrt = linkUeberfahrten(() => slug, gespeichertesToken);
+	const ueberfahrt = linkUeberfahrten(() => slug, gespeichertesToken, () => eigenesFahrzeug);
 	let uhr = $state(Date.now());
 	let uhrTakt: ReturnType<typeof setInterval> | null = null;
 	const anzeigePositionen = $derived(
@@ -95,7 +99,7 @@
 	async function laden() {
 		hinweis = '';
 		try {
-			const result = await trackApi.get(slug, gespeichertesToken());
+			const result = await trackApi.get(slug, gespeichertesToken(), eigenesFahrzeug);
 			if (isTrackGate(result)) {
 				data = null;
 				hinweis = 'Dieser Link ist mit einem Passwort geschützt. Öffne ihn in der App neu.';
@@ -106,9 +110,52 @@
 			liveStatuses = new Map();
 			ueberfahrt.starten(result.hat_ueberfahrt);
 			verbinden();
+			nachladenPlanen(result.gruppe ? NACHLADEN_IN_GRUPPE_MS : NACHLADEN_MS);
 		} catch (e) {
 			hinweis = (e as Error).message || 'Tracking-Link nicht erreichbar.';
 		}
+	}
+
+	// Wird der Konvoi geteilt, zieht nur die Verbindung der App um: Diese hier hat keine
+	// Kennung, sendet nichts und bleibt deshalb im Raum des Stamms, ohne vom Teilen zu
+	// erfahren. Den Stand für das eigene Fahrzeug fragt sie darum selbst nach — in der
+	// Gruppe öfter, weil ihre Positionen dann nur so ankommen.
+	const NACHLADEN_MS = 30_000;
+	const NACHLADEN_IN_GRUPPE_MS = 10_000;
+	let nachladeTimer: ReturnType<typeof setTimeout> | null = null;
+	let zu = false;
+	function nachladenPlanen(ms: number) {
+		if (nachladeTimer) clearTimeout(nachladeTimer);
+		nachladeTimer = eigenesFahrzeug && !zu ? setTimeout(() => void nachladen(), ms) : null;
+	}
+	async function nachladen() {
+		nachladeTimer = null;
+		try {
+			if (data && document.visibilityState !== 'hidden') {
+				const neu = await trackApi.get(slug, gespeichertesToken(), eigenesFahrzeug);
+				if (!isTrackGate(neu) && data) standUebernehmen(neu);
+			}
+		} catch { /* beim nächsten Mal */ }
+		if (!nachladeTimer) nachladenPlanen(data?.gruppe ? NACHLADEN_IN_GRUPPE_MS : NACHLADEN_MS);
+	}
+	function standUebernehmen(neu: TrackPayload) {
+		const alt = data!;
+		// Nie geteilt: Der Kanal hat alles schon gebracht, die Karte bleibt, wie sie ist.
+		if (!alt.gruppe && !neu.gruppe && alt.name === neu.name) return;
+		const gewechselt = alt.gruppe ? alt.gruppe.id !== neu.gruppe?.id : alt.name !== neu.name;
+		const positionen = new Map(neu.positions.map((p) => [p.vehicle_id, alsPosition(p)]));
+		if (!gewechselt) {
+			for (const [id, p] of livePositions) {
+				const vomServer = positionen.get(id);
+				if (vomServer && Date.parse(p.recorded_at) > Date.parse(vomServer.recorded_at)) positionen.set(id, p);
+			}
+		}
+		// Dieselbe Linie behalten: Ein neues Objekt passte den Kartenausschnitt neu ein.
+		data = JSON.stringify(neu.geojson) === JSON.stringify(alt.geojson) ? { ...neu, geojson: alt.geojson } : neu;
+		livePositions = positionen;
+		liveStatuses = new Map();
+		if (gewechselt) fortschritt = new Fortschritt();
+		if (gewechselt || !!alt.hat_ueberfahrt !== !!neu.hat_ueberfahrt) ueberfahrt.starten(neu.hat_ueberfahrt, gewechselt);
 	}
 
 	function verbinden() {
@@ -131,6 +178,7 @@
 			},
 			onMessage: (raw) => {
 				const msg = raw as Record<string, unknown>;
+				if (msg.type === 'gruppen_geaendert' || msg.type === 'gruppe') { nachladenPlanen(300); return; }
 				if (msg.type === 'status_update') {
 					if (typeof msg.vehicle_id === 'string' && typeof msg.vehicle_status === 'string') {
 						liveStatuses = new Map(liveStatuses).set(msg.vehicle_id, msg.vehicle_status);
@@ -149,6 +197,7 @@
 				// Alles andere mit `type` (Belegung, Quittung, Stärke …) geht die Karte nichts an.
 				if (msg.type !== undefined && msg.type !== 'position') return;
 				if (typeof msg.vehicle_id !== 'string' || typeof msg.lat !== 'number' || typeof msg.lon !== 'number') return;
+				if (fremde.has(msg.vehicle_id)) return;
 				livePositions = new Map(livePositions).set(msg.vehicle_id, {
 					vehicle_id: msg.vehicle_id, lat: msg.lat, lon: msg.lon,
 					speed_kmh: typeof msg.speed_kmh === 'number' ? msg.speed_kmh : null,
@@ -178,6 +227,8 @@
 		uhrTakt = setInterval(() => (uhr = Date.now()), 5_000);
 	});
 	onDestroy(() => {
+		zu = true;
+		if (nachladeTimer) clearTimeout(nachladeTimer);
 		live?.close();
 		if (typeof document !== 'undefined') ueberfahrt.stoppen();
 		if (uhrTakt) clearInterval(uhrTakt);
