@@ -21,6 +21,8 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.32] – 2026-12-28
+
 ### Hinzugefügt
 
 - **Aktionsseite: „Ziel genau zeigen".** Der Zielort lag auf der öffentlichen Karte immer in der Mitte eines Feldes von
@@ -30,6 +32,10 @@ ursprünglichen SemVer-Nummern.
   geschätzt auf der Fährlinie, mit Ankunft und ohne falsche „Funkstille". Meldet sich eines 15 Minuten nach der
   Ankunft noch nicht, erscheint „Überfahrt überfällig". Dasselbe zeigt der Reiter „Karte" der Begleit-App;
   ihre Fahrzeugliste braucht dafür eine neue App-Fassung.
+
+### Geändert
+
+- Backend: `fastapi` 0.169.0. Build-Werkzeuge des Frontends: `postcss` 8.5.35, `serialize-javascript` 7.1.6.
 
 ### Behoben
 
@@ -1886,7 +1892,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.31...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.32...HEAD
+[2026.12.32]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.31...v2026.12.32
 [2026.12.31]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.30...v2026.12.31
 [2026.12.30]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.29...v2026.12.30
 [2026.12.29]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.28...v2026.12.29
