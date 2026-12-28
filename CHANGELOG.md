@@ -26,6 +26,9 @@ ursprünglichen SemVer-Nummern.
 - **Aktionsseite: „Ziel genau zeigen".** Der Zielort lag auf der öffentlichen Karte immer in der Mitte eines Feldes von
   rund 11 km. Auf Wunsch steht er jetzt genau am eigenen Zielpunkt. Nach der Ankunft
   stehen dann auch Konvoi und Fotos dort. Standard ist aus, das Ziel aus der Planung bleibt grob.
+- **Fähre und Autozug auch im Fahrer-Link und Lese-Link.** Fahrzeuge an Bord stehen dort jetzt wie in der Tracking-Ansicht
+  geschätzt auf der Fährlinie, mit Ankunft und ohne falsche „Funkstille". Dasselbe zeigt der Reiter „Karte" der Begleit-App;
+  ihre Fahrzeugliste braucht dafür eine neue App-Fassung.
 
 ### Behoben
 

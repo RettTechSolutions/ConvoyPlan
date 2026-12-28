@@ -55,28 +55,33 @@ class AnBord(BaseModel):
     _zone = field_validator("ab")(_ohne_zone)
 
 
-class UeberfahrtZeile(BaseModel):
+class UeberfahrtImLink(BaseModel):
+    """Was auch Fahrer- und Lese-Link sehen: genug für Karte und „Ankunft etwa"."""
+
     nr: int
     km: float
     laenge_km: float
     von_m: int
     bis_m: int
+    linie: list[list[float]]
+    art: Art
+    name: str | None
+    schiff: str | None
+    # Was gilt: eingetragen, sonst aus dem Zeitplan.
+    ab: datetime | None
+    an: datetime | None
+
+
+class UeberfahrtZeile(UeberfahrtImLink):
     lat: float
     lon: float
     ziel_lat: float
     ziel_lon: float
-    linie: list[list[float]]
     dauer_s: int
-    art: Art
-    name: str | None
-    schiff: str | None
     mmsi: str | None
     # Wie eingetragen, Ortszeit ohne Zone.
     ab_eingetragen: datetime | None
     an_eingetragen: datetime | None
-    # Was gilt: eingetragen, sonst aus dem Zeitplan.
-    ab: datetime | None
-    an: datetime | None
     ab_quelle: Literal["eingetragen", "zeitplan"] | None
 
 
@@ -89,6 +94,11 @@ class FahrzeugAnBord(BaseModel):
     # Falsch: Es sendet gerade selbst, die echte Position gilt.
     geschaetzt: bool
     ueberfaellig: bool
+
+
+class UeberfahrtLinkAntwort(BaseModel):
+    ueberfahrten: list[UeberfahrtImLink]
+    fahrzeuge: list[FahrzeugAnBord]
 
 
 class UeberfahrtAntwort(BaseModel):

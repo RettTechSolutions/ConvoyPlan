@@ -163,6 +163,9 @@ class TrackPublic(BaseModel):
     positions: list[TrackPosition]
     # Hinweis „Fahrt wird aufgezeichnet“ für Fahrer und Tracking-Ansicht.
     fahrt_aufzeichnen: bool = False
+    # Führt die Route über Fähre oder Autozug? Nur dann fragt ein Client
+    # ``GET /api/track/{slug}/ueberfahrten`` ab.
+    hat_ueberfahrt: bool = False
 
 
 class TrackGate(BaseModel):

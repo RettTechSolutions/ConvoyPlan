@@ -2172,9 +2172,16 @@ An Bord kommt kein GPS an; die Fahrzeuge standen am Hafen und lösten „Funksti
 - **Aktionsseite**: `ferry` ist additiv, `status` bleibt `pause`, damit ein alter EventTracker weiterläuft; gerechnet nur mit
   Punkten bis zur Stichzeit, überfällig heißt wieder Pause. Name, Schiff, MMSI gehen nie hinaus.
 
-Kein AIS: günstige Dienste empfangen meist nur küstennah, bei Zügen hilft es nicht; die MMSI ergibt nur einen Link. Fahrer- und
-Lese-Link und Begleit-App zeigen die Schätzung nicht. Tests: `tests/test_ueberfahrt.py` (Regel), `test_ueberfahrt_api.py`,
-`test_aktionsseite_faehre.py`, `frontend/e2e/ueberfahrt.spec.ts` (Rechnung), `ueberfahrt-im-tracking.spec.ts`,
+Kein AIS: günstige Dienste empfangen meist nur küstennah, bei Zügen hilft es nicht; die MMSI ergibt nur einen Link.
+
+**Fahrer- und Lese-Link** lesen denselben Stand (`ueberfahrt_lauf.antwort`) über `GET /api/track/{slug}/ueberfahrten`, alle
+30 s und nur bei `TrackPublic.hat_ueberfahrt`; das zählt nicht als Zugriff. Was dort steht, sieht jeder mit dem Link:
+`UeberfahrtImLink` ist die Positivliste (keine MMSI, nichts von Hand Eingetragenes). Im Browser ist es
+`link-ueberfahrten.svelte.ts` für Fahrer-Link und App-Karte, auch dort nur Anzeige: Ansagen, Restroute und Abbiegehinweis
+rechnen mit echten Positionen. Gegenstelle in der Begleit-App: `packages/track-api/src/ueberfahrt.ts`; Felder nur hinzufügen.
+
+Tests: `tests/test_ueberfahrt.py` (Regel), `test_ueberfahrt_api.py` (auch die Links), `test_aktionsseite_faehre.py`,
+`frontend/e2e/ueberfahrt.spec.ts` (Rechnung), `ueberfahrt-im-tracking.spec.ts`, `ueberfahrt-im-fahrer-link.spec.ts`,
 `faehre.spec.ts`, `prognose.spec.ts`. Anwenderdoku: `wiki/Live-Tracking.md`, „Auf Fähre und Autozug".
 
 ### Alarmquittung: die Führung quittiert am Server

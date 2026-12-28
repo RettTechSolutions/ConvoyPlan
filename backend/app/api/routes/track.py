@@ -33,6 +33,7 @@ from app.schemas.share_link import (
     TrackVehicle,
     TrackWaypoint,
 )
+from app.schemas.ueberfahrt import UeberfahrtLinkAntwort
 from app.api.routes.routing import _zusammengelegte_halte
 from app.services import alarm_quittung
 from app.services import anwesenheit
@@ -45,6 +46,7 @@ from app.services import fahrtaufzeichnung, positionsverlauf
 from app.services import route_steps as route_steps_svc
 from app.services import share_links as share_links_svc
 from app.services import staerke as staerke_svc
+from app.services import ueberfahrt_lauf
 from app.services import vehicle_status as vs
 from app.services.tracking import tracking_manager
 
@@ -182,6 +184,7 @@ async def _build_payload(convoy_id: uuid.UUID, db: AsyncSession, scope: str = "t
         vehicles=vehicles,
         positions=track_positions,
         fahrt_aufzeichnen=bool(convoy.fahrt_aufzeichnen),
+        hat_ueberfahrt=bool(route and route.faehren),
     )
 
 
@@ -209,6 +212,28 @@ async def get_track(
     payload = await _build_payload(link.convoy_id, db, scope=link.scope)
     await _bump_access(db, link.id)
     return payload
+
+
+@router.get("/{slug}/ueberfahrten", response_model=UeberfahrtLinkAntwort)
+async def track_ueberfahrten(
+    slug: str,
+    db: AsyncSession = Depends(get_db),
+    x_track_token: str | None = Header(default=None, alias="X-Track-Token"),
+):
+    """Fähren und Autozüge samt Fahrzeugen an Bord, für Fahrer- und Lese-Link.
+
+    Wird alle 30 s abgefragt und zählt deshalb nicht als Zugriff. Nur lesend; MMSI und
+    was die Führung von Hand eingetragen hat, bleiben in der Tracking-Ansicht."""
+    link = await _load_link(slug, db)
+    if link.password_hash is not None:
+        token_slug = share_links_svc.decode_session_token(x_track_token) if x_track_token else None
+        if token_slug != slug:
+            raise HTTPException(status_code=401, detail="Dieser Link ist passwortgeschützt")
+    convoy = await db.get(Convoy, link.convoy_id)
+    if convoy is None:
+        raise HTTPException(status_code=404, detail="Marschverband nicht gefunden")
+    antwort = await ueberfahrt_lauf.antwort(db, convoy)
+    return UeberfahrtLinkAntwort(ueberfahrten=antwort.ueberfahrten, fahrzeuge=antwort.fahrzeuge)
 
 
 @router.post(
