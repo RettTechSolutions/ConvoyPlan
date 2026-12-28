@@ -34,6 +34,7 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | Fahrzeuge | CRUD für Einsatzfahrzeuge und Konvoirollen; Vorlagen mit Richtwerten für Pkw, Mini-Bus, 7,5 t, 16 t und 40 t ([Details](Fahrzeuge#vorlagen)) | ✅ |
 | Marschverbände | CRUD für Konvois und zugeordnete Fahrzeuge | ✅ |
 | Teilverbände | Sub-Convoys mit Parent-Konvoi | ✅ |
+| Konvoi teilen | Unterwegs oder nachträglich in Gruppen mit eigenem Ziel, der Fahrer-Link gilt weiter | ✅ |
 | Mandanten | Organisationen mit Mitgliederverwaltung | ✅ |
 | Multi-Tenancy | Org-Code-Slug, org-spezifische Login-Seite, Branding und Datenisolation pro Org | ✅ |
 | Rollen | Admin, Planer, Fahrer und Beobachter | ✅ |

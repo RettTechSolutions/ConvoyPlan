@@ -1457,6 +1457,33 @@ die App in `sessionStorage`, Schlüssel `track_token_<slug>` wie die Track-Seite
 ergänzt, das sendet, bricht die Belegung. Test: `frontend/e2e/track-karte.spec.ts`. Anwenderdoku:
 `wiki/Live-Tracking.md`, „Die Karte in der Begleit-App".
 
+### Konvoi teilen: die Gruppe ist ein eigener Konvoi, der Fahrer-Link gilt weiter
+
+Spec `docs/superpowers/specs/2026-12-28-konvoi-teilen-design.md`, Migration `0107`. Eine **Gruppe** ist ein Unterkonvoi mit
+`geteilt_at`; Stamm und Gruppen sind die **Familie** (`services/gruppen.py`). Andere Unterkonvois gehören nie dazu — die
+Bedingung `geteilt_at` hält einen Fahrer-Link aus fremden Unterkonvois heraus. Sieben Dinge:
+
+- **Ein Fahrzeug steht in höchstens einem Konvoi der Familie.** Wer einen Weg baut, der ein `ConvoyVehicle` anlegt, sperrt mit
+  `gruppen.sperren` und prüft es.
+- **Jede Schreibstelle fragt `gruppen.zuordnung` (`FOR KEY SHARE`), bevor sie die Position schreibt**, und bucht und sendet nach
+  `cv.convoy_id`, nie nach dem Konvoi des Links. Die Sperre vor dem Upsert ist die Reihenfolge des Teilens; umgekehrt ist es ein
+  Deadlock. Der Stamm wird mit `FOR NO KEY UPDATE` gesperrt, sonst wartet der Fremdschlüssel der Position auf ihn.
+- **Belegung, Quittungen, Tracker-Vorrang und „GPS zurückgesetzt“ laufen unter dem Stamm** (`gruppen.stamm`, synchron, im
+  Speicher). Deshalb zieht beim Teilen davon nichts um; nur die WebSocket wechselt den Raum (`tracking_manager.umziehen`, Frame
+  `gruppe`). `broadcast` geht an eine Gruppe, `broadcast_familie` an alle.
+- **Ein Link wird über seinen Slug getrennt** (`link_trennen`), nicht über den Raum: In dem der Gruppe hängen auch andere.
+- **Verlauf und Fahrtaufzeichnung werden kopiert** und bleiben im Stamm: Er braucht sie für Funklöcher und gemeinsame Halte.
+- **Aktionsseite: ein Halt, ein Parkplatz.** `_schluessel` nimmt immer den Stamm. Halte vor `umgezogen_at` rechnet jede Gruppe mit
+  Route und Fahrzeugen von damals (`Herkunft`); wer einen weiteren Leser von `lage` baut, reicht sie mit. Zwei Versätze für
+  denselben Halt grenzten ihn ein.
+- **Neue Spalten von `Convoy` gehen beim Teilen von selbst mit** (Ausschlussliste in `services/konvoi_teilen.py`); was je Konvoi
+  eindeutig sein muss, gehört auf die Liste.
+
+Tests: `tests/test_gruppen.py`, `test_konvoi_teilen*.py` (`…_kanal.py` am echten Kanal, samt gleichzeitigem Teilen),
+`test_aktionsseite_teilung.py`, `frontend/e2e/konvoi-teilen.spec.ts`, `fahrer-link-gruppe.spec.ts`, `tracking-gruppen.spec.ts`.
+Gegenstelle in der Begleit-App: Vertrag in `docs/tracking-app-plan.md`, „Geteilter Konvoi“. Anwenderdoku:
+`wiki/Konvoi-Planung.md`, „Konvoi teilen“.
+
 ### Aktionsseite: öffentlich, verzögert, vergröbert
 
 Eine Organisation kann Konvois öffentlich zeigen (Hilfskonvois, Presse,
