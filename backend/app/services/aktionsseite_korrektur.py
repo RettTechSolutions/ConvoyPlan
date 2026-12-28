@@ -132,13 +132,15 @@ async def strecke(
         return Strecke(weg, _aufgefuellt(weg), Stelle(pos["lat"], pos["lon"]) if pos else None)
 
     stich = aktionsseite.stichzeit(jetzt, seite.delay_minutes)
-    r = await aktionsseite.rahmen(db, seite, tc)
+    r = await aktionsseite.rahmen(db, seite, tc, stich, jetzt)
     kandidaten = await aktionsseite._kandidaten(db, tc.convoy_id, stich, jetzt)
     zeiten = aktionsseite.zeiten_fuer_sichtbarkeit(post)
 
     def rechnen() -> Strecke:
         wie = {"jetzt": jetzt, "route": r.strecke, "schluessel": r.schluessel}
-        lg = aktionsseite.lage(kandidaten, stich, r.ziel, stern=r.stern, start=r.start, **wie)
+        lg = aktionsseite.lage(
+            kandidaten, stich, r.ziel, stern=r.stern, start=r.start, herkunft=r.herkunft, **wie
+        )
         if lg is None:
             return Strecke([], [], None)
 
