@@ -33,6 +33,7 @@ nicht, nachdem er aktiv geschaltet ist (``Convoy.aktiv_seit``).
 Die Entscheidungen sind reine Funktionen ohne Datenbank und Uhr;
 ``nutzlast`` setzt sie mit den Daten zusammen.
 """
+import asyncio
 import hashlib
 import hmac
 import math
@@ -158,6 +159,44 @@ def bis(punkte: list[Punkt], stich: datetime) -> list[Punkt]:
     return sorted((p for p in punkte if p.t <= stich), key=lambda p: p.t)
 
 
+def _nicht_abgebogen(kandidaten: list[Kandidat], route: "Strecke | None") -> list[Kandidat]:
+    """Ohne die Fahrzeuge, die die Route verlassen haben, während andere ihr folgten.
+
+    Teilt sich der Konvoi, zeigt die Seite den Teil, der zum Ziel fährt. Biegen
+    mehr ab, als weiterfahren, ist es eine Umleitung, und alle bleiben — bis
+    einer das Ende der Route erreicht (nicht bei einer Rundfahrt, dort ist es
+    der Start). Wer der Route weiter gefolgt ist, zählt auch, wenn er seither
+    schweigt oder am Ziel Orte abseits von ihr anfährt."""
+    if route is None or len(kandidaten) < 2:
+        return kandidaten
+
+    def daneben(p: Punkt) -> float:
+        return route.linie.distance(route.meter(p.lat, p.lon))
+
+    # Wann und wo jeder zuletzt auf der Route war; wer es nie war, an ihrem Anfang.
+    zuletzt: dict[int, tuple[datetime, float]] = {}
+    for i, k in enumerate(kandidaten):
+        p = next((p for p in reversed(k.punkte) if daneben(p) <= LUECKE_NAEHE_M), None)
+        zuletzt[i] = (p.t, route.entlang(p.lat, p.lon)) if p else (k.punkte[0].t, 0.0)
+    # Zwei Punkte hintereinander, einer allein ist ein Ausreißer.
+    ab = {
+        i for i in zuletzt
+        if all(daneben(p) > ABGEHAENGT_M for p in kandidaten[i].punkte[-2:])
+    }
+    laenge = route.linie.length
+    rundfahrt = abstand_m(*route.bei(0.0), *route.bei(laenge)) <= ANKUNFT_RADIUS_M
+    da = set() if rundfahrt else {j for j, (_, m) in zuletzt.items() if laenge - m <= ABGEHAENGT_M}
+    raus = []
+    for i, k in enumerate(kandidaten):
+        if i in ab:
+            t, m = zuletzt[i]
+            weiter = {j for j, (tj, mj) in zuletzt.items() if tj > t and mj - m > ABGEHAENGT_M}
+            if weiter & da or len(weiter) >= len(ab - weiter):
+                continue
+        raus.append(k)
+    return raus
+
+
 def _nicht_abgehaengt(kandidaten: list[Kandidat], route: "Strecke | None") -> list[Kandidat]:
     """Ohne die Fahrzeuge, denen die meisten anderen weit voraus sind.
 
@@ -189,8 +228,10 @@ def vertreter(kandidaten: list[Kandidat], route: "Strecke | None" = None) -> Kan
     der Marschfolge, das frisch meldet — nicht das zuletzt sendende, das wäre
     jede Minute ein anderes. Mit ``route``
     keines, das abgehängt ist: Meldet sich die Spitze weit hinter den anderen
-    zurück, führe der Konvoi auf der Seite sonst rückwärts."""
-    mit_daten = _nicht_abgehaengt([k for k in kandidaten if k.punkte], route)
+    zurück, führe der Konvoi auf der Seite sonst rückwärts. Und keines, das
+    abgebogen ist, während andere zum Ziel fuhren."""
+    mit_daten = _nicht_abgebogen([k for k in kandidaten if k.punkte], route)
+    mit_daten = _nicht_abgehaengt(mit_daten, route)
     if not mit_daten:
         return None
     frischeste = max(k.punkte[-1].t for k in mit_daten)
@@ -1110,7 +1151,7 @@ async def verlauf_des_vertreters(
         .correlate(ConvoyVehicle)
         .scalar_subquery()
     )
-    # ``vertreter`` sieht nur auf den letzten Punkt.
+    # ``vertreter`` sieht meist nur auf den letzten Punkt (sonst siehe unten).
     fahrzeuge = [
         (z.vehicle_id, Kandidat(
             spitze=z.sonderfunktion == "spitzenführer", reihenfolge=z.position,
@@ -1132,21 +1173,43 @@ async def verlauf_des_vertreters(
     geometrie = (
         await db.execute(select(Route.geometry).where(Route.convoy_id == convoy_id))
     ).scalar_one_or_none()
-    v = vertreter([k for _, k in fahrzeuge], _strecke(geometrie))
+    route = _strecke(geometrie)
+
+    async def ganz(fahrzeug: uuid.UUID) -> list[tuple[datetime, float, float]]:
+        return [
+            tuple(z)
+            for z in await db.execute(
+                select(
+                    VehiclePositionTrail.recorded_at, VehiclePositionTrail.lat,
+                    VehiclePositionTrail.lon,
+                )
+                .where(*im_fenster(VehiclePositionTrail, fahrzeug))
+                .order_by(VehiclePositionTrail.recorded_at)
+            )
+        ]
+
+    # Wo ein Fahrzeug abseits der Route sie verließ (``_nicht_abgebogen``), sagt
+    # erst sein Verlauf. Gebraucht nur, wenn eines weit genug weg ist.
+    abseits = {
+        vid: route.linie.distance(route.meter(k.punkte[-1].lat, k.punkte[-1].lon))
+        for vid, k in fahrzeuge if k.punkte
+    } if route is not None else {}
+    if any(d > ABGEHAENGT_M for d in abseits.values()):
+        rohe = {vid: await ganz(vid) for vid, d in abseits.items() if d > LUECKE_NAEHE_M}
+    else:
+        rohe = {}
+
+    def waehlen() -> Kandidat | None:
+        for vid, k in fahrzeuge:
+            if vid in rohe:
+                k.punkte = [Punkt(*z) for z in rohe[vid]]
+        return vertreter([k for _, k in fahrzeuge], route)
+
+    v = await asyncio.to_thread(waehlen)
     if v is None:
         return []
     fahrzeug = next(vid for vid, k in fahrzeuge if k is v)
-    return [
-        tuple(z)
-        for z in await db.execute(
-            select(
-                VehiclePositionTrail.recorded_at, VehiclePositionTrail.lat,
-                VehiclePositionTrail.lon,
-            )
-            .where(*im_fenster(VehiclePositionTrail, fahrzeug))
-            .order_by(VehiclePositionTrail.recorded_at)
-        )
-    ]
+    return rohe[fahrzeug] if fahrzeug in rohe else await ganz(fahrzeug)
 
 
 async def _kandidaten(

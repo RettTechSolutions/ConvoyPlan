@@ -1500,7 +1500,10 @@ Filter beim Empfänger ließe sich mit den Entwicklertools aushebeln:
   Marschfolge, jeweils solange es frisch sendet (15 min) — aber keines, dem mehr als
   die Hälfte der anderen auf der Route über 10 km voraus ist. Dafür zählen auch
   Vorausfahrende, die bis zu 2 h schweigen; sonst führe der Konvoi auf der Seite
-  rückwärts, sobald sich eine abgehängte Spitze zurückmeldet. Test:
+  rückwärts, sobald sich eine abgehängte Spitze zurückmeldet. Und keines, das abgebogen
+  ist (`_nicht_abgebogen`: über 10 km neben der Route, während mindestens ebenso viele andere
+  seither auf ihr weiterkamen; sonst ist es eine Umleitung, bis eines am Ende der Route ist). Dafür braucht `vertreter` den
+  Verlauf, nicht nur den letzten Punkt — `verlauf_des_vertreters` lädt ihn nur dann nach. Test:
   `tests/test_aktionsseite_rast.py`.
 - **Funklöcher füllen die anderen Fahrzeuge** (`auffuellen`, in `lage`): Fehlen im
   Verlauf des Vertreters über 5 km, kommen die Punkte eines Fahrzeugs hinein, das

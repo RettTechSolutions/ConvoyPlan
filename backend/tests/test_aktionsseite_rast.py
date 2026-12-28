@@ -540,6 +540,69 @@ def test_ein_voraustrupp_haengt_die_spitze_nicht_ab():
     assert a.vertreter([spitze, _bei(49, nr=1), _bei(48, nr=2)], ROUTE) is spitze
 
 
+def _weg(bis_km: int, ab_km: int | None = None, bis_min: int = 0, **wie) -> a.Kandidat:
+    """Fuhr auf ``ROUTE`` bis ``bis_km``, einen Kilometer je Minute, mit ``ab_km``
+    von dort quer von ihr weg; der letzte Punkt liegt ``bis_min`` vor ``T0``."""
+    orte = [ROUTE.bei(km * 1000) for km in range(ab_km or bis_km)]
+    if ab_km is not None:
+        lat, lon = ROUTE.bei(ab_km * 1000)
+        orte += [(lat - i * 0.009, lon) for i in range(bis_km - ab_km)]
+    ende = T0 - timedelta(minutes=bis_min)
+    punkte = [
+        a.Punkt(ende - timedelta(minutes=len(orte) - 1 - i), *ort) for i, ort in enumerate(orte)
+    ]
+    return a.Kandidat(wie.get("spitze", False), wie.get("nr", 1), punkte)
+
+
+def test_abgebogene_spitze_vertritt_den_konvoi_nicht():
+    """Live am 2026-12-28: Die Spitze bog hinter Durrës nach Osten ab, der andere
+    fuhr nach Shkodra — die Seite zeigte die Spitze."""
+    spitze = _weg(120, 40, spitze=True, nr=0)
+    am_ziel = _weg(100, bis_min=10)
+    assert a.vertreter([spitze, am_ziel], ROUTE) is am_ziel
+    # Auch wenn er dort seit Stunden schweigt ...
+    lange_da = _weg(100, bis_min=15)
+    weit = _weg(400, 40, spitze=True, nr=0, bis_min=-280)
+    assert a.vertreter([weit, lange_da], ROUTE) is lange_da
+    # ... oder von dort aus noch Orte abseits der Route anfährt.
+    verteilt = _weg(130, 100)
+    assert a.vertreter([spitze, verteilt], ROUTE) is verteilt
+
+
+def test_einer_am_ziel_schlaegt_mehrere_abgebogene():
+    """Zwei bogen ab, einer fuhr nach Shkodra: Dort ist der Konvoi angekommen."""
+    ende = round(ROUTE.linie.length / 1000)
+    am_ziel = _weg(ende, bis_min=10)
+    spitze, zweiter = _weg(120, 40, spitze=True, nr=0), _weg(118, 40, nr=2)
+    assert a.vertreter([spitze, zweiter, am_ziel], ROUTE) is am_ziel
+    # Auch einer, der erst abseits der Route zu senden begann.
+    neu = a.Kandidat(False, 2, _weg(118, 40).punkte[-15:])
+    assert a.vertreter([spitze, neu, am_ziel], ROUTE) is am_ziel
+    # Bei einer Rundfahrt liegt das Ende am Start: Wer dort steht, ist nicht da.
+    hin = [(12.0 + i * 0.05, 48.5) for i in range(41)]
+    rund = a.strecke([*hin, *((lon, 48.8) for lon, _ in reversed(hin)), hin[0]])
+    lat, lon = rund.bei(rund.linie.length - 5000)
+    hof = a.Kandidat(False, 1, [a.Punkt(T0 - timedelta(minutes=m), lat, lon) for m in (10, 5, 0)])
+    assert a.vertreter([spitze, zweiter, hof], rund) is spitze
+
+
+def test_eine_umleitung_ist_kein_abbiegen():
+    spitze = _weg(120, 40, spitze=True, nr=0)
+    # Alle fahren sie, nur ein Voraustrupp ist schon durch.
+    assert a.vertreter([spitze, _weg(118, 40, nr=2), _weg(100, nr=3)], ROUTE) is spitze
+    # Der andere ist noch nicht weiter als bis zum Abzweig.
+    assert a.vertreter([spitze, _weg(45)], ROUTE) is spitze
+    # Der Voraustrupp kam lange vor dem Abzweig durch und schweigt seither.
+    assert a.vertreter([spitze, _weg(100, bis_min=90)], ROUTE) is spitze
+
+
+def test_ein_ausreisser_des_gps_ist_kein_abbiegen():
+    spitze = _weg(60, spitze=True, nr=0)
+    spitze.punkte[-1] = a.Punkt(T0, 47.5, 12.5)
+    spitze.punkte[-2:-1] = []
+    assert a.vertreter([spitze, _weg(80)], ROUTE) is spitze
+
+
 def test_der_konvoi_faehrt_nicht_rueckwaerts_wenn_die_spitze_zurueckkommt():
     """Die ganze Antwort: Die Spitze steht mit Panne, die anderen fahren weiter;
     ihr Gerät meldet sich erst nach einer Stunde wieder."""
