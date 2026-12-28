@@ -217,7 +217,7 @@ async def test_foto_vom_treffpunkt_kommt_nach_der_abfahrt(reise):
     async with AsyncSessionLocal() as db:
         seite = await _seite(db, reise)
         p = await db.scalar(select(PublicTrackerPost).where(PublicTrackerPost.public_id == foto))
-        st = await aktionsseite_korrektur.strecke(db, seite, p, m(800))
+        st = (await aktionsseite_korrektur.strecken(db, seite, p, m(800)))[0]
     assert {"lat": st.aktuell.lat, "lon": st.aktuell.lon} == g["posts"][0]["position"]
 
 

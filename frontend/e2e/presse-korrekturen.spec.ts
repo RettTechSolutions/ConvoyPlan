@@ -81,6 +81,34 @@ test.describe('Presse am Telefon', () => {
 		expect(gesendet).toEqual([{ methode: 'PUT', pfad: `${API}/beitraege/eins/ort`, koerper: { lat: 48, lon: 13 } }]);
 	});
 
+	test('auch der Weg eines anderen Konvois ist zu sehen und wählbar', async ({ page }) => {
+		const ost: [number, number][] = [[12.5, 48.1], [12.6, 47], [12.7, 46]];
+		const b = { ...beitrag(), ort_quelle: 'presse', gezeigt_bei: 'c-ost' };
+		const { gesendet, karte } = await oeffnen(page, {
+			[`GET ${API}`]: {
+				title: 'Grenzkonvoi 2026', link_name: 'Pressestelle', expires_at: '2027-01-30T00:00:00Z', wartend: 0,
+				konvois: [{ id: 'c-alb', display_name: 'Konvoi Albanien', color: null }, { id: 'c-ost', display_name: 'Gruppe Ost', color: '#2e7d32' }],
+			},
+			[`GET ${API}/beitraege/eins/strecke`]: {
+				weg: WEG, stellen: WEG, aktuell: WEG[0], andere: [{ name: 'Gruppe Ost', color: '#2e7d32', weg: ost, stellen: ost }],
+			},
+			[`PUT ${API}/beitraege/eins/ort`]: b,
+		});
+		await expect(karte).toContainText('Konvoi Albanien');
+		await karteOeffnen(page);
+		const d = ortDialog(page);
+		await expect(d).toContainText('auch auf der eines anderen Konvois');
+		// Ganz unten im Bild liegt nur das Ende der Gruppe: Beide Wege sind eingepasst.
+		const k = (await d.locator('canvas').boundingBox())!;
+		await page.touchscreen.tap(k.x + k.width / 2, k.y + k.height - 60);
+		await expect(d.getByRole('status')).toHaveText('Der Beitrag steht dann bei „Gruppe Ost“.');
+		await d.getByRole('button', { name: 'Übernehmen' }).tap();
+		expect(gesendet).toEqual([{ methode: 'PUT', pfad: `${API}/beitraege/eins/ort`, koerper: { lat: 46, lon: 12.7 } }]);
+		await expect(karte).toContainText('Gruppe Ost');
+		await page.getByRole('combobox', { name: /^Konvoi/ }).selectOption('c-ost');
+		await expect(karte).toHaveCount(1);
+	});
+
 	test('Abbrechen schickt nichts; ohne öffentliche Strecke geht keine Karte auf', async ({ page }) => {
 		let leer = false;
 		const { gesendet } = await oeffnen(page, {

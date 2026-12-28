@@ -368,6 +368,8 @@ class VideoZeile(BaseModel):
 class BeitragZeile(BaseModel):
     id: uuid.UUID
     convoy_id: uuid.UUID
+    # Von der Presse auf den Weg dieses Konvois gelegt.
+    gezeigt_bei: uuid.UUID | None = None
     taken_at: datetime
     status: str
     text_public: str | None
@@ -407,23 +409,37 @@ class OrtAenderung(BaseModel):
     lon: float = Field(ge=-180, le=180, allow_inf_nan=False)
 
 
+class AndererWeg(BaseModel):
+    """Ein anderer Konvoi der Seite, auf dessen Weg der Beitrag auch liegen darf."""
+
+    name: str
+    color: str | None
+    weg: list[list[float]]
+    stellen: list[list[float]]
+
+
 class StreckeZumBeitrag(BaseModel):
     """Alles als [lon, lat] und nur, was öffentlich ist (``aktionsseite_korrektur``)."""
 
     weg: list[list[float]]
     stellen: list[list[float]]
     aktuell: list[float] | None
+    andere: list[AndererWeg]
 
 
 async def strecke_antwort(db: AsyncSession, seite: PublicTracker, post_id: uuid.UUID) -> StreckeZumBeitrag:
     """Für „Ort ändern“ — Admin und Presse-Link."""
     try:
-        s = await korrektur.strecke_zum_beitrag(db, seite, post_id, datetime.now(timezone.utc))
+        s, *andere = await korrektur.strecken_zum_beitrag(db, seite, post_id, datetime.now(timezone.utc))
     except freigabe.FreigabeFehler as e:
         raise HTTPException(status_code=e.status, detail=e.detail) from e
     return StreckeZumBeitrag(
         weg=s.weg, stellen=[[x.lon, x.lat] for x in s.stellen],
         aktuell=[s.aktuell.lon, s.aktuell.lat] if s.aktuell else None,
+        andere=[
+            AndererWeg(name=w.name, color=w.color, weg=w.weg, stellen=[[x.lon, x.lat] for x in w.stellen])
+            for w in andere
+        ],
     )
 
 

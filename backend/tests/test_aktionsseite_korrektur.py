@@ -104,24 +104,38 @@ async def _setzen(sid, post_id, lat, lon, jetzt):
 
 async def _strecke(sid, post_id, jetzt) -> ko.Strecke:
     async with AsyncSessionLocal() as db:
-        return await ko.strecke_zum_beitrag(db, await db.get(PublicTracker, sid), post_id, jetzt)
+        return (await ko.strecken_zum_beitrag(db, await db.get(PublicTracker, sid), post_id, jetzt))[0]
 
 
 # ── Wahl ───────────────────────────────────────────────────────────────────
+
+
+def _wege(*stellen) -> list[ko.Strecke]:
+    return [ko.Strecke(uuid.uuid4(), "", None, [], s, None) for s in stellen]
 
 
 def test_hin_und_zurueck_gewinnt_die_zeitlich_naechste():
     hin, zurueck = ko.Stelle(48.5, 12.1, T0), ko.Stelle(48.5005, 12.1, T0 + timedelta(hours=9))
     auswahl = [hin, ko.Stelle(48.5, 12.4, T0 + timedelta(hours=1)), zurueck]
     # Der Tipp trifft „hin“ genau; der Beitrag ist aber von der Rückfahrt.
-    assert ko.waehlen(auswahl, 48.5, 12.1, T0 + timedelta(hours=8)) is zurueck
-    assert ko.waehlen(auswahl, 48.5, 12.1, T0 + timedelta(hours=2)) is hin
+    eigene = _wege(auswahl)
+    assert ko.waehlen(eigene, 48.5, 12.1, T0 + timedelta(hours=8))[1] is zurueck
+    assert ko.waehlen(eigene, 48.5, 12.1, T0 + timedelta(hours=2))[1] is hin
+
+
+def test_auf_gemeinsamer_strecke_bleibt_der_konvoi():
+    hier, dort = ko.Stelle(48.5, 12.1, T0), ko.Stelle(48.5005, 12.1, T0 + timedelta(hours=9))
+    weiter = ko.Stelle(48.5, 12.4, T0)
+    wege = _wege([hier], [dort, weiter])
+    # Die andere liegt zeitlich und räumlich näher, der Beitrag bleibt trotzdem.
+    assert ko.waehlen(wege, 48.5005, 12.1, T0 + timedelta(hours=9)) == (wege[0], hier)
+    assert ko.waehlen(wege, 48.5, 12.4, T0) == (wege[1], weiter)
 
 
 @pytest.mark.parametrize("lat, lon", [(50.0, 12.1), (float("nan"), 12.1)])
 def test_abseits_der_strecke_keine_wahl(lat, lon):
-    assert ko.waehlen([ko.Stelle(48.5, 12.1, T0)], lat, lon, T0) is None
-    assert ko.waehlen([], 48.5, 12.1, T0) is None
+    assert ko.waehlen(_wege([ko.Stelle(48.5, 12.1, T0)]), lat, lon, T0) is None
+    assert ko.waehlen(_wege([]), 48.5, 12.1, T0) is None
 
 
 # ── Ort ────────────────────────────────────────────────────────────────────

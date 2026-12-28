@@ -262,7 +262,7 @@ async def test_foto_am_gemeinsamen_halt_bleibt_am_parkplatz(fahrt):
         seite = await _seite(db, fahrt)
         for p in (await db.execute(
             select(PublicTrackerPost).where(PublicTrackerPost.tracker_id == seite.id))).scalars():
-            st = await aktionsseite_korrektur.strecke(db, seite, p, m(540))
+            st = (await aktionsseite_korrektur.strecken(db, seite, p, m(540)))[0]
             assert {"lat": st.aktuell.lat, "lon": st.aktuell.lon} == post["position"]
 
 

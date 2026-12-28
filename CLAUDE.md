@@ -1663,9 +1663,12 @@ anderen werden geleert. **Ort ändern und Bilder löschen** (`services/aktionsse
 Verschieben setzt `taken_at` (bei freigegebener Bilanz `bilanz_position`) auf eine Stelle, die die Seite **schon
 zeigt**; Linie, Stellen und eigener Ort in der Antwort nie mehr als das, sonst ortete der Presse-Link den Konvoi. Mit
 `ort_quelle = 'presse'` zählt in **jedem** Kanal auch `created_at` (`aktionsseite.zeiten_fuer_sichtbarkeit`, die eine
-Stelle dafür), sonst erschiene ein Foto vom jetzigen Halt nach dem Verschieben sofort. Gelöschte Bilder lassen die
+Stelle dafür), sonst erschiene ein Foto vom jetzigen Halt nach dem Verschieben sofort. Zur Wahl stehen die Wege **aller**
+Konvois der Seite (`strecken`): Ein Foto-Link gilt nach dem Teilen weiter, ein Foto der Gruppe kommt also über den Link des
+Stamms. Umgelegt heißt `gezeigt_bei` (Migration `0109`), `convoy_id` bleibt der Zugang; dann muss `created_at` auch beim
+Konvoi des Zugangs sichtbar sein (`zurueckgehalten` in `nutzlast`). Gelöschte Bilder lassen die
 übrigen aufrücken (`position = len(photos)` muss frei bleiben) und lösen die privaten Karten (`post_id = NULL`): Die
-zählen nur, *wie viele* Bilder jemand sah. Tests: `tests/test_aktionsseite_korrektur.py`,
+zählen nur, *wie viele* Bilder jemand sah. Tests: `tests/test_aktionsseite_korrektur*.py`,
 `frontend/e2e/presse-korrekturen.spec.ts`.
 `services/aktionsseite_presse.py` hält die Gültigkeit: Token
 `secrets.token_urlsafe(32)`, nur als SHA-256 gespeichert, geprüft **bei jedem

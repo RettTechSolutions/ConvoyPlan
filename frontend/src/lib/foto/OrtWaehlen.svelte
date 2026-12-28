@@ -24,7 +24,7 @@
 	let { start, fertig, strecke = null, laden, hinweisOrt = null, hierText = '' }: {
 		/** Was gerade gilt. Dort beginnt die Karte. */
 		start: Gps | null;
-		strecke?: Pick<BeitragStrecke, 'weg' | 'stellen'> | null;
+		strecke?: Pick<BeitragStrecke, 'weg' | 'stellen' | 'andere'> | null;
 		laden?: (signal: AbortSignal) => Promise<FotoStrecke>;
 		/** Der Ort aus dem Foto. Ohne ihn steht der Hinweis dort, wo der Konvoi war. */
 		hinweisOrt?: { punkt: Gps; text: string } | null;
@@ -63,20 +63,35 @@
 	let gewaehlt = $state(false);
 	let fein = $state(false);
 	let hatAnker = $state(false);
+	/** Der andere Konvoi, auf dessen Weg die Nadel gerade einrastet. */
+	let andererKonvoi = $state('');
 
 	const zuWeit = $derived(gewaehlt && !fein && !strecke);
 	const uebernehmbar = $derived(bereit && !sucht && (gewaehlt ? !zuWeit : hatAnker));
 
-	function naechste(ort: { lat: number; lng: number }): Gps {
+	/** So nah beieinander bleibt der Beitrag bei seinem Konvoi, wie am Server (300 m, in Grad). */
+	const GLEICH_NAH = 300 / 111_320;
+
+	function naechste(ort: { lat: number; lng: number }): Gps & { konvoi: string } {
 		const schmal = Math.cos((ort.lat * Math.PI) / 180);
 		const weit = ([lon, lat]: [number, number]) => Math.hypot((lon - ort.lng) * schmal, lat - ort.lat);
-		const [lon, lat] = strecke!.stellen.reduce((a, b) => (weit(b) < weit(a) ? b : a));
-		return { lat, lon };
+		let beste: { weit: number; punkt: [number, number]; konvoi: string } | null = null;
+		for (const w of [{ name: '', stellen: strecke!.stellen }, ...(strecke!.andere ?? [])]) {
+			if (!w.stellen.length) continue;
+			const punkt = w.stellen.reduce((a, b) => (weit(b) < weit(a) ? b : a));
+			const vorsprung = beste && !beste.konvoi ? GLEICH_NAH : 0;
+			if (!beste || weit(punkt) < beste.weit - vorsprung) beste = { weit: weit(punkt), punkt, konvoi: w.name };
+		}
+		const [lon, lat] = beste!.punkt;
+		return { lat, lon, konvoi: beste!.konvoi };
 	}
 
 	function unterDerNadel(): Gps {
 		const { lat, lng } = ziel ?? karte!.getCenter().wrap();
-		if (strecke) return naechste({ lat, lng });
+		if (strecke) {
+			const p = naechste({ lat, lng });
+			return { lat: p.lat, lon: p.lon };
+		}
 		// Sechs Stellen sind rund zehn Zentimeter, mehr weiß kein Finger.
 		const rund = (n: number) => Math.round(n * 1e6) / 1e6;
 		return { lat: rund(lat), lon: rund(lng) };
@@ -87,7 +102,8 @@
 		hatAnker = !!anker;
 		if (!angefasst) return void (gewaehlt = false);
 		if (strecke) {
-			const p = unterDerNadel();
+			const p = naechste(ziel ?? karte!.getCenter().wrap());
+			andererKonvoi = p.konvoi;
 			rast ??= neueMarke!('Neuer Ort', 'rast');
 			rast.setLngLat([p.lon, p.lat]).addTo(karte!);
 			gewaehlt = p.lat !== start?.lat || p.lon !== start?.lon;
@@ -115,17 +131,18 @@
 		nachsehen();
 	}
 
-	function linieZeichnen(weg: [number, number][]) {
+	function linieZeichnen(weg: [number, number][], id = 'strecke', farbe = '#1565c0') {
 		if (weg.length < 2) return;
+		const breit = id === 'strecke' ? 5 : 3;
 		wennStilBereit(karte!, () => {
-			if (zu || karte!.getSource('strecke')) return;
-			karte!.addSource('strecke', {
+			if (zu || karte!.getSource(id)) return;
+			karte!.addSource(id, {
 				type: 'geojson',
 				data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: weg } },
 			});
-			const linie = { type: 'line', source: 'strecke', layout: { 'line-cap': 'round', 'line-join': 'round' } } as const;
-			karte!.addLayer({ ...linie, id: 'strecke-rand', paint: { 'line-color': '#fff', 'line-width': 8 } });
-			karte!.addLayer({ ...linie, id: 'strecke', paint: { 'line-color': '#1565c0', 'line-width': 5 } });
+			const linie = { type: 'line', source: id, layout: { 'line-cap': 'round', 'line-join': 'round' } } as const;
+			karte!.addLayer({ ...linie, id: `${id}-rand`, paint: { 'line-color': '#fff', 'line-width': breit + 3 } });
+			karte!.addLayer({ ...linie, id, paint: { 'line-color': farbe, 'line-width': breit } });
 		});
 	}
 
@@ -218,7 +235,7 @@
 					sources: { osm: { type: 'raster', tiles: [tileUrlTemplate()], tileSize: 256, maxzoom: 19, attribution: TILE_ATTRIBUTION } },
 					layers: [{ id: 'osm', type: 'raster', source: 'osm' }],
 				},
-				...(strecke ? { bounds: rahmen(strecke.weg), fitBoundsOptions: IM_BILD } : start ? { center: [start.lon, start.lat] as [number, number], zoom: NAH } : UEBERSICHT),
+				...(strecke ? { bounds: rahmen([strecke, ...(strecke.andere ?? [])].flatMap((w) => [...w.weg, ...w.stellen])), fitBoundsOptions: IM_BILD } : start ? { center: [start.lon, start.lat] as [number, number], zoom: NAH } : UEBERSICHT),
 				maxZoom: 19,
 				attributionControl: false,
 				// Zoomen darf die Stelle unter der Nadel nicht verschieben.
@@ -261,6 +278,8 @@
 		});
 		wennStilBereit(karte, () => applyMapTheme(karte!, get(themeStore)));
 		if (strecke) {
+			// Die eigene zuletzt, also obenauf.
+			strecke.andere?.forEach((w, i) => linieZeichnen(w.weg, `andere-${i}`, w.color ?? '#6a1b9a'));
 			linieZeichnen(strecke.weg);
 			if (start) neueMarke('Bisher', 'hinweis').setLngLat([start.lon, start.lat]).addTo(karte);
 		} else if (hinweisOrt) {
@@ -292,7 +311,7 @@
 				{#if !bereit}
 					Karte lädt …
 				{:else if strecke}
-					Schieb die Karte, bis die Nadel am richtigen Ort steht. Er rastet auf der Strecke ein. Zu sehen ist nur, was schon öffentlich ist.
+					Schieb die Karte, bis die Nadel am richtigen Ort steht. Er rastet auf der Strecke ein{strecke.andere?.length ? ', auch auf der eines anderen Konvois' : ''}. Zu sehen ist nur, was schon öffentlich ist.
 				{:else}
 					Schieb die Karte, bis die Nadel dort steht, wo die Fotos entstanden sind.
 				{/if}
@@ -312,7 +331,7 @@
 		{#if fehler}
 			<button onclick={() => schliessen(null)}>Schließen</button>
 		{:else}
-			<p role="status">{zuWeit ? 'Zoom näher heran, damit die Nadel genau sitzt.' : hinweis}</p>
+			<p role="status">{zuWeit ? 'Zoom näher heran, damit die Nadel genau sitzt.' : gewaehlt && andererKonvoi ? `Der Beitrag steht dann bei „${andererKonvoi}“.` : hinweis}</p>
 			<div class="paar" class:drei={!strecke}>
 				{#if !strecke}<button disabled={!bereit || sucht} onclick={meinStandort}>Mein Standort</button>{/if}
 				<button onclick={() => schliessen(null)}>Abbrechen</button>

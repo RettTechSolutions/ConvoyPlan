@@ -138,8 +138,8 @@
 		laeuft = b.id;
 		try {
 			const strecke = await streckeLaden(b.id);
-			if (strecke.stellen.length) karteFuer = { id: b.id, strecke };
-			else fehler = 'Von diesem Konvoi ist noch keine Strecke öffentlich. Der Ort lässt sich erst danach ändern.';
+			if (strecke.stellen.length || strecke.andere?.length) karteFuer = { id: b.id, strecke };
+			else fehler = 'Es ist noch keine Strecke öffentlich. Der Ort lässt sich erst danach ändern.';
 		} catch (e) {
 			if (!beiFehler?.(e)) fehler = e instanceof Error ? e.message : 'Strecke nicht geladen';
 		} finally {
@@ -240,8 +240,9 @@
 	const videoOeffnen = (videoId: string) => oeffnen(() => videoUrl(videoId), 'Video nicht geladen');
 	const grossOeffnen = (photoId: string) => oeffnen(() => bildUrl(photoId, 'gross'), 'Bild nicht geladen');
 
-	function konvoiName(id: string): string {
-		return konvois.find((k) => k.id === id)?.display_name ?? '?';
+	const stehtBei = (b: AktionsseiteBeitrag) => b.gezeigt_bei ?? b.convoy_id;
+	function konvoiName(b: AktionsseiteBeitrag): string {
+		return konvois.find((k) => k.id === stehtBei(b))?.display_name ?? '?';
 	}
 
 	function zeit(iso: string): string {
@@ -251,7 +252,7 @@
 	const gezeigt = $derived(
 		beitraege.filter(
 			(b) =>
-				(konvoiFilter === 'alle' || b.convoy_id === konvoiFilter) &&
+				(konvoiFilter === 'alle' || stehtBei(b) === konvoiFilter) &&
 				(filter === 'alle' || b.status === filter || behalten[b.id])
 		)
 	);
@@ -323,7 +324,7 @@
 						{#if zu}
 							<span class="decke">Verdeckt<br />Ansehen</span>
 						{:else}
-							<img loading="lazy" use:geschuetzt={b.photos[0].id} alt={b.text_public ?? `Video von ${konvoiName(b.convoy_id)}`} />
+							<img loading="lazy" use:geschuetzt={b.photos[0].id} alt={b.text_public ?? `Video von ${konvoiName(b)}`} />
 							<span class="spielen" aria-hidden="true">▶</span>
 						{/if}
 						<span class="dauer">{dauer(b.video.seconds)}{b.video.sound ? ' · 🔊' : ''}</span>
@@ -346,7 +347,7 @@
 								{#if zu}
 									<span class="decke">Verdeckt<br />Ansehen</span>
 								{:else}
-									<img loading="lazy" use:geschuetzt={f.id} alt={b.text_public ?? `Foto von ${konvoiName(b.convoy_id)}`} />
+									<img loading="lazy" use:geschuetzt={f.id} alt={b.text_public ?? `Foto von ${konvoiName(b)}`} />
 								{/if}
 							</button>
 							{#if loeschenFuer === b.id}
@@ -365,14 +366,14 @@
 						<img
 							loading="lazy"
 							use:geschuetzt={b.photos[0].id}
-							alt={b.text_public ?? `Foto von ${konvoiName(b.convoy_id)}`}
+							alt={b.text_public ?? `Foto von ${konvoiName(b)}`}
 						/>
 						{#if b.photos.length > 1}<span class="anzahl">{b.photos.length}</span>{/if}
 					</button>
 				{/if}
 				<div class="inhalt">
 					<p class="kopf">
-						<strong>{konvoiName(b.convoy_id)}</strong> · {zeit(b.taken_at)}
+						<strong>{konvoiName(b)}</strong> · {zeit(b.taken_at)}
 						<span class="quelle {b.quelle ?? 'telegram'}" data-testid="quelle">{QUELLE[b.quelle ?? 'telegram']}</span>
 						{#if b.geraet_gesperrt}
 							<span class="quelle warnt">Gerät gesperrt</span>

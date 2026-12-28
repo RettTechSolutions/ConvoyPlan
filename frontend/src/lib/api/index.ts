@@ -2831,6 +2831,8 @@ export type BeitragStatus = 'wartet' | 'freigegeben' | 'abgelehnt' | 'zurueckgez
 export interface AktionsseiteBeitrag {
     id: string;
     convoy_id: string;
+    /** Von der Presse auf den Weg dieses Konvois gelegt. */
+    gezeigt_bei?: string | null;
     taken_at: string;
     status: BeitragStatus;
     text_public: string | null;
@@ -2864,6 +2866,8 @@ export interface BeitragStrecke {
     /** Hier darf er liegen. */
     stellen: [number, number][];
     aktuell: [number, number] | null;
+    /** Die Wege der übrigen Konvois der Seite: Auch dorthin darf er. */
+    andere?: { name: string; color: string | null; weg: [number, number][]; stellen: [number, number][] }[];
 }
 
 export interface BeitragAenderung {

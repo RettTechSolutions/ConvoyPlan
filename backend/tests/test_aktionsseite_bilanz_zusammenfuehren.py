@@ -122,9 +122,9 @@ async def test_presse_legt_ein_spaetes_foto_in_den_norden(reise):
     async with AsyncSessionLocal() as db:
         seite = await _seite(db, reise)
         p = await db.scalar(select(PublicTrackerPost).where(PublicTrackerPost.public_id == spaet))
-        st = await aktionsseite_korrektur.strecke(db, seite, p, m(850))
+        st, gruppe = await aktionsseite_korrektur.strecken(db, seite, p, m(850))
         assert st.aktuell.lat == 48.0
-        assert min(abstand_m(lat, lon, *NORDEN) for lon, lat in st.weg) < 1000
+        assert min(abstand_m(lat, lon, *NORDEN) for lon, lat in gruppe.weg) < 1000
         post, _ = await aktionsseite_korrektur.ort_setzen(db, seite, p.id, 48.2, 12.0, m(850))
         assert post.taken_at < m(WANN)
         post.created_at = m(645)

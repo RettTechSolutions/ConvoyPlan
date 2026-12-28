@@ -26,6 +26,8 @@ ursprünglichen SemVer-Nummern.
 - **Gruppen wieder zusammenführen.** Ein geteilter Konvoi lässt sich in einem Schritt zurückholen, auch während der Fahrt: mit
   Treffpunkt, neuem Ziel („zurück zum Start“) und wahlweise der Marschfolge von vor der Teilung. Eine Stunde lang geht es rückgängig.
   Auf der Aktionsseite bleiben Strecke, Fotos und Ziel der Gruppe stehen, und in der Bilanz zählt jeder Lkw und Kilometer einmal.
+- **„Ort ändern“ zeigt die Wege aller Konvois der Seite.** Ein Foto lässt sich so auf den Weg einer Gruppe legen, auch wenn es über
+  den Foto-Link des ursprünglichen Konvois kam. Es steht danach bei der Gruppe.
 
 ### Behoben
 

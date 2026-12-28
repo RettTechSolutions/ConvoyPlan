@@ -11,7 +11,7 @@ import asyncio
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -80,17 +80,30 @@ def stellen(
     return sorted(raus, key=lambda s: s.t)
 
 
-def waehlen(auswahl: list[Stelle], lat: float, lon: float, bisher: datetime) -> Stelle | None:
-    """Die Stelle zum Tipp. Auf doppelt befahrener Strecke liegen mehrere fast
-    gleich nah; dann die, die zeitlich am nächsten am bisherigen Ort liegt."""
-    nah = [(abstand_m(s.lat, s.lon, lat, lon), s) for s in auswahl]
-    kleinster = min((d for d, _ in nah), default=None)
+@dataclass(frozen=True)
+class Strecke:
+    """Der öffentliche Weg eines Konvois der Seite und was darauf wählbar ist."""
+
+    convoy_id: uuid.UUID
+    name: str
+    color: str | None
+    weg: list[list[float]]
+    stellen: list[Stelle]
+    aktuell: Stelle | None
+
+
+def waehlen(wege: list[Strecke], lat: float, lon: float, bisher: datetime) -> tuple[Strecke, Stelle] | None:
+    """Die Stelle zum Tipp. Wo mehrere fast gleich nah liegen, bleibt der Beitrag bei
+    seinem Konvoi (dem ersten), und auf doppelt befahrener Strecke gilt die, die
+    zeitlich am nächsten am bisherigen Ort liegt."""
+    nah = [(abstand_m(s.lat, s.lon, lat, lon), w, s) for w in wege for s in w.stellen]
+    kleinster = min((d for d, *_ in nah), default=None)
     if kleinster is None or not kleinster <= WAHL_NAEHE_M:
         return None
-    beste = [(d, s) for d, s in nah if d <= kleinster + STEHEN_RADIUS_M]
-    if beste[0][1].t is None:
-        return min(beste, key=lambda e: e[0])[1]
-    return min(beste, key=lambda e: (abs(e[1].t - bisher), e[0]))[1]
+    beste = [e for e in nah if e[0] <= kleinster + STEHEN_RADIUS_M]
+    beste = [e for e in beste if e[1] is wege[0]] or beste
+    _, weg, stelle = min(beste, key=lambda e: (abs(e[2].t - bisher) if e[2].t else timedelta(), e[0]))
+    return weg, stelle
 
 
 def _weg(trail: list[list[float]], holes: list[dict]) -> list[list[float]]:
@@ -114,42 +127,31 @@ def _aufgefuellt(weg: list[list[float]]) -> list[Stelle]:
     return raus
 
 
-@dataclass(frozen=True)
-class Strecke:
-    weg: list[list[float]]
-    stellen: list[Stelle]
-    aktuell: Stelle | None
-
-
-async def strecke(
+async def strecken(
     db: AsyncSession, seite: PublicTracker, post: PublicTrackerPost, jetzt: datetime
-) -> Strecke:
-    """Die öffentliche Linie dieses Konvois und was darauf wählbar ist.
+) -> list[Strecke]:
+    """Die öffentlichen Wege aller Konvois der Seite; der, bei dem der Beitrag steht, zuerst.
 
-    Kam eine Gruppe zurück, gehört beides zu ihren Fotos: ihr Weg und danach der des Stamms."""
-    zurueck = await aktionsseite.rueckkehrer(db, seite.id)
-    eintrag = aktionsseite.eintrag_des_beitrags(post, zurueck)
-    if post.convoy_id in zurueck and not (_in_bilanz(seite, post)):
-        rueckkehr = zurueck[post.convoy_id]
-        gruppe = await _strecke_von(db, seite, post, post.convoy_id, jetzt)
-        stamm = await _strecke_von(db, seite, post, rueckkehr.stamm_id, jetzt)
-        danach = [s for s in stamm.stellen if s.t is not None and s.t >= rueckkehr.wann]
-        return Strecke(
-            [*gruppe.weg, *([s.lon, s.lat] for s in danach)], [*gruppe.stellen, *danach],
-            (gruppe if eintrag == post.convoy_id else stamm).aktuell,
-        )
-    return await _strecke_von(db, seite, post, eintrag, jetzt)
+    Alle, weil der Zugang nicht sagt, wo ein Foto entstand: Ein Foto-Link gilt nach
+    dem Teilen weiter, und so kommt ein Foto der Gruppe über den Link des Stamms."""
+    eintrag = aktionsseite.eintrag_des_beitrags(post, await aktionsseite.rueckkehrer(db, seite.id))
+    konvois = (await db.execute(
+        select(PublicTrackerConvoy).where(PublicTrackerConvoy.tracker_id == seite.id)
+        .order_by(PublicTrackerConvoy.convoy_id != eintrag, PublicTrackerConvoy.position)
+    )).scalars().all()
+    wege = [await _strecke_von(db, seite, post, tc, jetzt) for tc in konvois]
+    return wege[:1] + [w for w in wege[1:] if w.stellen]
 
 
 async def _strecke_von(
-    db: AsyncSession, seite: PublicTracker, post: PublicTrackerPost, convoy_id: uuid.UUID, jetzt: datetime
+    db: AsyncSession, seite: PublicTracker, post: PublicTrackerPost, tc: PublicTrackerConvoy, jetzt: datetime
 ) -> Strecke:
-    tc = (await db.execute(select(PublicTrackerConvoy).where(
-        PublicTrackerConvoy.tracker_id == seite.id, PublicTrackerConvoy.convoy_id == convoy_id,
-    ))).scalar_one()
-    if _in_bilanz(seite, post) and tc.bilanz is not None:
+    kopf = tc.convoy_id, tc.display_name, tc.color
+    if _in_bilanz(seite, post):
+        if tc.bilanz is None:
+            return Strecke(*kopf, [], [], None)
         weg, pos = _weg(tc.bilanz["trail"], tc.bilanz["holes"]), aktionsseite_bilanz.ort(seite, tc, post)
-        return Strecke(weg, _aufgefuellt(weg), Stelle(pos["lat"], pos["lon"]) if pos else None)
+        return Strecke(*kopf, weg, _aufgefuellt(weg), Stelle(pos["lat"], pos["lon"]) if pos else None)
 
     stich = aktionsseite.stichzeit(jetzt, seite.delay_minutes)
     an = await aktionsseite.ansicht(db, seite, tc, stich, jetzt)
@@ -160,7 +162,7 @@ async def _strecke_von(
         wie = an.wie(jetzt)
         lg_karte, lg = an.lagen(stich, jetzt)
         if lg_karte is None or lg is None:
-            return Strecke([], [], None)
+            return Strecke(*kopf, [], [], None)
 
         def sichtbar(t: datetime) -> bool:
             return aktionsseite.beitrag_sichtbar(kandidaten, t, stich, r.ziel, lg=lg, **wie)
@@ -173,7 +175,7 @@ async def _strecke_von(
         # wo der Konvoi gerade hält.
         pos = position(post.taken_at) if all(map(sichtbar, zeiten)) else None
         return Strecke(
-            _weg(stand["trail"], stand["holes"]),
+            *kopf, _weg(stand["trail"], stand["holes"]),
             stellen(lg, sichtbar, position, an.stich) if stand["trail"] else [],
             Stelle(pos["lat"], pos["lon"]) if pos else None,
         )
@@ -208,12 +210,12 @@ def _aenderbar(post: PublicTrackerPost) -> None:
         raise FreigabeFehler(409, "Der Beitrag ist nicht freigegeben")
 
 
-async def strecke_zum_beitrag(
+async def strecken_zum_beitrag(
     db: AsyncSession, seite: PublicTracker, post_id: uuid.UUID, jetzt: datetime
-) -> Strecke:
+) -> list[Strecke]:
     post = await _laden(db, seite, post_id)
     _aenderbar(post)
-    return await strecke(db, seite, post, jetzt)
+    return await strecken(db, seite, post, jetzt)
 
 
 async def ort_setzen(
@@ -223,22 +225,28 @@ async def ort_setzen(
     post = await _laden(db, seite, post_id)
     _aenderbar(post)
     # Vor der Sperre gerechnet: Das kann eine Sekunde dauern.
-    auswahl = (await strecke(db, seite, post, jetzt)).stellen
-    bilanz = _in_bilanz(seite, post)
+    wege = await strecken(db, seite, post, jetzt)
+    bilanz, bei = _in_bilanz(seite, post), post.gezeigt_bei
     post = await _laden(db, seite, post_id, sperren=True)
     _aenderbar(post)
-    wahl = waehlen(auswahl, lat, lon, post.taken_at)
-    if wahl is None or bilanz != _in_bilanz(seite, post):
+    gewaehlt = waehlen(wege, lat, lon, post.taken_at)
+    if gewaehlt is None or (bilanz, bei) != (_in_bilanz(seite, post), post.gezeigt_bei):
         raise FreigabeFehler(409, "Die Strecke hat sich geändert. Bitte die Karte neu öffnen.")
+    weg, wahl = gewaehlt
+    umgelegt = weg is not wege[0]
     if wahl.t is None:
         post.bilanz_position = {"lat": wahl.lat, "lon": wahl.lon, "coarse": False}
-    elif not (wahl.von is not None and wahl.von <= post.taken_at and (
+    elif umgelegt or not (wahl.von is not None and wahl.von <= post.taken_at and (
         wahl.bis is None or post.taken_at < wahl.bis
     )):
         # Sonst liegt er schon an diesem Halt, und seine Uhrzeit stimmt genauer.
         post.taken_at = wahl.t
+    if umgelegt:
+        post.gezeigt_bei = None
+        if aktionsseite.eintrag_des_beitrags(post, await aktionsseite.rueckkehrer(db, seite.id)) != weg.convoy_id:
+            post.gezeigt_bei = weg.convoy_id
     post.ort_quelle = "presse"
-    return post, [(AUDIT_ORT, {})]
+    return post, [(AUDIT_ORT, {"konvoi": weg.name} if umgelegt else {})]
 
 
 async def bild_loeschen(

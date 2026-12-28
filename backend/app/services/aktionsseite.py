@@ -1826,13 +1826,24 @@ async def rueckkehrer(db: AsyncSession, tracker_id: uuid.UUID) -> dict[uuid.UUID
 
 
 def eintrag_des_beitrags(p: PublicTrackerPost, zurueck: dict[uuid.UUID, Rueckkehr]) -> uuid.UUID:
-    """Bei welchem Konvoi ein Beitrag steht. Foto-Link, Gruppe und Nummer einer
+    """Bei welchem Konvoi ein Beitrag steht. Hat die Presse ihn umgelegt, dort. Foto-Link, Gruppe und Nummer einer
     zusammengeführten Gruppe gelten weiter; was danach entstand, zeigt der Stamm.
 
     Beim Zeigen entschieden, nicht beim Anlegen: So gelten Tagesgrenzen und Alben weiter
     je Zugang, und ein geänderter Ort oder „Rückgängig“ wirkt auch auf alte Beiträge."""
-    r = zurueck.get(p.convoy_id)
-    return r.stamm_id if r is not None and p.taken_at >= r.wann else p.convoy_id
+    return p.gezeigt_bei or _stamm_ab(p.convoy_id, p.taken_at, zurueck)
+
+
+def _stamm_ab(convoy_id: uuid.UUID, t: datetime, zurueck: dict[uuid.UUID, Rueckkehr]) -> uuid.UUID:
+    r = zurueck.get(convoy_id)
+    return r.stamm_id if r is not None and t >= r.wann else convoy_id
+
+
+async def _umgelegte(db: AsyncSession, tracker_id: uuid.UUID) -> list[PublicTrackerPost]:
+    return list((await db.execute(select(PublicTrackerPost).where(
+        PublicTrackerPost.tracker_id == tracker_id, PublicTrackerPost.status == "freigegeben",
+        PublicTrackerPost.gezeigt_bei.is_not(None),
+    ))).scalars())
 
 
 async def _beitraege(
@@ -1857,7 +1868,9 @@ async def _beitraege(
         select(PublicTrackerPost)
         .where(
             PublicTrackerPost.tracker_id == tracker_id,
-            PublicTrackerPost.convoy_id.in_([convoy_id, *(g for g, r in zurueck.items() if r.stamm_id == convoy_id)]),
+            func.coalesce(PublicTrackerPost.gezeigt_bei, PublicTrackerPost.convoy_id).in_(
+                [convoy_id, *(g for g, r in zurueck.items() if r.stamm_id == convoy_id)]
+            ),
             PublicTrackerPost.status == "freigegeben",
             PublicTrackerPost.taken_at <= stich,
         )
@@ -2163,6 +2176,8 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | N
         return await aktionsseite_bilanz.nutzlast(db, tracker, jetzt)
     stich = stichzeit(jetzt, tracker.delay_minutes)
     zurueck = await rueckkehrer(db, tracker.id)
+    umgelegt = await _umgelegte(db, tracker.id)
+    zurueckgehalten: set[str] = set()
     konvois = []
     for nr, tc in enumerate(tracker.convoys, start=1):
         an = await ansicht(db, tracker, tc, stich, jetzt)
@@ -2179,6 +2194,13 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | N
         beitraege = await _beitraege(
             db, tracker.id, tc.convoy_id, zurueck, kandidaten, stich, r.ziel, lg=lg_beitraege, **an.wie(jetzt),
         )
+        # Bei einem anderen Konvoi gezeigt, entstanden aber womöglich am jetzigen Halt
+        # von diesem: Auch dessen Schutz gilt weiter, sonst käme das Foto früher hinaus.
+        zurueckgehalten |= {
+            p.public_id for p in umgelegt
+            if lg_beitraege is not None and _stamm_ab(p.convoy_id, p.created_at, zurueck) == tc.convoy_id
+            and not beitrag_sichtbar(kandidaten, p.created_at, stich, r.ziel, lg=lg_beitraege, **an.wie(jetzt))
+        }
         konvois.append(
             {
                 # Laufende Nummer statt Datenbank-Kennung: die verrät nichts
@@ -2199,6 +2221,8 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | N
                 "posts": beitraege,
             }
         )
+    for k in konvois:
+        k["posts"] = [p for p in k["posts"] if p["id"] not in zurueckgehalten]
     return {
         "title": tracker.title,
         "subtitle": tracker.subtitle,
