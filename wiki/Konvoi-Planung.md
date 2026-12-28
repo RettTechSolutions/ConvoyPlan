@@ -390,6 +390,37 @@ Konvois können hierarchisch strukturiert werden. Ein **Übergeordneter Konvoi**
 
 ---
 
+## Konvoi teilen
+
+Fährt ein Teil des Konvois unterwegs woanders hin, wird daraus mit **Konvoi teilen** eine eigene Gruppe mit eigenem Ziel,
+eigener Route, eigenem Zeitplan und eigenen Alarmen. Das geht vor der Abfahrt, während der Fahrt und auch nachträglich,
+wenn die Fahrzeuge längst abgebogen sind. Teilen dürfen die Rollen Admin und Planer.
+
+1. Konvoi auswählen und **Konvoi teilen** öffnen (auch im Kontextmenü des Konvois).
+2. Name und Ziel der neuen Gruppe eintragen und die Fahrzeuge ankreuzen, die mitgehen. Mindestens eines muss bleiben.
+3. **Gemeinsame Wegpunkte** prüfen. Vorausgewählt ist, was die gewählten Fahrzeuge schon hinter sich haben. Ohne bekannte
+   Position ist nichts vorausgewählt.
+4. **Teilen**. Danach berechnet ConvoyPlan die Route der neuen Gruppe: vom gemeinsamen Start über die gewählten Wegpunkte
+   zum neuen Ziel. Gelingt das nicht, bleibt die Teilung bestehen; Ziel oder Wegpunkte lassen sich danach ändern.
+
+Status, Stärke, Betriebsstoff, Quittungen, letzte Position und die bisher gefahrene Strecke gehen mit. Der Marschbefehl
+wird übernommen. War der Spitzenführer unter den gewählten Fahrzeugen, weist ConvoyPlan darauf hin; einen neuen
+bestimmst du selbst.
+
+**Der Fahrer-Link gilt für alle weiter.** Niemand muss einen neuen Link öffnen, siehe
+[Live-Tracking → Wenn sich der Konvoi teilt](Live-Tracking#wenn-sich-der-konvoi-teilt).
+
+**Falsch geteilt?** Mit **In andere Gruppe verschieben** am Fahrzeug kommt es zurück. Sind alle zurück, kannst du die leere
+Gruppe löschen. Ist der ursprüngliche Konvoi schon abgeschlossen, muss er dafür zuerst wieder aktiv werden.
+
+Gut zu wissen:
+
+- Der ursprüngliche Konvoi lässt sich mehrmals teilen, eine Gruppe selbst nicht.
+- Ein Fahrzeug steht immer nur in einer Gruppe.
+- Den ursprünglichen Konvoi kannst du nicht löschen, solange eine Gruppe unterwegs ist oder auf einer Aktionsseite steht.
+- Auf der öffentlichen Aktionsseite ergänzt nur ein Org-Admin die Gruppe, siehe
+  [Aktionsseite → Wenn sich der Konvoi teilt](Aktionsseite#wenn-sich-der-konvoi-teilt).
+
 ## Nächste Schritte
 
 - [Fahrzeuge hinzufügen →](Fahrzeuge)

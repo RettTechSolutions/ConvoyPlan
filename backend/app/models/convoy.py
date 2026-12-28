@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 
 from geoalchemy2 import Geometry
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, func, text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -10,6 +10,9 @@ from app.database import Base
 
 class Convoy(Base):
     __tablename__ = "convoys"
+    __table_args__ = (
+        Index("ix_convoys_gruppen", "parent_convoy_id", postgresql_where=text("geteilt_at IS NOT NULL")),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(100))
@@ -93,6 +96,9 @@ class Convoy(Base):
     ueberfahrten: Mapped[list] = mapped_column(
         JSON, default=list, server_default=text("'[]'"), nullable=False
     )
+    # Gesetzt = dieser Unterkonvoi ist eine Gruppe seines Elternkonvois
+    # (Migration 0107, services/gruppen.py).
+    geteilt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     owner: Mapped["User"] = relationship(back_populates="convoys")
     org: Mapped["Organization | None"] = relationship(back_populates="convoys", foreign_keys=[organization_id])
@@ -154,6 +160,8 @@ class ConvoyVehicle(Base):
     # „An Bord" bzw. „nicht an Bord" von Hand (Migration 0105, services/ueberfahrt.py):
     # ``{lat, lon, ziel_lat, ziel_lon, an_bord, ab}``. NULL = automatisch.
     ueberfahrt: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # Wann das Fahrzeug zuletzt in eine andere Gruppe wechselte (Migration 0107).
+    umgezogen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     convoy: Mapped["Convoy"] = relationship(back_populates="convoy_vehicles")
     vehicle: Mapped["Vehicle"] = relationship(back_populates="convoy_vehicles")

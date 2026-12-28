@@ -21,6 +21,20 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Konvoi teilen.** Fährt ein Teil des Konvois woanders hin, wird daraus vor, während oder nach der Trennung eine eigene
+  Gruppe mit eigenem Ziel, eigener Route, eigenem Zeitplan und eigenen Alarmen. Der Fahrer-Link gilt für alle weiter, das Senden
+  läuft ohne Unterbrechung durch. Fahrzeuge lassen sich zwischen den Gruppen verschieben. Auf der Aktionsseite
+  bekommt die Gruppe ein eigenes Ziel und ein eigenes „Angekommen". Eine ältere Begleit-App sendet richtig, zeigt
+  aber bis zum Update die Route des ursprünglichen Konvois.
+- **Tracking-Ansicht: Umschalter zwischen Konvoi und Gruppen**, mit Punkt, solange nebenan ein Alarm offen ist.
+
+### Behoben
+
+- **Planung: Unterkonvois stehen in der Liste jetzt eingerückt unter ihrem Konvoi.** Die Angabe dazu fehlte in der Antwort des Servers.
+- **Fahrer-Link sperren trennt nur noch die Geräte dieses Links.** Bisher flogen alle Verbindungen des Konvois heraus.
+
 ## [2026.12.33] – 2026-12-28
 
 ### Behoben

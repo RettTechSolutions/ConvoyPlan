@@ -18,6 +18,7 @@ import hmac
 import secrets
 import time
 import uuid
+from collections.abc import Collection
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -39,7 +40,7 @@ from app.models.public_tracker import (
     PublicTrackerPhotoData,
     PublicTrackerPost,
 )
-from app.services import aktionsseite, aktionsseite_video, audit, org_module, positionsverlauf
+from app.services import aktionsseite, aktionsseite_video, audit, gruppen, konvoi_teilen, org_module, positionsverlauf
 
 public_router = APIRouter(prefix="/public/aktion", tags=["aktionsseite"])
 org_router = APIRouter(
@@ -353,13 +354,18 @@ class Zielpunkt(BaseModel):
     lon: float = Field(ge=-180, le=180)
 
 
-class KonvoiEintrag(BaseModel):
-    convoy_id: uuid.UUID
+class KonvoiAnzeige(BaseModel):
+    """Wie ein Konvoi draußen heißt; auch beim Teilen (``routes/konvoi_teilen.py``)."""
+
     display_name: str = Field(min_length=1, max_length=100)
     destination_label: str | None = Field(default=None, max_length=100)
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+
+
+class KonvoiEintrag(KonvoiAnzeige):
+    convoy_id: uuid.UUID
     # Ohne Angabe gilt das Ziel aus der Planung, sonst der letzte Wegpunkt.
     destination_point: Zielpunkt | None = None
-    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
 
 
 class AktionsseiteDaten(BaseModel):
@@ -381,7 +387,7 @@ class AktionsseiteDaten(BaseModel):
     welcome_note: str | None = Field(default=None, max_length=WILLKOMMEN_MAX)
     valid_until: datetime | None = None
     enabled: bool = True
-    convoys: list[KonvoiEintrag] = Field(default_factory=list, max_length=10)
+    convoys: list[KonvoiEintrag] = Field(default_factory=list, max_length=aktionsseite.MAX_KONVOIS)
 
     @field_validator("theme")
     @classmethod
@@ -498,6 +504,24 @@ async def _zeile(db: AsyncSession, request: Request, t: PublicTracker) -> dict:
     }
 
 
+async def _bilanz_pruefen(
+    db: AsyncSession, t: PublicTracker, bisher: Collection[uuid.UUID], dazu: list[uuid.UUID]
+) -> None:
+    """Zu einem Konvoi einer freigegebenen Bilanz kommt niemand aus seiner Familie dazu:
+    In dessen Zahlen fahren dieselben Lkw womöglich schon mit."""
+    if not bisher or not dazu:
+        return
+    # Gesperrt bis zum Commit, damit niemand dazwischen freigibt.
+    freigegeben = await db.scalar(
+        select(PublicTracker.bilanz_freigegeben_at).where(PublicTracker.id == t.id).with_for_update(key_share=True)
+    )
+    if freigegeben is None:
+        return
+    for i in dazu:
+        if not set(bisher).isdisjoint(await gruppen.familie(db, i)):
+            raise HTTPException(status_code=409, detail=konvoi_teilen.bilanz_grund(t.title))
+
+
 async def _konvois_setzen(
     db: AsyncSession, org_id: uuid.UUID, t: PublicTracker, eintraege: list[KonvoiEintrag]
 ) -> None:
@@ -518,6 +542,7 @@ async def _konvois_setzen(
     # Telegram-Gruppen und Beiträge, und ein neuer Titel der Seite darf die
     # nicht löschen. Nur wer aus der Liste fällt, nimmt seine mit.
     bisher = {c.convoy_id: c for c in t.convoys}
+    await _bilanz_pruefen(db, t, bisher.keys(), [i for i in ids if i not in bisher])
     neu = []
     for nr, e in enumerate(eintraege):
         c = bisher.get(e.convoy_id) or PublicTrackerConvoy(convoy_id=e.convoy_id)

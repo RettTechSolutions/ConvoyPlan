@@ -55,7 +55,8 @@ from app.models.share_link import ConvoyShareLink
 from app.models.vehicle import Vehicle
 from app.models.vehicle_position import VehiclePosition
 from app.services import (
-    alarm_quittung, audit, fahrtaufzeichnung, firmware_angebot, org_module, positionsquelle, positionsverlauf,
+    alarm_quittung, audit, fahrtaufzeichnung, firmware_angebot, gruppen, org_module, positionsquelle,
+    positionsverlauf,
 )
 from app.services import belegung
 from app.services import nahfunk
@@ -108,13 +109,18 @@ async def _geraet_aus_token(
     return geraet
 
 
-async def _laufende_konvois(db: AsyncSession, geraet: Ortungsgeraet) -> list[uuid.UUID]:
+async def _laufende_konvois(
+    db: AsyncSession, geraet: Ortungsgeraet, *, sperren: bool = False
+) -> list[uuid.UUID]:
     """Konvois der eigenen Organisation mit Status ``active``/``running``, in
-    denen das gekoppelte Fahrzeug eingeplant ist (E7)."""
+    denen das gekoppelte Fahrzeug eingeplant ist (E7).
+
+    ``sperren``, wo danach geschrieben wird: hält die Zuordnungen bis zum Commit fest
+    (``gruppen.zuordnung``)."""
     if geraet.vehicle_id is None:
         return []
-    rows = await db.execute(
-        select(ConvoyVehicle.convoy_id)
+    abfrage = (
+        select(ConvoyVehicle.convoy_id, gruppen.STAMM_ID)
         .join(Convoy, Convoy.id == ConvoyVehicle.convoy_id)
         .where(
             ConvoyVehicle.vehicle_id == geraet.vehicle_id,
@@ -125,7 +131,18 @@ async def _laufende_konvois(db: AsyncSession, geraet: Ortungsgeraet) -> list[uui
         # und zwei Bündel sollen sie in derselben Reihenfolge nehmen.
         .order_by(Convoy.id)
     )
-    return list(rows.scalars().all())
+    if sperren:
+        abfrage = abfrage.with_for_update(read=True, key_share=True, of=ConvoyVehicle)
+        # Immer zweimal: Wartete die Sperre auf einen Umzug, fehlt dieser Konvoi im ersten
+        # Ergebnis — und neben einem zweiten laufenden Konvoi fiele das nicht auf.
+        await db.execute(abfrage)
+    konvois = []
+    for konvoi, stamm in (await db.execute(abfrage)).all():
+        # Belegung, Quittung und Vorrang stehen unter dem Stamm. Der Tracker kann der Erste
+        # sein, der nach einem Neustart oder gleich nach dem Teilen danach fragt.
+        gruppen.merken(str(konvoi), str(stamm))
+        konvois.append(konvoi)
+    return konvois
 
 
 async def _org_takt(db: AsyncSession, geraet: Ortungsgeraet) -> int | None:
@@ -354,7 +371,7 @@ async def _positionen_verarbeiten(
         fixes = []
     ereignisse: list[tuple[str, dict[str, Any]]] = []
     if fixes:
-        for convoy_id in await _laufende_konvois(db, geraet):
+        for convoy_id in await _laufende_konvois(db, geraet, sperren=True):
             ereignisse += await _eintragen(db, convoy_id, geraet.vehicle_id, fixes)
     # Unabhängig von der Antwort: ein Bündel aus dem Funkloch, das erst nach dem
     # Abschluss ankommt, gehört noch zur Fahrt (nur in die Fahrtaufzeichnung).
@@ -444,7 +461,9 @@ async def meldungen(
     for m in liste:
         schon = [
             q for k in konvois
-            if (q := tracking_manager.bekannte_quittung((str(k), m.client_id))) is not None
+            if (q := tracking_manager.bekannte_quittung(
+                tracking_manager.ack_schluessel(str(k), m.client_id)
+            )) is not None
         ]
         if not konvois:
             ergebnisse.append(nahfunk.abgelehnt(m.client_id, "kein-konvoi"))
@@ -702,7 +721,8 @@ async def baken(
     x_track_token: str | None = Header(default=None, alias="X-Track-Token"),
     db: AsyncSession = Depends(get_db),
 ):
-    """Bake-Kennungen der Tracker an den Fahrzeugen dieses Konvois, für drei Fenster.
+    """Bake-Kennungen der Tracker an den Fahrzeugen dieses Konvois, für drei Fenster — nach
+    dem Teilen an denen aller Gruppen, wie die Fahrzeugliste des Links.
 
     Die App schlägt damit das Fahrzeug vor, in dem sie sitzt; belegt wird es erst, wenn
     die Besatzung es wählt (``belegen``). Nur Tracker der Organisation des Konvois, nur
@@ -713,7 +733,9 @@ async def baken(
     org_id = (
         await db.execute(select(Convoy.organization_id).where(Convoy.id == link.convoy_id))
     ).scalar_one_or_none()
-    fahrzeuge = select(ConvoyVehicle.vehicle_id).where(ConvoyVehicle.convoy_id == link.convoy_id)
+    fahrzeuge = select(ConvoyVehicle.vehicle_id).where(
+        ConvoyVehicle.convoy_id.in_(await gruppen.familie(db, link.convoy_id))
+    )
     geraete = (
         await db.execute(
             select(Ortungsgeraet).where(

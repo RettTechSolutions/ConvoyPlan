@@ -44,7 +44,7 @@ from typing import Literal
 
 from fastapi import WebSocket
 
-from app.services import belegung
+from app.services import belegung, gruppen
 
 logger = logging.getLogger(__name__)
 
@@ -68,34 +68,44 @@ def entscheiden(quelle: Quelle, tracker_sendet: bool, uebersteuert: bool) -> Ent
 
 
 class Positionsquellen:
-    """Welche Tracker gerade senden. Je Konvoi und Fahrzeug, im Speicher, mit Ablauf."""
+    """Welche Tracker gerade senden. Je Konvoi und Fahrzeug, im Speicher, mit Ablauf.
 
-    def __init__(self, uhr: Callable[[], float] = time.monotonic, vorrang_s: float = VORRANG_S):
+    Geführt unter dem Stamm (``services/gruppen.py``): Der Tracker meldet sich in der Gruppe,
+    das Telefon fragt über den alten Link, und der Vorrang überlebt das Teilen."""
+
+    def __init__(
+        self,
+        uhr: Callable[[], float] = time.monotonic,
+        vorrang_s: float = VORRANG_S,
+        stamm: Callable[[str], str] = lambda convoy_id: convoy_id,
+    ):
+        self._stamm = stamm
         self._uhr = uhr
         self._vorrang_s = vorrang_s
         self._zuletzt: dict[tuple[str, str], float] = {}
 
     def tracker_gesehen(self, convoy_id: str, vehicle_id: str) -> None:
-        self._zuletzt[(convoy_id, vehicle_id)] = self._uhr()
+        self._zuletzt[(self._stamm(convoy_id), vehicle_id)] = self._uhr()
 
     def tracker_sendet(self, convoy_id: str, vehicle_id: str) -> bool:
-        zuletzt = self._zuletzt.get((convoy_id, vehicle_id))
+        schluessel = (self._stamm(convoy_id), vehicle_id)
+        zuletzt = self._zuletzt.get(schluessel)
         if zuletzt is None:
             return False
         if self._uhr() - zuletzt > self._vorrang_s:
-            del self._zuletzt[(convoy_id, vehicle_id)]
+            del self._zuletzt[schluessel]
             return False
         return True
 
     def vergessen(self, convoy_id: str, vehicle_id: str) -> None:
         """Nach „GPS-Freigabe zurücksetzen": der Tracker fängt von vorn an."""
-        self._zuletzt.pop((convoy_id, vehicle_id), None)
+        self._zuletzt.pop((self._stamm(convoy_id), vehicle_id), None)
 
     def leeren(self) -> None:
         self._zuletzt.clear()
 
 
-positionsquellen = Positionsquellen()
+positionsquellen = Positionsquellen(stamm=gruppen.stamm)
 
 
 def tracker_sendet(convoy_id: str, vehicle_id: str, uebersteuert_at: datetime | None) -> bool:
@@ -106,19 +116,20 @@ def tracker_sendet(convoy_id: str, vehicle_id: str, uebersteuert_at: datetime | 
     return True
 
 
-async def telefon_erlaubt(
+def telefon_erlaubt(
     convoy_id: str,
     vehicle_id: str,
     uebersteuert_at: datetime | None,
-    ws: WebSocket | None,
     mit_kennung: bool,
     kennung: str | None = None,
-) -> bool:
+) -> tuple[bool, dict | None]:
     """Für Fahrer-Link, REST und WebSocket: darf das Telefon diese Position schreiben?
 
-    Wird sie verworfen, erfährt es nur der Absender — und nur, wenn er eine
-    Gerätekennung hat: Der Store der angemeldeten Ansicht älterer Fassung las
-    jede unbekannte Nachricht als Position, wie bei der Belegung.
+    Dazu, was der Absender davon erfährt — nur er, und nur mit Gerätekennung: Der Store der
+    angemeldeten Ansicht älterer Fassung las jede unbekannte Nachricht als Position, wie bei
+    der Belegung. Gesendet wird es erst nach der Transaktion (:func:`absender_melden`): Sie
+    hält die Zuordnung des Fahrzeugs fest, und eine hängende Verbindung hielte sonst das
+    Teilen des Konvois auf.
 
     Mit ``kennung`` entscheidet danach die Belegung, welches der (bis zu) zwei Geräte die
     Position schreibt: die Reserve wird verworfen (``position_abgelehnt``, Grund
@@ -130,37 +141,37 @@ async def telefon_erlaubt(
     )
     if ergebnis == "annehmen":
         if kennung is None:
-            return True
-        return await _halter_pruefen(convoy_id, vehicle_id, ws, mit_kennung, kennung)
-    if ws is not None and mit_kennung:
-        try:
-            await ws.send_json({"type": "position_abgelehnt", "vehicle_id": vehicle_id, "grund": "tracker"})
-        except Exception:
-            logger.debug("position_abgelehnt nicht zustellbar (convoy_id=%s)", convoy_id, exc_info=True)
-    return False
+            return True, None
+        return _halter_pruefen(convoy_id, vehicle_id, mit_kennung, kennung)
+    if not mit_kennung:
+        return False, None
+    return False, {"type": "position_abgelehnt", "vehicle_id": vehicle_id, "grund": "tracker"}
 
 
-async def _halter_pruefen(
-    convoy_id: str, vehicle_id: str, ws: WebSocket | None, mit_kennung: bool, kennung: str
-) -> bool:
+def _halter_pruefen(
+    convoy_id: str, vehicle_id: str, mit_kennung: bool, kennung: str
+) -> tuple[bool, dict | None]:
     recht = belegung.belegungen.position(convoy_id, vehicle_id, kennung)
     if recht == "annehmen":
-        return True
+        return True, None
+    nachricht = None
     # Nur Geräte, die Reserve-Hinweise verstehen (Kennzeichen oder ``kann_reserve``), hören davon.
-    if (
-        ws is not None
-        and mit_kennung
-        and (
-            belegung.belegungen.teilt(convoy_id, vehicle_id, kennung)
-            or belegung.belegungen.kann_reserve(convoy_id, vehicle_id, kennung)
-        )
+    if mit_kennung and (
+        belegung.belegungen.teilt(convoy_id, vehicle_id, kennung)
+        or belegung.belegungen.kann_reserve(convoy_id, vehicle_id, kennung)
     ):
         if recht in ("erster", "uebernommen"):
             nachricht = {"type": "positionshalter", "vehicle_id": vehicle_id, "eigen": True}
         else:
             nachricht = {"type": "position_abgelehnt", "vehicle_id": vehicle_id, "grund": "zweitgeraet"}
-        try:
-            await ws.send_json(nachricht)
-        except Exception:
-            logger.debug("%s nicht zustellbar (convoy_id=%s)", nachricht["type"], convoy_id, exc_info=True)
-    return recht != "reserve"
+    return recht != "reserve", nachricht
+
+
+async def absender_melden(ws: WebSocket | None, nachricht: dict | None) -> None:
+    """Was :func:`telefon_erlaubt` dem Absender zu sagen hat."""
+    if ws is None or nachricht is None:
+        return
+    try:
+        await ws.send_json(nachricht)
+    except Exception:
+        logger.debug("%s nicht zustellbar", nachricht["type"], exc_info=True)

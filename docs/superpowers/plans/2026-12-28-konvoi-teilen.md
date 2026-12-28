@@ -80,7 +80,7 @@ davon umziehen, nur die WebSocket wechselt den Raum.
 
 ### Task 2: Teilen und Verschieben
 
-**Files:** Create `services/konvoi_teilen.py`, `api/routes/konvoi_teilen.py`; Modify `services/audit.py`, `main.py`, `api/routes/convoys.py`, `services/wiederherstellung.py`, `wiederherstellung_lauf.py`; Test `tests/test_konvoi_teilen.py`
+**Files:** Create `services/konvoi_teilen.py`, `api/routes/konvoi_teilen.py`; Modify `services/audit.py`, `main.py`, `api/routes/convoys.py`, `api/routes/aktionsseite.py`, `services/wiederherstellung.py`, `wiederherstellung_lauf.py`; Test `tests/test_konvoi_teilen.py`
 
 **Interfaces — Consumes:** Task 1. **Produces:**
 - `POST /api/convoys/{id}/teilen/vorschlag` `{vehicle_ids}` → `{wegpunkte: [id]}`
@@ -90,7 +90,8 @@ davon umziehen, nur die WebSocket wechselt den Raum.
 - `konvoi_teilen.gemeinsame_wegpunkte(linie, wegpunkte, positionen) -> list[UUID]` (rein): Wegpunkte, deren Stelle auf der Route vor der
   hintersten Stelle der Positionen liegt; Position weiter als 10 km neben der Route: ihre letzte Stelle auf der Route aus dem Verlauf, sonst keine
 
-Reihenfolge in der Transaktion: Stamm `FOR UPDATE`; Zeilen der Fahrzeuge `FOR UPDATE`, sortiert nach ID; Gruppe anlegen; Wegpunkte kopieren;
+Reihenfolge in der Transaktion: Stamm `FOR NO KEY UPDATE` (mit `FOR UPDATE` wartete ein laufender Frame, der die Fahrzeugzeile hält,
+über den Fremdschlüssel von `vehicle_positions` auf den Stamm und das Teilen auf ihn: Deadlock); Zeilen der Fahrzeuge `FOR UPDATE`, sortiert nach ID; Gruppe anlegen; Wegpunkte kopieren;
 `convoy_vehicles` per `UPDATE … SET convoy_id` mit `umgezogen_at = now()`; `vehicle_positions` ebenso; Verlauf und Fahrtaufzeichnung per
 `INSERT … SELECT … ON CONFLICT DO NOTHING`; `fahrt_plaene` nur, wenn die Gruppe noch keine hat; Marschfolge beider lückenlos. Danach
 `gruppen.merken`, `fahrtaufzeichnung.vergessen()`, `positionsverlauf.vergessen()`, Audit.
@@ -109,6 +110,7 @@ Kopiert werden alle Spalten von `Convoy` außer `id`, `name`, `end_point`, `ziel
 | einer der Konvois steht auf einer Seite mit freigegebener Bilanz | 409, „erst Bilanz zurücknehmen“ |
 | Fahrzeug hinzufügen, das schon in der Familie steht | 409, Verweis auf „Verschieben“ |
 | Stamm löschen, Gruppe `active`/`running` oder auf einer Aktionsseite | 409 mit Grund |
+| Gruppe und ihr Stamm auf derselben Aktionsseite (`_konvois_setzen`, bis Task 8) | 409 |
 | Ziel oder Start außerhalb des Kartengebiets | wie `_gebiet_pruefen` |
 
 - [ ] **Step 1: Tests schreiben** — je Zeile der Tabelle einer, dazu:
@@ -134,7 +136,7 @@ Kopiert werden alle Spalten von `Convoy` außer `id`, `name`, `end_point`, `ziel
 
 Alle Stellen, die für ein Fahrzeug schreiben (Position, Status, Stärke, Betriebsstoff; Fahrer-Link, WebSocket und REST der Tracking-Ansicht),
 bestimmen den Konvoi **in derselben Transaktion** mit `sperren=True` und schreiben und senden dorthin. Der Tracker sperrt in `_laufende_konvois`
-ebenso (`with_for_update(key_share=True, of=ConvoyVehicle)`). `UPDATE` des Primärschlüssels beim Teilen wartet dann auf laufende Frames und
+ebenso (`with_for_update(read=True, key_share=True, of=ConvoyVehicle)`). `UPDATE` des Primärschlüssels beim Teilen wartet dann auf laufende Frames und
 umgekehrt. Wer gewartet hat, findet nichts mehr, denn seine Familie stammt von vor dem Teilen: `konvoi_des_fahrzeugs` liest sie bei
 `None` einmal neu und fragt noch einmal, ebenso der Tracker. Fahrzeug in keiner Gruppe: wie bisher, REST-Position jetzt 404. Die angemeldeten Wege prüfen `get_convoy_access` für den **Ziel**-Konvoi.
 

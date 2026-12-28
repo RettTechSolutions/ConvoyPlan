@@ -12,6 +12,7 @@ from app.api.routes import kartengebiet as kartengebiet_routes
 from app.database import get_db
 from app.models.convoy import Convoy, ConvoyVehicle
 from app.models.fahrtaufzeichnung import FahrtPunkt
+from app.models.public_tracker import PublicTrackerConvoy
 from app.models.vehicle import Vehicle
 from app.models.waypoint import Waypoint
 from app.schemas.convoy import (
@@ -25,8 +26,9 @@ from app.schemas.convoy import (
     UpdateVehicleInConvoyRequest,
 )
 from app.schemas.waypoint import WaypointCreate, WaypointReorderItem, WaypointResponse, WaypointUpdate
-from app.services import audit, auto_aktivierung, fahrtaufzeichnung, halte_vorschlag, linksabbieger, zeitplan
+from app.services import audit, auto_aktivierung, fahrtaufzeichnung, gruppen, halte_vorschlag, linksabbieger, zeitplan
 from app.services import geometry as geo_svc
+from app.services.ortungsgeraet import LAUFEND
 from app.services.tracking import tracking_manager
 
 router = APIRouter(prefix="/convoys", tags=["convoys"])
@@ -90,6 +92,7 @@ def _serialize_convoy(convoy: Convoy, *, fahrt_vorhanden: bool = False) -> dict:
         "name": convoy.name,
         "organization": convoy.organization,
         "organization_id": convoy.organization_id,
+        "parent_convoy_id": convoy.parent_convoy_id,
         "start_time": convoy.start_time,
         "speed_urban_kmh": convoy.speed_urban_kmh,
         "speed_rural_kmh": convoy.speed_rural_kmh,
@@ -137,6 +140,8 @@ def _serialize_convoy(convoy: Convoy, *, fahrt_vorhanden: bool = False) -> dict:
         "ziel_zufahrt_ausnahme": convoy.ziel_zufahrt_ausnahme,
         "gemiedene_kreuzungen": convoy.gemiedene_kreuzungen or [],
         "fahrt_vorhanden": fahrt_vorhanden,
+        # Eine Gruppe, deren Stamm gelöscht wurde, ist keine mehr.
+        "geteilt_at": convoy.geteilt_at if convoy.parent_convoy_id else None,
         # Ganze Zeile statt Feldauswahl: `ConvoyVehicleItem` hat für jedes Feld
         # einen Vorgabewert, also fällt ein hier vergessenes nicht auf — die
         # Antwort enthält es dann als `null`, und das Eingetragene sieht beim
@@ -320,6 +325,28 @@ async def update_convoy(
     return await _serialize_one(db, result.scalar_one())
 
 
+async def _stamm_loeschbar(db: AsyncSession, convoy_id: uuid.UUID) -> None:
+    """409, solange eine Gruppe den Stamm noch braucht: Mit ihm fielen der Fahrer-Link
+    ihrer Fahrzeuge und auf der Aktionsseite die gemeinsamen Halte."""
+    zeilen = await db.execute(
+        select(
+            Convoy.name, Convoy.status,
+            exists().where(PublicTrackerConvoy.convoy_id == Convoy.id).label("auf_seite"),
+        )
+        .where(Convoy.parent_convoy_id == convoy_id, Convoy.geteilt_at.is_not(None))
+        .order_by(Convoy.geteilt_at)
+    )
+    for name, stand, auf_seite in zeilen:
+        if stand in LAUFEND:
+            raise HTTPException(
+                409, f"Die Gruppe „{name}“ ist noch unterwegs. Ihre Fahrer benutzen den Fahrer-Link dieses Konvois."
+            )
+        if auf_seite:
+            raise HTTPException(
+                409, f"Die Gruppe „{name}“ steht auf einer Aktionsseite und braucht dort die Strecke dieses Konvois."
+            )
+
+
 @router.delete("/{convoy_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_convoy(
     convoy_id: uuid.UUID,
@@ -332,14 +359,23 @@ async def delete_convoy(
     if convoy.organization_id != org.id:
         raise HTTPException(status_code=404, detail="Convoy not found")
     convoy_name = convoy.name
+    # Unter der Sperre: Sonst entstünde während des Löschens eine neue Gruppe.
+    stamm_id = await gruppen.sperren(db, convoy_id)
+    if stamm_id is None:
+        raise HTTPException(status_code=404, detail="Convoy not found")
+    await _stamm_loeschbar(db, convoy_id)
     await db.delete(convoy)
     await db.commit()
-
     await audit.record(
         db, audit.CONVOY_DELETED, request=request, actor_id=user.id,
         actor_email=user.email, org_id=org.id, target_type="convoy",
         target_id=convoy_id, detail={"name": convoy_name},
     )
+    if stamm_id != convoy_id:
+        # Vor dem Vergessen, sonst gehörte ihr Raum nicht mehr zur Familie.
+        gruppen.merken(str(convoy_id), str(stamm_id))
+        await tracking_manager.broadcast_familie(str(convoy_id), {"type": "gruppen_geaendert"})
+    gruppen.vergessen(str(convoy_id))
 
 
 # --- Vehicle assignment ---
@@ -374,12 +410,23 @@ async def add_vehicle_to_convoy(
     # (and never reclaims position 0) once an earlier vehicle is removed — the
     # reported "kein Fahrzeug kann mehr Position 1 einnehmen" bug. Appending at
     # max(position)+1 keeps the order gap-free and intuitive.
+    #
+    # Unter der Sperre der Familie: Ein Fahrzeug steht in höchstens einem ihrer Konvois,
+    # auch wenn gerade jemand teilt oder es nebenan hinzufügt.
+    if await gruppen.sperren(db, convoy_id) is None:
+        raise HTTPException(status_code=404, detail="Convoy not found")
     existing_result = await db.execute(
         select(ConvoyVehicle).where(ConvoyVehicle.convoy_id == convoy_id)
     )
     existing_cvs = existing_result.scalars().all()
     if any(cv.vehicle_id == data.vehicle_id for cv in existing_cvs):
         raise HTTPException(status_code=409, detail="Vehicle already in convoy")
+    if (nebenan := await gruppen.konvoi_des_fahrzeugs(db, convoy_id, data.vehicle_id)) is not None:
+        name = await db.scalar(select(Convoy.name).where(Convoy.id == nebenan))
+        raise HTTPException(
+            status_code=409,
+            detail=f"„{vehicle.name}“ steht schon in „{name}“. Bitte dort „In andere Gruppe verschieben“ benutzen.",
+        )
     next_position = max((cv.position for cv in existing_cvs), default=-1) + 1
 
     # Sollstärke: was der Aufruf mitbringt, sonst die Regelbesatzung aus den
@@ -434,6 +481,9 @@ async def reorder_convoy_vehicles(
     if convoy.organization_id != org.id:
         raise HTTPException(status_code=404, detail="Convoy not found")
 
+    # Zieht gerade ein Fahrzeug um, wird danach gezählt (400) statt eine Zeile zu
+    # ändern, die es hier nicht mehr gibt.
+    await gruppen.sperren(db, convoy_id)
     result = await db.execute(
         select(ConvoyVehicle).where(ConvoyVehicle.convoy_id == convoy_id)
     )
@@ -478,6 +528,9 @@ async def update_vehicle_in_convoy(
     if convoy.organization_id != org.id:
         raise HTTPException(status_code=404, detail="Convoy not found")
 
+    # Zieht das Fahrzeug gerade um, steht es danach nicht mehr hier: 404 statt einer
+    # Änderung, die ins Leere geht.
+    await gruppen.sperren(db, convoy_id)
     result = await db.execute(
         select(ConvoyVehicle).where(
             ConvoyVehicle.convoy_id == convoy_id,
@@ -505,6 +558,7 @@ async def remove_vehicle_from_convoy(
     convoy = await get_convoy_access(convoy_id, user, db, require="write", role=role)
     if convoy.organization_id != org.id:
         raise HTTPException(status_code=404, detail="Convoy not found")
+    await gruppen.sperren(db, convoy_id)
     await db.execute(
         delete(ConvoyVehicle).where(
             ConvoyVehicle.convoy_id == convoy_id,

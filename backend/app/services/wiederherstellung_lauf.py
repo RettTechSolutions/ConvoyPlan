@@ -6,7 +6,9 @@ Die Regeln (was fehlt, was zurückkommt, welche Hinweise) stehen ohne Datenbank 
 
 Drei Dinge, die man kennen muss:
 
-- **Serialisiert über die Organisationszeile** (``SELECT … FOR UPDATE``). Zwei Admins, die
+- **Serialisiert über die Organisationszeile** (``SELECT … FOR NO KEY UPDATE``: Das Teilen eines
+  Konvois hält den Stamm und fasst per Fremdschlüssel die Organisation an, hier ist es
+  umgekehrt — mit ``FOR UPDATE`` warteten beide aufeinander). Zwei Admins, die
   gleichzeitig dasselbe zurückholen, laufen nacheinander; der zweite liest danach den neuen
   Stand und bekommt ``NichtMehrFehlend`` (409), nicht die Verletzung des Primärschlüssels.
   Rutscht trotzdem eine durch (ein anderer Schreibweg legt dieselbe ID an), wird aus der
@@ -29,6 +31,11 @@ Drei Dinge, die man kennen muss:
   Konvois werden geprüft wie beim Setzen, aber nicht abgewiesen — wer wiederherstellt, soll
   seine Daten bekommen; verbindlich ist die Routenberechnung, sie lehnt ab. Außerhalb Liegendes
   steht als Hinweis im Ergebnis; ist das Gebiet nicht bestimmbar, wird nicht geprüft.
+- **Geteilte Konvois** (``services/gruppen.py``): Kommt eine Gruppe zurück, deren Stamm es noch
+  gibt, wird der Stamm gesperrt, bevor der heutige Stand gelesen wird — sonst plante jemand
+  dazwischen ein Fahrzeug ein, das die Gruppe mitbringt. Ebenso die Konvois, in denen ein
+  zurückkommendes Fahrzeug wieder eingeplant wird. Fahrzeuge, die schon in der Familie
+  stehen, bleiben mit Hinweis draußen.
 - **Eingefügt per Core** (``insert(Model.__table__)``), nicht über ORM-Objekte: die Zeilen
   bringen ihre alten IDs und Zeitstempel mit, und ``onupdate``/Ereignisse der Modelle sollen
   daran nichts ändern.
@@ -58,7 +65,7 @@ from app.models.user import User
 from app.models.vehicle import Vehicle
 from app.models.waypoint import Waypoint
 from app.models.wiederherstellungspunkt import Wiederherstellungspunkt
-from app.services import audit, knoten
+from app.services import audit, gruppen, knoten
 from app.services import kartengebiet as kg
 from app.services.wiederherstellung import (
     REIHENFOLGE,
@@ -73,6 +80,7 @@ from app.services.wiederherstellung import (
     nacht_faellig,
     planen,
     punkt_anlegen,
+    stamm_im_punkt,
     tagesbeginn,
     zeile_zurueck,
 )
@@ -134,6 +142,20 @@ async def heute_lesen(db: AsyncSession, org_id, *, stand: dict | None = None) ->
         )).all()
     }
 
+    staemme = dict((await db.execute(
+        select(Convoy.id, Convoy.parent_convoy_id).where(
+            Convoy.organization_id == org_id,
+            Convoy.parent_convoy_id.is_not(None), Convoy.geteilt_at.is_not(None),
+        )
+    )).all())
+    fahrzeuge_je_konvoi: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for kid, fid in await db.execute(
+        select(ConvoyVehicle.convoy_id, ConvoyVehicle.vehicle_id)
+        .join(Convoy, Convoy.id == ConvoyVehicle.convoy_id)
+        .where(Convoy.organization_id == org_id)
+    ):
+        fahrzeuge_je_konvoi.setdefault(kid, set()).add(fid)
+
     nutzer_ids: set[uuid.UUID] = set()
     if stand is not None:
         besitzer = _ids(
@@ -155,6 +177,8 @@ async def heute_lesen(db: AsyncSession, org_id, *, stand: dict | None = None) ->
         konvoi_status=konvoi_status,
         naechste_position={kid: naechste.get(kid, 0) for kid in konvoi_status},
         nutzer_ids=nutzer_ids,
+        staemme=staemme,
+        fahrzeuge_je_konvoi=fahrzeuge_je_konvoi,
     )
 
 
@@ -261,8 +285,18 @@ async def wiederherstellen(
 
     try:
         # Gleichzeitige Läufe derselben Organisation nacheinander.
-        await db.execute(select(Organization.id).where(Organization.id == org_id).with_for_update())
+        await db.execute(
+            select(Organization.id).where(Organization.id == org_id).with_for_update(key_share=True)
+        )
         punkt, stand = await _stand(db, org_id, punkt_id)
+        betroffen = {
+            s for k in stand.get("convoys", [])
+            if uuid.UUID(str(k["id"])) in konvois and (s := stamm_im_punkt(k)) is not None
+        } | _ids(
+            cv["convoy_id"] for cv in stand.get("convoy_vehicles", [])
+            if uuid.UUID(str(cv["vehicle_id"])) in fahrzeuge
+        )
+        await gruppen.sperren_alle(db, betroffen)
         heute = await heute_lesen(db, org_id, stand=stand)
         plan = planen(stand, heute, konvois=konvois, fahrzeuge=fahrzeuge, admin_id=admin_id)
         plan.hinweise.extend(await _gebiet_pruefen(db, org_id, plan.zeilen))
@@ -319,6 +353,10 @@ async def wiederherstellen(
         # Auch Abbruch (CancelledError) und Unerwartetes: die Sperre sofort freigeben.
         await db.rollback()
         raise
+
+    for k in plan.zeilen["convoys"]:
+        if (stamm := stamm_im_punkt(k)) is not None:
+            gruppen.merken(str(k["id"]), str(stamm))
 
     return Ergebnis(
         konvois=len(plan.zeilen["convoys"]),
