@@ -209,12 +209,14 @@ async def _kopieren(db: AsyncSession, modell, von: uuid.UUID, nach: uuid.UUID, *
     )
 
 
-async def _umziehen(db: AsyncSession, von: uuid.UUID, nach: uuid.UUID, fahrzeuge: list[uuid.UUID]) -> None:
+async def _umziehen(
+    db: AsyncSession, von: uuid.UUID, nach: uuid.UUID, fahrzeuge: list[uuid.UUID], wann: datetime
+) -> None:
     ohne_abgleich = {"synchronize_session": False}
     await db.execute(
         update(ConvoyVehicle)
         .where(ConvoyVehicle.convoy_id == von, ConvoyVehicle.vehicle_id.in_(fahrzeuge))
-        .values(convoy_id=nach, umgezogen_at=func.now())
+        .values(convoy_id=nach, umgezogen_at=wann)
         .execution_options(**ohne_abgleich)
     )
 
@@ -319,9 +321,12 @@ async def teilen(
     if len(wegpunkte) != len(set(wegpunkt_ids)):
         raise Abgelehnt(409, "Ein gewählter Wegpunkt gehört nicht mehr zu diesem Konvoi – bitte neu laden.")
 
+    # Erst nach allen Sperren: ``now()`` der Datenbank ist der Beginn der Transaktion, und die
+    # Meldungen, auf die sie wartete, kamen danach.
+    wann = datetime.now(timezone.utc)
     gruppe = Convoy(
         id=uuid.uuid4(), name=name, end_point=geo_svc.point_to_wkt(*ziel),
-        parent_convoy_id=stamm.id, geteilt_at=datetime.now(timezone.utc),
+        parent_convoy_id=stamm.id, geteilt_at=wann,
         **{
             a.key: copy.deepcopy(getattr(stamm, a.key))
             for a in inspect(Convoy).column_attrs if a.key not in NICHT_UEBERNOMMEN
@@ -336,7 +341,7 @@ async def teilen(
         }))
     await db.flush()
 
-    await _umziehen(db, stamm.id, gruppe.id, [z.vehicle_id for z in gehen])
+    await _umziehen(db, stamm.id, gruppe.id, [z.vehicle_id for z in gehen], wann)
     await _nummerieren(db, stamm.id, bleiben)
     await _nummerieren(db, gruppe.id, gehen)
     return Ergebnis(gruppe.id, _ohne_spitze(stamm.name, alle, bleiben))
@@ -371,7 +376,7 @@ async def verschieben(db: AsyncSession, von: uuid.UUID, vehicle_id: uuid.UUID, n
         raise Abgelehnt(409, "Das Fahrzeug steht nicht mehr in diesem Konvoi – bitte neu laden.")
     rest = [z for z in quelle if z.vehicle_id != vehicle_id]
 
-    await _umziehen(db, von, nach, [vehicle_id])
+    await _umziehen(db, von, nach, [vehicle_id], datetime.now(timezone.utc))
     await _nummerieren(db, von, rest)
     await _nummerieren(db, nach, ziel + fahrzeug)
     hinweise = _ohne_spitze(konvois[von].name, quelle, rest)

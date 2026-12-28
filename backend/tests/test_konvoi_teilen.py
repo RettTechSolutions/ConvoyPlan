@@ -477,6 +477,45 @@ async def test_verschieben_abgeschlossen_409(client, stamm, welcher):  # noqa: F
     assert r.status_code == 409 and "erst wieder aktivieren" in r.json()["detail"]
 
 
+async def test_ein_zeitpunkt_nach_dem_warten(client, stamm):  # noqa: F811
+    """Bis zum Umzug zählt ein Halt zum Stamm (Aktionsseite). Zählte der Beginn der Transaktion,
+    fielen die Meldungen, auf die das Teilen wartete, auf die falsche Seite."""
+    async def warten_lassen(aufruf):
+        async with AsyncSessionLocal() as db:
+            await gruppen.sperren(db, stamm.convoy_id)
+            laeuft = asyncio.create_task(aufruf)
+            await asyncio.sleep(0.3)
+            assert not laeuft.done()
+            frei = datetime.now(timezone.utc)
+            await db.commit()
+        r = await laeuft
+        assert r.status_code < 300, r.text
+        return frei, r
+
+    frei, r = await warten_lassen(_teilen(client, stamm, stamm.schluss))
+    gruppe = uuid.UUID(r.json()["konvoi"]["id"])
+    (cv,) = await _zeilen(ConvoyVehicle, gruppe)
+    assert cv.umgezogen_at == (await _konvoi(gruppe)).geteilt_at >= frei
+
+    frei, _ = await warten_lassen(_verschieben(client, stamm, gruppe, stamm.schluss, stamm.convoy_id))
+    assert [cv.umgezogen_at >= frei for cv in await _zeilen(ConvoyVehicle, stamm.convoy_id) if cv.umgezogen_at] == [True]
+
+
+async def test_angaben_aendern_waehrend_des_teilens_404(client, stamm):  # noqa: F811
+    async with AsyncSessionLocal() as db:
+        await konvoi_teilen.teilen(
+            db, stamm.convoy_id, name="Ost", ziel=(48.5, 13.0), vehicle_ids=[stamm.schluss], wegpunkt_ids=[],
+        )
+        aendern = asyncio.create_task(client.patch(
+            f"/api/convoys/{stamm.convoy_id}/vehicles/{stamm.schluss}", json={"mobile_phone": "1"},
+            headers=h(stamm.planer),
+        ))
+        await asyncio.sleep(0.3)
+        assert not aendern.done()
+        await db.commit()
+    assert (await aendern).status_code == 404
+
+
 # ── Ein Fahrzeug, ein Konvoi der Familie ──────────────────────────────────
 
 
@@ -531,10 +570,11 @@ async def _punkt(org_id):
         return punkt.id
 
 
-async def _zurueckholen(a, punkt, konvoi):
+async def _zurueckholen(a, punkt, konvoi=None, fahrzeug=None):
     async with AsyncSessionLocal() as db:
         return await wiederherstellung_lauf.wiederherstellen(
-            db, await db.get(Organization, a.org_id), punkt, konvois=[konvoi], fahrzeuge=[],
+            db, await db.get(Organization, a.org_id), punkt,
+            konvois=[k for k in [konvoi] if k], fahrzeuge=[f for f in [fahrzeug] if f],
             admin=await db.get(User, a.users[0]), request=None,
         )
 
@@ -565,6 +605,27 @@ async def test_wiederherstellen_ohne_stamm_ist_keine_gruppe(client, stamm):  # n
     assert (await _konvoi(gruppe)).parent_convoy_id is None
     r = await client.get(f"/api/convoys/{gruppe}", headers=h(stamm.planer))
     assert r.json()["geteilt_at"] is None
+
+
+async def test_fahrzeug_zurueckholen_wartet_auf_den_zielkonvoi(client, stamm):  # noqa: F811
+    """Sonst stünde es doppelt in der Marschfolge oder in zwei Konvois der Familie."""
+    await _setzen(Convoy, Convoy.id == stamm.convoy_id, status="planning")
+    gruppe = await _gruppe(client, stamm, stamm.schluss)
+    assert (await _verschieben(client, stamm, stamm.convoy_id, stamm.dritter, gruppe)).status_code == 200
+    punkt = await _punkt(stamm.org_id)
+    async with AsyncSessionLocal() as db:
+        await db.execute(delete(ConvoyVehicle).where(ConvoyVehicle.vehicle_id == stamm.dritter))
+        await db.execute(delete(Vehicle).where(Vehicle.id == stamm.dritter))
+        await db.commit()
+    async with AsyncSessionLocal() as db:
+        await gruppen.sperren(db, stamm.convoy_id)
+        zurueck = asyncio.create_task(_zurueckholen(stamm, punkt, fahrzeug=stamm.dritter))
+        await asyncio.sleep(0.3)
+        assert not zurueck.done()
+        await konvoi_teilen.verschieben(db, stamm.convoy_id, stamm.spitze, gruppe)
+        await db.commit()
+    await asyncio.wait_for(zurueck, 5)
+    assert await _marsch(gruppe) == [(stamm.schluss, 0), (stamm.spitze, 1), (stamm.dritter, 2)]
 
 
 async def test_teilen_waehrend_der_wiederherstellung_kein_deadlock(client, stamm):  # noqa: F811

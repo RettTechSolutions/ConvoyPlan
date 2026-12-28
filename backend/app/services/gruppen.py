@@ -8,6 +8,7 @@ wird dagegen nicht zwischengespeichert, sondern je Frame gefragt.
 """
 
 import uuid
+from collections.abc import Collection
 
 from sqlalchemy import and_, case, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -88,6 +89,14 @@ async def sperren(db: AsyncSession, convoy_id: uuid.UUID) -> uuid.UUID | None:
     # Zweimal: Wartete die Sperre, während der Stamm gelöscht wurde, steht der Konvoi
     # jetzt allein und ist sein eigener.
     return (await db.scalar(abfrage)) or (await db.scalar(abfrage))
+
+
+async def sperren_alle(db: AsyncSession, convoy_ids: Collection[uuid.UUID]) -> None:
+    """``sperren`` für mehrere Konvois: je Familie einmal, in fester Reihenfolge."""
+    if convoy_ids:
+        abfrage = select(case((_IST_GRUPPE, Convoy.parent_convoy_id), else_=Convoy.id))
+        for stamm_id in sorted(set(await db.scalars(abfrage.where(Convoy.id.in_(convoy_ids))))):
+            await sperren(db, stamm_id)
 
 
 async def konvoi_des_fahrzeugs(

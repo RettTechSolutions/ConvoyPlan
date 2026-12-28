@@ -33,7 +33,8 @@ Drei Dinge, die man kennen muss:
   steht als Hinweis im Ergebnis; ist das Gebiet nicht bestimmbar, wird nicht geprüft.
 - **Geteilte Konvois** (``services/gruppen.py``): Kommt eine Gruppe zurück, deren Stamm es noch
   gibt, wird der Stamm gesperrt, bevor der heutige Stand gelesen wird — sonst plante jemand
-  dazwischen ein Fahrzeug ein, das die Gruppe mitbringt. Fahrzeuge, die schon in der Familie
+  dazwischen ein Fahrzeug ein, das die Gruppe mitbringt. Ebenso die Konvois, in denen ein
+  zurückkommendes Fahrzeug wieder eingeplant wird. Fahrzeuge, die schon in der Familie
   stehen, bleiben mit Hinweis draußen.
 - **Eingefügt per Core** (``insert(Model.__table__)``), nicht über ORM-Objekte: die Zeilen
   bringen ihre alten IDs und Zeitstempel mit, und ``onupdate``/Ereignisse der Modelle sollen
@@ -288,12 +289,14 @@ async def wiederherstellen(
             select(Organization.id).where(Organization.id == org_id).with_for_update(key_share=True)
         )
         punkt, stand = await _stand(db, org_id, punkt_id)
-        staemme = {
+        betroffen = {
             s for k in stand.get("convoys", [])
             if uuid.UUID(str(k["id"])) in konvois and (s := stamm_im_punkt(k)) is not None
-        }
-        for stamm in sorted(staemme):
-            await gruppen.sperren(db, stamm)
+        } | _ids(
+            cv["convoy_id"] for cv in stand.get("convoy_vehicles", [])
+            if uuid.UUID(str(cv["vehicle_id"])) in fahrzeuge
+        )
+        await gruppen.sperren_alle(db, betroffen)
         heute = await heute_lesen(db, org_id, stand=stand)
         plan = planen(stand, heute, konvois=konvois, fahrzeuge=fahrzeuge, admin_id=admin_id)
         plan.hinweise.extend(await _gebiet_pruefen(db, org_id, plan.zeilen))

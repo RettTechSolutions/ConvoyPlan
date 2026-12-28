@@ -523,6 +523,9 @@ async def update_vehicle_in_convoy(
     if convoy.organization_id != org.id:
         raise HTTPException(status_code=404, detail="Convoy not found")
 
+    # Zieht das Fahrzeug gerade um, steht es danach nicht mehr hier: 404 statt einer
+    # Änderung, die ins Leere geht.
+    await gruppen.sperren(db, convoy_id)
     result = await db.execute(
         select(ConvoyVehicle).where(
             ConvoyVehicle.convoy_id == convoy_id,
