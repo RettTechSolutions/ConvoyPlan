@@ -175,6 +175,8 @@ class ConvoyResponse(BaseModel):
     name: str
     organization: str | None
     organization_id: uuid.UUID | None = None
+    # Stamm einer Gruppe oder übergeordneter Verband; danach rückt die Liste ein.
+    parent_convoy_id: uuid.UUID | None = None
     start_time: datetime | None
     speed_urban_kmh: int
     speed_rural_kmh: int

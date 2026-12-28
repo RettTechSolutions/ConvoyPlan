@@ -38,7 +38,7 @@ async function oeffnen(page: Page, adresse: string, opts: { hat?: boolean; scope
 	const abfragen: string[] = [];
 	const ab = iso(-60);
 	const an = iso(opts.ueberfaellig ? -20.5 : 60);
-	await page.route('**/api/track/*/ueberfahrten', (route) => {
+	await page.route('**/api/track/*/ueberfahrten*', (route) => {
 		abfragen.push(route.request().method());
 		if (opts.fehler?.()) return route.abort();
 		return route.fulfill({ json: {

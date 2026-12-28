@@ -120,6 +120,113 @@
 		},
 	});
 	$effect(() => { if (isDriver) belegung.waehlen(myVehicleId); });
+	// ── Geteilter Konvoi (`services/gruppen.py`) ─────────────────────────────
+	// Der Link gilt für Stamm und Gruppen; gezeigt wird die Gruppe des eigenen
+	// Fahrzeugs. Die Fahrzeuge der anderen stehen nur in der Auswahl: Ihre Änderungen
+	// hört diese Verbindung nicht, also zählen sie nirgends mit.
+	let fremde = $derived(new Set(
+		(data?.vehicles ?? []).filter((v) => v.gruppe && data?.gruppe && v.gruppe.id !== data.gruppe.id).map((v) => v.id)
+	));
+	let gezeigte = $derived(fremde.size ? (data?.vehicles ?? []).filter((v) => !fremde.has(v.id)) : (data?.vehicles ?? []));
+	/** Für die Auswahl: je Gruppe ihre Fahrzeuge, in der Reihenfolge der Antwort (die eigene zuerst). */
+	let auswahl = $derived.by(() => {
+		const je = new Map<string, { name: string | null; fahrzeuge: TrackPayload['vehicles'] }>();
+		for (const v of data?.vehicles ?? []) {
+			const g = data?.gruppe ? v.gruppe : null;
+			const eintrag = je.get(g?.id ?? '') ?? { name: g?.name ?? null, fahrzeuge: [] };
+			eintrag.fahrzeuge.push(v);
+			je.set(g?.id ?? '', eintrag);
+		}
+		return [...je.values()];
+	});
+	/** Name der Gruppe, in die das eigene Fahrzeug gerade zog. */
+	let neueGruppe = $state<string | null>(null);
+	$effect(() => {
+		if (!neueGruppe) return;
+		const t = setTimeout(() => (neueGruppe = null), 60_000);
+		return () => clearTimeout(t);
+	});
+	let nachladeTimer: ReturnType<typeof setTimeout> | null = null;
+	/** Zählt Meldungen (Status, Alarm, Stärke …): Kam während des Ladens eine, ist die Antwort schon alt. */
+	let meldungenGezaehlt = 0;
+
+	/** `gruppe` und `gruppen_geaendert` kommen kurz nacheinander: einmal laden. */
+	function nachladenPlanen(ms = 300) {
+		if (nachladeTimer) clearTimeout(nachladeTimer);
+		nachladeTimer = setTimeout(() => { nachladeTimer = null; void nachladen(); }, ms);
+	}
+
+	/**
+	 * Den Stand neu holen, ohne den Kanal anzufassen: GPS, Belegung und
+	 * Alarmprotokoll laufen weiter, und nichts davon tönt.
+	 */
+	async function nachladen() {
+		const fuer = myVehicleId;
+		const vorher = meldungenGezaehlt;
+		try {
+			const result = await trackApi.get(slug, loadStoredToken(), fuer);
+			if (isTrackGate(result)) return;
+			if (nachladeTimer) return; // inzwischen kam noch etwas: die nächste Antwort gilt
+			if (fuer !== myVehicleId || vorher !== meldungenGezaehlt) return nachladenPlanen(100);
+			standUebernehmen(result);
+		} catch {
+			// Im Funkloch: noch einmal, der alte Stand zeigte die falsche Gruppe. Gilt der Link
+			// nicht mehr (`error` aus dem Kanal), hört es auf.
+			if (!nachladeTimer && !error) nachladenPlanen(5_000);
+		}
+	}
+
+	function standUebernehmen(neu: TrackPayload) {
+		const alt = data;
+		if (!alt) return;
+		const gewechselt = alt.gruppe ? alt.gruppe.id !== neu.gruppe?.id : alt.name !== neu.name;
+		const fremd = new Set(neu.vehicles.filter((v) => v.gruppe && neu.gruppe && v.gruppe.id !== neu.gruppe.id).map((v) => v.id));
+		// Was der Kanal inzwischen brachte, ist jünger als die Antwort.
+		const positionen = new Map(neu.positions.map((p) => [p.vehicle_id, positionToVehicle(p)]));
+		for (const [id, p] of livePositions) {
+			const vomServer = positionen.get(id);
+			if (fremd.has(id) || !neu.vehicles.some((v) => v.id === id)) continue;
+			if (id === myVehicleId || (vomServer && Date.parse(p.recorded_at) > Date.parse(vomServer.recorded_at))) positionen.set(id, p);
+		}
+		// Dieselbe Linie behalten: Ein neues Objekt passte den Kartenausschnitt neu ein.
+		data = JSON.stringify(neu.geojson) === JSON.stringify(alt.geojson) ? { ...neu, geojson: alt.geojson } : neu;
+		livePositions = positionen;
+		liveStatuses = new Map();
+		liveQuittungen = new Map();
+		liveStaerken = new Map();
+		liveBetriebsstoff = new Map();
+		liveUebersteuert = new Map();
+		fahrtLive = null;
+		alarmeVorbelegen(neu);
+		ueberfahrt.starten(neu.hat_ueberfahrt, gewechselt);
+		if (myVehicleId && !neu.vehicles.some((v) => v.id === myVehicleId)) {
+			// Mit der gelöschten Gruppe aus dem Konvoi gefallen: Der Server verwirft, was es sendet.
+			stopTransmitting();
+			myVehicleId = '';
+			driverError = 'Dein Fahrzeug steht nicht mehr in diesem Konvoi.';
+		}
+		if (!gewechselt) return;
+		fortschritt = new Fortschritt();
+		maxFrontM = 0;
+		announcedIds = new Set();
+		seededAnnouncements = false;
+		pointEvent = null;
+		neueGruppe = myVehicleId ? (neu.gruppe?.name ?? neu.name) : null;
+	}
+
+	// Ein Fahrzeug der anderen Gruppe gewählt: Dann gilt deren Route.
+	$effect(() => {
+		if (myVehicleId && fremde.has(myVehicleId)) untrack(() => nachladenPlanen());
+	});
+	// Fahrzeug abgegeben: Der Server stellt die Verbindung ohne `gruppe`-Frame zurück auf
+	// den Konvoi des Links, also gilt wieder dessen Stand.
+	let hatteFahrzeug = false;
+	$effect(() => {
+		const hat = !!myVehicleId;
+		if (hatteFahrzeug && !hat) untrack(() => { if (data?.gruppe) nachladenPlanen(); });
+		hatteFahrzeug = hat;
+	});
+
 	let myStatus = $derived.by(() => {
 		const v = (data?.vehicles ?? []).find((x) => x.id === myVehicleId);
 		return v ? statusOf(v) : 'planned';
@@ -160,6 +267,7 @@
 
 	/** Ein Alarm aus dem Kanal: ins Protokoll, und nur ein neuer tönt. */
 	function alarmEingang(a: Alarm) {
+		if (fremde.has(a.vehicle_id)) return;
 		// Der Alarm ist zugleich der Status — der Server schickt `status_update`
 		// davor, aber auf die Reihenfolge verlässt sich die Ansicht nicht.
 		liveStatuses = new Map(liveStatuses).set(a.vehicle_id, a.alert_type);
@@ -197,8 +305,10 @@
 		return juengster?.id === a.id;
 	}
 
+	/** Das Protokoll ohne Fahrzeuge, die inzwischen in einer anderen Gruppe fahren. */
+	let gezeigteAlarme = $derived(fremde.size ? alarme.filter((a) => !fremde.has(a.vehicle_id)) : alarme);
 	let bannerAlarm = $derived(
-		alarme.find((a) => !a.acknowledged && !alarmAusgeblendet.has(a.id) && a.vehicle_id !== myVehicleId && alarmLaeuft(a)) ?? null
+		gezeigteAlarme.find((a) => !a.acknowledged && !alarmAusgeblendet.has(a.id) && a.vehicle_id !== myVehicleId && alarmLaeuft(a)) ?? null
 	);
 
 	// Nach einem Neuverbinden (Funkloch) den Stand neu holen — nur die Alarme.
@@ -219,8 +329,10 @@
 
 	async function alarmeNachladen() {
 		try {
-			const result = await trackApi.get(slug, loadStoredToken());
+			const result = await trackApi.get(slug, loadStoredToken(), myVehicleId);
 			if (isTrackGate(result)) return;
+			// Im Funkloch geteilt: Der Frame ging verloren, der Stand sagt es.
+			if (result.gruppe || data?.gruppe) return standUebernehmen(result);
 			// Was im Funkloch geschah, steht nur im Stand des Servers: Status und
 			// Quittung je Fahrzeug übernehmen, sonst hinge das Banner am alten Stand.
 			const statuses = new Map(liveStatuses);
@@ -245,11 +357,11 @@
 
 	// vehicle id → label for live markers on the map
 	let vehicleNames = $derived(
-		new Map((data?.vehicles ?? []).map((v) => [v.id, v.callsign || v.name]))
+		new Map(gezeigte.map((v) => [v.id, v.callsign || v.name]))
 	);
 	// vehicle id → status color so the map markers reflect the current status.
 	let vehicleColors = $derived(
-		new Map((data?.vehicles ?? []).map((v) => [v.id, statusColor(statusOf(v))]))
+		new Map(gezeigte.map((v) => [v.id, statusColor(statusOf(v))]))
 	);
 
 	// Wegpunkte entlang der Route — einmal je Route, nicht je Position. Eine
@@ -259,7 +371,7 @@
 	let blasenHalte = $derived(routenHalte(blasenLinie, data?.waypoints ?? []));
 
 	let marschfolge = $derived(
-		[...(data?.vehicles ?? [])].sort((a, b) => a.position - b.position)
+		[...gezeigte].sort((a, b) => a.position - b.position)
 			.map((v) => ({ id: v.id, name: v.callsign || v.name }))
 	);
 	let blasenStaende = $derived(streckenstaende(blasenLinie, livePositions));
@@ -292,7 +404,7 @@
 	// An Bord kommt kein GPS an. Die geschätzte Lage ist nur Anzeige: Ansagen,
 	// Restroute und Abbiegehinweis rechnen weiter mit echten Positionen, und
 	// gesendet wird sie nie.
-	const ueberfahrt = linkUeberfahrten(() => slug, loadStoredToken);
+	const ueberfahrt = linkUeberfahrten(() => slug, loadStoredToken, () => myVehicleId || null);
 	let anBord = $derived(new Map(ueberfahrt.stand.fahrzeuge.map((f) => [f.vehicle_id, f])));
 	let anzeigePositionen = $derived(
 		mitSchaetzung(livePositions, ueberfahrt.stand.fahrzeuge, ueberfahrt.stand.ueberfahrten, stilleUhr)
@@ -309,7 +421,7 @@
 			else if (!offen) verbundenSeit = null;
 		});
 	});
-	let statusVon = $derived(new Map((data?.vehicles ?? []).map((v) => [v.id, statusOf(v)])));
+	let statusVon = $derived(new Map(gezeigte.map((v) => [v.id, statusOf(v)])));
 	$effect(() => {
 		void stilleUhr; // der Takt: bei Funkstille trifft ja gerade nichts ein
 		const jetzt = Date.now();
@@ -339,7 +451,7 @@
 
 	// vehicle id → Zeilen der Kartenblase: dieselben Angaben wie die Fahrzeugzeile.
 	let vehicleInfo = $derived(
-		new Map((data?.vehicles ?? []).map((v) => {
+		new Map(gezeigte.map((v) => {
 			const st = statusOf(v);
 			const felder = staerkeVon(v);
 			const pos = livePositions.get(v.id);
@@ -411,7 +523,7 @@
 		error = '';
 		try {
 			const token = loadStoredToken();
-			const result = await trackApi.get(slug, token);
+			const result = await trackApi.get(slug, token, myVehicleId || gemerktesFahrzeug());
 			if (isTrackGate(result)) {
 				gate = result;
 				data = null;
@@ -499,10 +611,19 @@
 					return;
 				}
 				if (istPositionsquelle(raw)) {
+					meldungenGezaehlt++;
 					liveUebersteuert = new Map(liveUebersteuert).set(raw.vehicle_id, raw.tracker_uebersteuert);
 					return;
 				}
 				const msg = raw as Record<string, unknown> & { type?: string; vehicle_id?: unknown; lat?: unknown };
+				if (msg.type !== undefined && !msg.type.startsWith('position')) meldungenGezaehlt++;
+				if (msg.type === 'gruppen_geaendert') { nachladenPlanen(); return; }
+				if (msg.type === 'gruppe') {
+					// Schon gezeigt (nach dem Neuladen zieht die Verbindung erst nach): nichts zu tun.
+					const id = (msg.gruppe as { id?: unknown } | null)?.id;
+					if (msg.vehicle_id === myVehicleId && id !== data?.gruppe?.id) nachladenPlanen();
+					return;
+				}
 				if (msg.type === 'fahrt_aufzeichnung') {
 					if (typeof msg.an === 'boolean') fahrtLive = msg.an;
 					return;
@@ -571,7 +692,7 @@
 					}
 					return;
 				}
-				if (typeof msg.vehicle_id !== 'string' || typeof msg.lat !== 'number') return;
+				if (typeof msg.vehicle_id !== 'string' || typeof msg.lat !== 'number' || fremde.has(msg.vehicle_id)) return;
 				const next = new Map(livePositions);
 				next.set(msg.vehicle_id, {
 					vehicle_id: msg.vehicle_id,
@@ -671,6 +792,7 @@
 		if (!myVehicleId) { driverError = 'Bitte zuerst ein Fahrzeug auswählen'; return false; }
 		if (!wsReady()) { driverError = 'Keine Verbindung – Stärke nicht gesendet'; return false; }
 		driverError = '';
+		meldungenGezaehlt++;
 		live!.send({ type: 'staerke', vehicle_id: myVehicleId, ...werte });
 		// Optimistisch: die eigene Meldung steht sofort in der eigenen Liste.
 		const next = new Map(liveStaerken);
@@ -681,6 +803,7 @@
 
 	function sendDriverStatus(status: string, level: string | null = null, note: string | null = null) {
 		if (!wsReady() || !myVehicleId) { driverError = 'Keine Verbindung – Status nicht gesendet'; return; }
+		meldungenGezaehlt++;
 		live!.send({ type: 'status', vehicle_id: myVehicleId, vehicle_status: status, status_level: level, status_note: note });
 		// Optimistic local update.
 		const next = new Map(liveStatuses);
@@ -713,6 +836,10 @@
 		} catch { /* non-critical */ }
 	}
 	function releaseWakeLock() { wakeLock?.release().catch(() => {}); wakeLock = null; }
+
+	function gemerktesFahrzeug(): string | null {
+		try { return sessionStorage.getItem(SESSION_KEY); } catch { return null; }
+	}
 
 	// Resume a previously picked vehicle after a reload (driver links only).
 	function restoreDriverSession() {
@@ -796,7 +923,7 @@
 		nurNaechster = !nurNaechster;
 		try { localStorage.setItem(NUR_NAECHSTER_KEY, nurNaechster ? '1' : '0'); } catch { /* ignore */ }
 	}
-	const fortschritt = new Fortschritt();
+	let fortschritt = $state.raw(new Fortschritt());
 	let wegpunktMeter = $derived(wegpunktStaende(routeLine, data?.waypoints ?? []));
 	let routeEndeM = $derived(laenge(routeLine));
 	let eigenerStand = $derived.by(() => {
@@ -891,6 +1018,7 @@
 		releaseWakeLock();
 		belegung.stop();
 		if (stilleTakt) clearInterval(stilleTakt);
+		if (nachladeTimer) clearTimeout(nachladeTimer);
 		if (typeof window !== 'undefined') {
 			ueberfahrt.stoppen();
 			window.removeEventListener('online', wakeSocket);
@@ -975,10 +1103,17 @@
 					{#if driverError}<p class="error-text">{driverError}</p>{/if}
 					<select aria-label="Fahrzeug" bind:value={myVehicleId} disabled={transmitting}>
 						<option value="">Fahrzeug wählen…</option>
-						{#each data.vehicles as v}
+						{#snippet wahl(v: TrackPayload['vehicles'][number])}
 							<option value={v.id} disabled={v.id !== myVehicleId && fremdBelegt.has(v.id)}>
 								{v.name}{v.callsign ? ` (${v.callsign})` : ''}{belegtZusatz(v.id !== myVehicleId && fremdBelegt.has(v.id), fremdVoll.has(v.id))}
 							</option>
+						{/snippet}
+						{#each auswahl as g}
+							{#if g.name}
+								<optgroup label={g.name}>{#each g.fahrzeuge as v (v.id)}{@render wahl(v)}{/each}</optgroup>
+							{:else}
+								{#each g.fahrzeuge as v (v.id)}{@render wahl(v)}{/each}
+							{/if}
 						{/each}
 					</select>
 					{#if !transmitting}
@@ -1101,10 +1236,10 @@
 					<div class="section" data-testid="alarm-protokoll">
 						<h3 class="alarm-titel">Alarme</h3>
 						<AlarmEinstellungen />
-						{#if alarme.length === 0}
+						{#if gezeigteAlarme.length === 0}
 							<p class="alarm-leer">Keine Alarme.</p>
 						{/if}
-						{#each alarme as a (a.id)}
+						{#each gezeigteAlarme as a (a.id)}
 							<div class="alert-row" class:ack={a.acknowledged} class:breakdown={a.alert_type === 'breakdown'}>
 								<div class="alert-main">
 									<span class="alert-icon">{STATUS_ICONS[a.alert_type]}</span>
@@ -1127,7 +1262,7 @@
 							<div class="ueberfahrt" data-testid="ueberfahrt-{u.nr}">
 								<strong>{ART_ICON[u.art]} {ueberfahrtName(u)}</strong>
 								{#if bord.length}
-									<span>{bord.length} von {data.vehicles.length} an Bord · {#if bord.some((f) => ueberfaellige.includes(f))}überfällig, kein Signal seit der Ankunft {fmtTime(bord[0].an)}{:else}Ankunft etwa {fmtTime(bord[0].an)}{/if}</span>
+									<span>{bord.length} von {gezeigte.length} an Bord · {#if bord.some((f) => ueberfaellige.includes(f))}überfällig, kein Signal seit der Ankunft {fmtTime(bord[0].an)}{:else}Ankunft etwa {fmtTime(bord[0].an)}{/if}</span>
 									{#if bord.some((f) => f.geschaetzt)}
 										<span>Position nach Fahrplan geschätzt, solange an Bord kein GPS ankommt.</span>
 									{/if}
@@ -1138,7 +1273,7 @@
 								{/if}
 							</div>
 						{/each}
-						{#each data.vehicles as v}
+						{#each gezeigte as v}
 							<div class="vehicle-row">
 								<div class="veh-left">
 									<span class="status-dot" style="background:{STATUS_COLORS[statusOf(v)] ?? '#95a5a6'}"></span>
@@ -1160,7 +1295,7 @@
 								</div>
 							</div>
 						{/each}
-						{#if data.vehicles.length === 0}
+						{#if gezeigte.length === 0}
 							<p class="hint">Keine Fahrzeuge im Verband</p>
 						{/if}
 					</div>
@@ -1246,6 +1381,12 @@
 			<!-- Oben mittig übereinander: erst das eigene Manöver, darunter die
 			     Ankündigung des nächsten Streckenpunkts. -->
 			<div class="top-stack">
+			{#if neueGruppe}
+				<div class="gruppen-hinweis" role="status" data-testid="gruppen-hinweis">
+					<span>Du fährst jetzt in <strong>„{neueGruppe}“</strong>. Route und Zeitplan gelten für diese Gruppe.</span>
+					<button class="pb-btn dim" onclick={() => (neueGruppe = null)} aria-label="Schließen">✕</button>
+				</div>
+			{/if}
 			{#if maneuver}
 				<div class="maneuver" class:far={maneuver.far} data-testid="manoever" role="status">
 					<span class="mv-arrow" aria-hidden="true">{maneuver.arrow}</span>
@@ -1456,6 +1597,7 @@
 	.mv-text { font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 	/* Route-point announcement banner (Leitstellenwechsel / Wegpunkt) */
+	.gruppen-hinweis { display: flex; align-items: center; gap: .6rem; max-width: min(640px, calc(100% - 1.5rem)); box-sizing: border-box; padding: .6rem .8rem; border-radius: 12px; background: #1d4ed8; color: #fff; font-size: var(--text-sm); box-shadow: 0 4px 16px rgba(0,0,0,.4); }
 	.point-banner { display: flex; align-items: center; gap: .6rem; max-width: min(640px, calc(100% - 1.5rem)); padding: .6rem .8rem; border-radius: 12px; background: #3498db; color: #fff; box-shadow: 0 4px 16px rgba(0,0,0,.4); animation: banner-in .25s ease; }
 	.point-banner.done { background: var(--gruen-flaeche); }
 	/* Funkstille: dieselbe Farbe wie in der Konvoi-Ansicht */

@@ -92,6 +92,7 @@ def _serialize_convoy(convoy: Convoy, *, fahrt_vorhanden: bool = False) -> dict:
         "name": convoy.name,
         "organization": convoy.organization,
         "organization_id": convoy.organization_id,
+        "parent_convoy_id": convoy.parent_convoy_id,
         "start_time": convoy.start_time,
         "speed_urban_kmh": convoy.speed_urban_kmh,
         "speed_rural_kmh": convoy.speed_rural_kmh,
