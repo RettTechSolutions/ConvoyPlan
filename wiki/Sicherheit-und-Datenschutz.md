@@ -419,6 +419,7 @@ Der `retention`-Container purgt periodisch abgelaufene Daten:
 | `RETENTION_POSITION_TRAIL_DAYS` | `45` | Positionsverlauf und freigegebene Beiträge der Aktionsseiten älter als … löschen (Ausnahme: [Bilanz](#bilanz-der-aktionsseite)) |
 | `RETENTION_DEMO_LEADS_DAYS` | `180` | Kontaktangaben aus dem Demo-Start älter als … löschen |
 | `RETENTION_EMAIL_SPERREN_DAYS` | `365` | Nach Rückläufern gesperrte Adressen … nach dem letzten Rückläufer wieder freigeben ([E-Mail-Versand](E-Mail-Versand)) |
+| `RETENTION_FEEDBACK_DAYS` | `365` | Abgeschlossene [Meldungen](Meldungen) samt Bild … nach der letzten Bearbeitung löschen (`0` = nie; läuft im Backend, weil nur dort die Bilder liegen) |
 | `RETENTION_OAUTH_TOKENS_GRACE_DAYS` | `30` | Rotierte und widerrufene MCP-Refresh-Tokens älter als … löschen |
 | `RETENTION_OAUTH_CLIENTS_DAYS` | `7` | Verwaiste MCP-Registrierungen älter als … löschen |
 
