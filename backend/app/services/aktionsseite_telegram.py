@@ -109,7 +109,7 @@ TEXT_VERBUNDEN = (
     "📌 So postet ihr\n"
     "• Fotos einfach hier schicken, ein paar Worte in die Bildunterschrift. Mehrere als Album "
     "= ein Beitrag.\n"
-    "• Videos bis 60 Sekunden, als Video, nicht als Datei. Der Ton geht mit.\n"
+    "• Videos bis 5 Minuten, als Video, nicht als Datei. Der Ton geht mit.\n"
     "• Links zu Instagram, YouTube, Facebook oder TikTok — als Antwort auf ein Foto gehören "
     "sie zu dessen Zeit und Ort.\n"
     "• Nicht weiterleiten, direkt schicken.\n\n"
@@ -158,7 +158,7 @@ TEXT_SCHON_ANDERS = "Diese Gruppe (oder dieses Thema) ist schon mit einem andere
 TEXT_NUR_PRESSE = "Freigeben darf nur die Presse."
 TEXT_BILD_FEHLT = "Dieses Bild kann ich nicht übernehmen — bitte als JPEG, PNG oder WebP schicken."
 TEXT_VIDEO_ZU_LANG = (
-    f"Dieses Video ist länger als {aktionsseite_video.MAX_SEKUNDEN} Sekunden — "
+    f"Dieses Video ist länger als {aktionsseite_video.MAX_SEKUNDEN // 60} Minuten — "
     "bitte kürzen und noch einmal schicken."
 )
 TEXT_VIDEO_ZU_GROSS = (
@@ -213,7 +213,7 @@ TEXT_ANLEITUNG = (
     "📌 So geht's\n"
     "• Fotos einfach in die Gruppe schicken, ein paar Worte in die Bildunterschrift. Mehrere als "
     "Album (bis 10) = ein Beitrag.\n"
-    "• Videos bis 60 Sekunden, als Video, nicht als Datei. Der Ton geht mit.\n"
+    "• Videos bis 5 Minuten, als Video, nicht als Datei. Der Ton geht mit.\n"
     "• Links zu Instagram, YouTube, Facebook oder TikTok — als Antwort auf ein Foto gehören sie "
     "zu dessen Zeit und Ort.\n"
     "• Nicht weiterleiten, direkt schicken. Bilder als JPEG, PNG oder WebP — aus der Kamera passt immer.\n"

@@ -46,14 +46,15 @@ steht oder übernachtet. Die Karte zeigt euren Ort absichtlich ungenau.
 
 ### Videos
 
-Mit **Video aufnehmen** oder aus der Galerie gehen auch Videos, **bis 60 Sekunden und
+Mit **Video aufnehmen** oder aus der Galerie gehen auch Videos, **bis 5 Minuten und
 200 MB**. Längere kürzt ihr vorher auf dem Telefon.
 
 - **Der Ton geht mit.** Achtet auf Gespräche, Funk und Durchsagen: Sie verraten Orte und
   Namen, die im Bild nicht zu sehen sind.
 - **Nehmt für große Videos ein WLAN.** Die Seite kann Videos nicht verkleinern. Eine
   Minute vom Telefon hat oft 60 bis 150 MB, und die gehen vom Datenvolumen ab, im Ausland
-  womöglich teuer.
+  womöglich teuer. In voller Qualität sind 200 MB oft schon nach ein bis drei Minuten
+  erreicht.
 - **Reißt das Netz ab, geht es dort weiter, wo es aufgehört hat**, solange die Seite offen
   bleibt. Ein Balken zeigt, wie viel schon da ist.
 - **Danach wird das Video noch umgewandelt**, das kann ein paar Minuten dauern. Lasst die
@@ -238,7 +239,7 @@ zählt wieder als neues Gerät. Gegen hartnäckige Störer hilft nur ein neuer L
 | Grenze | Wert |
 |---|---|
 | Fotos je Beitrag | 10 |
-| Videos | je 60 Sekunden, 200 MB, ein Video je Beitrag |
+| Videos | je 5 Minuten, 200 MB, ein Video je Beitrag |
 | Videos je Konvoi in 24 Stunden | 50, gezählt wie die Fotos |
 | Wartende Beiträge eines neuen Geräts | 2 |
 | Wartende Beiträge aller neuen Geräte je Link | 20 |

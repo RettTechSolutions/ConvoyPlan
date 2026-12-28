@@ -28,7 +28,7 @@ angehefteten Nachricht).
 |---|---|
 | **Foto** | Ganz normal in die Gruppe schicken. Ein paar Worte dazu in die Bildunterschrift. |
 | **Mehrere Fotos** | Zusammen als Album schicken (bis 10 Bilder). Das wird **ein** Beitrag. |
-| **Video** | Bis **60 Sekunden**, als Video (nicht „als Datei“). Der **Ton geht mit** — Gespräche und Durchsagen sind später hörbar. |
+| **Video** | Bis **5 Minuten**, als Video (nicht „als Datei“). Der **Ton geht mit** — Gespräche und Durchsagen sind später hörbar. |
 | **Link** | Ein Link zu **Instagram, YouTube, Facebook oder TikTok**, gern mit ein paar Worten davor. Als **Antwort auf ein Foto** gehört er zu dessen Zeit und Ort. |
 
 Der Bot antwortet auf jeden Beitrag mit einer Karte („⏳ Wartet auf Presse“).
@@ -74,7 +74,7 @@ Gespräch in der Gruppe. Damit macht der Bot nichts.
 - **Euer Name** steht nicht auf der Seite. Die Presse sieht intern, von wem ein
   Beitrag kam, damit sie nachfragen kann — sofern eure Organisation das nicht
   abgeschaltet hat.
-- **Videos** werden auf höchstens 720p verkleinert und starten auf der Seite
+- **Videos** werden auf höchstens 720p verkleinert (über drei Minuten: 540p) und starten auf der Seite
   stumm; wer zuschaut, kann den Ton einschalten.
 - **Löschen in Telegram nimmt nichts von der Seite.** Soll ein Beitrag doch
   nicht erscheinen oder wieder weg, sagt der Presse Bescheid: Sie hat dafür
@@ -95,7 +95,7 @@ Die Pressestelle prüft, aber sie war nicht dabei. Ein kurzer Blick hilft:
 
 - **Weitergeleitete** Fotos nimmt der Bot nicht an — Zeit und Ort wären nicht
   eure. Schickt das Bild direkt.
-- **Videos über 60 Sekunden** lehnt der Bot ab; kürzen und noch einmal schicken.
+- **Videos über 5 Minuten** lehnt der Bot ab; kürzen und noch einmal schicken.
 - **Sehr große Videos** „als Datei“ (über 20 MB) bekommt der Bot nicht —
   als normales Video schicken, dann nimmt er Telegrams kleinere Fassung.
 - **Bilder** nur als JPEG, PNG oder WebP. Ein Foto aus der Kamera-App passt immer.

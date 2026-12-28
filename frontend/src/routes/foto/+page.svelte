@@ -236,7 +236,7 @@
 		try {
 			const info = await videoLesen(datei);
 			if (info.sekunden > VIDEO_SEKUNDEN + 0.5) {
-				return nicht(`ist ${minuten(info.sekunden)} Minuten lang, höchstens ${VIDEO_SEKUNDEN} Sekunden. Kürze es und wähle es noch einmal.`);
+				return nicht(`ist ${minuten(info.sekunden)} Minuten lang, höchstens ${VIDEO_SEKUNDEN / 60} Minuten. Kürze es und wähle es noch einmal.`);
 			}
 			if (beendet) return;
 			// Die Zeit der Datei kann Beginn oder Ende sein; für „eben“ reicht beides.
@@ -629,7 +629,7 @@
 					</label>
 				</div>
 				{#if seite.videos}
-					<p class="leise">Videos bis {VIDEO_SEKUNDEN} Sekunden, mit Ton. Schick große am besten im WLAN.</p>
+					<p class="leise">Videos bis {VIDEO_SEKUNDEN / 60} Minuten, mit Ton. Schick große am besten im WLAN.</p>
 				{/if}
 			{/if}
 

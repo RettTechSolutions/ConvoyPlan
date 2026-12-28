@@ -33,7 +33,7 @@ nein() { echo "FEHL $*"; FEHLER=1; }
 
 # Schickt eine Probe, legt Antwort (JSON) und das Video daraus ab. Gibt den HTTP-Code aus.
 umwandeln() {
-  local probe="$1" max="${2:-60}"
+  local probe="$1" max="${2:-300}"
   curl -sS -o "$ARBEIT/$probe.json" -w '%{http_code}' \
     --data-binary "@$PROBEN/$probe" "http://127.0.0.1:${PORT}/video?max_sekunden=${max}"
 }
@@ -120,10 +120,17 @@ code=$(senden "$ARBEIT/dick.json" "$ARBEIT/dick.mov")
 [ "$code" = 422 ] && ok "ein Byte mehr abgelehnt" || nein "über 200 MB: HTTP $code"
 
 # ── Abgelehnt ───────────────────────────────────────────────────────────────
-code=$(umwandeln lang.mp4)
+code=$(umwandeln lang.mp4 60)
 [ "$code" = 422 ] && grep -q "länger als 60" "$ARBEIT/lang.mp4.json" && ok "65 s abgelehnt" || nein "lang.mp4: HTTP $code $(cat "$ARBEIT/lang.mp4.json")"
-code=$(umwandeln lang.mp4 120)
-[ "$code" = 200 ] && ok "mit höherer Grenze angenommen" || nein "lang.mp4 mit 120 s: HTTP $code"
+code=$(umwandeln lang.mp4)
+[ "$code" = 200 ] && ok "bis fünf Minuten angenommen" || nein "lang.mp4 mit 300 s: HTTP $code"
+docker exec -i -w /app "$NAME" python3 - <<'PY' && ok "Bitrate sinkt mit der Länge, höchstens 24 MB" || nein "Bitrate nach Länge"
+from medien import TON_KBITS, bitrate_und_kante
+assert bitrate_und_kante(3) == bitrate_und_kante(120) == (1500, 1280)
+assert bitrate_und_kante(300) == (554, 960)
+for s in range(1, 301):
+    assert (bitrate_und_kante(s)[0] + TON_KBITS) * s / 8 <= 24 * 1024, s
+PY
 code=$(umwandeln text.mp4)
 [ "$code" = 422 ] && ok "Text abgelehnt" || nein "text.mp4: HTTP $code"
 code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:${PORT}/anderes")

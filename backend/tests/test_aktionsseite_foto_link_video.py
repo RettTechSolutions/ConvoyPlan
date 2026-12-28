@@ -234,7 +234,7 @@ async def test_container_weg_heisst_spaeter_nicht_nie(client, seite, token, medi
 
 
 async def test_abgelehntes_video_sagt_warum_und_bleibt_nicht_liegen(client, seite, token, medien):  # noqa: F811
-    satz = "Das Video ist länger als 60 Sekunden."
+    satz = "Das Video ist länger als 5 Minuten."
     medien.antwort = httpx.Response(422, json={"grund": satz})
     assert _fehler(await _ganz(client, token), 422, "video") == satz
     assert _reste() == [] and await _posts(seite) == []

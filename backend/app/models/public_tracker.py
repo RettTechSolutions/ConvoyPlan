@@ -693,7 +693,7 @@ class PublicTrackerVideo(Base):
     """Ein Video eines Beitrags, neu kodiert im Medien-Container
     (``services/aktionsseite_video.py``). Die Datei liegt unter
     ``/uploads/aktionsseite/videos/<public_id>.mp4`` — mit dem Upload-Volume im
-    Backup, aber nicht in der Datenbank: zwölf Megabyte je Video gehören nicht in
+    Backup, aber nicht in der Datenbank: bis 24 Megabyte je Video gehören nicht in
     jede Sicherung der Tabellen. Fällt die Zeile (Retention, Konvoi aus der
     Seite, Seite gelöscht), räumt ``aufraeumen`` die Datei weg.
 

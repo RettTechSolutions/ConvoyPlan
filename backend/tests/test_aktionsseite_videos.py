@@ -85,7 +85,7 @@ def medien(monkeypatch, tmp_path):
 
 
 def _video(**mehr) -> dict:
-    return _nachricht(video={"file_id": "film", "duration": 42, "file_size": 5_000_000,
+    return _nachricht(video={"file_id": "film", "duration": 80, "file_size": 5_000_000,
                              "width": 1920, "height": 1080, "mime_type": "video/mp4"}, **mehr)
 
 
@@ -118,14 +118,23 @@ async def test_video_wird_beitrag_mit_datei_standbild_und_karte(aktion, seite, t
     eintrag = await _eintrag(post.id)
     assert (eintrag.width, eintrag.height, eintrag.seconds, eintrag.sound) == (1280, 720, 42.3, True)
     assert av.pfad(eintrag.public_id).read_bytes() == MP4
-    # Der Container bekam die Bytes aus Telegram und die Grenze von 60 s.
+    # Der Container bekam die Bytes aus Telegram und die Grenze von fünf Minuten.
     [anfrage] = medien.aufrufe
-    assert anfrage.url.params["max_sekunden"] == "60"
+    assert anfrage.url.params["max_sekunden"] == "300"
     assert anfrage.content[:3] == b"\xff\xd8\xff"  # was die gestellte Bot-API als Datei liefert
     karte = telegram.gesendet("sendMessage")[-1]["text"]
     assert karte.startswith("🎬 Video · Konvoi Bosnien · 0:42")
     assert "🔊 mit Ton — vor dem Freigeben anhören" in karte
     assert telegram.gesendet("sendMessage")[-1]["reply_markup"]["inline_keyboard"][0][0]["text"] == "✅ Freigeben"
+
+
+async def test_knapp_ueber_fuenf_minuten_steht_als_fuenf_da(medien):
+    """Der EventTracker lässt ein Video über 300 s still weg."""
+    medien.antwort = httpx.Response(200, json={
+        "breite": 960, "hoehe": 540, "sekunden": 300.04, "ton": True,
+        "video": base64.b64encode(MP4).decode(), "poster": base64.b64encode(_jpeg()).decode(),
+    })
+    assert (await av.umwandeln(MP4)).sekunden == 300
 
 
 async def test_ohne_ton_sagt_die_karte_das(aktion, seite, telegram, medien):
@@ -147,7 +156,7 @@ async def test_auch_als_datei_geschickt(aktion, seite, telegram, medien):
 
 async def test_zu_lang_oder_zu_gross_fragt_niemanden(aktion, seite, telegram, medien):
     await _verbunden(aktion, seite)
-    await _update("message", _nachricht(video={"file_id": "lang", "duration": 75, "file_size": 1000}))
+    await _update("message", _nachricht(video={"file_id": "lang", "duration": 301, "file_size": 1000}))
     await _update("message", _nachricht(video={"file_id": "gross", "duration": 30, "file_size": 30_000_000}))
     antworten = [d["text"] for d in telegram.gesendet("sendMessage")[-2:]]
     assert antworten == [tg.TEXT_VIDEO_ZU_LANG, tg.TEXT_VIDEO_ZU_GROSS]
@@ -201,10 +210,10 @@ async def test_zu_gross_holt_eine_kleinere_fassung(aktion, seite, telegram, medi
 
 
 async def test_abgelehnt_sagt_der_bot_warum_und_legt_nichts_ab(aktion, seite, telegram, medien):
-    medien.antwort = httpx.Response(422, json={"grund": "Das Video ist länger als 60 Sekunden."})
+    medien.antwort = httpx.Response(422, json={"grund": "Das Video ist länger als 5 Minuten."})
     await _verbunden(aktion, seite)
     await _update("message", _video())
-    assert telegram.gesendet("sendMessage")[-1]["text"] == "Das Video ist länger als 60 Sekunden."
+    assert telegram.gesendet("sendMessage")[-1]["text"] == "Das Video ist länger als 5 Minuten."
     assert await _videos(seite) == []
     assert not av.VIDEOS_DIR.exists() or list(av.VIDEOS_DIR.iterdir()) == []
 
