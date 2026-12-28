@@ -158,6 +158,16 @@ def test_lkw_verbot_gilt_erst_ueber_dreieinhalb_tonnen():
     assert [a["klasse"] for a in zufahrt.gesperrte_abschnitte(details, ZWOELF_T, alle)] == ["lkw", "zufahrt"]
 
 
+def test_lkw_verbot_auf_einer_servicestrasse_ist_keine_gebrochene_sperre():
+    # Dort meidet das Custom Model nur (Pkw-Spur am Fähranleger).
+    details = {
+        "hgv": [[0, 4, "no"]],
+        "road_class": [[0, 1, "primary"], [1, 3, "service"], [3, 6, "tertiary"]],
+    }
+    ab = zufahrt.gesperrte_abschnitte(details, ZWOELF_T, {zufahrt.LKW})
+    assert [(a["von"], a["bis"]) for a in ab] == [(0, 1), (3, 4)]
+
+
 def test_korridor_ein_kreis_je_teilstueck_um_dessen_mitte():
     coords = [S, A, B, W]
     kreise = zufahrt.korridor(coords, [{"von": 1, "bis": 2}, {"von": 1, "bis": 3}])

@@ -231,6 +231,13 @@ _ZUFAHRT_MEIDEN = (
     " || road_access == FORESTRY || road_access == AGRICULTURAL || road_access == PRIVATE"
 )
 _LKW_NICHT_EMPFOHLEN_FAKTOR = "0.3"
+# Lkw-Verbot auf einer Servicestraße: meist die Pkw-Spur vor Fähre, Grenze oder
+# Mautstelle. Die Lkw-Spur daneben trägt ``motorcar=no`` und fehlt dem Profil
+# ``car`` ganz; war die Pkw-Spur auch gesperrt, kam ein Lkw-Verband nicht auf die
+# Fähre (Kamenari–Lepetane, 42 km um die Bucht). Gemieden, nicht gesperrt. Bei
+# „standard" kommt der Faktor für SERVICE dazu; mit 0.05 gewann dort noch der
+# Umweg (nachgestellt an GraphHopper 10.2 mit den echten OSM-Daten).
+_LKW_SERVICE_FAKTOR = "0.1"
 
 
 def _zufahrtsregeln(vehicle_params: dict[str, Any] | None) -> list[dict[str, str]]:
@@ -245,7 +252,8 @@ def _zufahrtsregeln_je_klasse(vehicle_params: dict[str, Any] | None) -> list[tup
     ]
     if durchfahrtsverbote_svc.ist_lkw((vehicle_params or {}).get("max_weight_t")):
         regeln += [
-            (zufahrt_svc.LKW, {"if": "hgv == NO", "multiply_by": "0"}),
+            (zufahrt_svc.LKW, {"if": "hgv == NO && road_class != SERVICE", "multiply_by": "0"}),
+            (zufahrt_svc.LKW, {"if": "hgv == NO && road_class == SERVICE", "multiply_by": _LKW_SERVICE_FAKTOR}),
             (zufahrt_svc.LKW, {"if": _LKW_MEIDEN, "multiply_by": _ANLIEGER_FAKTOR}),
             (zufahrt_svc.LKW, {"if": "hgv == DISCOURAGED", "multiply_by": _LKW_NICHT_EMPFOHLEN_FAKTOR}),
         ]

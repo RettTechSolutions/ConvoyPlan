@@ -21,6 +21,11 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Behoben
+
+- **Fähren für Verbände über 3,5 t.** Wo Pkw- und Lkw-Spuren am Anleger getrennt eingetragen sind (Kamenari–Lepetane in der Bucht
+  von Kotor), kam ein Lkw-Verband nicht auf die Fähre, und die Route führte außen herum. Bestehende Routen neu berechnen.
+
 ## [2026.12.36] – 2026-12-28
 
 ### Hinzugefügt

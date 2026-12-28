@@ -98,6 +98,21 @@ def _ausnahme_an(except_details: list | None, von: int, bis: int) -> str:
     return ""
 
 
+def _ohne_service(road_class_details: list | None, von: int, bis: int) -> list[tuple[int, int]]:
+    """``von``–``bis`` ohne die Servicestraßen: dort meidet ``routing`` ein Lkw-Verbot nur."""
+    teile = []
+    ab = von
+    for a, b, wert in sorted(_intervalle(road_class_details), key=lambda e: e[0]):
+        if _gross(wert) != "SERVICE" or b <= ab or a >= bis:
+            continue
+        if a > ab:
+            teile.append((ab, a))
+        ab = b
+    if ab < bis:
+        teile.append((ab, bis))
+    return teile
+
+
 def gesperrte_abschnitte(
     details: dict[str, list],
     vehicle_params: dict[str, Any] | None,
@@ -107,7 +122,7 @@ def gesperrte_abschnitte(
 
     Dieselben Bedingungen wie im Custom Model (``routing._payload``), nur in
     Python: ``max_weight`` darunter ohne „Anlieger frei", ``hgv == NO`` nur
-    über 3,5 t, ``road_access == NO``. Ein Eintrag: ``von``/``bis`` (Index in
+    über 3,5 t und nicht auf Servicestraßen, ``road_access == NO``. Ein Eintrag: ``von``/``bis`` (Index in
     die Koordinaten), ``klasse``, ``wert`` (Grenze bzw. OSM-Wert).
     """
     vp = vehicle_params or {}
@@ -133,7 +148,10 @@ def gesperrte_abschnitte(
     if LKW in klassen and durchfahrtsverbote_svc.ist_lkw(vp.get("max_weight_t")):
         for a, b, wert in _intervalle(details.get("hgv")):
             if _gross(wert) == "NO":
-                out.append({"von": a, "bis": b, "klasse": LKW, "wert": "no"})
+                out += [
+                    {"von": von, "bis": bis, "klasse": LKW, "wert": "no"}
+                    for von, bis in _ohne_service(details.get("road_class"), a, b)
+                ]
     if ZUFAHRT in klassen:
         for a, b, wert in _intervalle(details.get("road_access")):
             if _gross(wert) == "NO":
