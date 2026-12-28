@@ -2721,6 +2721,14 @@ Router). Die Herkunft einer Meldung kommt aus der Sitzung, nie aus dem Körper;
 aufgeht. `/api/feedback` steht in `_EXEMPT_PREFIXES` des Lizenzwächters — der
 Demo-Modus ist der Zustand, in dem am ehesten jemand melden will.
 
+**Die Begleit-App meldet ohne Konto** über `POST /api/track/{slug}/feedback`
+(`link_router`, dieselbe Ablage `_annehmen`). Ausweis ist der Freigabelink, die
+Organisation kommt aus ihm; der Slug steht nirgends in der Meldung, er ist ein
+Zugangsmittel und die Meldung geht an den Hersteller weiter. Die App vergibt `id`
+und schickt sie bei einem neuen Versuch wieder mit (200 statt 201). Sie erkennt eine
+zu alte Instanz am FastAPI-Standardsatz „Not Found": Der 404 für einen unbekannten
+Link muss deshalb anders lauten.
+
 Zwei Einschätzungen, die getrennt bleiben: `severity` gehört dem Melder und wird
 nicht angefasst, `priority` dem Betreiber. In einem Feld verlöre man die erste
 beim ersten Triage-Klick, und genau die sagt, wie schlimm es sich *im Einsatz*

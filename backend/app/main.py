@@ -427,6 +427,7 @@ app.include_router(marschbefehl_vorlage_router.router, prefix="/api")
 app.include_router(email_template_router.router, prefix="/api")
 # Melden und Auswerten liegen im selben Modul — siehe dessen Kopfkommentar.
 app.include_router(feedback_router.router, prefix="/api")
+app.include_router(feedback_router.link_router, prefix="/api")
 app.include_router(feedback_router.admin_router, prefix="/api")
 app.include_router(license_router.router, prefix="/api")
 app.include_router(share_links_router.router, prefix="/api")

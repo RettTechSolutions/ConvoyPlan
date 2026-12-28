@@ -21,6 +21,12 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Fehler und Wünsche aus der Begleit-App melden.** Besatzungen melden jetzt ohne Konto, der Tracking-Link genügt. Die
+  Meldung steht wie jede andere unter „Meldungen" und geht von einer selbst gehosteten Instanz auch an den Hersteller.
+  Braucht eine App-Fassung mit dem Eintrag „Fehler oder Wunsch melden" in den Einstellungen.
+
 ## [2026.12.33] – 2026-12-28
 
 ### Behoben
