@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import decode_stream_token, get_current_user
 from app.api.guards import get_convoy_access
+from app.api.routes.track import raum_wechseln, umzug_melden
 from app.database import get_db, AsyncSessionLocal
 from app.models.convoy import ConvoyVehicle
 from app.models.ortungsgeraet import Ortungsgeraet
@@ -129,7 +130,9 @@ async def _zuordnung(
 
     Nach dem Teilen steht das Fahrzeug womöglich in einer Gruppe, die Ansicht nennt aber
     noch den Stamm (``services/gruppen.py``). Geprüft wird das Recht an dem Konvoi, in den
-    geschrieben wird: ``.convoy_id``."""
+    geschrieben wird: ``.convoy_id``. Festgehalten wird deshalb **vor** der Rechteprüfung —
+    andersherum könnte das Fahrzeug dazwischen in einen ungeprüften Konvoi umziehen. Ein
+    Unbefugter hält damit nur bis zu seiner 403 einen Umzug auf, keine Meldung."""
     cv = await gruppen.zuordnung(db, convoy_id, vehicle_id)
     await get_convoy_access(cv.convoy_id if cv else convoy_id, user, db, require=require)
     if cv is None:
@@ -224,9 +227,10 @@ async def update_position(
         return {"status": "suppressed"}
     # Sendet ein Tracker für das Fahrzeug, gehört ihm die Position
     # (services/positionsquelle.py); ohne Kanal sagt es nur die Antwort.
-    if not await positionsquelle.telefon_erlaubt(
-        str(convoy_id), str(data.vehicle_id), cv.tracker_uebersteuert_at, None, False
-    ):
+    erlaubt, _ = positionsquelle.telefon_erlaubt(
+        str(convoy_id), str(data.vehicle_id), cv.tracker_uebersteuert_at, False
+    )
+    if not erlaubt:
         return {"status": "tracker"}
     stmt = (
         pg_insert(VehiclePosition)
@@ -465,24 +469,28 @@ async def positionsquelle_setzen(
 
 async def _belegung_bearbeiten(
     convoy_id: str, user: User, ws: WebSocket, raw: dict, kennung: str, durchsetzen: bool
-) -> None:
-    """``belegen``/``freigeben`` am angemeldeten Kanal — mit Fahrer-Recht."""
+) -> tuple[uuid.UUID, str] | None:
+    """``belegen``/``freigeben`` am angemeldeten Kanal — mit Fahrer-Recht.
+
+    Nennt nach einem gelungenen ``belegen`` die Gruppe des Fahrzeugs und das Fahrzeug."""
     try:
         vehicle_id = uuid.UUID(str(raw.get("vehicle_id")))
     except (TypeError, ValueError):
-        return
+        return None
     if raw.get("type") == "freigeben":
         await belegung.freigeben(convoy_id, str(vehicle_id), kennung)
-        return
+        return None
     async with AsyncSessionLocal() as db:
         ziel = await gruppen.konvoi_des_fahrzeugs(db, uuid.UUID(convoy_id), vehicle_id)
         if ziel is None:
-            return
+            return None
         try:
             await get_convoy_access(ziel, user, db, require="fahrer")
         except HTTPException:
-            return
-    await belegung.pruefen(convoy_id, str(vehicle_id), kennung, ws, durchsetzen)
+            return None
+    if not await belegung.pruefen(convoy_id, str(vehicle_id), kennung, ws, durchsetzen):
+        return None
+    return ziel, str(vehicle_id)
 
 
 async def _alarm_quittieren(
@@ -547,6 +555,7 @@ async def tracking_ws(
                 await ws.close(code=4401)
                 return
             await get_convoy_access(convoy_uuid, user, db, require="read")
+            await gruppen.familie(db, convoy_uuid)  # wie am Fahrer-Link: Stamm bekannt machen
         except HTTPException as exc:
             await ws.close(code=4403 if exc.status_code == 403 else 4404)
             return
@@ -560,7 +569,10 @@ async def tracking_ws(
     durchsetzen = kennung is not None
     kennung = kennung or belegung.alt_kennung()
 
-    await tracking_manager.connect(convoy_id, ws, mit_kennung=durchsetzen)
+    convoy_id = str(convoy_uuid)
+    # Wer für ein Fahrzeug sendet, folgt ihm in seine Gruppe; wer zusieht, bleibt.
+    raum = convoy_id
+    await tracking_manager.connect(raum, ws, mit_kennung=durchsetzen)
     if durchsetzen:
         await belegung.stand_senden(convoy_id, kennung, ws)
     try:
@@ -576,7 +588,10 @@ async def tracking_ws(
                 await _alarm_quittieren(convoy_id, user, ws, raw, kennung)
                 continue
             if isinstance(raw, dict) and raw.get("type") in ("belegen", "freigeben"):
-                await _belegung_bearbeiten(convoy_id, user, ws, raw, kennung, durchsetzen)
+                belegt = await _belegung_bearbeiten(convoy_id, user, ws, raw, kennung, durchsetzen)
+                if belegt is not None and str(belegt[0]) != raum:
+                    raum = raum_wechseln(ws, raum, belegt[0], kennung, fahrer_link=False)
+                    await umzug_melden(ws, *belegt, kennung, durchsetzen)
                 continue
             try:
                 pos = PositionUpdate.model_validate(raw)
@@ -593,55 +608,64 @@ async def tracking_ws(
                     await ws.close(code=4403)
                     return
                 if ziel is None:
+                    if raum != convoy_id:
+                        raum = raum_wechseln(ws, raum, convoy_uuid, kennung, fahrer_link=False)
+                        await umzug_melden(ws, convoy_uuid, None, kennung, durchsetzen)
                     continue
                 if not await belegung.pruefen(
                     convoy_id, str(pos.vehicle_id), kennung, ws, durchsetzen
                 ):
                     continue
-                # Erst jetzt festhalten: Die Belegung verteilt Nachrichten, darauf soll kein
+                if str(ziel) != raum:
+                    raum = raum_wechseln(ws, raum, ziel, kennung, fahrer_link=False)
+                    await umzug_melden(ws, ziel, str(pos.vehicle_id), kennung, durchsetzen)
+                # Erst jetzt festhalten: Belegung und Umzug senden Nachrichten, darauf soll kein
                 # Teilen warten. Zog das Fahrzeug eben um, ist es dieselbe Organisation.
                 cv = await gruppen.zuordnung(db, convoy_uuid, pos.vehicle_id)
                 if cv is None:
                     continue
                 # Belegt ist das Fahrzeug jetzt — die Position aber gehört dem
                 # Tracker, solange er sendet (services/positionsquelle.py).
-                if not await positionsquelle.telefon_erlaubt(
-                    convoy_id, str(pos.vehicle_id), cv.tracker_uebersteuert_at, ws, durchsetzen, kennung
-                ):
-                    continue
-                stmt = (
-                    pg_insert(VehiclePosition)
-                    .values(
-                        convoy_id=cv.convoy_id,
-                        vehicle_id=pos.vehicle_id,
-                        lat=pos.lat,
-                        lon=pos.lon,
-                        speed_kmh=pos.speed_kmh,
-                        heading=pos.heading,
-                        recorded_at=datetime.now(timezone.utc),
-                        quelle=None,
+                erlaubt, nachricht = positionsquelle.telefon_erlaubt(
+                    convoy_id, str(pos.vehicle_id), cv.tracker_uebersteuert_at, durchsetzen, kennung
+                )
+                if erlaubt:
+                    stmt = (
+                        pg_insert(VehiclePosition)
+                        .values(
+                            convoy_id=cv.convoy_id,
+                            vehicle_id=pos.vehicle_id,
+                            lat=pos.lat,
+                            lon=pos.lon,
+                            speed_kmh=pos.speed_kmh,
+                            heading=pos.heading,
+                            recorded_at=datetime.now(timezone.utc),
+                            quelle=None,
+                        )
+                        .on_conflict_do_update(
+                            index_elements=["convoy_id", "vehicle_id"],
+                            set_={
+                                "lat": pos.lat,
+                                "lon": pos.lon,
+                                "speed_kmh": pos.speed_kmh,
+                                "heading": pos.heading,
+                                "recorded_at": datetime.now(timezone.utc),
+                                "quelle": None,
+                            },
+                        )
                     )
-                    .on_conflict_do_update(
-                        index_elements=["convoy_id", "vehicle_id"],
-                        set_={
-                            "lat": pos.lat,
-                            "lon": pos.lon,
-                            "speed_kmh": pos.speed_kmh,
-                            "heading": pos.heading,
-                            "recorded_at": datetime.now(timezone.utc),
-                            "quelle": None,
-                        },
+                    await db.execute(stmt)
+                    await positionsverlauf.aufzeichnen(
+                        db, cv.convoy_id, pos.vehicle_id, pos.lat, pos.lon
                     )
-                )
-                await db.execute(stmt)
-                await positionsverlauf.aufzeichnen(
-                    db, cv.convoy_id, pos.vehicle_id, pos.lat, pos.lon
-                )
-                await fahrtaufzeichnung.aufzeichnen(
-                    db, cv.convoy_id, pos.vehicle_id, pos.lat, pos.lon, quelle=None
-                )
-                await db.commit()
+                    await fahrtaufzeichnung.aufzeichnen(
+                        db, cv.convoy_id, pos.vehicle_id, pos.lat, pos.lon, quelle=None
+                    )
+                    await db.commit()
 
+            await positionsquelle.absender_melden(ws, nachricht)
+            if not erlaubt:
+                continue
             await tracking_manager.broadcast(str(cv.convoy_id), {
                 "type": "position",
                 "vehicle_id": str(pos.vehicle_id),
@@ -656,5 +680,5 @@ async def tracking_ws(
         logger.error("WebSocket error for convoy %s: %s", convoy_id, exc)
         raise
     finally:
-        tracking_manager.disconnect(convoy_id, ws)
+        tracking_manager.disconnect(raum, ws)
 

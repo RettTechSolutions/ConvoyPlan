@@ -40,7 +40,11 @@ class TrackingManager:
         # kennen den Typ nicht, und die angemeldete Weboberfläche las jede
         # unbekannte Nachricht als Position.
         self._mit_kennung: set[WebSocket] = set()
-        # Quittungen nach (convoy_id, client_id). Ein Future statt des Werts,
+        # Über welchen Link (Slug) eine Verbindung kam. Nach einem Umzug steht sie in einem
+        # anderen Raum, gesperrt wird trotzdem ihr Link (``link_trennen``).
+        self._links: dict[WebSocket, str] = {}
+        # Quittungen nach (Stamm, client_id), damit eine Meldung, die nach dem Teilen
+        # wiederholt wird, nicht zweimal zählt. Ein Future statt des Werts,
         # damit ein Duplikat, das eintrifft, während das Original noch in der
         # Datenbank steckt, auf dessen Ergebnis wartet, statt es zu wiederholen.
         self._acks: dict[tuple[str, str], tuple[float, asyncio.Future]] = {}
@@ -68,6 +72,10 @@ class TrackingManager:
     def reset_listeners(self) -> None:
         self._listeners.clear()
 
+    @staticmethod
+    def _ack_schluessel(key: tuple[str, str]) -> tuple[str, str]:
+        return gruppen.stamm(key[0]), key[1]
+
     def claim_ack(self, key: tuple[str, str]) -> "asyncio.Future | None":
         """Reserviert eine Kennung — oder liefert die Quittung, die schon dafür läuft.
 
@@ -75,6 +83,7 @@ class TrackingManager:
         Ergebnis über ``settle_ack`` (oder gibt die Kennung mit ``forget_ack``
         wieder frei).
         """
+        key = self._ack_schluessel(key)
         now = time.monotonic()
         entry = self._acks.get(key)
         if entry is not None and now - entry[0] <= self._ACK_TTL_S:
@@ -87,13 +96,13 @@ class TrackingManager:
         """Die Quittung zu einer Kennung, die schon verarbeitet wird oder wurde — ohne zu
         reservieren. Für ``meldungen``: Eine Meldung, die der Kanal schon hatte, ist nicht
         veraltet, nur weil sie über den Tracker spät ankommt."""
-        entry = self._acks.get(key)
+        entry = self._acks.get(self._ack_schluessel(key))
         if entry is not None and time.monotonic() - entry[0] <= self._ACK_TTL_S:
             return entry[1]
         return None
 
     def settle_ack(self, key: tuple[str, str], ack: dict) -> None:
-        entry = self._acks.get(key)
+        entry = self._acks.get(self._ack_schluessel(key))
         if entry is not None and not entry[1].done():
             entry[1].set_result(ack)
 
@@ -103,7 +112,7 @@ class TrackingManager:
         Wer schon auf sie wartet, bekommt ``ack`` — dieselbe Antwort wie das
         Original — und darf danach erneut versuchen.
         """
-        entry = self._acks.pop(key, None)
+        entry = self._acks.pop(self._ack_schluessel(key), None)
         if entry is not None and not entry[1].done():
             entry[1].set_result(ack)
 
@@ -115,14 +124,25 @@ class TrackingManager:
         while len(self._acks) >= self._ACK_MAX:
             del self._acks[next(iter(self._acks))]
 
-    async def connect(self, convoy_id: str, ws: WebSocket, mit_kennung: bool = False):
+    async def connect(self, convoy_id: str, ws: WebSocket, mit_kennung: bool = False, link: str | None = None):
         await ws.accept()
         self._connections[convoy_id].append(ws)
         if mit_kennung:
             self._mit_kennung.add(ws)
+        if link is not None:
+            self._links[ws] = link
+
+    def umziehen(self, ws: WebSocket, von: str, nach: str) -> None:
+        """In den Raum einer anderen Gruppe; Kennung und Link behält die Verbindung.
+
+        Eine schon ausgetragene (Zustellung gescheitert, Link gesperrt) kommt nicht zurück."""
+        if ws in self._connections.get(von, []):
+            self._connections[von].remove(ws)
+            self._connections[nach].append(ws)
 
     def disconnect(self, convoy_id: str, ws: WebSocket):
         self._mit_kennung.discard(ws)
+        self._links.pop(ws, None)
         try:
             self._connections[convoy_id].remove(ws)
         except ValueError:
@@ -145,17 +165,16 @@ class TrackingManager:
             return False
         return True
 
-    async def revoke_connections(self, convoy_id: str) -> None:
-        """Close all active WebSocket connections for a convoy when its share link is revoked."""
-        for ws in list(self._connections.pop(convoy_id, [])):
+    async def link_trennen(self, slug: str) -> None:
+        """Trennt nach dem Sperren eines Links alle Verbindungen, die über ihn kamen — in jedem
+        Raum, denn sie ziehen mit ihrem Fahrzeug um. Andere Verbindungen dort bleiben."""
+        for ws in [ws for ws, link in self._links.items() if link == slug]:
+            for convoy_id in [k for k, offen in self._connections.items() if ws in offen]:
+                self.disconnect(convoy_id, ws)
             try:
                 await ws.close(code=4403)
             except Exception:
-                logger.debug(
-                    "Ignoring WebSocket close failure during revoke_connections for convoy_id=%s",
-                    convoy_id,
-                    exc_info=True,
-                )
+                logger.debug("Verbindung über einen gesperrten Link war schon zu", exc_info=True)
 
     async def broadcast(self, convoy_id: str, data: dict):
         # Zuerst die Beobachter, jeder für sich abgeschirmt: ein MCP-Abonnent,
@@ -195,6 +214,12 @@ class TrackingManager:
                     convoy_id, exc_info=True,
                 )
         await self.broadcast_belegung(convoy_id, data)
+
+    async def broadcast_familie(self, convoy_id: str, data: dict):
+        """Wie ``broadcast_belegung``, aber an die Räume des Stamms und aller seiner Gruppen."""
+        stamm = gruppen.stamm(convoy_id)
+        for raum in [k for k in self._connections if gruppen.stamm(k) == stamm]:
+            await self.broadcast_belegung(raum, data)
 
     async def broadcast_belegung(self, convoy_id: str, data: dict):
         """Wie ``broadcast``, aber nur an Verbindungen mit Gerätekennung.

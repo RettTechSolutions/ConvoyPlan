@@ -289,39 +289,42 @@ async def _ingest_driver_position(
     if heading is not None and not (0 <= heading < 360):
         heading = None
 
+    auto_status = None
     async with AsyncSessionLocal() as db:
         cv = await gruppen.zuordnung(db, convoy_uuid, vehicle_id)
         if cv is None:
             return  # vehicle is not part of this convoy → ignore
         ziel = cv.convoy_id
-        if not await positionsquelle.telefon_erlaubt(
-            str(convoy_uuid), str(vehicle_id), cv.tracker_uebersteuert_at, ws, mit_kennung, kennung
-        ):
-            return
-        stmt = (
-            pg_insert(VehiclePosition)
-            .values(
-                convoy_id=ziel, vehicle_id=vehicle_id, lat=lat, lon=lon,
-                speed_kmh=speed, heading=heading, recorded_at=datetime.now(timezone.utc),
-                quelle=None,
-            )
-            .on_conflict_do_update(
-                index_elements=["convoy_id", "vehicle_id"],
-                set_={"lat": lat, "lon": lon, "speed_kmh": speed, "heading": heading,
-                      "recorded_at": datetime.now(timezone.utc), "quelle": None},
-            )
+        erlaubt, nachricht = positionsquelle.telefon_erlaubt(
+            str(convoy_uuid), str(vehicle_id), cv.tracker_uebersteuert_at, mit_kennung, kennung
         )
-        await db.execute(stmt)
-        await positionsverlauf.aufzeichnen(db, ziel, vehicle_id, lat, lon)
-        await fahrtaufzeichnung.aufzeichnen(db, ziel, vehicle_id, lat, lon, quelle=None)
-        auto_status = None
-        if cv.vehicle_status == "planned":
-            cv.vehicle_status = "en_route"
-            cv.status_changed_at = datetime.now(timezone.utc)
-            alarm_quittung.zuruecksetzen(cv)
-            auto_status = "en_route"
-        await db.commit()
+        if erlaubt:
+            stmt = (
+                pg_insert(VehiclePosition)
+                .values(
+                    convoy_id=ziel, vehicle_id=vehicle_id, lat=lat, lon=lon,
+                    speed_kmh=speed, heading=heading, recorded_at=datetime.now(timezone.utc),
+                    quelle=None,
+                )
+                .on_conflict_do_update(
+                    index_elements=["convoy_id", "vehicle_id"],
+                    set_={"lat": lat, "lon": lon, "speed_kmh": speed, "heading": heading,
+                          "recorded_at": datetime.now(timezone.utc), "quelle": None},
+                )
+            )
+            await db.execute(stmt)
+            await positionsverlauf.aufzeichnen(db, ziel, vehicle_id, lat, lon)
+            await fahrtaufzeichnung.aufzeichnen(db, ziel, vehicle_id, lat, lon, quelle=None)
+            if cv.vehicle_status == "planned":
+                cv.vehicle_status = "en_route"
+                cv.status_changed_at = datetime.now(timezone.utc)
+                alarm_quittung.zuruecksetzen(cv)
+                auto_status = "en_route"
+            await db.commit()
 
+    await positionsquelle.absender_melden(ws, nachricht)
+    if not erlaubt:
+        return
     await tracking_manager.broadcast(str(ziel), {
         "type": "position", "vehicle_id": str(vehicle_id),
         "lat": lat, "lon": lon, "speed_kmh": speed, "heading": heading,
@@ -478,10 +481,13 @@ async def _ingest_driver_staerke(convoy_uuid: uuid.UUID, msg: dict) -> dict:
 # ``meldezeit``: Status-, Stärke- und Betriebsstoff-Frames dürfen ``alter_ms`` tragen; der
 # Server ordnet nach der Abgabe und antwortet auf eine überholte mit ``superseded``
 # (``services/meldezeit.py``).
+#
+# ``gruppen``: Wird der Konvoi geteilt, zieht die Verbindung mit ihrem Fahrzeug um und bekommt
+# ``gruppe`` (``raum_wechseln``); ``gruppen_geaendert`` heißt: neu laden.
 HELLO = {
     "type": "hello",
     "protocol": 2,
-    "features": ["ack", "ack-betriebsstoff", "alarm-quittung", "nahfunk", "zweitgeraet", "meldezeit"],
+    "features": ["ack", "ack-betriebsstoff", "alarm-quittung", "nahfunk", "zweitgeraet", "meldezeit", "gruppen"],
 }
 
 # Welche Frames eine Quittung bekommen, und wer sie verarbeitet.
@@ -618,9 +624,10 @@ def _fahrzeug_aus(raw: dict) -> str | None:
         return None
 
 
-async def _im_verband(convoy_uuid: uuid.UUID, vehicle_id: str) -> bool:
+async def _im_verband(convoy_uuid: uuid.UUID, vehicle_id: str) -> uuid.UUID | None:
+    """In welcher Gruppe des Verbands das Fahrzeug heute steht; ``None``: in keiner."""
     async with AsyncSessionLocal() as db:
-        return await gruppen.konvoi_des_fahrzeugs(db, convoy_uuid, uuid.UUID(vehicle_id)) is not None
+        return await gruppen.konvoi_des_fahrzeugs(db, convoy_uuid, uuid.UUID(vehicle_id))
 
 
 async def _fahrt_stand_senden(ws: WebSocket, convoy_id: str, convoy_uuid: uuid.UUID) -> None:
@@ -644,6 +651,43 @@ async def _fahrt_stand_senden(ws: WebSocket, convoy_id: str, convoy_uuid: uuid.U
     except Exception:
         # Gleich nach dem Aufbau wieder getrennt — der nächste Aufbau schickt ihn neu.
         logger.debug("Aufzeichnungsstand nicht zustellbar (convoy_id=%s)", convoy_id, exc_info=True)
+
+
+def raum_wechseln(ws: WebSocket, von: str, nach: uuid.UUID, kennung: str, *, fahrer_link: bool) -> str:
+    """Die Verbindung folgt ihrem Fahrzeug in dessen Gruppe; nennt den neuen Raum.
+
+    Ohne ``await``, damit der Aufrufer den Raum kennt, bevor beim Melden (:func:`umzug_melden`)
+    etwas abbricht: Er trägt die Verbindung am Ende dort aus."""
+    raum = str(nach)
+    tracking_manager.umziehen(ws, von, raum)
+    if fahrer_link:
+        anwesenheit.fahrer_links.umgezogen(kennung, von, raum)
+    return raum
+
+
+async def umzug_melden(
+    ws: WebSocket, nach: uuid.UUID, vehicle_id: str | None, kennung: str, mit_kennung: bool
+) -> None:
+    """Sagt der Verbindung, wo sie jetzt ist, und schickt den Stand wie beim Aufbau.
+
+    Vor dem Frame, der den Umzug auslöst: Er gehört schon der neuen Gruppe, und wer ihn
+    schickt, soll danach sein Echo hören. Ohne ``vehicle_id`` ging es zurück zum Konvoi des
+    Links, weil das Fahrzeug in keiner Gruppe mehr steht (gelöscht); dann nur der Stand."""
+    if not mit_kennung:
+        return
+    raum = str(nach)
+    if vehicle_id is not None:
+        async with AsyncSessionLocal() as db:
+            name = await db.scalar(select(Convoy.name).where(Convoy.id == nach))
+        try:
+            await ws.send_json(
+                {"type": "gruppe", "vehicle_id": vehicle_id, "gruppe": {"id": raum, "name": name}}
+            )
+        except Exception:
+            # Verbindung weg: Der Frame wird trotzdem noch gebucht.
+            logger.debug("gruppe nicht zustellbar (convoy_id=%s)", raum, exc_info=True)
+    await belegung.stand_senden(raum, kennung, ws)
+    await _fahrt_stand_senden(ws, raum, nach)
 
 
 async def _nahfunk_senden(ws: WebSocket, vehicle_id: str) -> None:
@@ -688,6 +732,9 @@ async def track_ws(
         convoy_id = str(link.convoy_id)
         convoy_uuid = link.convoy_id
         is_driver = link.scope == "driver"
+        # Belegung und Quittungen stehen unter dem Stamm; hier wird er sicher bekannt, auch
+        # wenn das Laden beim Start gescheitert ist.
+        await gruppen.familie(db, convoy_uuid)
 
     # Ohne Kennung: ein Client von vor der Belegung. Er sendet weiter wie bisher,
     # belegt aber, was er sendet (services/belegung.py).
@@ -695,7 +742,10 @@ async def track_ws(
     durchsetzen = kennung is not None
     kennung = kennung or belegung.alt_kennung()
 
-    await tracking_manager.connect(convoy_id, ws, mit_kennung=durchsetzen)
+    # Der Raum, in dem die Verbindung gerade hört: der Konvoi des Links, nach dem Teilen die
+    # Gruppe des eigenen Fahrzeugs.
+    raum = convoy_id
+    await tracking_manager.connect(raum, ws, mit_kennung=durchsetzen, link=slug)
     # Ein verbundener Fahrer-Link hält automatische Updates zurück
     # (services/anwesenheit.py), solange sein Konvoi läuft. Nur Fahrer: ein
     # Lese-Link plant und fährt nicht.
@@ -717,7 +767,7 @@ async def track_ws(
             if not isinstance(raw, dict):
                 continue
             if is_driver:
-                anwesenheit.fahrer_links.aktiv(kennung, convoy_id)
+                anwesenheit.fahrer_links.aktiv(kennung, raum)
             kind = raw.get("type")
             client_id = _client_id(raw) if kind in (*_QUITTIERT, "alarm_quittieren") else None
             # Viewer links are read-only — drained frames (heartbeats) are ignored.
@@ -743,8 +793,12 @@ async def track_ws(
                 await belegung.freigeben(convoy_id, vehicle_id, kennung)
                 continue
             # Bei jedem Frame: Das Fahrzeug kann seit dem letzten umgezogen sein.
-            if not await _im_verband(convoy_uuid, vehicle_id):
+            ziel = await _im_verband(convoy_uuid, vehicle_id)
+            if ziel is None:
                 # nicht in diesem Verband → nichts zu belegen
+                if raum != convoy_id:
+                    raum = raum_wechseln(ws, raum, convoy_uuid, kennung, fahrer_link=True)
+                    await umzug_melden(ws, convoy_uuid, None, kennung, durchsetzen)
                 if client_id is not None:
                     await ws.send_json(_ack(client_id, kind, _rejected("vehicle-not-in-convoy")))
                 continue
@@ -758,6 +812,10 @@ async def track_ws(
                 if client_id is not None:
                     await ws.send_json(_ack(client_id, kind, _rejected("vehicle-taken")))
                 continue
+            # Erst nach der Belegung: Ein abgewiesenes Gerät fährt nicht in diesem Fahrzeug.
+            if str(ziel) != raum:
+                raum = raum_wechseln(ws, raum, ziel, kennung, fahrer_link=True)
+                await umzug_melden(ws, ziel, vehicle_id, kennung, durchsetzen)
             if kind == "belegen":
                 if durchsetzen:
                     await _nahfunk_senden(ws, vehicle_id)
@@ -777,6 +835,6 @@ async def track_ws(
     except Exception as exc:
         logger.warning("track_ws error for slug %s: %s", slug, exc)
     finally:
-        tracking_manager.disconnect(convoy_id, ws)
+        tracking_manager.disconnect(raum, ws)
         if is_driver:
-            anwesenheit.fahrer_links.getrennt(kennung, convoy_id)
+            anwesenheit.fahrer_links.getrennt(kennung, raum)

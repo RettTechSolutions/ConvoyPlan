@@ -359,11 +359,16 @@ async def delete_convoy(
         raise HTTPException(status_code=404, detail="Convoy not found")
     convoy_name = convoy.name
     # Unter der Sperre: Sonst entstünde während des Löschens eine neue Gruppe.
-    if await gruppen.sperren(db, convoy_id) is None:
+    stamm_id = await gruppen.sperren(db, convoy_id)
+    if stamm_id is None:
         raise HTTPException(status_code=404, detail="Convoy not found")
     await _stamm_loeschbar(db, convoy_id)
     await db.delete(convoy)
     await db.commit()
+    if stamm_id != convoy_id:
+        # Vor dem Vergessen, sonst gehörte ihr Raum nicht mehr zur Familie.
+        gruppen.merken(str(convoy_id), str(stamm_id))
+        await tracking_manager.broadcast_familie(str(convoy_id), {"type": "gruppen_geaendert"})
     gruppen.vergessen(str(convoy_id))
 
     await audit.record(

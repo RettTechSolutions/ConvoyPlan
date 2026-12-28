@@ -334,10 +334,12 @@ async def test_revoke_share_link_records_audit(monkeypatch):
     result = MagicMock(); result.scalar_one_or_none.return_value = link
     db.execute.return_value = result
 
-    async def _revoke(cid):
-        return None
+    getrennt = []
 
-    monkeypatch.setattr(share_links.tracking_manager, "revoke_connections", _revoke)
+    async def _trennen(slug):
+        getrennt.append(slug)
+
+    monkeypatch.setattr(share_links.tracking_manager, "link_trennen", _trennen)
 
     await share_links.revoke_share_link(
         convoy_id=uuid.uuid4(),
@@ -349,3 +351,4 @@ async def test_revoke_share_link_records_audit(monkeypatch):
 
     _, kwargs = next(c for c in calls if c[0] == audit.SHARE_LINK_REVOKED)
     assert kwargs["detail"]["slug"] == "abc123"
+    assert getrennt == ["abc123"]

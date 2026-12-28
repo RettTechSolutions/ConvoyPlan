@@ -120,7 +120,7 @@ async def _laufende_konvois(
     if geraet.vehicle_id is None:
         return []
     abfrage = (
-        select(ConvoyVehicle.convoy_id)
+        select(ConvoyVehicle.convoy_id, gruppen.STAMM_ID)
         .join(Convoy, Convoy.id == ConvoyVehicle.convoy_id)
         .where(
             ConvoyVehicle.vehicle_id == geraet.vehicle_id,
@@ -136,7 +136,13 @@ async def _laufende_konvois(
         # Immer zweimal: Wartete die Sperre auf einen Umzug, fehlt dieser Konvoi im ersten
         # Ergebnis — und neben einem zweiten laufenden Konvoi fiele das nicht auf.
         await db.execute(abfrage)
-    return list((await db.execute(abfrage)).scalars().all())
+    konvois = []
+    for konvoi, stamm in (await db.execute(abfrage)).all():
+        # Belegung, Quittung und Vorrang stehen unter dem Stamm. Der Tracker kann der Erste
+        # sein, der nach einem Neustart oder gleich nach dem Teilen danach fragt.
+        gruppen.merken(str(konvoi), str(stamm))
+        konvois.append(konvoi)
+    return konvois
 
 
 async def _org_takt(db: AsyncSession, geraet: Ortungsgeraet) -> int | None:
@@ -450,9 +456,6 @@ async def meldungen(
     antwort = await _anweisung(db, geraet, jetzt, og.netz_lesen(daten))
     konvois = await _laufende_konvois(db, geraet) if antwort["modus"] == "senden" else []
     await db.commit()
-    # Unter dem Stamm wie der Fahrer-Link, über den dieselbe Meldung schon gekommen sein kann:
-    # gleiche Quittung, gleiche Belegung, je Familie einmal. In die Gruppe bucht ``_ingest_acked``.
-    konvois = sorted({uuid.UUID(gruppen.stamm(str(k))) for k in konvois})
 
     ergebnisse: list[dict[str, Any]] = []
     for m in liste:

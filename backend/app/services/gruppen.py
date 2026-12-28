@@ -19,6 +19,9 @@ _staemme: dict[str, str] = {}
 
 _IST_GRUPPE = and_(Convoy.parent_convoy_id.is_not(None), Convoy.geteilt_at.is_not(None))
 
+# Als Spalte: der Stamm der Zeile von ``Convoy``.
+STAMM_ID = case((_IST_GRUPPE, Convoy.parent_convoy_id), else_=Convoy.id)
+
 
 def stamm(convoy_id: str) -> str:
     """Der Stamm des Konvois; ein unbekannter ist sein eigener."""
@@ -50,7 +53,7 @@ async def laden(db: AsyncSession) -> None:
 
 def _stamm_von(convoy_id: uuid.UUID):
     return (
-        select(case((_IST_GRUPPE, Convoy.parent_convoy_id), else_=Convoy.id))
+        select(STAMM_ID)
         .where(Convoy.id == convoy_id)
         .scalar_subquery()
     )
@@ -94,8 +97,7 @@ async def sperren(db: AsyncSession, convoy_id: uuid.UUID) -> uuid.UUID | None:
 async def sperren_alle(db: AsyncSession, convoy_ids: Collection[uuid.UUID]) -> None:
     """``sperren`` für mehrere Konvois: je Familie einmal, in fester Reihenfolge."""
     if convoy_ids:
-        abfrage = select(case((_IST_GRUPPE, Convoy.parent_convoy_id), else_=Convoy.id))
-        for stamm_id in sorted(set(await db.scalars(abfrage.where(Convoy.id.in_(convoy_ids))))):
+        for stamm_id in sorted(set(await db.scalars(select(STAMM_ID).where(Convoy.id.in_(convoy_ids))))):
             await sperren(db, stamm_id)
 
 

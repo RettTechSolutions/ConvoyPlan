@@ -18,6 +18,7 @@ from app.models.convoy import Convoy
 from app.schemas.convoy import ConvoyResponse
 from app.services import audit, konvoi_teilen
 from app.services import geometry as geo_svc
+from app.services.tracking import tracking_manager
 
 router = APIRouter(prefix="/convoys", tags=["convoys"])
 
@@ -106,6 +107,7 @@ async def teilen(
         raise HTTPException(e.status, e.grund) from e
     await db.commit()
     konvoi_teilen.nachziehen(ergebnis.konvoi_id, convoy_id)
+    await tracking_manager.broadcast_familie(str(convoy_id), {"type": "gruppen_geaendert"})
     await audit.record(
         db, audit.CONVOY_GETEILT, request=request, actor_id=user.id, actor_email=user.email,
         org_id=org.id, target_type="convoy", target_id=convoy_id,
@@ -139,6 +141,7 @@ async def verschieben(
         raise HTTPException(e.status, e.grund) from e
     await db.commit()
     konvoi_teilen.nachziehen()
+    await tracking_manager.broadcast_familie(str(convoy_id), {"type": "gruppen_geaendert"})
     await audit.record(
         db, audit.CONVOY_FAHRZEUG_VERSCHOBEN, request=request, actor_id=user.id, actor_email=user.email,
         org_id=org.id, target_type="convoy", target_id=convoy_id,

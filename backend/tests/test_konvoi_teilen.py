@@ -9,7 +9,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 
 from app.database import AsyncSessionLocal
 from app.models.audit_log import AuditLog
@@ -35,6 +35,21 @@ from tests.test_fahrtaufzeichnung_api import rollen  # noqa: F401
 LINIE = [(10.0 + i * 0.1, 48.0) for i in range(41)]
 ZIEL = {"lat": 48.5, "lon": 13.0}
 T0 = datetime(2026, 12, 28, 6, 0, tzinfo=timezone.utc)
+
+
+async def wartet(aufgabe: asyncio.Task) -> None:
+    """Bis die Aufgabe in der Datenbank an einer Sperre hängt; läuft sie durch, schlägt es an."""
+    async with AsyncSessionLocal() as db:
+        for _ in range(500):
+            assert not aufgabe.done(), "lief durch, statt zu warten"
+            if await db.scalar(text(
+                "SELECT count(*) FROM pg_stat_activity"
+                " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+            )):
+                return
+            await db.rollback()  # die Statistik gilt sonst je Transaktion
+            await asyncio.sleep(0.01)
+    raise AssertionError("wartet nicht")
 
 
 @pytest.fixture
@@ -371,8 +386,7 @@ async def test_laufender_frame_und_teilen_kein_deadlock(client, stamm):  # noqa:
     async with AsyncSessionLocal() as db:
         await gruppen.konvoi_des_fahrzeugs(db, stamm.convoy_id, stamm.dritter, sperren=True)
         teilt = asyncio.create_task(_teilen(client, stamm, stamm.dritter))
-        await asyncio.sleep(0.3)
-        assert not teilt.done()
+        await wartet(teilt)
         db.add(VehiclePosition(convoy_id=stamm.convoy_id, vehicle_id=stamm.dritter, lat=48, lon=12, recorded_at=T0))
         await asyncio.wait_for(db.commit(), 5)
     r = await asyncio.wait_for(teilt, 5)
@@ -484,8 +498,7 @@ async def test_ein_zeitpunkt_nach_dem_warten(client, stamm):  # noqa: F811
         async with AsyncSessionLocal() as db:
             await gruppen.sperren(db, stamm.convoy_id)
             laeuft = asyncio.create_task(aufruf)
-            await asyncio.sleep(0.3)
-            assert not laeuft.done()
+            await wartet(laeuft)
             frei = datetime.now(timezone.utc)
             await db.commit()
         r = await laeuft
@@ -510,8 +523,7 @@ async def test_angaben_aendern_waehrend_des_teilens_404(client, stamm):  # noqa:
             f"/api/convoys/{stamm.convoy_id}/vehicles/{stamm.schluss}", json={"mobile_phone": "1"},
             headers=h(stamm.planer),
         ))
-        await asyncio.sleep(0.3)
-        assert not aendern.done()
+        await wartet(aendern)
         await db.commit()
     assert (await aendern).status_code == 404
 
@@ -555,8 +567,7 @@ async def test_hinzufuegen_wartet_auf_das_teilen(client, stamm):  # noqa: F811
             db, stamm.convoy_id, name="Ost", ziel=(48.5, 13.0), vehicle_ids=[stamm.schluss], wegpunkt_ids=[],
         )
         dazu = asyncio.create_task(_dazu(client, stamm, stamm.convoy_id, stamm.schluss))
-        await asyncio.sleep(0.3)
-        assert not dazu.done()
+        await wartet(dazu)
         await db.commit()
     assert (await dazu).status_code == 409
     assert await _marsch(ergebnis.konvoi_id) == [(stamm.schluss, 0)]
@@ -620,8 +631,7 @@ async def test_fahrzeug_zurueckholen_wartet_auf_den_zielkonvoi(client, stamm):  
     async with AsyncSessionLocal() as db:
         await gruppen.sperren(db, stamm.convoy_id)
         zurueck = asyncio.create_task(_zurueckholen(stamm, punkt, fahrzeug=stamm.dritter))
-        await asyncio.sleep(0.3)
-        assert not zurueck.done()
+        await wartet(zurueck)
         await konvoi_teilen.verschieben(db, stamm.convoy_id, stamm.spitze, gruppe)
         await db.commit()
     await asyncio.wait_for(zurueck, 5)
@@ -637,8 +647,7 @@ async def test_teilen_waehrend_der_wiederherstellung_kein_deadlock(client, stamm
     async with AsyncSessionLocal() as db:
         await gruppen.sperren(db, stamm.convoy_id)
         zurueck = asyncio.create_task(_zurueckholen(stamm, punkt, gruppe))
-        await asyncio.sleep(0.3)
-        assert not zurueck.done()
+        await wartet(zurueck)
         await asyncio.wait_for(konvoi_teilen.teilen(
             db, stamm.convoy_id, name="Süd", ziel=(48.5, 13.0), vehicle_ids=[stamm.dritter], wegpunkt_ids=[],
         ), 5)
