@@ -20,8 +20,9 @@ const konvoi = (id: string, fahrzeuge: Fz[]) => ({
 	geteilt_at: id === STAMM ? null : '2026-09-18T15:00:00Z',
 });
 
-async function oeffnen(page: Page, start: { stamm: Fz[]; gruppe?: Fz[] }) {
-	const stand = { ...start };
+async function oeffnen(page: Page, start: { stamm: Fz[]; gruppe?: Fz[]; antwort?: (pfad: string, nr: number) => Promise<'fehler' | false> | 'fehler' | false }) {
+	/** `antwort`: greift vor den üblichen Antworten; `false` heißt: wie üblich. */
+	const stand: { stamm: Fz[]; gruppe?: Fz[]; antwort?: (pfad: string, nr: number) => Promise<'fehler' | false> | 'fehler' | false } = { ...start };
 	const verbindungen: { url: string; ws: WebSocketRoute }[] = [];
 	const frames: Record<string, unknown>[] = [];
 	const aufrufe: string[] = [];
@@ -39,14 +40,19 @@ async function oeffnen(page: Page, start: { stamm: Fz[]; gruppe?: Fz[] }) {
 	});
 	await blockExternal(page);
 	await mockOrgPortal(page, { slug: SLUG, convoyId: STAMM, rolle: 'planer' });
-	await page.route(/\/api\/convoys(\/.*)?$/, (route) => {
+	await page.route(/\/api\/convoys(\/.*)?$/, async (route) => {
 		const pfad = new URL(route.request().url()).pathname.replace(/\/$/, '');
-		aufrufe.push(`${route.request().method()} ${pfad}`);
+		const zeile = `${route.request().method()} ${pfad}`;
+		aufrufe.push(zeile);
+		const jetzt = { stamm: stand.stamm, gruppe: stand.gruppe };
+		if (await stand.antwort?.(zeile, aufrufe.filter((a) => a === zeile).length)) {
+			return route.fulfill({ status: 503, json: { detail: 'gerade nicht' } });
+		}
 		if (pfad === '/api/convoys') {
 			return route.fulfill({ json: [konvoi(STAMM, stand.stamm), ...(stand.gruppe ? [konvoi(GRUPPE, stand.gruppe)] : [])] });
 		}
 		const id = pfad.split('/')[3]!;
-		const hier = id === STAMM ? stand.stamm : stand.gruppe ?? [];
+		const hier = id === STAMM ? jetzt.stamm : jetzt.gruppe ?? [];
 		if (pfad.endsWith('/route')) return route.fulfill({ json: null });
 		if (pfad.endsWith('/tracker')) return route.fulfill({ json: [] });
 		if (pfad.endsWith('/positions')) return route.fulfill({ json: hier.map((f) => position(f.vehicle.id)) });
@@ -227,4 +233,119 @@ test('Zuschauer bleibt', async ({ page }) => {
 	await expect(page).toHaveURL(new RegExp(`/tracking/${STAMM}$`));
 	await expect(page.locator('.maplibregl-marker', { hasText: 'Florian 1/11' })).toHaveCount(0);
 	expect(await toene(page)).toBe(0);
+});
+
+/** Eine gemerkte Sitzung am Stamm, wie nach dem Neuladen während des Sendens. */
+const gemerkt = (page: Page) => page.addInitScript((key) => {
+	if (sessionStorage.getItem('gesetzt')) return;
+	localStorage.setItem(key, JSON.stringify({ vehicleId: 'v2' }));
+	sessionStorage.setItem('gesetzt', '1');
+}, `cp-tracking-session-${STAMM}`);
+
+test('Neuladen nach dem Teilen, die Gruppe lädt erst beim zweiten Mal', async ({ page }) => {
+	await gemerkt(page);
+	const g = await oeffnen(page, {
+		stamm: [konvoiFahrzeug({ vehicle: LF })], gruppe: [konvoiFahrzeug({ vehicle: ELW, vehicle_status: 'en_route' })],
+		antwort: (zeile, nr) => zeile === `GET /api/convoys/${GRUPPE}` && nr === 1 && 'fehler',
+	});
+	// Bis dahin zeigt die Ansicht den Stamm, sagt, was los ist, und hört ihn weiter.
+	await expect(page.getByText('Dein Fahrzeug fährt jetzt in einer anderen Gruppe.', { exact: false })).toBeVisible();
+	await expect(name(page)).toHaveText('Verlegung Nord');
+	expect(await page.evaluate((k) => localStorage.getItem(k), `cp-tracking-session-${STAMM}`)).toContain('v2');
+	await g.verbindungen[0]!.ws.close();
+	await expect.poll(() => g.verbindungen.length, { timeout: 4_500 }).toBe(2);
+	expect(g.verbindungen[1]!.url).toContain(STAMM);
+
+	await expect(name(page)).toHaveText('Gruppe Ost', { timeout: 10_000 });
+	await expect(page.getByText('GPS aktiv – Position wird übertragen')).toBeVisible();
+	await expect(meine(page)).toHaveValue('v2');
+	await expect(page.getByText('Dein Fahrzeug fährt jetzt in einer anderen Gruppe.', { exact: false })).toHaveCount(0);
+});
+
+test('Umzug lädt nicht, Fahrzeug abgegeben: die Ansicht hört wieder den gezeigten Konvoi', async ({ page }) => {
+	const g = await oeffnen(page, {
+		stamm: [konvoiFahrzeug({ vehicle: LF }), konvoiFahrzeug({ position: 2, vehicle: ELW, vehicle_status: 'en_route' })],
+		antwort: (zeile) => zeile === `GET /api/convoys/${GRUPPE}` && 'fehler',
+	});
+	await meine(page).selectOption('v2');
+	g.senden({ type: 'gruppe', vehicle_id: 'v2', gruppe: { id: GRUPPE, name: 'Gruppe Ost' } });
+	await expect(page.getByText('Dein Fahrzeug fährt jetzt in einer anderen Gruppe.', { exact: false })).toBeVisible();
+	await meine(page).selectOption('');
+	await expect.poll(() => g.verbindungen.length).toBe(2);
+	expect(g.verbindungen[1]!.url).toContain(STAMM);
+	await expect(name(page)).toHaveText('Verlegung Nord');
+});
+
+test('eine Meldung während des Nachladens geht nicht verloren', async ({ page }) => {
+	const g = await oeffnen(page, {
+		stamm: [konvoiFahrzeug({ vehicle: LF, vehicle_status: 'en_route' })], gruppe: [konvoiFahrzeug({ vehicle: ELW })],
+	});
+	let los = () => {};
+	const halten = new Promise<void>((r) => (los = r));
+	g.aufrufe.length = 0;
+	g.stand.antwort = async (zeile, nr) => {
+		if (zeile === `GET /api/convoys/${STAMM}` && nr === 1) await halten;
+		return false;
+	};
+	g.senden({ type: 'gruppen_geaendert' });
+	await expect.poll(() => g.aufrufe.includes(`GET /api/convoys/${STAMM}`)).toBe(true);
+	const ts = '2026-09-18T15:40:00Z';
+	g.senden({ type: 'status_update', vehicle_id: 'v1', vehicle_status: 'breakdown' });
+	g.senden({ type: 'alert', alert_type: 'breakdown', vehicle_id: 'v1', vehicle_label: 'Florian 1/44', level: null, note: null, ts });
+	await expect(zeilen(page)).toContainText('Ausfall');
+	// Die Antwort von vor dem Ausfall kommt an; die nächste kennt ihn.
+	let zurueck = false;
+	await page.exposeFunction('zurueck', () => { zurueck = true; });
+	await page.evaluate(() => new MutationObserver(() => {
+		if (!document.querySelector('.vehicle-row')?.textContent?.includes('Ausfall')) (window as unknown as { zurueck(): void }).zurueck();
+	}).observe(document.body, { subtree: true, childList: true, characterData: true }));
+	g.stand.stamm = [konvoiFahrzeug({ vehicle: LF, vehicle_status: 'breakdown', status_changed_at: ts })];
+	los();
+	await expect.poll(() => g.aufrufe.filter((a) => a === `GET /api/convoys/${STAMM}`).length).toBe(2);
+	await page.waitForTimeout(300);
+	await expect(zeilen(page)).toContainText('Ausfall');
+	expect(zurueck).toBe(false);
+});
+
+test('im Funkloch geteilt: nach dem Neuverbinden stimmt die Ansicht, ohne Ton', async ({ page }) => {
+	const g = await oeffnen(page, {
+		stamm: [konvoiFahrzeug({ vehicle: LF }), konvoiFahrzeug({ position: 2, vehicle: ELW, vehicle_status: 'en_route' })],
+	});
+	await meine(page).selectOption('v2');
+	g.stand.stamm = [konvoiFahrzeug({ vehicle: LF })];
+	g.stand.gruppe = [konvoiFahrzeug({ vehicle: ELW, vehicle_status: 'breakdown', status_changed_at: '2026-09-18T15:40:00Z' })];
+	await g.verbindungen[0]!.ws.close();
+	await expect(name(page)).toHaveText('Gruppe Ost', { timeout: 10_000 });
+	await expect(meine(page)).toHaveValue('v2');
+	await expect(zeilen(page)).toContainText('Ausfall');
+	expect(await toene(page)).toBe(0);
+});
+
+test('Gruppe gelöscht: das Senden endet mit Hinweis, die Ansicht geht zum Stamm', async ({ page }) => {
+	const g = await oeffnen(page, { stamm: [konvoiFahrzeug({ vehicle: LF })], gruppe: [konvoiFahrzeug({ vehicle: ELW, vehicle_status: 'en_route' })] });
+	await umschalter(page).getByRole('button', { name: 'Gruppe Ost' }).click();
+	await expect(zeilen(page)).toContainText('ELW 1');
+	await meine(page).selectOption('v2');
+	await page.getByRole('button', { name: /GPS senden/ }).click();
+	await expect(page.getByText('GPS aktiv – Position wird übertragen')).toBeVisible();
+
+	g.stand.gruppe = undefined;
+	g.senden({ type: 'gruppen_geaendert' });
+	await expect(page.getByText('Dein Fahrzeug steht nicht mehr in diesem Konvoi.')).toBeVisible();
+	await expect(name(page)).toHaveText('Verlegung Nord');
+	await expect(page).toHaveURL(new RegExp(`/tracking/${STAMM}$`));
+	await expect(page.getByText('GPS aktiv – Position wird übertragen')).toHaveCount(0);
+	await expect(meine(page)).toHaveValue('');
+	await expect(umschalter(page)).toHaveCount(0);
+});
+
+test('scheitert die Liste beim Öffnen, kommt der Umschalter mit dem nächsten Versuch', async ({ page }) => {
+	await page.clock.install();
+	await oeffnen(page, {
+		stamm: [konvoiFahrzeug({ vehicle: LF })], gruppe: [konvoiFahrzeug({ vehicle: ELW })],
+		antwort: (zeile, nr) => zeile === 'GET /api/convoys' && nr === 1 && 'fehler',
+	});
+	await expect(umschalter(page)).toHaveCount(0);
+	await page.clock.runFor(16_000);
+	await expect(umschalter(page)).toBeVisible();
 });

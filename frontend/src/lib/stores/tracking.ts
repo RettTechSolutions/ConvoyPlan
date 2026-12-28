@@ -95,9 +95,10 @@ const belegung = createBelegung({
 /** Das eigene Fahrzeug wählen (`''` = keins). Belegt es für dieses Gerät. */
 export function fahrzeugWaehlen(vehicleId: string) {
 	belegung.waehlen(vehicleId);
-	// Zog der Kanal mit dem Fahrzeug um, gehört er ohne es wieder dem Konvoi, mit dem er
-	// aufgebaut wurde. Gezeigt wird aber die Gruppe: neu verbinden.
-	if (!vehicleId && ws && desiredConvoyId && socketConvoyId !== desiredConvoyId) void openSocket(desiredConvoyId);
+	// Der Kanal zog mit dem Fahrzeug um. Ohne es folgt er nur dem gezeigten Konvoi: neu verbinden.
+	if (!vehicleId && ws && desiredConvoyId && (socketConvoyId !== desiredConvoyId || raumConvoyId !== desiredConvoyId)) {
+		void openSocket(desiredConvoyId);
+	}
 }
 
 /**
@@ -113,8 +114,8 @@ export function beiGruppen(fn: GruppenHoerer): () => void {
 }
 
 /**
- * Das eigene Fahrzeug fährt jetzt in dieser Gruppe. Der offene Kanal bleibt — der Server
- * hat ihn schon umgezogen —, nur ein Neuverbinden geht ab jetzt dorthin.
+ * Welcher Konvoi gewünscht ist. Der offene Kanal bleibt — zieht das eigene Fahrzeug um, zieht
+ * der Server ihn mit —, nur ein Neuverbinden geht ab jetzt dorthin.
  */
 export function kanalFolgt(convoyId: string) {
 	if (desiredConvoyId) desiredConvoyId = convoyId;
@@ -173,6 +174,14 @@ let connectionGen = 0;
 let desiredConvoyId: string | null = null;
 // Womit der offene Socket aufgebaut wurde; nach einem Umzug (`kanalFolgt`) nicht dasselbe.
 let socketConvoyId: string | null = null;
+// Wessen Nachrichten er gerade bringt (letzter Frame `gruppe`).
+let raumConvoyId: string | null = null;
+// Zählt, was seit einem Abruf dazukam: Dann ist dessen Antwort schon alt.
+let meldungen = 0;
+/** Stand des Zählers für Meldungen (Status, Alarm, Stärke …) — vor und nach einem Abruf vergleichen. */
+export const meldungsStand = () => meldungen;
+/** Eine Meldung, die von hier ausgeht: beim Setzen und noch einmal, wenn der Server sie hat. */
+export function meldungZaehlen() { meldungen++; }
 let onlineHandlerAttached = false;
 
 // Retry every few seconds while disconnected; a background watchdog re-checks
@@ -232,7 +241,7 @@ async function openSocket(convoyId: string) {
 			`?token=${encodeURIComponent(ticket)}&client=${encodeURIComponent(geraeteKennung())}`
 	);
 	ws = socket;
-	socketConvoyId = convoyId;
+	socketConvoyId = raumConvoyId = convoyId;
 
 	// Guard against a socket that connects but never opens (half-open on a flaky
 	// network): force it closed after a timeout so the reconnect path kicks in.
@@ -269,6 +278,7 @@ async function openSocket(convoyId: string) {
 			tank?: number | null;
 			fuellstand?: number | null;
 		};
+		if (data.type !== undefined && !/^(position|pong$|grupp)/.test(data.type)) meldungen++;
 		if (data.type === 'pong') {
 			// Heartbeat reply — the timestamp above is all we need.
 			return;
@@ -279,6 +289,7 @@ async function openSocket(convoyId: string) {
 		} else if (data.type === 'gruppe') {
 			const id = (parsed as { gruppe?: { id?: unknown } | null }).gruppe?.id;
 			if (typeof id === 'string' && typeof data.vehicle_id === 'string') {
+				raumConvoyId = id;
 				for (const fn of gruppenHoerer) fn({ art: 'gruppe', vehicleId: data.vehicle_id, konvoiId: id });
 			}
 			return;

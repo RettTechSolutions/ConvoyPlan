@@ -40,6 +40,7 @@
 	import { linkUeberfahrten } from '$lib/tracking/link-ueberfahrten.svelte';
 	import { createLiveSocket, CLOSE_UNAUTHORIZED, type LiveSocket } from '$lib/tracking/socket';
 	import { createBelegung, geraeteKennung, BELEGT_HINWEIS, belegtZusatz } from '$lib/tracking/belegung';
+	import { LinkGruppe } from '$lib/tracking/link-gruppe';
 	import { TRACKER_HINWEIS, istPositionAbgelehnt, istPositionsquelle, trackerHaeltPosition } from '$lib/tracking/positionsquelle';
 	import { reiterMerken } from '$lib/reiter-merken.svelte';
 	import FahrtHinweis from '$lib/fahrt/FahrtHinweis.svelte';
@@ -124,9 +125,13 @@
 	// Der Link gilt für Stamm und Gruppen; gezeigt wird die Gruppe des eigenen
 	// Fahrzeugs. Die Fahrzeuge der anderen stehen nur in der Auswahl: Ihre Änderungen
 	// hört diese Verbindung nicht, also zählen sie nirgends mit.
-	let fremde = $derived(new Set(
-		(data?.vehicles ?? []).filter((v) => v.gruppe && data?.gruppe && v.gruppe.id !== data.gruppe.id).map((v) => v.id)
-	));
+	const linkGruppe = new LinkGruppe();
+	/** Aus dem Frame `gruppe`, bis der neue Stand geladen ist: Der Kanal gehört schon ihr. */
+	let kanalGruppe = $state<string | null>(null);
+	let fremde = $derived.by(() => {
+		const hier = kanalGruppe ?? data?.gruppe?.id;
+		return new Set((data?.vehicles ?? []).filter((v) => v.gruppe && hier && v.gruppe.id !== hier).map((v) => v.id));
+	});
 	let gezeigte = $derived(fremde.size ? (data?.vehicles ?? []).filter((v) => !fremde.has(v.id)) : (data?.vehicles ?? []));
 	/** Für die Auswahl: je Gruppe ihre Fahrzeuge, in der Reihenfolge der Antwort (die eigene zuerst). */
 	let auswahl = $derived.by(() => {
@@ -165,10 +170,12 @@
 		const vorher = meldungenGezaehlt;
 		try {
 			const result = await trackApi.get(slug, loadStoredToken(), fuer);
-			if (isTrackGate(result)) return;
+			if (isTrackGate(result) || !data) return;
+			const gewechselt = await linkGruppe.gewechselt(data, result, () => trackApi.gruppe(slug, loadStoredToken()));
 			if (nachladeTimer) return; // inzwischen kam noch etwas: die nächste Antwort gilt
 			if (fuer !== myVehicleId || vorher !== meldungenGezaehlt) return nachladenPlanen(100);
-			standUebernehmen(result);
+			if (!fuer) linkGruppe.merken(result);
+			standUebernehmen(result, gewechselt);
 		} catch {
 			// Im Funkloch: noch einmal, der alte Stand zeigte die falsche Gruppe. Gilt der Link
 			// nicht mehr (`error` aus dem Kanal), hört es auf.
@@ -176,10 +183,10 @@
 		}
 	}
 
-	function standUebernehmen(neu: TrackPayload) {
+	function standUebernehmen(neu: TrackPayload, gewechselt: boolean) {
 		const alt = data;
 		if (!alt) return;
-		const gewechselt = alt.gruppe ? alt.gruppe.id !== neu.gruppe?.id : alt.name !== neu.name;
+		kanalGruppe = null;
 		const fremd = new Set(neu.vehicles.filter((v) => v.gruppe && neu.gruppe && v.gruppe.id !== neu.gruppe.id).map((v) => v.id));
 		// Was der Kanal inzwischen brachte, ist jünger als die Antwort.
 		const positionen = new Map(neu.positions.map((p) => [p.vehicle_id, positionToVehicle(p)]));
@@ -223,7 +230,7 @@
 	let hatteFahrzeug = false;
 	$effect(() => {
 		const hat = !!myVehicleId;
-		if (hatteFahrzeug && !hat) untrack(() => { if (data?.gruppe) nachladenPlanen(); });
+		if (hatteFahrzeug && !hat) untrack(() => { kanalGruppe = null; if (data?.gruppe) nachladenPlanen(); });
 		hatteFahrzeug = hat;
 	});
 
@@ -311,14 +318,15 @@
 		gezeigteAlarme.find((a) => !a.acknowledged && !alarmAusgeblendet.has(a.id) && a.vehicle_id !== myVehicleId && alarmLaeuft(a)) ?? null
 	);
 
-	// Nach einem Neuverbinden (Funkloch) den Stand neu holen — nur die Alarme.
+	// Nach einem Neuverbinden (Funkloch) den Stand neu holen: Status, Quittungen, und ob
+	// inzwischen geteilt wurde. Alarme von dort tönen nicht.
 	let warVerbunden = false;
 	let warWeg = false;
 	$effect(() => {
 		const st = wsState;
 		untrack(() => {
 			if (st === 'open' || st === 'stale') {
-				if (warVerbunden && warWeg) void alarmeNachladen();
+				if (warVerbunden && warWeg) nachladenPlanen(0);
 				warVerbunden = true;
 				warWeg = false;
 			} else if (st === 'reconnecting' || st === 'offline') {
@@ -326,30 +334,6 @@
 			}
 		});
 	});
-
-	async function alarmeNachladen() {
-		try {
-			const result = await trackApi.get(slug, loadStoredToken(), myVehicleId);
-			if (isTrackGate(result)) return;
-			// Im Funkloch geteilt: Der Frame ging verloren, der Stand sagt es.
-			if (result.gruppe || data?.gruppe) return standUebernehmen(result);
-			// Was im Funkloch geschah, steht nur im Stand des Servers: Status und
-			// Quittung je Fahrzeug übernehmen, sonst hinge das Banner am alten Stand.
-			const statuses = new Map(liveStatuses);
-			const quittungen = new Map(liveQuittungen);
-			for (const v of result.vehicles) {
-				statuses.set(v.id, v.vehicle_status ?? 'planned');
-				if (v.alarm_quittiert_von && v.alarm_quittiert_at) {
-					quittungen.set(v.id, { von: v.alarm_quittiert_von, at: v.alarm_quittiert_at });
-				} else {
-					quittungen.delete(v.id);
-				}
-			}
-			liveStatuses = statuses;
-			liveQuittungen = quittungen;
-			alarmeVorbelegen(result);
-		} catch { /* beim nächsten Mal */ }
-	}
 
 	function alarmZeit(iso: string): string {
 		return new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
@@ -530,6 +514,7 @@
 				hasPassword = true;
 			} else {
 				gate = null;
+				if (!myVehicleId && !gemerktesFahrzeug()) linkGruppe.merken(result);
 				data = result;
 				hasPassword = !!token;
 				const initial = new Map<string, VehiclePosition>();
@@ -616,12 +601,14 @@
 					return;
 				}
 				const msg = raw as Record<string, unknown> & { type?: string; vehicle_id?: unknown; lat?: unknown };
-				if (msg.type !== undefined && !msg.type.startsWith('position')) meldungenGezaehlt++;
+				if (msg.type !== undefined && !/^(position|pong$|hello$|nahfunk$)/.test(msg.type)) meldungenGezaehlt++;
 				if (msg.type === 'gruppen_geaendert') { nachladenPlanen(); return; }
 				if (msg.type === 'gruppe') {
 					// Schon gezeigt (nach dem Neuladen zieht die Verbindung erst nach): nichts zu tun.
 					const id = (msg.gruppe as { id?: unknown } | null)?.id;
-					if (msg.vehicle_id === myVehicleId && id !== data?.gruppe?.id) nachladenPlanen();
+					if (msg.vehicle_id !== myVehicleId || typeof id !== 'string') return;
+					kanalGruppe = id;
+					if (id !== data?.gruppe?.id) nachladenPlanen();
 					return;
 				}
 				if (msg.type === 'fahrt_aufzeichnung') {

@@ -169,6 +169,8 @@
 
 				{#if !istAdmin}
 					<p class="kt-hinweis">Steht der Konvoi auf einer Aktionsseite, muss ein Admin die neue Gruppe dort ergänzen.</p>
+				{:else if seitenStand === 'laedt'}
+					<p class="kt-hinweis" role="status">Aktionsseiten werden geladen …</p>
 				{:else if seitenStand === 'fehler'}
 					<p class="kt-fehlt">Die Aktionsseiten ließen sich nicht laden. Die Gruppe lässt sich später im Org-Admin ergänzen.</p>
 				{:else if seiten.length}

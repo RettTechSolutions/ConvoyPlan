@@ -252,6 +252,7 @@
 	}
 
 	function selectConvoy(c: Convoy) {
+		if (c.id !== selected?.id) gruppenHinweise = [];
 		selected = withVehicleIds(c);
 		try { sessionStorage.setItem(konvoiSchluessel(), c.id); } catch { /* ignore */ }
 		activeConvoy.set(selected);
