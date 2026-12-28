@@ -21,7 +21,9 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
-### Neu
+## [2026.12.31] – 2026-12-28
+
+### Hinzugefügt
 
 - **Tracking auf Fähre und Autozug.** Auf See und im Autozug kommt kein GPS an; die Fahrzeuge blieben am Hafen stehen und
   lösten „Funkstille" aus. Die Tracking-Ansicht zeigt sie jetzt **geschätzt nach Fahrplan** auf der Fährlinie, deutlich
@@ -1866,7 +1868,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.30...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.31...HEAD
+[2026.12.31]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.30...v2026.12.31
 [2026.12.30]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.29...v2026.12.30
 [2026.12.29]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.28...v2026.12.29
 [2026.12.28]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.27...v2026.12.28
