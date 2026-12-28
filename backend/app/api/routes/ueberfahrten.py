@@ -11,8 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import OrgCtx, get_org_context
 from app.api.guards import get_convoy_access
 from app.database import get_db
-from app.models.convoy import Convoy, ConvoyVehicle
+from app.models.convoy import Convoy
 from app.schemas.ueberfahrt import AnBord, UeberfahrtAngaben, UeberfahrtAntwort
+from app.services import gruppen
 from app.services import ueberfahrt as svc
 from app.services import ueberfahrt_lauf
 
@@ -71,17 +72,30 @@ async def an_bord_setzen(
     ctx: OrgCtx = Depends(get_org_context),
     db: AsyncSession = Depends(get_db),
 ):
-    """„An Bord", „nicht an Bord" oder zurück auf automatisch."""
+    """„An Bord", „nicht an Bord" oder zurück auf automatisch.
+
+    ``nr`` zählt die Überfahrten des angezeigten Konvois. Steht das Fahrzeug nach dem Teilen in
+    einer Gruppe, gilt dieselbe Fähre auf deren Route — gerechnet wird dort."""
     convoy = await _konvoi(convoy_id, ctx, db, "write")
-    cv = await db.get(ConvoyVehicle, (convoy_id, vehicle_id))
+    cv = await gruppen.zuordnung(db, convoy_id, vehicle_id)
     if cv is None:
         raise HTTPException(status_code=404, detail="Fahrzeug nicht im Verband")
+    if cv.convoy_id != convoy_id:
+        await _konvoi(cv.convoy_id, ctx, db, "write")
     if daten.an_bord is None:
         cv.ueberfahrt = None
     else:
         ue = next((u for u in await ueberfahrt_lauf.laden(db, convoy_id) if u.nr == daten.nr), None)
         if ue is None:
             raise HTTPException(status_code=409, detail="Die Route hat sich geändert. Bitte neu laden.")
+        if cv.convoy_id != convoy_id:
+            ue = next(
+                (u for u in await ueberfahrt_lauf.laden(db, cv.convoy_id) if svc.gleich(u.faehre, ue.faehre)), None
+            )
+            if ue is None:
+                raise HTTPException(
+                    status_code=409, detail="Die Route der Gruppe führt nicht über diese Überfahrt."
+                )
         if daten.an_bord and daten.ab is None and ue.ab is None:
             raise HTTPException(status_code=422, detail="Bitte die Abfahrtszeit angeben.")
         cv.ueberfahrt = {

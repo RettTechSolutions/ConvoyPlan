@@ -41,6 +41,7 @@ from app.api.routes import org_wiederherstellung as org_wiederherstellung_router
 from app.api.routes import org_plans as org_plans_router
 from app.api.routes import org_module as org_module_router
 from app.api.routes import fahrt as fahrt_router
+from app.api.routes import konvoi_teilen as konvoi_teilen_router
 from app.api.routes import ueberfahrten as ueberfahrten_router
 from app.api.routes import kartengebiet as kartengebiet_router
 from app.api.routes import aktionsseite as aktionsseite_router
@@ -160,6 +161,19 @@ def _verify_security_config() -> None:
         )
 
 
+async def _gruppen_laden() -> None:
+    """Welche Gruppe zu welchem Stamm gehört, steht im Speicher (services/gruppen.py)."""
+    from app.database import get_db_session
+    from app.services import gruppen
+
+    try:
+        async with get_db_session() as db:
+            await gruppen.laden(db)
+    except Exception:
+        # Kein Grund, den Start zu verweigern: die Abfragen je Frame tragen den Stamm nach.
+        logger.warning("Gruppen geteilter Konvois nicht geladen", exc_info=True)
+
+
 async def _heal_caddy_config() -> None:
     """Bring an already-installed instance up to the current proxy baseline.
 
@@ -186,6 +200,7 @@ async def _heal_caddy_config() -> None:
 async def _lifespan(_app: FastAPI):
     _verify_security_config()
     await _heal_caddy_config()
+    await _gruppen_laden()
     # Update-Benachrichtigung (Modus "notify"): prüft periodisch, ob im
     # aktiven Kanal ein Update verfügbar ist, und mailt die Superadmins.
     # Schläft vor dem ersten Check, belastet den Start also nicht.
@@ -390,6 +405,7 @@ app.include_router(passkeys_router.router, prefix="/api")
 app.include_router(app_oauth_router.router, prefix="/api")
 app.include_router(vehicles.router, prefix="/api")
 app.include_router(convoys.router, prefix="/api")
+app.include_router(konvoi_teilen_router.router, prefix="/api")
 app.include_router(fahrt_router.router, prefix="/api")
 app.include_router(ueberfahrten_router.router, prefix="/api")
 app.include_router(fahrt_router.org_router, prefix="/api")

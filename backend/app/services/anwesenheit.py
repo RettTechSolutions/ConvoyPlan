@@ -97,6 +97,16 @@ class FahrerLinks:
             self._offen.pop(schluessel, None)
         self._zuletzt[schluessel] = self._uhr()
 
+    def umgezogen(self, kennung: str, von: str, nach: str) -> None:
+        """Die Verbindung folgt ihrem Fahrzeug in eine andere Gruppe des geteilten Konvois.
+
+        Ohne Nachlauf am bisherigen Konvoi: Das Gerät ist nicht weg, es fährt woanders. Sonst
+        zählte es noch fünf Minuten für den Stamm, auch wenn seine Gruppe schon fertig ist."""
+        self.getrennt(kennung, von)
+        if (kennung, von) not in self._offen:
+            del self._zuletzt[(kennung, von)]
+        self.verbunden(kennung, nach)
+
     def _aufraeumen(self) -> set[tuple[str, str]]:
         jetzt = self._uhr()
         for schluessel, zeit in list(self._zuletzt.items()):

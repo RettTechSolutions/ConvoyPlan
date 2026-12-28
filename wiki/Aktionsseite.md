@@ -116,6 +116,24 @@ hinaus. Der EventTracker muss dafür nicht neu sein; er schreibt bis zur passend
 - **Löschen** entfernt Seite und Zuordnung. Der Positionsverlauf geht nach
   45 Tagen von selbst (`RETENTION_POSITION_TRAIL_DAYS`).
 
+### Wenn sich der Konvoi teilt
+
+[Teilst du einen Konvoi](Konvoi-Planung#konvoi-teilen), der auf einer aktiven Aktionsseite steht, kann die neue Gruppe gleich mit
+auf die Seite: mit eigenem Anzeigenamen, eigenem Ziel, eigener Farbe und eigenem „Angekommen“. Das darf nur ein Org-Admin.
+Teilt ein Planer, muss ein Admin die Gruppe danach in der Aktionsseite ergänzen.
+
+- Beide Linien beginnen am gemeinsamen Start und liegen bis zum Abzweig übereinander.
+- Ein gemeinsamer Halt steht für beide an derselben, ungenauen Stelle, auch wenn später Fahrzeuge zwischen den Gruppen
+  wechseln. Halte aus der Zeit vor dem Teilen bleiben, wo die Seite sie schon zeigte.
+- Fährt eine Gruppe weiter, während die andere noch am gemeinsamen Halt steht, zeigt ihre Linie dort nur die geplante
+  Strecke. Ihre Fotos von diesem Halt erscheinen, sobald auch die andere weg ist, spätestens nach 24 Stunden.
+- Fotos, Telegram-Gruppe, WhatsApp-, Foto- und Presse-Link bleiben beim ursprünglichen Konvoi. Die Gruppe kann eigene bekommen.
+- Schickt ein Fahrer der Gruppe Fotos weiter über den Zugang des ursprünglichen Konvois, erscheinen sie bei diesem. Die Presse
+  sollte vor dem Freigeben prüfen, ob sie verraten, wo die Gruppe gerade rastet.
+- Zeigt die Seite Ziele genau, steht das Ziel der neuen Gruppe trotzdem nur ungefähr da, bis ein Admin ihr auf der
+  Aktionsseite einen eigenen Zielpunkt setzt.
+- Ist die Bilanz der Seite schon freigegeben, musst du sie zuerst zurücknehmen.
+
 ## Fotos von unterwegs (Telegram)
 
 > **Drei Wege, dieselbe Freigabe:** Am schnellsten eingerichtet ist der

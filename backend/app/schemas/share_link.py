@@ -53,6 +53,13 @@ class TrackAuthResponse(BaseModel):
     token: str
 
 
+class TrackGruppe(BaseModel):
+    """Ein Konvoi aus der Familie eines geteilten Konvois (``services/gruppen.py``)."""
+
+    id: uuid.UUID
+    name: str
+
+
 class TrackVehicle(BaseModel):
     id: uuid.UUID
     name: str
@@ -94,6 +101,8 @@ class TrackVehicle(BaseModel):
     betriebsstoff_tank: int | None = None
     betriebsstoff_fuellstand: int | None = None
     betriebsstoff_gemeldet_at: datetime | None = None
+    # In welcher Gruppe das Fahrzeug fährt; None, wenn der Konvoi nie geteilt wurde.
+    gruppe: TrackGruppe | None = None
 
 
 class TrackHaltVermerk(BaseModel):
@@ -166,6 +175,16 @@ class TrackPublic(BaseModel):
     # Führt die Route über Fähre oder Autozug? Nur dann fragt ein Client
     # ``GET /api/track/{slug}/ueberfahrten`` ab.
     hat_ueberfahrt: bool = False
+    # Nach dem Teilen: die gezeigte Gruppe (auch der Stamm ist eine). Nur am Fahrer-Link;
+    # ``vehicles`` nennt dann auch die Fahrzeuge der anderen, zur Auswahl.
+    gruppe: TrackGruppe | None = None
+
+
+class TrackGruppeStand(BaseModel):
+    """``GET /api/track/{slug}/gruppe``: Was hier dazukommt, liest jeder mit dem Fahrer-Link."""
+
+    gruppe: TrackGruppe | None
+    positions: list[TrackPosition]
 
 
 class TrackGate(BaseModel):

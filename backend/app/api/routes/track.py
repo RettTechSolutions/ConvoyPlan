@@ -27,6 +27,8 @@ from app.schemas.share_link import (
     TrackAuthRequest,
     TrackAuthResponse,
     TrackGate,
+    TrackGruppe,
+    TrackGruppeStand,
     TrackHaltVermerk,
     TrackPosition,
     TrackPublic,
@@ -40,6 +42,7 @@ from app.services import anwesenheit
 from app.services import betriebsstoff as betriebsstoff_svc
 from app.services import belegung
 from app.services import geometry as geo_svc
+from app.services import gruppen
 from app.services import meldezeit
 from app.services import positionsquelle
 from app.services import fahrtaufzeichnung, positionsverlauf
@@ -65,6 +68,15 @@ async def _load_link(slug: str, db: AsyncSession) -> ConvoyShareLink:
     return link
 
 
+async def _load_link_offen(slug: str, db: AsyncSession, token: str | None) -> ConvoyShareLink:
+    """Wie :func:`_load_link`, bei einem geschützten Link nur mit gültigem Token (sonst 401)."""
+    link = await _load_link(slug, db)
+    if link.password_hash is not None:
+        if (share_links_svc.decode_session_token(token) if token else None) != slug:
+            raise HTTPException(status_code=401, detail="Dieser Link ist passwortgeschützt")
+    return link
+
+
 async def _bump_access(db: AsyncSession, link_id: uuid.UUID) -> None:
     await db.execute(
         update(ConvoyShareLink)
@@ -75,6 +87,96 @@ async def _bump_access(db: AsyncSession, link_id: uuid.UUID) -> None:
         )
     )
     await db.commit()
+
+
+def _fahrzeug(cv: ConvoyVehicle, gruppe: TrackGruppe | None, *, eigene: bool) -> TrackVehicle:
+    """``eigene=False``: aus einer anderen Gruppe, nur zur Auswahl. Ohne Status und Meldungen,
+    denn deren Änderungen hört die Verbindung nicht — ein alter Alarm bliebe stehen."""
+    v = cv.vehicle
+    gemeldet = {
+        "vehicle_status": cv.vehicle_status,
+        "staerke_soll_fuehrer": cv.staerke_soll_fuehrer,
+        "staerke_soll_unterfuehrer": cv.staerke_soll_unterfuehrer,
+        "staerke_soll_mannschaften": cv.staerke_soll_mannschaften,
+        "staerke_ist_fuehrer": cv.staerke_ist_fuehrer,
+        "staerke_ist_unterfuehrer": cv.staerke_ist_unterfuehrer,
+        "staerke_ist_mannschaften": cv.staerke_ist_mannschaften,
+        "alarm_ts": alarm_quittung.alarm_ts(cv),
+        "alarm_quittiert_at": cv.alarm_quittiert_at,
+        "alarm_quittiert_von": cv.alarm_quittiert_von,
+        "tracker_uebersteuert_at": cv.tracker_uebersteuert_at,
+        "betriebsstoff_verbrauch": cv.betriebsstoff_verbrauch,
+        "betriebsstoff_tank": cv.betriebsstoff_tank,
+        "betriebsstoff_fuellstand": cv.betriebsstoff_fuellstand,
+        "betriebsstoff_gemeldet_at": cv.betriebsstoff_gemeldet_at,
+    } if eigene else {"vehicle_status": "planned"}
+    return TrackVehicle(
+        id=cv.vehicle_id,
+        name=v.name,
+        callsign=v.callsign,
+        sonderfunktion=cv.sonderfunktion,
+        position=cv.position,
+        propulsion=v.propulsion or "combustion",
+        tank_capacity_l=v.tank_capacity_l,
+        fuel_consumption_l100km=v.fuel_consumption_l100km,
+        battery_capacity_kwh=v.battery_capacity_kwh,
+        consumption_kwh_100km=v.consumption_kwh_100km,
+        gruppe=gruppe,
+        **gemeldet,
+    )
+
+
+async def _gruppen(
+    db: AsyncSession, convoy: Convoy
+) -> tuple[TrackGruppe | None, list[tuple[Convoy, TrackGruppe]]]:
+    """Der Konvoi als Gruppe seiner Familie und die übrigen; ``None``, wenn nie geteilt wurde."""
+    familie = await gruppen.familie(db, convoy.id)
+    if len(familie) < 2:
+        return None, []
+    konvois = await db.scalars(
+        select(Convoy)
+        .where(Convoy.id.in_([k for k in familie if k != convoy.id]))
+        .options(selectinload(Convoy.convoy_vehicles).selectinload(ConvoyVehicle.vehicle))
+    )
+    andere = sorted(konvois, key=lambda k: familie.index(k.id))
+    return TrackGruppe(id=convoy.id, name=convoy.name), [
+        (k, TrackGruppe(id=k.id, name=k.name)) for k in andere
+    ]
+
+
+async def _konvoi_am_link(db: AsyncSession, link: ConvoyShareLink, fahrzeug: str | None) -> uuid.UUID | None:
+    """In welchem Konvoi der Familie ``fahrzeug`` fährt; ``None``: unbekannt oder kein Fahrer-Link.
+
+    Unbekanntes ist kein Fehler: Das Fahrzeug kann ausgeplant sein, und die Seite soll
+    trotzdem laden."""
+    if link.scope != "driver" or fahrzeug is None:
+        return None
+    try:
+        vehicle_id = uuid.UUID(fahrzeug)
+    except ValueError:
+        return None
+    return await gruppen.konvoi_des_fahrzeugs(db, link.convoy_id, vehicle_id)
+
+
+async def _gezeigter_konvoi(db: AsyncSession, link: ConvoyShareLink, fahrzeug: str | None) -> uuid.UUID:
+    """Die Gruppe, in der ``fahrzeug`` fährt, sonst der Konvoi des Links (Lese-Link: immer)."""
+    return await _konvoi_am_link(db, link, fahrzeug) or link.convoy_id
+
+
+async def _positionen(db: AsyncSession, convoy_id: uuid.UUID) -> list[TrackPosition]:
+    positions = await db.scalars(select(VehiclePosition).where(VehiclePosition.convoy_id == convoy_id))
+    return [
+        TrackPosition(
+            vehicle_id=p.vehicle_id,
+            lat=p.lat,
+            lon=p.lon,
+            speed_kmh=p.speed_kmh,
+            heading=p.heading,
+            recorded_at=p.recorded_at,
+            quelle=p.quelle,
+        )
+        for p in positions
+    ]
 
 
 async def _build_payload(convoy_id: uuid.UUID, db: AsyncSession, scope: str = "track") -> TrackPublic:
@@ -92,11 +194,6 @@ async def _build_payload(convoy_id: uuid.UUID, db: AsyncSession, scope: str = "t
 
     route_result = await db.execute(select(Route).where(Route.convoy_id == convoy_id))
     route = route_result.scalar_one_or_none()
-
-    pos_result = await db.execute(
-        select(VehiclePosition).where(VehiclePosition.convoy_id == convoy_id)
-    )
-    positions = pos_result.scalars().all()
 
     geojson = geo_svc.linestring_to_geojson(route.geometry) if route else None
     # Vermerk „zugleich Technischer Halt" wie in Planung und Marschbefehl — Beiwerk,
@@ -120,48 +217,15 @@ async def _build_payload(convoy_id: uuid.UUID, db: AsyncSession, scope: str = "t
         )
         for w in waypoints_sorted
     ]
+    # Der Fahrer-Link nennt die Fahrzeuge aller Gruppen, die des gezeigten Konvois zuerst:
+    # Auch eine App, die von Gruppen nichts weiß, findet so ihr Fahrzeug.
+    gruppe, andere = (await _gruppen(db, convoy)) if scope == "driver" else (None, [])
     vehicles = [
-        TrackVehicle(
-            id=cv.vehicle_id,
-            name=cv.vehicle.name,
-            callsign=cv.vehicle.callsign,
-            sonderfunktion=cv.sonderfunktion,
-            vehicle_status=cv.vehicle_status,
-            position=cv.position,
-            staerke_soll_fuehrer=cv.staerke_soll_fuehrer,
-            staerke_soll_unterfuehrer=cv.staerke_soll_unterfuehrer,
-            staerke_soll_mannschaften=cv.staerke_soll_mannschaften,
-            staerke_ist_fuehrer=cv.staerke_ist_fuehrer,
-            staerke_ist_unterfuehrer=cv.staerke_ist_unterfuehrer,
-            staerke_ist_mannschaften=cv.staerke_ist_mannschaften,
-            propulsion=cv.vehicle.propulsion or "combustion",
-            tank_capacity_l=cv.vehicle.tank_capacity_l,
-            fuel_consumption_l100km=cv.vehicle.fuel_consumption_l100km,
-            alarm_ts=alarm_quittung.alarm_ts(cv),
-            alarm_quittiert_at=cv.alarm_quittiert_at,
-            alarm_quittiert_von=cv.alarm_quittiert_von,
-            tracker_uebersteuert_at=cv.tracker_uebersteuert_at,
-            battery_capacity_kwh=cv.vehicle.battery_capacity_kwh,
-            consumption_kwh_100km=cv.vehicle.consumption_kwh_100km,
-            betriebsstoff_verbrauch=cv.betriebsstoff_verbrauch,
-            betriebsstoff_tank=cv.betriebsstoff_tank,
-            betriebsstoff_fuellstand=cv.betriebsstoff_fuellstand,
-            betriebsstoff_gemeldet_at=cv.betriebsstoff_gemeldet_at,
-        )
-        for cv in sorted(convoy.convoy_vehicles, key=lambda c: c.position)
+        _fahrzeug(cv, g, eigene=k is convoy)
+        for k, g in [(convoy, gruppe), *andere]
+        for cv in sorted(k.convoy_vehicles, key=lambda c: c.position)
     ]
-    track_positions = [
-        TrackPosition(
-            vehicle_id=p.vehicle_id,
-            lat=p.lat,
-            lon=p.lon,
-            speed_kmh=p.speed_kmh,
-            heading=p.heading,
-            recorded_at=p.recorded_at,
-            quelle=p.quelle,
-        )
-        for p in positions
-    ]
+    track_positions = await _positionen(db, convoy_id)
 
     # Aus derselben Linie, die ausgeliefert wird — nur dann passen die Meter
     # zu dem, was der Empfänger daraus misst.
@@ -185,12 +249,14 @@ async def _build_payload(convoy_id: uuid.UUID, db: AsyncSession, scope: str = "t
         positions=track_positions,
         fahrt_aufzeichnen=bool(convoy.fahrt_aufzeichnen),
         hat_ueberfahrt=bool(route and route.faehren),
+        gruppe=gruppe,
     )
 
 
 @router.get("/{slug}", response_model=TrackPublic | TrackGate)
 async def get_track(
     slug: str,
+    fahrzeug: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
     x_track_token: str | None = Header(default=None, alias="X-Track-Token"),
 ):
@@ -209,7 +275,7 @@ async def get_track(
                 scope=link.scope,
             )
 
-    payload = await _build_payload(link.convoy_id, db, scope=link.scope)
+    payload = await _build_payload(await _gezeigter_konvoi(db, link, fahrzeug), db, scope=link.scope)
     await _bump_access(db, link.id)
     return payload
 
@@ -217,6 +283,7 @@ async def get_track(
 @router.get("/{slug}/ueberfahrten", response_model=UeberfahrtLinkAntwort)
 async def track_ueberfahrten(
     slug: str,
+    fahrzeug: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
     x_track_token: str | None = Header(default=None, alias="X-Track-Token"),
 ):
@@ -224,16 +291,39 @@ async def track_ueberfahrten(
 
     Wird alle 30 s abgefragt und zählt deshalb nicht als Zugriff. Nur lesend; MMSI und
     was die Führung von Hand eingetragen hat, bleiben in der Tracking-Ansicht."""
-    link = await _load_link(slug, db)
-    if link.password_hash is not None:
-        token_slug = share_links_svc.decode_session_token(x_track_token) if x_track_token else None
-        if token_slug != slug:
-            raise HTTPException(status_code=401, detail="Dieser Link ist passwortgeschützt")
-    convoy = await db.get(Convoy, link.convoy_id)
+    link = await _load_link_offen(slug, db, x_track_token)
+    convoy = await db.get(Convoy, await _gezeigter_konvoi(db, link, fahrzeug))
     if convoy is None:
         raise HTTPException(status_code=404, detail="Marschverband nicht gefunden")
     antwort = await ueberfahrt_lauf.antwort(db, convoy)
     return UeberfahrtLinkAntwort(ueberfahrten=antwort.ueberfahrten, fahrzeuge=antwort.fahrzeuge)
+
+
+@router.get("/{slug}/gruppe", response_model=TrackGruppeStand)
+async def track_gruppe(
+    slug: str,
+    fahrzeug: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    x_track_token: str | None = Header(default=None, alias="X-Track-Token"),
+):
+    """In welcher Gruppe des geteilten Konvois das Fahrzeug fährt, und deren Positionen.
+
+    Für die Karte der Begleit-App: Ihr Kanal zieht nicht mit um, weil sie kein Fahrzeug
+    belegt, und für jede Abfrage die ganze Antwort zu laden kostete Volumen. Positionen
+    deshalb nur aus einer **anderen** Gruppe; die des Links kommen über den Kanal. Wird
+    laufend abgefragt und zählt nicht als Zugriff."""
+    link = await _load_link_offen(slug, db, x_track_token)
+    ziel = await _konvoi_am_link(db, link, fahrzeug)
+    # Fährt es woanders als im Konvoi des Links, ist geteilt; sonst sagt es die Familie.
+    if ziel is None or (ziel == link.convoy_id and len(await gruppen.familie(db, ziel)) < 2):
+        return TrackGruppeStand(gruppe=None, positions=[])
+    name = await db.scalar(select(Convoy.name).where(Convoy.id == ziel))
+    if name is None:  # eben gelöscht
+        return TrackGruppeStand(gruppe=None, positions=[])
+    return TrackGruppeStand(
+        gruppe=TrackGruppe(id=ziel, name=name),
+        positions=[] if ziel == link.convoy_id else await _positionen(db, ziel),
+    )
 
 
 @router.post(
@@ -267,7 +357,8 @@ async def _ingest_driver_position(
     """Persist + broadcast a position sent by a "driver" share-link holder.
 
     Authorization happens at connect time (slug + scope + optional password);
-    the vehicle must belong to the convoy. On the first movement a vehicle that
+    the vehicle must belong to the convoy or, once it was split, to one of its groups —
+    written and broadcast there (``services/gruppen.py``). On the first movement a vehicle that
     is still "planned" is auto-advanced to "en_route", mirroring the authed app.
     Sendet ein Tracker für das Fahrzeug, wird die Position verworfen und nur dem
     Absender gesagt (``services/positionsquelle.py``).
@@ -287,44 +378,48 @@ async def _ingest_driver_position(
     if heading is not None and not (0 <= heading < 360):
         heading = None
 
+    auto_status = None
     async with AsyncSessionLocal() as db:
-        cv = await db.get(ConvoyVehicle, (convoy_uuid, vehicle_id))
+        cv = await gruppen.zuordnung(db, convoy_uuid, vehicle_id)
         if cv is None:
             return  # vehicle is not part of this convoy → ignore
-        if not await positionsquelle.telefon_erlaubt(
-            str(convoy_uuid), str(vehicle_id), cv.tracker_uebersteuert_at, ws, mit_kennung, kennung
-        ):
-            return
-        stmt = (
-            pg_insert(VehiclePosition)
-            .values(
-                convoy_id=convoy_uuid, vehicle_id=vehicle_id, lat=lat, lon=lon,
-                speed_kmh=speed, heading=heading, recorded_at=datetime.now(timezone.utc),
-                quelle=None,
-            )
-            .on_conflict_do_update(
-                index_elements=["convoy_id", "vehicle_id"],
-                set_={"lat": lat, "lon": lon, "speed_kmh": speed, "heading": heading,
-                      "recorded_at": datetime.now(timezone.utc), "quelle": None},
-            )
+        ziel = cv.convoy_id
+        erlaubt, nachricht = positionsquelle.telefon_erlaubt(
+            str(convoy_uuid), str(vehicle_id), cv.tracker_uebersteuert_at, mit_kennung, kennung
         )
-        await db.execute(stmt)
-        await positionsverlauf.aufzeichnen(db, convoy_uuid, vehicle_id, lat, lon)
-        await fahrtaufzeichnung.aufzeichnen(db, convoy_uuid, vehicle_id, lat, lon, quelle=None)
-        auto_status = None
-        if cv.vehicle_status == "planned":
-            cv.vehicle_status = "en_route"
-            cv.status_changed_at = datetime.now(timezone.utc)
-            alarm_quittung.zuruecksetzen(cv)
-            auto_status = "en_route"
-        await db.commit()
+        if erlaubt:
+            stmt = (
+                pg_insert(VehiclePosition)
+                .values(
+                    convoy_id=ziel, vehicle_id=vehicle_id, lat=lat, lon=lon,
+                    speed_kmh=speed, heading=heading, recorded_at=datetime.now(timezone.utc),
+                    quelle=None,
+                )
+                .on_conflict_do_update(
+                    index_elements=["convoy_id", "vehicle_id"],
+                    set_={"lat": lat, "lon": lon, "speed_kmh": speed, "heading": heading,
+                          "recorded_at": datetime.now(timezone.utc), "quelle": None},
+                )
+            )
+            await db.execute(stmt)
+            await positionsverlauf.aufzeichnen(db, ziel, vehicle_id, lat, lon)
+            await fahrtaufzeichnung.aufzeichnen(db, ziel, vehicle_id, lat, lon, quelle=None)
+            if cv.vehicle_status == "planned":
+                cv.vehicle_status = "en_route"
+                cv.status_changed_at = datetime.now(timezone.utc)
+                alarm_quittung.zuruecksetzen(cv)
+                auto_status = "en_route"
+            await db.commit()
 
-    await tracking_manager.broadcast(str(convoy_uuid), {
+    await positionsquelle.absender_melden(ws, nachricht)
+    if not erlaubt:
+        return
+    await tracking_manager.broadcast(str(ziel), {
         "type": "position", "vehicle_id": str(vehicle_id),
         "lat": lat, "lon": lon, "speed_kmh": speed, "heading": heading,
     })
     if auto_status:
-        await tracking_manager.broadcast(str(convoy_uuid), {
+        await tracking_manager.broadcast(str(ziel), {
             "type": "status_update", "vehicle_id": str(vehicle_id),
             "vehicle_status": auto_status, "status_level": None, "status_note": None,
         })
@@ -359,9 +454,10 @@ async def _ingest_driver_status(convoy_uuid: uuid.UUID, msg: dict) -> dict:
         return _rejected("invalid-alter")
 
     async with AsyncSessionLocal() as db:
-        cv = await db.get(ConvoyVehicle, (convoy_uuid, vehicle_id))
+        cv = await gruppen.zuordnung(db, convoy_uuid, vehicle_id)
         if cv is None:
             return _rejected("vehicle-not-in-convoy")
+        ziel = cv.convoy_id
         if meldezeit.ueberholt(abgegeben, cv.status_changed_at):
             # Eine nachgeschickte Meldung, die älter ist als der Stand: kein
             # Schreiben, kein Broadcast, vor allem kein Alarm.
@@ -377,12 +473,12 @@ async def _ingest_driver_status(convoy_uuid: uuid.UUID, msg: dict) -> dict:
         vehicle = await db.get(Vehicle, vehicle_id)
         vehicle_label = (vehicle.callsign or vehicle.name) if vehicle else None
 
-    await tracking_manager.broadcast(str(convoy_uuid), {
+    await tracking_manager.broadcast(str(ziel), {
         "type": "status_update", "vehicle_id": str(vehicle_id),
         "vehicle_status": status, "status_level": level, "status_note": note,
     })
     if status in vs.ALERT_STATUSES:
-        await tracking_manager.broadcast(str(convoy_uuid), {
+        await tracking_manager.broadcast(str(ziel), {
             "type": "alert", "alert_type": status, "vehicle_id": str(vehicle_id),
             "vehicle_label": vehicle_label, "level": level, "note": note, "ts": ts,
         })
@@ -419,9 +515,10 @@ async def _ingest_driver_staerke(convoy_uuid: uuid.UUID, msg: dict) -> dict:
         return _rejected("invalid-alter")
 
     async with AsyncSessionLocal() as db:
-        cv = await db.get(ConvoyVehicle, (convoy_uuid, vehicle_id))
+        cv = await gruppen.zuordnung(db, convoy_uuid, vehicle_id)
         if cv is None:
             return _rejected("vehicle-not-in-convoy")
+        ziel = cv.convoy_id
         if meldezeit.ueberholt(abgegeben, cv.staerke_gemeldet_at):
             return {"result": "superseded"}
         cv.staerke_ist_fuehrer = fuehrer
@@ -431,7 +528,7 @@ async def _ingest_driver_staerke(convoy_uuid: uuid.UUID, msg: dict) -> dict:
         await db.commit()
         ts = cv.staerke_gemeldet_at.isoformat()
 
-    await tracking_manager.broadcast(str(convoy_uuid), {
+    await tracking_manager.broadcast(str(ziel), {
         "type": "staerke_update", "vehicle_id": str(vehicle_id),
         "fuehrer": fuehrer, "unterfuehrer": unterfuehrer, "mannschaften": mannschaften,
         "gesamt": fuehrer + unterfuehrer + mannschaften,
@@ -473,10 +570,13 @@ async def _ingest_driver_staerke(convoy_uuid: uuid.UUID, msg: dict) -> dict:
 # ``meldezeit``: Status-, Stärke- und Betriebsstoff-Frames dürfen ``alter_ms`` tragen; der
 # Server ordnet nach der Abgabe und antwortet auf eine überholte mit ``superseded``
 # (``services/meldezeit.py``).
+#
+# ``gruppen``: Wird der Konvoi geteilt, zieht die Verbindung mit ihrem Fahrzeug um und bekommt
+# ``gruppe`` (``raum_wechseln``); ``gruppen_geaendert`` heißt: neu laden.
 HELLO = {
     "type": "hello",
     "protocol": 2,
-    "features": ["ack", "ack-betriebsstoff", "alarm-quittung", "nahfunk", "zweitgeraet", "meldezeit"],
+    "features": ["ack", "ack-betriebsstoff", "alarm-quittung", "nahfunk", "zweitgeraet", "meldezeit", "gruppen"],
 }
 
 # Welche Frames eine Quittung bekommen, und wer sie verarbeitet.
@@ -505,7 +605,7 @@ async def _ingest_acked(convoy_uuid: uuid.UUID, frame: str, raw: dict, client_id
     Meldung selbst wird nicht wiederholt: Ein zweiter technischer Halt wäre ein
     zweiter Alarm bei allen Beteiligten.
     """
-    key = (str(convoy_uuid), client_id)
+    key = tracking_manager.ack_schluessel(str(convoy_uuid), client_id)
     known = tracking_manager.claim_ack(key)
     if known is not None:
         return await known
@@ -563,9 +663,10 @@ async def _ingest_driver_betriebsstoff(convoy_uuid: uuid.UUID, msg: dict) -> dic
         return _rejected("invalid-alter")
 
     async with AsyncSessionLocal() as db:
-        cv = await db.get(ConvoyVehicle, (convoy_uuid, vehicle_id))
+        cv = await gruppen.zuordnung(db, convoy_uuid, vehicle_id)
         if cv is None:
             return _rejected("vehicle-not-in-convoy")
+        ziel = cv.convoy_id
         if meldezeit.ueberholt(abgegeben, cv.betriebsstoff_gemeldet_at):
             return {"result": "superseded"}
         cv.betriebsstoff_verbrauch = verbrauch
@@ -576,7 +677,7 @@ async def _ingest_driver_betriebsstoff(convoy_uuid: uuid.UUID, msg: dict) -> dic
         gemeldet_at = cv.betriebsstoff_gemeldet_at
 
     await tracking_manager.broadcast(
-        str(convoy_uuid), betriebsstoff_svc.update_nachricht(vehicle_id, werte, gemeldet_at)
+        str(ziel), betriebsstoff_svc.update_nachricht(vehicle_id, werte, gemeldet_at)
     )
     return {
         "result": "ok",
@@ -612,9 +713,10 @@ def _fahrzeug_aus(raw: dict) -> str | None:
         return None
 
 
-async def _im_verband(convoy_uuid: uuid.UUID, vehicle_id: str) -> bool:
+async def _im_verband(convoy_uuid: uuid.UUID, vehicle_id: str) -> uuid.UUID | None:
+    """In welcher Gruppe des Verbands das Fahrzeug heute steht; ``None``: in keiner."""
     async with AsyncSessionLocal() as db:
-        return await db.get(ConvoyVehicle, (convoy_uuid, uuid.UUID(vehicle_id))) is not None
+        return await gruppen.konvoi_des_fahrzeugs(db, convoy_uuid, uuid.UUID(vehicle_id))
 
 
 async def _fahrt_stand_senden(ws: WebSocket, convoy_id: str, convoy_uuid: uuid.UUID) -> None:
@@ -638,6 +740,43 @@ async def _fahrt_stand_senden(ws: WebSocket, convoy_id: str, convoy_uuid: uuid.U
     except Exception:
         # Gleich nach dem Aufbau wieder getrennt — der nächste Aufbau schickt ihn neu.
         logger.debug("Aufzeichnungsstand nicht zustellbar (convoy_id=%s)", convoy_id, exc_info=True)
+
+
+def raum_wechseln(ws: WebSocket, von: str, nach: uuid.UUID, kennung: str, *, fahrer_link: bool) -> str:
+    """Die Verbindung folgt ihrem Fahrzeug in dessen Gruppe; nennt den neuen Raum.
+
+    Ohne ``await``, damit der Aufrufer den Raum kennt, bevor beim Melden (:func:`umzug_melden`)
+    etwas abbricht: Er trägt die Verbindung am Ende dort aus."""
+    raum = str(nach)
+    tracking_manager.umziehen(ws, von, raum)
+    if fahrer_link:
+        anwesenheit.fahrer_links.umgezogen(kennung, von, raum)
+    return raum
+
+
+async def umzug_melden(
+    ws: WebSocket, nach: uuid.UUID, vehicle_id: str | None, kennung: str, mit_kennung: bool
+) -> None:
+    """Sagt der Verbindung, wo sie jetzt ist, und schickt den Stand wie beim Aufbau.
+
+    Vor dem Frame, der den Umzug auslöst: Er gehört schon der neuen Gruppe, und wer ihn
+    schickt, soll danach sein Echo hören. Ohne ``vehicle_id`` ging es zurück zum Konvoi des
+    Links, weil das Fahrzeug in keiner Gruppe mehr steht (gelöscht); dann nur der Stand."""
+    if not mit_kennung:
+        return
+    raum = str(nach)
+    if vehicle_id is not None and tracking_manager.kennt_gruppen(ws):
+        async with AsyncSessionLocal() as db:
+            name = await db.scalar(select(Convoy.name).where(Convoy.id == nach))
+        try:
+            await ws.send_json(
+                {"type": "gruppe", "vehicle_id": vehicle_id, "gruppe": {"id": raum, "name": name}}
+            )
+        except Exception:
+            # Verbindung weg: Der Frame wird trotzdem noch gebucht.
+            logger.debug("gruppe nicht zustellbar (convoy_id=%s)", raum, exc_info=True)
+    await belegung.stand_senden(raum, kennung, ws)
+    await _fahrt_stand_senden(ws, raum, nach)
 
 
 async def _nahfunk_senden(ws: WebSocket, vehicle_id: str) -> None:
@@ -682,17 +821,20 @@ async def track_ws(
         convoy_id = str(link.convoy_id)
         convoy_uuid = link.convoy_id
         is_driver = link.scope == "driver"
+        # Belegung und Quittungen stehen unter dem Stamm; hier wird er sicher bekannt, auch
+        # wenn das Laden beim Start gescheitert ist.
+        await gruppen.familie(db, convoy_uuid)
 
     # Ohne Kennung: ein Client von vor der Belegung. Er sendet weiter wie bisher,
     # belegt aber, was er sendet (services/belegung.py).
     kennung = belegung.kennung_pruefen(client)
     durchsetzen = kennung is not None
     kennung = kennung or belegung.alt_kennung()
-    # Fahrzeuge, die schon als Teil des Verbands bestätigt sind — erspart die
-    # Abfrage bei jeder Position.
-    bekannt: set[str] = set()
 
-    await tracking_manager.connect(convoy_id, ws, mit_kennung=durchsetzen)
+    # Der Raum, in dem die Verbindung gerade hört: der Konvoi des Links, nach dem Teilen die
+    # Gruppe des eigenen Fahrzeugs.
+    raum = convoy_id
+    await tracking_manager.connect(raum, ws, mit_kennung=durchsetzen, link=slug)
     # Ein verbundener Fahrer-Link hält automatische Updates zurück
     # (services/anwesenheit.py), solange sein Konvoi läuft. Nur Fahrer: ein
     # Lese-Link plant und fährt nicht.
@@ -714,7 +856,7 @@ async def track_ws(
             if not isinstance(raw, dict):
                 continue
             if is_driver:
-                anwesenheit.fahrer_links.aktiv(kennung, convoy_id)
+                anwesenheit.fahrer_links.aktiv(kennung, raum)
             kind = raw.get("type")
             client_id = _client_id(raw) if kind in (*_QUITTIERT, "alarm_quittieren") else None
             # Viewer links are read-only — drained frames (heartbeats) are ignored.
@@ -738,16 +880,21 @@ async def track_ws(
                 continue
             if kind == "freigeben":
                 await belegung.freigeben(convoy_id, vehicle_id, kennung)
+                if raum != convoy_id and not belegung.belegungen.gehalten(convoy_id, kennung):
+                    # Ohne Fahrzeug zeigt die Seite den Konvoi des Links, nicht mehr die Gruppe.
+                    raum = raum_wechseln(ws, raum, convoy_uuid, kennung, fahrer_link=True)
+                    await umzug_melden(ws, convoy_uuid, None, kennung, durchsetzen)
                 continue
-            if vehicle_id not in bekannt:
-                if not await _im_verband(convoy_uuid, vehicle_id):
-                    # nicht in diesem Verband → nichts zu belegen
-                    if client_id is not None:
-                        await ws.send_json(
-                            _ack(client_id, kind, _rejected("vehicle-not-in-convoy"))
-                        )
-                    continue
-                bekannt.add(vehicle_id)
+            # Bei jedem Frame: Das Fahrzeug kann seit dem letzten umgezogen sein.
+            ziel = await _im_verband(convoy_uuid, vehicle_id)
+            if ziel is None:
+                # nicht in diesem Verband → nichts zu belegen
+                if raum != convoy_id:
+                    raum = raum_wechseln(ws, raum, convoy_uuid, kennung, fahrer_link=True)
+                    await umzug_melden(ws, convoy_uuid, None, kennung, durchsetzen)
+                if client_id is not None:
+                    await ws.send_json(_ack(client_id, kind, _rejected("vehicle-not-in-convoy")))
+                continue
             teilen = kind == "belegen" and raw.get("zweitgeraet") is True and durchsetzen
             kann_reserve = kind == "belegen" and raw.get("kann_reserve") is True and durchsetzen
             if not await belegung.pruefen(
@@ -758,6 +905,10 @@ async def track_ws(
                 if client_id is not None:
                     await ws.send_json(_ack(client_id, kind, _rejected("vehicle-taken")))
                 continue
+            # Erst nach der Belegung: Ein abgewiesenes Gerät fährt nicht in diesem Fahrzeug.
+            if str(ziel) != raum:
+                raum = raum_wechseln(ws, raum, ziel, kennung, fahrer_link=True)
+                await umzug_melden(ws, ziel, vehicle_id, kennung, durchsetzen)
             if kind == "belegen":
                 if durchsetzen:
                     await _nahfunk_senden(ws, vehicle_id)
@@ -777,6 +928,6 @@ async def track_ws(
     except Exception as exc:
         logger.warning("track_ws error for slug %s: %s", slug, exc)
     finally:
-        tracking_manager.disconnect(convoy_id, ws)
+        tracking_manager.disconnect(raum, ws)
         if is_driver:
-            anwesenheit.fahrer_links.getrennt(kennung, convoy_id)
+            anwesenheit.fahrer_links.getrennt(kennung, raum)

@@ -100,8 +100,8 @@ Nur Links mit `scope = driver` des Stamms folgen den Fahrzeugen. Ein Lese-Link z
   Ohne eigenes Fahrzeug bleibt sie beim Stamm.
 - **Beim Teilen** ziehen Belegung samt letztem Halter und Reserve, laufende Quittungen und die Marke „GPS zurückgesetzt“
   mit. Eine Meldung, die vor dem Teilen ankam und danach wiederholt wird, zählt nicht zweimal.
-- **Zwischenspeicher** der Zuordnung nur kurz (höchstens 60 s) und beim Teilen und Verschieben geleert. Er ist
-  prozesslokal und kommt in die Bestandsaufnahme des Skalierungsplans.
+- **Kein Zwischenspeicher** der Zuordnung: Sie wird je Frame aus der Datenbank gelesen. Prozesslokal ist nur die Tabelle
+  Gruppe → Stamm; sie kommt in die Bestandsaufnahme des Skalierungsplans.
 - `GET /api/track/{slug}` nennt für einen Fahrer-Link **alle** Fahrzeuge aus Stamm und Gruppen, damit auch eine alte App ihr
   Fahrzeug findet. Neu und optional je Fahrzeug: `gruppe` (Kennung, Name). Mit `?fahrzeug=<id>` kommen Name, Route, Wegpunkte,
   Überfahrten und Positionen der Gruppe dieses Fahrzeugs; `/ueberfahrten` ebenso, `/baken` nennt alle.
@@ -124,20 +124,29 @@ zusieht, bleibt, wo er ist.
 
 ## Regeln: Aktionsseite
 
-- Die Gruppe wird ein eigener Eintrag der Seite mit eigenem Anzeigenamen, Zielnamen, Farbe und Zielpunkt (das Ziel aus dem
-  Dialog). Standard im Dialog: an, wenn der Stamm auf einer aktiven Seite steht. Grenze von zehn Konvois bleibt.
+- Die Gruppe wird ein eigener Eintrag der Seite mit eigenem Anzeigenamen, Zielnamen und Farbe; als Ziel gilt
+  das aus dem Dialog, nur ungefähr. Standard im Dialog: an, wenn der Stamm auf einer aktiven Seite steht. Grenze von zehn Konvois bleibt.
 - **Nur ein Org-Admin veröffentlicht**, wie bisher. Ein Planer sieht den Block nicht, sondern den Hinweis, dass ein Admin die
   Gruppe auf der Aktionsseite ergänzen muss.
 - Beide Linien beginnen am Start und liegen bis zum Abzweig übereinander. Kilometer und Fahrzeugzahl stimmen dadurch je
   Eintrag, und in der Bilanz zählt jeder Lkw den gemeinsamen Weg genau einmal.
-- **Ein Halt, der vor dem Teilen begann, bleibt genau, wo ihn die Seite schon zeigte.** Parkplatz und Schutzbereich werden
-  für beide Linien gerechnet wie vor dem Teilen: Schlüssel und Route des Stamms, Fahrzeuge aus Stamm und Gruppen zusammen.
-  Das gilt auch für einen Halt, den die Gruppe nach dem Abzweig, aber vor dem nachträglichen Teilen machte. Es zählt der
-  Zeitpunkt, zu dem das jeweilige Fahrzeug umzog. Danach rechnet jede Gruppe mit eigener Route und eigenem Schlüssel.
+- **Ein Halt steht an einem Ort, gleich welcher Eintrag oder welches Fahrzeug ihn zeigt.** Parkplatz und Schutzbereich
+  hängen nur am Halt und an der Familie: der Schlüssel des Stamms, die Fahrzeuge aus Stamm und Gruppen zusammen und die
+  Route des Stamms, wenn der Halt an ihr liegt (2 km), sonst die nächste unter der des Stamms und denen der Gruppen, die es
+  bei Beginn des Halts schon gab. Ein Halt von vor dem Teilen bleibt damit, wo ihn die Seite schon zeigte, auch nach dem
+  Abzweig; ein Umzug, auch zurück oder ein zweiter, ändert nichts. Das Ziel zählt ebenso: Ist der Halt das Ziel eines
+  Konvois der Familie auf dieser Seite, steht er für alle dort.
   Es gilt auch, wenn nur eine der beiden auf der Seite steht.
+- Steht eine Gruppe noch an einem gemeinsamen Halt und auf derselben Seite, spart die Linie der weitergefahrenen ihn aus,
+  und ihre Fotos von dort warten, beides höchstens 24 h. Nicht an einem öffentlichen Ziel und nicht in der Bilanz.
 - Umgezogene Fahrzeuge vertreten den Stamm nicht mehr, füllen aber bis zum Teilen seine Funklöcher.
 - Verzögerung, Vergröberung und Positivliste bleiben, wie sie sind. Kein neues Feld im Vertrag.
 - Fotos, Telegram-Gruppe, WhatsApp-, Foto- und Presse-Zugänge bleiben beim Stamm. Die Gruppe kann eigene bekommen.
+  Bekannte Grenze: Ein Foto, das ein Fahrer der Gruppe über einen Zugang des Stamms schickt, liegt beim Stamm und folgt
+  dessen Schutzbereich. Es kann erscheinen, während die Gruppe noch am fotografierten Ort rastet; das prüft die Presse.
+- Die Gruppe bekommt auf der Seite nie von selbst einen eigenen Zielpunkt; es gilt ihr Ziel aus der Planung, vergröbert. Das
+  Ziel aus dem Dialog ist oft das Lager und ginge mit `destination_exact` sonst metergenau hinaus, auch wenn der Schalter erst
+  später angeht. Ist er schon an, sagt es ein Hinweis nach dem Teilen.
 - Hat die Seite eine freigegebene Bilanz, kann keine Gruppe dazukommen und kein Fahrzeug eines ihrer Konvois umziehen
   (409): erst die Bilanz zurücknehmen. Sonst zählte ein Lkw doppelt.
 

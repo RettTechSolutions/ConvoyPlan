@@ -602,6 +602,24 @@ Passwortlink erscheint wieder die Passwortabfrage.
 
 ---
 
+## Wenn sich der Konvoi teilt
+
+[Teilt der Planer den Konvoi](Konvoi-Planung#konvoi-teilen), gilt der bisherige Fahrer-Link für alle Fahrzeuge weiter. Der
+Server ordnet jede Meldung der Gruppe zu, in der das Fahrzeug heute fährt.
+
+- **Im Browser** erscheint „Du fährst jetzt in …“, und die Karte zeigt Route und Fahrzeuge der eigenen Gruppe. Das Senden
+  läuft ohne Unterbrechung weiter.
+- **In der Fahrzeugauswahl** stehen alle Fahrzeuge, nach Gruppen gegliedert. Ein in der anderen Gruppe vergebenes Fahrzeug gilt
+  auch hier als vergeben.
+- **Alarme** bleiben in der Gruppe, in der sie ausgelöst wurden.
+- **Eine ältere Begleit-App** sendet und meldet richtig, zeigt aber Name und Route des ursprünglichen Konvois, bis sie
+  aktualisiert ist.
+- **Ein Lese-Link** zeigt weiter nur den ursprünglichen Konvoi. Für die Gruppe legst du einen eigenen an.
+- **Sperrst du den Link**, trennt das auch die Geräte, die über ihn in einer Gruppe senden.
+
+In der Tracking-Ansicht wechselst du mit dem Umschalter zwischen dem Konvoi und seinen Gruppen. Ein Punkt daran heißt: In einer
+anderen Gruppe ist ein Alarm offen.
+
 ## Fahrtaufzeichnung
 
 Hat die Planung für den Konvoi **Fahrt aufzeichnen** eingeschaltet ([Konvoi-Planung](Konvoi-Planung#gefahrene-strecke-aufzeichnen)), steht im Fahrer-Link und in der Tracking-Ansicht links unten dauerhaft **„Fahrt wird aufgezeichnet"**. Der Hinweis lässt sich nicht wegklicken und erscheint auch in einem Lese-Link. Er kommt beim Umschalten ohne Neuladen, und wer gerade im Funkloch war, bekommt den aktuellen Stand beim Wiederverbinden; Geräte ohne Kennung (ältere App-Fassungen) sehen ihn erst beim nächsten Laden. Die **Begleit-App** zeigt ihn erst nach ihrem eigenen Update – aufgezeichnet wird ab dem Umschalten trotzdem.

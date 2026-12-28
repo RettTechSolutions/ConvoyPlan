@@ -213,6 +213,10 @@ class Heute:
     konvoi_status: dict[uuid.UUID, str]
     naechste_position: dict[uuid.UUID, int]  # max(position)+1 je heutigem Konvoi
     nutzer_ids: set[uuid.UUID]
+    # Geteilte Konvois (services/gruppen.py): Gruppe → Stamm, und je heutigem Konvoi
+    # seine Fahrzeuge.
+    staemme: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
+    fahrzeuge_je_konvoi: dict[uuid.UUID, set[uuid.UUID]] = field(default_factory=dict)
 
 
 @dataclass
@@ -316,6 +320,11 @@ def fehlend(stand: dict, heute: Heute) -> Fehlend:
     return ergebnis
 
 
+def stamm_im_punkt(k: dict) -> uuid.UUID | None:
+    """Der Stamm, wenn diese Zeile eine Gruppe ist."""
+    return _id(k.get("parent_convoy_id")) if k.get("geteilt_at") else None
+
+
 def _eltern_zuerst(konvois: list[dict]) -> list[dict]:
     """Ein Unterkonvoi braucht seinen Elternkonvoi schon in der Tabelle."""
     offen = list(konvois)
@@ -391,6 +400,27 @@ def planen(
     for f in fahrzeuge:
         zeilen["vehicles"].append(besitzer(fahrzeug_nach_id[f], "Fahrzeug"))
 
+    # Ein Fahrzeug steht in höchstens einem Konvoi aus Stamm und Gruppen. Wurde es seit dem
+    # Punkt verschoben oder nebenan eingeplant, gilt das; es kommt kein zweites Mal hinein.
+    staemme = dict(heute.staemme)
+    staemme.update({_id(k["id"]): s for k in zeilen["convoys"] if (s := stamm_im_punkt(k)) is not None})
+    steht_in: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for kid, fids in heute.fahrzeuge_je_konvoi.items():
+        steht_in.setdefault(staemme.get(kid, kid), set()).update(fids)
+
+    def einplanen(cv: dict, konvoi: str, fahrzeug: str) -> bool:
+        kid, fid = _id(cv["convoy_id"]), _id(cv["vehicle_id"])
+        familie = steht_in.setdefault(staemme.get(kid, kid), set())
+        if fid in familie:
+            hinweise.append(
+                f"Fahrzeug „{fahrzeug}“ steht schon in einem anderen Konvoi dieser Teilung und "
+                f"wird in „{konvoi}“ nicht noch einmal eingeplant."
+            )
+            return False
+        familie.add(fid)
+        zeilen["convoy_vehicles"].append(cv)
+        return True
+
     # Zuordnungen: mit dem Konvoi in alter Position, sonst ans Ende eines Konvois in Planung.
     vorhanden = heute.fahrzeug_ids | fahrzeuge
     naechste = dict(heute.naechste_position)
@@ -400,7 +430,7 @@ def planen(
         fahrzeug_name = _name(fahrzeug_nach_id.get(fid), "ein Fahrzeug einer anderen Organisation")
         if kid in konvois:
             if fid in vorhanden:
-                zeilen["convoy_vehicles"].append(dict(cv))
+                einplanen(dict(cv), konvoi_name, fahrzeug_name)
             else:
                 hinweise.append(
                     f"Konvoi „{konvoi_name}“: Fahrzeug „{fahrzeug_name}“ gibt es nicht mehr "
@@ -410,8 +440,10 @@ def planen(
             grund = _grund_nicht_eingeplant(kid, heute)
             if grund is None:
                 position = naechste.get(kid, 0)
-                naechste[kid] = position + 1
                 neu = {**cv, "position": position}
+                if not einplanen(neu, konvoi_name, fahrzeug_name):
+                    continue
+                naechste[kid] = position + 1
                 # Am Ende der Marschfolge passt die alte Sonderfunktion nicht mehr: ein zweiter
                 # Spitzenführer, ein Schließender, der nicht zuletzt fährt. Sie fällt weg.
                 if cv.get("sonderfunktion"):
@@ -421,7 +453,6 @@ def planen(
                         f"am Ende der Marschfolge und ohne seine frühere Sonderfunktion „{funktion}“."
                     )
                     neu["sonderfunktion"] = None
-                zeilen["convoy_vehicles"].append(neu)
             else:
                 hinweise.append(
                     f"Fahrzeug „{fahrzeug_name}“ wird in „{konvoi_name}“ nicht wieder eingeplant: {grund}."

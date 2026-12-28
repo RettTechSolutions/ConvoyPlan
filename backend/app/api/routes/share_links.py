@@ -132,5 +132,5 @@ async def revoke_share_link(
         target_type="convoy", target_id=convoy_id, detail={"slug": slug},
     )
 
-    await tracking_manager.revoke_connections(convoy_id)
+    await tracking_manager.link_trennen(slug)
     return None

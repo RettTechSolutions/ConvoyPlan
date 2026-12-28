@@ -175,6 +175,8 @@ class ConvoyResponse(BaseModel):
     name: str
     organization: str | None
     organization_id: uuid.UUID | None = None
+    # Stamm einer Gruppe oder übergeordneter Verband; danach rückt die Liste ein.
+    parent_convoy_id: uuid.UUID | None = None
     start_time: datetime | None
     speed_urban_kmh: int
     speed_rural_kmh: int
@@ -225,6 +227,8 @@ class ConvoyResponse(BaseModel):
     gemiedene_kreuzungen: list[KreuzungPunkt] = []
     # Liegen Punkte der Fahrtaufzeichnung vor? Steuert Kartenebene und Exporte.
     fahrt_vorhanden: bool = False
+    # Gesetzt = durch Teilen entstandene Gruppe (services/gruppen.py).
+    geteilt_at: datetime | None = None
 
     model_config = {"from_attributes": True}
 

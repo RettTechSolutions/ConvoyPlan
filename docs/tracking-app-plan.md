@@ -77,6 +77,25 @@ zusätzlich zu `belegung_abgelehnt`), `invalid-alter`, `read-only` (Lese-Link), 
   die PWA und ältere Apps merken nichts davon.
 - Positionen werden nicht quittiert: Die nächste überschreibt sie ohnehin.
 
+#### Geteilter Konvoi (Merkmal `gruppen` in `hello`)
+
+Ein Fahrer-Link führt nach dem Teilen in mehrere Gruppen. Senden und Belegen gehen unverändert; der Server bucht nach dem Fahrzeug.
+
+- `GET /api/track/{slug}` nennt bei `scope: driver` die Fahrzeuge aller Gruppen, je Fahrzeug `gruppe: {id, name}` (`null`, wenn nie
+  geteilt). Fahrzeuge einer anderen Gruppe sind nur zur Auswahl da: Status `planned`, ohne Alarm, Stärke, Betriebsstoff und Position.
+- Mit `?fahrzeug=<id>` kommen Name, Route, Wegpunkte und Positionen der Gruppe dieses Fahrzeugs, oben `gruppe: {id, name}`.
+  `/ueberfahrten` nimmt denselben Parameter; `/baken` nennt alle.
+- `GET /api/track/{slug}/gruppe?fahrzeug=<id>` → `{gruppe: {id, name} | null, positions}` für laufende Abfragen (App-Karte), zählt nicht als Zugriff; `positions` nur, wenn das Fahrzeug nicht im Konvoi des Links fährt.
+- `{"type": "gruppe", "vehicle_id", "gruppe": {"id", "name"}}`: Die Verbindung hört ab jetzt diese Gruppe. Danach kommen
+  `belegungen` und `fahrt_aufzeichnung` wie nach dem Aufbau. Neu laden mit `?fahrzeug=`, GPS weiterlaufen lassen.
+- Zurück geht es **ohne** `gruppe`: Nach `freigeben` (wenn das Gerät kein anderes Fahrzeug hält) oder wenn das Fahrzeug in keiner
+  Gruppe mehr steht, hört die Verbindung wieder den Konvoi des Links und bekommt nur `belegungen` und `fahrt_aufzeichnung`.
+  Dann ohne `?fahrzeug=` neu laden.
+- `{"type": "gruppen_geaendert"}`: Es wurde geteilt oder verschoben. Neu laden.
+
+Beide Frames bekommen nur Verbindungen mit `client=`, am angemeldeten Kanal (`/api/ws/tracking/…`) zusätzlich nur mit
+`gruppen=1`. Felder nur hinzufügen.
+
 #### Zweitgerät und Meldezeit (nur mit `client=`)
 
 Ein Fahrzeug kann von **höchstens zwei** Geräten gehalten werden; das zweite ist

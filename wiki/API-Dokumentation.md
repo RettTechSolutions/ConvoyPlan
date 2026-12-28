@@ -524,6 +524,10 @@ Alle Endpunkte außer `mode` erfordern die Superadmin-Rolle. Aktivieren, Abholen
 |---|---|---|
 | `GET` | `/api/convoys/{convoy_id}/sub-convoys` | Teilverbände abrufen |
 | `POST` | `/api/convoys/{convoy_id}/sub-convoys` | Neuen Teilverband erstellen |
+| `POST` | `/api/convoys/{convoy_id}/teilen/vorschlag` | Gemeinsame Wegpunkte für die gewählten Fahrzeuge vorschlagen (Rolle `admin`/`planer`) |
+| `GET` | `/api/convoys/{convoy_id}/teilen/seiten` | Aktionsseiten, auf denen der Konvoi steht (Rolle `admin`) |
+| `POST` | `/api/convoys/{convoy_id}/teilen` | Konvoi teilen: neue Gruppe mit Ziel, Fahrzeugen und gemeinsamen Wegpunkten (Rolle `admin`/`planer`; `aktionsseiten` nur `admin`) |
+| `POST` | `/api/convoys/{convoy_id}/vehicles/{vehicle_id}/verschieben` | Fahrzeug in eine andere Gruppe desselben geteilten Konvois verschieben (Rolle `admin`/`planer`) |
 
 ### Export und Import
 
@@ -560,6 +564,7 @@ Mit `auto_aktivieren` (Anlegen, Aktualisieren, MCP `konvoi_aktualisieren`) aktiv
 | `GET` | `/api/convoys/share/{token}` | Öffentliche Routenansicht (kein Login) |
 | `GET/POST` | `/api/track/{slug}` | Öffentliche Tracking-App: Status abrufen / Position senden |
 | `POST` | `/api/track/{slug}/feedback` | Fehler oder Wunsch aus der Begleit-App melden, ohne Konto; bei Passwort-Links mit `X-Track-Token` (siehe [Meldungen](Meldungen)) |
+| `GET` | `/api/track/{slug}/gruppe?fahrzeug={id}` | Geteilter Konvoi, nur Fahrer-Link: Gruppe des Fahrzeugs und deren Positionen |
 | `WS` | `/api/ws/track/{slug}` | WebSocket der Tracking-App |
 
 **Fahrhinweise:** `GET /api/track/{slug}` liefert neben Route und Kanalwechseln
@@ -837,6 +842,7 @@ Organization
 
 Convoy
 ├── parent_convoy_id        # Teilverband / Sub-Convoy
+├── geteilt_at              # gesetzt, wenn durch Teilen entstanden
 ├── organization_id         # Mandant / Organisation
 ├── ConvoyVehicles          # Fahrzeugzuordnung inkl. Status
 ├── Waypoints               # Wegpunkte, Kontrollpunkte, Halte
