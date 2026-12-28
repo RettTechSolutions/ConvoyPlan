@@ -21,6 +21,12 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Behoben
+
+- **Aktionsseite: Nach einem Funkloch bis ans Ziel fehlt die Strecke nicht mehr.** Meldete sich das gezeigte Fahrzeug erst am
+  Ziel wieder, endete die Linie dort, wo der Empfang abriss, auch wenn ein anderes Fahrzeug den ganzen Weg aufgezeichnet hatte.
+  Jetzt folgt sie dessen Weg, sonst der geplanten Route. Wo die Lkw am Ziel stehen, verrät sie weiterhin nicht.
+
 ## [2026.12.34] – 2026-12-28
 
 ### Hinzugefügt

@@ -81,6 +81,9 @@ LINIE_ABSTAND_ZUM_HALT_M = 10_000.0
 # egal wo im Umkreis die Lkw stehen. Größer als ``ANKUNFT_RADIUS_M``, sonst
 # könnte das Ende neben dem echten Halt liegen.
 LINIE_ABSTAND_ZUM_STERN_M = 4_000.0
+# Am ungefähr gezeigten Ziel endet die Straße durch ein Funkloch so weit vor der
+# Mitte des Rasterfelds: 10 km vor jedem Halt darin, denn die Ecke ist bis 8 km weg.
+LOCH_ABSTAND_ZUM_RASTER_M = 18_000.0
 # Ziel erreicht, wenn der Konvoi so nah am Ziel ist (``rahmen``, ``_am_ziel``).
 ANKUNFT_RADIUS_M = 3_000.0
 # Ein Fahrzeug, allen voran die Spitze, vertritt den Konvoi, solange seine
@@ -668,8 +671,37 @@ def zum_stern(
     return [*stueck, ziel] if stueck else []
 
 
+def bis_ans_ziel(
+    linie_letzter: list[float], platz: tuple[float, float], abstand: float, wege: list[Strecke | None]
+) -> list[list[float]]:
+    """Die Straße durch ein Funkloch, das erst am Ziel endet, [lon, lat].
+
+    Die Linie endet vor dem Ziel, das hintere Ende des Lochs fällt damit weg und
+    ``loecher`` sieht es nicht. Der erste passende der ``wege`` gilt. Wo das Stück
+    aufhört, hängt nur am gezeigten Ort ``platz``, nie am Halt: Der ließe sich
+    sonst aus dem Ende zurückrechnen."""
+    lon, lat = linie_letzter
+    hoechstens = LOCH_UMWEG * abstand_m(lat, lon, *platz)
+    for weg in wege:
+        if weg is None:
+            continue
+        m = weg.entlang(lat, lon)
+        ende = min(weg.linie.length, m + hoechstens)
+        rand = None
+        while m < ende and abstand_m(*weg.bei(m), *platz) > abstand:
+            rand = weg.bei(m)
+            m += LUECKE_SCHRITT_M
+        if rand is None or m >= ende:
+            continue
+        stueck = _routenstueck(linie_letzter, [round(rand[1], 4), round(rand[0], 4)], weg, hoechstens)
+        if stueck:
+            return stueck
+    return []
+
+
 def _spur(
-    a: Punkt, b: Punkt, verlaeufe: list[list[Punkt]], stich: datetime, jetzt: datetime
+    a: Punkt, b: Punkt, verlaeufe: list[list[Punkt]], stich: datetime, jetzt: datetime,
+    *, nur_ganz: bool = False,
 ) -> Strecke | None:
     """Der Weg, den ein anderes Fahrzeug zwischen ``a`` und ``b`` nahm.
 
@@ -678,7 +710,10 @@ def _spur(
     Kommt die Spitze aus dem Funkloch zurück, hat dahinter noch keiner diese
     Stelle erreicht, und die Linie wäre so lange eine Gerade. Dann reicht der
     Weg bis zu ihm. ``verlaeufe`` gehen bis ``jetzt``; was nach ``stich`` liegt,
-    sagt nur, ob es einen Halt anfährt. Dann zeigte das Ende des Stücks ihn."""
+    sagt nur, ob es einen Halt anfährt. Dann zeigte das Ende des Stücks ihn.
+
+    ``nur_ganz``: nur Fahrzeuge, die ``b`` erreicht haben. Ist ``b`` der Halt am
+    Ziel, wiese die Gerade dorthin sonst auf ihn."""
     luftlinie = abstand_m(a.lat, a.lon, b.lat, b.lon)
     wahl = None
     for verlauf in verlaeufe:
@@ -688,6 +723,8 @@ def _spur(
         if weg is None or weg.linie.distance(weg.meter(a.lat, a.lon)) > LUECKE_NAEHE_M:
             continue
         if weg.linie.distance(weg.meter(b.lat, b.lon)) > LUECKE_NAEHE_M:
+            if nur_ganz:
+                continue
             letzter = punkte[-1]
             rest = abstand_m(letzter.lat, letzter.lon, b.lat, b.lon)
             if rest > min(SPUR_REST_M, luftlinie * 2 / 3) or any(
@@ -1159,11 +1196,31 @@ def konvoi(
             "gap": [],
             "driven_km": strecke_km(lg.punkte),
         }
+    loch = loecher(trail, nach, route, spuren)
+
+    def zum_punkt() -> list[list[float]]:
+        return zum_stern(trail[-1], lg.platz.stern, lg.platz.route) if trail and lg.am_stern else []
+
+    if trail and lg.platz.am_ziel and not zum_punkt() and lg.linie_bis < len(lg.punkte):
+        a, b = gezeigt[-1], lg.punkte[lg.linie_bis]
+        if abstand_m(a.lat, a.lon, b.lat, b.lon) > LOCH_AB_M:
+            frei = not any(a.t < h.von and h.bis <= b.t for h in lg.besetzt)
+            verlaeufe = [*(bis(k.punkte, ende) for k in kandidaten), *lg.fueller]
+            stueck = bis_ans_ziel(
+                trail[-1], (lg.lat, lg.lon),
+                LINIE_ABSTAND_ZUM_STERN_M if lg.am_stern else LOCH_ABSTAND_ZUM_RASTER_M,
+                [_spur(a, b, verlaeufe, stich, ende, nur_ganz=True) if frei else None, lg.platz.route, route],
+            )
+            if stueck:
+                # Als Loch, nicht als ``gap``: Dort ist er gefahren.
+                if len(stueck) > 2:
+                    loch.append({"after": len(trail) - 1, "route": stueck})
+                trail = [*trail, stueck[-1]]
     # Am Ziel nur zum genau gezeigten Punkt: Sonst führte das Stück zur Lagerhalle.
     if not trail:
         gap = []
     elif lg.am_stern:
-        gap = zum_stern(trail[-1], lg.platz.stern, lg.platz.route)
+        gap = zum_punkt()
     else:
         gap = [] if lg.angekommen or lg.platz.am_ziel else luecke(trail[-1], (lg.lat, lg.lon), lg.platz.route)
     gefahren = strecke_km(lg.alle[: lg.halt.anfang + 1]) + lg.versatz / 1000
@@ -1171,7 +1228,7 @@ def konvoi(
         "status": "angekommen" if lg.angekommen else "pause",
         "position": {"lat": lg.lat, "lon": lg.lon, "coarse": True, "at": letzter.t},
         "trail": trail,
-        "holes": loecher(trail, nach, route, spuren),
+        "holes": loch,
         "gap": gap,
         # Ganze Kilometer, passend zum Parkplatz — der genaue Stand verriete
         # mit der Gesamtlänge der Route die Stelle des Halts.

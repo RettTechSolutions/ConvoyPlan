@@ -6,6 +6,8 @@ Der Schutz eines Halts und die Verzögerung dürfen dabei nicht leiden.
 """
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from app.services import aktionsseite as a
 from app.services.positionsverlauf import abstand_m
 
@@ -234,3 +236,75 @@ def test_weg_endet_nicht_an_einem_fahrzeug_das_haelt():
             stand = a.konvoi(kand, stich, None, jetzt=jetzt, schluessel=SCHLUESSEL)
             for loch in stand["holes"]:
                 assert min(abstand_m(y, x, halt.lat, halt.lon) for x, y in loch["route"][1:-1]) > 1_000
+
+
+# ── Ein Funkloch, das erst am Ziel endet ───────────────────────────────────
+
+
+def _angekommen(genau, versatz=60, route=None, zweites=True, halt_x=1.5):
+    """Der Vertreter schweigt ab Minute 30 und meldet sich erst am Ziel wieder. Das zweite
+    Fahrzeug hat die ganze Strecke, fuhr aber zu weit versetzt für ``auffuellen``."""
+    n = round(halt_x * 100)
+    wahr = _fahrt(n + 200, halt_bei=n, halt_min=10_000)
+    erstes = _ohne(wahr, 30, n)
+    v = _kand(erstes, _fahrt(n + 200, versatz=versatz, halt_bei=n, halt_min=10_000)) if zweites else _kand(erstes)
+    ziel = _ort(1.5)
+    stich, jetzt = T0 + (n + 80) * MIN, T0 + (n + 199) * MIN
+    wie = dict(jetzt=jetzt, route=route, schluessel=SCHLUESSEL)
+    lg = a.lage(v, stich, ziel, stern=ziel if genau else None, **wie)
+    return a.konvoi(v, stich, ziel, lg=lg, **wie)
+
+
+def _gezeichnet(stand):
+    """Wie ``weg`` im EventTracker."""
+    raus, ab = [], 0
+    for loch in stand["holes"]:
+        raus += [*stand["trail"][ab:loch["after"] + 1], *loch["route"][1:-1]]
+        ab = loch["after"] + 1
+    return raus + stand["trail"][ab:]
+
+
+PLAN = a.strecke([(lon, lat) for lat, lon in (_ort(i / 100) for i in range(200))])
+
+
+@pytest.mark.parametrize("genau", [True, False])
+@pytest.mark.parametrize(("route", "zweites"), [(None, True), (PLAN, False), (PLAN, True)])
+def test_loch_bis_ans_ziel_bekommt_die_strasse(genau, route, zweites):
+    """Gemeldet: angekommen, aber die Linie endete vor der Fähre 295 km davor."""
+    stand = _angekommen(genau, route=route, zweites=zweites)
+    assert stand["status"] == "angekommen"
+    ort = stand["position"]["lat"], stand["position"]["lon"]
+    linie = _gezeichnet(stand)
+    rest = abstand_m(linie[-1][1], linie[-1][0], *ort)
+    assert rest < (5_000 if genau else 19_000)
+    # Der Straße nach, nicht geradeaus.
+    wahr = [_ort(i / 1000) for i in range(1501)]
+    dicht = [
+        (p[1] + (q[1] - p[1]) * i / 20, p[0] + (q[0] - p[0]) * i / 20)
+        for p, q in zip(linie, linie[1:]) for i in range(21)
+    ]
+    assert max(min(abstand_m(*p, *w) for w in wahr) for p in dicht) < 2_000
+    assert stand["gap"] == ([stand["trail"][-1], [ort[1], ort[0]]] if genau else [])
+
+
+@pytest.mark.parametrize("genau", [True, False])
+@pytest.mark.parametrize("route", [None, PLAN])
+def test_loch_bis_ans_ziel_verraet_den_halt_nicht(genau, route):
+    """Zwei Halte im selben Feld ergeben dieselbe Linie, und keiner liegt nah an ihr."""
+    bilder = [_angekommen(genau, route=route, halt_x=x) for x in (1.51, 1.52)]
+    assert bilder[0]["position"]["lat"] == bilder[1]["position"]["lat"], "sonst prüft der Test nichts"
+    assert bilder[0]["trail"][-1] == bilder[1]["trail"][-1]
+    if not genau:
+        for x, bild in zip((1.51, 1.52), bilder):
+            assert all(abstand_m(p[1], p[0], *_ort(x)) >= a.LINIE_ABSTAND_ZUM_HALT_M for p in _gezeichnet(bild))
+
+
+def test_loch_bis_ans_ziel_ohne_strasse_bleibt_leer():
+    stand = _angekommen(False, zweites=False)
+    assert stand["holes"] == [] and stand["gap"] == []
+    assert stand["trail"][-1][0] < 12.31
+
+
+def test_loch_bis_ans_ziel_nicht_mit_einem_fahrzeug_das_noch_unterwegs_ist():
+    """Die Gerade von ihm zum Halt wiese auf den Halt."""
+    assert _angekommen(False, versatz=100)["holes"] == []
