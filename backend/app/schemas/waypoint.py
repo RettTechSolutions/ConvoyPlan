@@ -65,6 +65,7 @@ class WaypointResponse(BaseModel):
     planned_arrival: datetime | None
     planned_departure: datetime | None
     hold_duration_min: int
+    wartezeit_min: int = 0
     abfahrt_fest: datetime | None = None
     halt_purpose: str | None = None
     notes: str | None

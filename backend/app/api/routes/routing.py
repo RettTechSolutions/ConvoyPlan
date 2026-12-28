@@ -36,6 +36,7 @@ from app.services import baustellen as baustellen_svc
 from app.services import bruecken as bruecken_svc
 from app.services import durchfahrtshoehe as hoehe_svc
 from app.services import geometry as geo_svc
+from app.services import geplante_teilung as teilung_svc
 from app.services import rastplatz_empfehlung as rastplatz_svc
 from app.services import rastplatz_abgleich
 from app.services import rastplatz_sid
@@ -110,13 +111,15 @@ def _geplante_halte(waypoints, route_coords: list[list[float]]) -> list[tuple[fl
     """
     halte = []
     for wp in waypoints:
-        if not wp.hold_duration_min or wp.hold_duration_min <= 0:
+        # Warten am Treffpunkt ist für die Besatzung dasselbe wie Halten.
+        dauer = (wp.hold_duration_min or 0) + (getattr(wp, "wartezeit_min", 0) or 0)
+        if dauer <= 0:
             continue
         c = _waypoint_latlon(wp)
         if c is None or not route_coords:
             continue
         km = fuel_svc.project_onto_route(route_coords, c[0], c[1]) / 1000
-        halte.append((km, wp.hold_duration_min, str(wp.id)))
+        halte.append((km, dauer, str(wp.id)))
     return halte
 
 
@@ -136,16 +139,19 @@ def _halteanalyse(
     route_coords: list[list[float]],
     duration_s: float,
     faehren: list[dict] | None = None,
+    marschfolge: list | None = None,
 ) -> dict:
     """``analyse_fuel`` mit den geplanten Halten — eine Stelle für Ansicht und Ausdruck.
 
     *duration_s* ist die Reisezeit der Route; die Überfahrten (*faehren*) sind
     darin enthalten, zählen aber nicht als Lenkzeit (services/faehre.py).
+    *marschfolge* nur, wenn sie nicht am Konvoi steht (geplante Gruppe).
     """
+    marschfolge = convoy.convoy_vehicles if marschfolge is None else marschfolge
     faehren = faehren or []
     lenkzeit_s = max(0.0, duration_s - faehre_svc.dauer_gesamt_s(faehren))
     analyse = fuel_svc.analyse_fuel(
-        convoy.convoy_vehicles,
+        marschfolge,
         distance_m,
         route_coords,
         route_duration_s=lenkzeit_s,
@@ -157,7 +163,9 @@ def _halteanalyse(
         z for z in analyse["zusammengelegt"]
         if not ((wp := by_id.get(z["waypoint_id"])) and _EIGENE_ART[z["kind"]](wp))
     ]
-    veraltet, fehlend = _vorschlaege_abgleichen(convoy, distance_m, route_coords, lenkzeit_s, faehren)
+    veraltet, fehlend = _vorschlaege_abgleichen(
+        convoy, distance_m, route_coords, lenkzeit_s, faehren, len(marschfolge)
+    )
     analyse["neu_verteilen"] = (
         {"veraltet": veraltet, "neu": len(fehlend)} if veraltet else None
     )
@@ -215,6 +223,7 @@ def _vorschlaege_abgleichen(
     route_coords: list[list[float]],
     duration_s: float,
     faehren: list[dict] | None = None,
+    anzahl: int | None = None,
 ) -> tuple[list[str], list[dict]]:
     """Passen die übernommenen Halte-Vorschläge noch zur Route?
 
@@ -239,14 +248,17 @@ def _vorschlaege_abgleichen(
         [wp for wp in convoy.waypoints if not getattr(wp, "vorschlag_art", None)], route_coords
     )
     frisch, _ = fuel_svc.halteplan(
-        route_km, duration_s, route_coords, len(convoy.convoy_vehicles), fest, faehren or []
+        route_km, duration_s, route_coords, len(convoy.convoy_vehicles) if anzahl is None else anzahl, fest,
+        faehren or [],
     )
     return halte_vorschlag.abgleich(
         frisch, uebernommen, halte_vorschlag.toleranz_km(route_km, duration_s)
     )
 
 
-def _zusammengelegte_halte(convoy: Convoy, route: Route | None, route_coords: list[list[float]]) -> dict[str, list[dict]]:
+def _zusammengelegte_halte(
+    convoy: Convoy, route: Route | None, route_coords: list[list[float]], marschfolge: list | None = None
+) -> dict[str, list[dict]]:
     """Je Wegpunkt-ID die fälligen Halte, die in ihm aufgehen — für die Ausdrucke.
 
     Dieselbe Rechnung wie in der Planungsansicht (``analyse_fuel``), damit
@@ -256,7 +268,9 @@ def _zusammengelegte_halte(convoy: Convoy, route: Route | None, route_coords: li
         return {}
     # Beiwerk wie die Karte: ohne Vermerk gibt es trotzdem einen Ausdruck.
     try:
-        analyse = _halteanalyse(convoy, route.distance_m, route_coords, route.duration_s or 0, getattr(route, "faehren", None))
+        analyse = _halteanalyse(
+            convoy, route.distance_m, route_coords, route.duration_s or 0, getattr(route, "faehren", None), marschfolge
+        )
     except Exception:
         logger.exception("Halte-Vermerke für den Ausdruck fehlgeschlagen (Konvoi %s)", getattr(convoy, "id", "?"))
         return {}
@@ -405,6 +419,11 @@ async def _apply_import(
 ) -> dict:
     try:
         if mode == "replace":
+            if await teilung_svc.plaene(db, convoy_id) or await teilung_svc.vorbereitete(db, [convoy_id]):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Der Konvoi hat geplante Teilungen – bitte die Wegpunkte ergänzen statt ersetzen.",
+                )
             await db.execute(delete(Waypoint).where(Waypoint.convoy_id == convoy_id))
             start_index = 0
         else:
@@ -677,7 +696,10 @@ async def get_route(
     fuel_analysis = None
     if route.distance_m is not None:
         route_coords = geojson["coordinates"] if geojson else []
-        fuel_analysis = _halteanalyse(convoy, route.distance_m, route_coords, route.duration_s or 0, getattr(route, "faehren", None))
+        fuel_analysis = _halteanalyse(
+            convoy, route.distance_m, route_coords, route.duration_s or 0, getattr(route, "faehren", None),
+            await teilung_svc.fahrzeuge_im_ausdruck(db, convoy),
+        )
         await _rastplaetze_anhaengen(db, convoy, fuel_analysis, route_coords)
 
     # Departure + destination ETA, recomputed so a reloaded route shows the same
@@ -774,7 +796,9 @@ async def calculate_route(
     # Bis 2026-10 stand hier min() — gesperrt wurde mit dem *niedrigsten*
     # Fahrzeug, und ein Wechsellader im Verband mit einem MTW fuhr unter Brücken
     # durch, die nur der MTW passiert. Fahrzeuge ohne Angabe zählen nicht mit.
-    vehicle_params = routing_svc.verbandsgrenzen(cv.vehicle for cv in convoy.convoy_vehicles)
+    # Mit geplanten Teilungen auch die, die erst am Treffpunkt wieder dazukommen.
+    fahrzeuge, rueckkehrer = await teilung_svc.fahrzeuge_fuer_route(db, convoy)
+    vehicle_params = routing_svc.verbandsgrenzen(fahrzeuge)
 
     # Kartengebiet der Organisation (services/kartengebiet.py): jeder Punkt
     # muss darin liegen, und die Route darf es nicht verlassen.
@@ -933,6 +957,14 @@ async def calculate_route(
         gespeicherte_params["zufahrt_ausnahmen"] = [
             punkt_info[i]["name"] for i in route_data["ausnahmen_genutzt"] if i < len(punkt_info)
         ]
+    eigene_grenzen = routing_svc.verbandsgrenzen(cv.vehicle for cv in convoy.convoy_vehicles) if rueckkehrer else {}
+    massgebend = [
+        v.name for v in rueckkehrer
+        if any(wert > eigene_grenzen.get(k, 0) for k, wert in routing_svc.verbandsgrenzen([v]).items())
+    ]
+    if massgebend:
+        # Der Umweg, den der übrige Konvoi allein nicht bräuchte, hat damit einen Namen.
+        gespeicherte_params["wegen_rueckkehr"] = massgebend
     if route:
         route.geometry = from_shape(line, srid=4326)
         route.distance_m = route_data["distance_m"]
@@ -977,6 +1009,9 @@ async def calculate_route(
     route_planned_departure = None
     route_planned_arrival = None
 
+    plan = await teilung_svc.plan_der_gruppe(db, convoy_id)
+    if plan is not None:
+        plan.route_veraltet = False
     if convoy.start_time:
         # Work in naive wall-clock (see migration 0029/0030): the schedule times
         # are stored and displayed as the wall-clock the user entered, without a
@@ -984,7 +1019,10 @@ async def calculate_route(
         start_dt = zeitplan_svc.ortszeit(convoy.start_time)
         route_planned_departure = start_dt
         # Setzt bei fester Abfahrt auch die Haltezeit — vor der Halte-Analyse unten.
-        zeitplan_svc.setzen(positioned, start_dt, route_coords, total_distance_m, convoy_duration_s, faehren)
+        zeitplan_svc.setzen(positioned, start_dt, route_coords, total_distance_m, convoy_duration_s, faehren,
+                            anweisungen=instructions)
+        # Mit geplanten Teilungen: Wartezeit am Treffpunkt und die Zeiten der anderen.
+        await zeitplan_svc.nachziehen(db, convoy_id)
         # Arrival at the destination (Ziel): full drive time plus every hold.
         route_planned_arrival = schedule_svc.destination_arrival(
             start_dt, convoy_duration_s, convoy.waypoints
@@ -1018,7 +1056,10 @@ async def calculate_route(
         logger.exception("Fahrtaufzeichnung: Plan-Fassung für Konvoi %s fehlgeschlagen", convoy_id)
 
     # Fuel analysis
-    fuel_analysis = _halteanalyse(convoy, route_data["distance_m"], route_coords, convoy_duration_s, faehren)
+    fuel_analysis = _halteanalyse(
+        convoy, route_data["distance_m"], route_coords, convoy_duration_s, faehren,
+        await teilung_svc.fahrzeuge_im_ausdruck(db, convoy),
+    )
     await _rastplaetze_anhaengen(db, convoy, fuel_analysis, route_coords)
 
     return {
@@ -1174,7 +1215,7 @@ async def baustellen_pruefen(
     if route is None or len(coords) < 2:
         raise HTTPException(status_code=404, detail="No route calculated yet")
 
-    fahrzeuge = [cv.vehicle for cv in convoy.convoy_vehicles]
+    fahrzeuge, _ = await teilung_svc.fahrzeuge_fuer_route(db, convoy)
     breiten = [v.width_cm for v in fahrzeuge if v.width_cm]
     breite_m = max(breiten) / 100 if breiten else None
     gewicht_t = routing_svc.verbandsgrenzen(fahrzeuge).get("max_weight_t")

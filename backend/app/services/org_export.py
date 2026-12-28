@@ -72,6 +72,7 @@ from app.models.user import User
 from app.models.vehicle import Vehicle
 from app.models.vehicle_position import VehiclePosition
 from app.models.waypoint import Waypoint
+from app.models.geplante_teilung import GeplanteTeilung
 from app.models.zusammenfuehrung import GruppenFahrt, Zusammenfuehrung
 from app.services import aktionsseite_video, audit
 
@@ -113,6 +114,7 @@ EXPORTIERT = frozenset({
     "user_activity_days", "audit_logs",
     "public_trackers", "public_tracker_convoys", "vehicle_position_trail",
     "fahrt_punkte", "fahrt_plaene", "zusammenfuehrungen", "gruppen_fahrten",
+    "geplante_teilungen",
     "ortungsgeraete", "public_tracker_posts", "public_tracker_photos",
     "public_tracker_videos", "marschbefehl_vorlagen",
 })
@@ -306,6 +308,11 @@ async def build_org_export(db: AsyncSession, org: Organization) -> dict:
             zeile(g) for g in await _alle(
                 db,
                 select(GruppenFahrt).where(GruppenFahrt.gruppe_id.in_(convoy_ids)).order_by(GruppenFahrt.bis),
+            )
+        ],
+        "geplante_teilungen": [
+            zeile(t) for t in await _alle(
+                db, select(GeplanteTeilung).where(GeplanteTeilung.stamm_id.in_(convoy_ids)).order_by(GeplanteTeilung.id)
             )
         ],
         "share_links": [

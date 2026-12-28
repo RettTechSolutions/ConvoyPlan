@@ -27,7 +27,16 @@ from app.schemas.convoy import (
     UpdateVehicleInConvoyRequest,
 )
 from app.schemas.waypoint import WaypointCreate, WaypointReorderItem, WaypointResponse, WaypointUpdate
-from app.services import audit, auto_aktivierung, fahrtaufzeichnung, gruppen, halte_vorschlag, linksabbieger, zeitplan
+from app.services import (
+    audit,
+    auto_aktivierung,
+    fahrtaufzeichnung,
+    geplante_teilung,
+    gruppen,
+    halte_vorschlag,
+    linksabbieger,
+    zeitplan,
+)
 from app.services import geometry as geo_svc
 from app.services import konvoi_zusammenfuehren
 from app.services.ortungsgeraet import LAUFEND
@@ -86,8 +95,12 @@ async def _serialize_convoys(db: AsyncSession, convoys) -> list[dict]:
     bis = await konvoi_zusammenfuehren.ruecknehmbar_bis(
         db, [c.id for c in convoys if c.parent_convoy_id and c.geteilt_at]
     )
+    geplant = await geplante_teilung.vorbereitete(db, [c.id for c in convoys if c.parent_convoy_id])
     return [
-        {**_serialize_convoy(c, fahrt_vorhanden=c.id in vorhanden), "ruecknehmbar_bis": bis.get(c.id)}
+        {
+            **_serialize_convoy(c, fahrt_vorhanden=c.id in vorhanden), "ruecknehmbar_bis": bis.get(c.id),
+            "teilung_geplant": c.id in geplant,
+        }
         for c in convoys
     ]
 
@@ -268,6 +281,11 @@ async def update_convoy(
         )
     if convoy.parent_convoy_id and convoy.zusammengefuehrt_at and update_data.get("status", "completed") != "completed":
         raise HTTPException(status_code=409, detail=ZUSAMMENGEFUEHRT)
+    geplant = await geplante_teilung.plan_der_gruppe(db, convoy_id)
+    if geplant is not None and geplant.geteilt_at is None:
+        _vorbereitete_pruefen(convoy, data, update_data, mit_treffpunkt=geplant.treffpunkt_id is not None)
+        if data.end_point:
+            geplant.route_veraltet = True
     fahrt_vorher = convoy.fahrt_aufzeichnen
     status_vorher = convoy.status
     abmarsch_vorher = convoy.start_time
@@ -339,6 +357,31 @@ async def update_convoy(
     return await _serialize_one(db, result.scalar_one())
 
 
+def _vorbereitete_pruefen(convoy: Convoy, data: ConvoyUpdate, werte: dict, *, mit_treffpunkt: bool) -> None:
+    """409, wenn an einer geplanten Gruppe geändert wird, was aus ihrem Stamm kommt.
+
+    Ein Formular schickt unveränderte Werte mit; die stören nicht."""
+    if werte.get("status", "planning") != "planning" or werte.get("auto_aktivieren"):
+        raise HTTPException(409, geplante_teilung.VORBEREITET.format(convoy.name))
+    start = werte.get("start_time")
+    if start is not None and (convoy.start_time is None or zeitplan.ortszeit(start) != convoy.start_time):
+        raise HTTPException(409, "Die Abfahrt dieser Gruppe folgt aus der Abfahrt des Konvois am Teilungspunkt.")
+    for punkt, bisher, name in (
+        (data.start_point, convoy.start_point, "Der Teilungspunkt"),
+        (data.end_point if mit_treffpunkt else None, convoy.end_point, "Der Treffpunkt"),
+    ):
+        alt = geo_svc.wkb_to_point(bisher)
+        if punkt and not (alt and abs(alt["lat"] - punkt.lat) < 1e-6 and abs(alt["lon"] - punkt.lon) < 1e-6):
+            raise HTTPException(409, f"{name} ist ein Wegpunkt des Konvois – bitte dort ändern.")
+
+
+async def _teilungen_nachfuehren(db: AsyncSession, convoy_id: uuid.UUID) -> None:
+    """Nach einer Änderung an den Wegpunkten: 409, wenn die geplanten Teilungen damit nicht mehr gehen."""
+    if grund := await geplante_teilung.alle_pruefen(db, convoy_id):
+        raise HTTPException(409, grund)
+    await geplante_teilung.abgleichen(db, convoy_id)
+
+
 async def _stamm_loeschbar(db: AsyncSession, convoy_id: uuid.UUID) -> None:
     """409, solange eine Gruppe den Stamm noch braucht: Mit ihm fielen der Fahrer-Link
     ihrer Fahrzeuge und auf der Aktionsseite die gemeinsamen Halte."""
@@ -374,10 +417,14 @@ async def delete_convoy(
         raise HTTPException(status_code=404, detail="Convoy not found")
     convoy_name = convoy.name
     # Unter der Sperre: Sonst entstünde während des Löschens eine neue Gruppe.
+    geplant = await geplante_teilung.vorbereitete(db, [convoy_id])
+    if geplant:
+        await gruppen.sperren(db, geplant[convoy_id].stamm_id)
     stamm_id = await gruppen.sperren(db, convoy_id)
     if stamm_id is None:
         raise HTTPException(status_code=404, detail="Convoy not found")
     await _stamm_loeschbar(db, convoy_id)
+    await geplante_teilung.vorbereitete_loeschen(db, convoy_id)
     if stamm_id != convoy_id and await db.scalar(
         select(PublicTrackerConvoy.convoy_id)
         .where(PublicTrackerConvoy.convoy_id == stamm_id, exists().where(GruppenFahrt.gruppe_id == convoy_id))
@@ -390,6 +437,8 @@ async def delete_convoy(
             "Sie lässt sich erst löschen, wenn er dort nicht mehr steht.",
         )
     await db.delete(convoy)
+    if geplant:
+        await zeitplan.nachziehen(db, geplant[convoy_id].stamm_id)
     await db.commit()
     await audit.record(
         db, audit.CONVOY_DELETED, request=request, actor_id=user.id,
@@ -429,6 +478,11 @@ async def add_vehicle_to_convoy(
     vehicle = vehicle_result.scalar_one_or_none()
     if vehicle is None:
         raise HTTPException(status_code=404, detail="Vehicle not found")
+
+    if await geplante_teilung.vorbereitete(db, [convoy_id]):
+        raise HTTPException(
+            409, geplante_teilung.VORBEREITET.format(convoy.name) + " Merke das Fahrzeug an der Teilung vor."
+        )
 
     # Determine the march position server-side instead of trusting the client.
     # The frontend used to send `convoy_vehicles.length`, which leaves a gap
@@ -594,6 +648,7 @@ async def remove_vehicle_from_convoy(
             ConvoyVehicle.vehicle_id == vehicle_id,
         )
     )
+    await geplante_teilung.fahrzeug_entfernt(db, convoy_id, vehicle_id)
     await db.flush()
 
     # Re-compact the remaining positions to 0..n-1 so no gap is left behind
@@ -711,7 +766,9 @@ async def update_waypoint(
         wp.pending_placement = False
     if data.lat is not None and data.lon is not None:
         wp.location = geo_svc.point_to_wkt(data.lat, data.lon)
-    if (wp.hold_duration_min, wp.abfahrt_fest) != halt_vorher:
+    if await geplante_teilung.plaene(db, convoy_id):
+        await _teilungen_nachfuehren(db, convoy_id)
+    elif (wp.hold_duration_min, wp.abfahrt_fest) != halt_vorher:
         await zeitplan.nachziehen(db, convoy_id)
     await db.commit()
     if getattr(wp, "zufahrt_ausnahme", False) != ausnahme_vorher:
@@ -742,6 +799,8 @@ async def delete_waypoint(
     wp = result.scalar_one_or_none()
     if not wp:
         raise HTTPException(status_code=404, detail="Waypoint not found")
+    if grund := await geplante_teilung.punkt_gesperrt(db, waypoint_id):
+        raise HTTPException(status_code=409, detail=grund)
     await db.delete(wp)
     await zeitplan.nachziehen(db, convoy_id)
     await db.commit()
@@ -779,6 +838,8 @@ async def reorder_waypoints(
         # Halt ist danach platziert und wird nicht erneut einsortiert.
         existing[item.id].pending_placement = False
 
+    if await geplante_teilung.plaene(db, convoy_id):
+        await _teilungen_nachfuehren(db, convoy_id)
     await db.commit()
 
     result2 = await db.execute(
