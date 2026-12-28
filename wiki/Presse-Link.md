@@ -103,15 +103,18 @@ Zurückziehen nimmt einen Beitrag sofort von der Seite.
 
 **Ort ändern** öffnet eine Karte mit der Strecke, die auf der Aktionsseite schon zu sehen
 ist. Schiebt die Karte, bis die Nadel dort steht, wo der Beitrag liegen soll: Er rastet auf der Strecke ein.
+Auch die Wege der anderen Konvois der Seite sind zu sehen. Legt ihr ihn auf einen davon, steht er danach
+bei diesem Konvoi. Das hilft, wenn ein Konvoi geteilt wurde und ein Foto der Gruppe über den alten Foto-Link kam.
 **Übernehmen** speichert, am Beitrag steht danach „Ort von der Presse gesetzt“.
 
 - **Die Karte zeigt nie mehr als die Seite.** Wo der Konvoi gerade ist, seht ihr dort nicht.
 - **An einer Rast** liegt der Beitrag weiter versetzt, wie der Konvoi selbst.
 - **Uhrzeit und Reihenfolge ändern sich mit**: Es gilt die Zeit, zu der der Konvoi dort war.
 - **Früher erscheint dadurch nichts.** Ein Foto von der jetzigen Rast wartet weiter bis zur
-  Weiterfahrt, auch wenn ihr es an eine andere Stelle legt.
+  Weiterfahrt, auch wenn ihr es an eine andere Stelle oder zu einem anderen Konvoi legt.
 - Ist die [Bilanz](Aktionsseite) freigegeben, verschiebt ihr den Beitrag auf ihrer Karte,
-  und die Uhrzeit bleibt. Nimmt die Organisation die Bilanz zurück, gilt wieder der Ort davor.
+  und die Uhrzeit bleibt. Nimmt die Organisation die Bilanz zurück, gilt wieder die Stelle
+  zur Uhrzeit des Beitrags; er bleibt aber bei dem Konvoi, zu dem ihr ihn gelegt habt.
 
 ### Einzelne Bilder löschen
 

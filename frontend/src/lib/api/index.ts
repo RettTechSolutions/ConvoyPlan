@@ -166,6 +166,12 @@ export interface Convoy {
 	organization_id: string | null; parent_convoy_id: string | null;
 	/** Gesetzt, wenn der Konvoi durch Teilen entstand: Er ist eine Gruppe von `parent_convoy_id`. */
 	geteilt_at?: string | null;
+	/** Alle Fahrzeuge der Gruppe sind zurück im Stamm; sie bleibt mit ihrer Strecke stehen. */
+	zusammengefuehrt_at?: string | null;
+	/** Bis dahin geht „Rückgängig“, auch wenn erst ein Teil der Fahrzeuge zurück ist. */
+	ruecknehmbar_bis?: string | null;
+	/** Ob „Marschfolge wie vor der Teilung“ geht. */
+	marschfolge_bekannt?: boolean;
 	start_time: string | null; speed_urban_kmh: number; speed_rural_kmh: number;
 	road_preference: RoadPreference;
 	spacing_urban_m: number;
@@ -728,6 +734,15 @@ export interface KonvoiTeilen {
 	aktionsseiten?: { tracker_id: string; display_name: string; destination_label: string | null; color: string | null }[];
 }
 
+/** Körper von `POST …/zusammenfuehren`. */
+export interface KonvoiZusammenfuehren {
+	vehicle_ids: string[];
+	treffpunkt: (Point & { name: string }) | null;
+	/** `null`: Das Ziel des Stamms bleibt. */
+	ziel: 'start' | Point | null;
+	marschfolge: 'hinten' | 'vorher';
+}
+
 /** Eine Aktionsseite, auf der der Stamm steht (`GET …/teilen/seiten`). */
 export interface TeilenSeite {
 	tracker_id: string;
@@ -770,6 +785,12 @@ export const convoysApi = {
 	teilenSeiten: (id: string) => api.get<TeilenSeite[]>(`/api/convoys/${id}/teilen/seiten`),
 	teilen: (id: string, daten: KonvoiTeilen) =>
 		api.post<{ konvoi: Convoy; hinweise: string[] }>(`/api/convoys/${id}/teilen`, daten),
+	/** Die Gruppe `id` zurück in ihren Stamm; `konvoi` in der Antwort ist der Stamm. */
+	zusammenfuehren: (id: string, daten: KonvoiZusammenfuehren) =>
+		api.post<{ konvoi: Convoy; hinweise: string[] }>(`/api/convoys/${id}/zusammenfuehren`, daten),
+	/** Geht eine Stunde lang, solange niemand die Planung geändert hat. */
+	zusammenfuehrenRueckgaengig: (id: string) =>
+		api.post<{ konvoi: Convoy; hinweise: string[] }>(`/api/convoys/${id}/zusammenfuehren/rueckgaengig`, {}),
 	/** Ein Fahrzeug in eine andere Gruppe derselben Familie, `nach` ist deren Konvoi. */
 	fahrzeugVerschieben: (id: string, vehicleId: string, nach: string) =>
 		api.post<{ hinweise: string[] }>(`/api/convoys/${id}/vehicles/${vehicleId}/verschieben`, { nach }),
@@ -830,7 +851,7 @@ export interface FahrtAntwort {
 	fahrzeuge: FahrtFahrzeug[];
 	abweichungen: { vehicle_id: string | null; name: string; beginn: string; ende: string; max_abstand_m: number; km_plan: number | null }[];
 	halte: { vehicle_id: string | null; name: string; beginn: string; dauer_s: number; lat: number; lon: number; wegpunkt: string | null }[];
-	luecken: { vehicle_id: string | null; name: string; beginn: string; ende: string }[];
+	luecken: { vehicle_id: string | null; name: string; beginn: string; ende: string; in_gruppe?: string | null }[];
 }
 export interface FahrtEinstellung { aufbewahrung_tage: number }
 
@@ -2563,6 +2584,9 @@ export interface AktionsseiteBilanz {
         km: number;
         km_quelle: 'verlauf' | 'fahrt' | 'gespeichert' | 'keine';
         fahrzeuge: number;
+        /** Für die Summen: Wer aus einer Gruppe zurückkam, zählt nur einmal. */
+        lkw: number;
+        lkw_anteil: number;
         laender: string[];
     }[];
     beitraege: {
@@ -2807,6 +2831,8 @@ export type BeitragStatus = 'wartet' | 'freigegeben' | 'abgelehnt' | 'zurueckgez
 export interface AktionsseiteBeitrag {
     id: string;
     convoy_id: string;
+    /** Von der Presse auf den Weg dieses Konvois gelegt. */
+    gezeigt_bei?: string | null;
     taken_at: string;
     status: BeitragStatus;
     text_public: string | null;
@@ -2840,6 +2866,8 @@ export interface BeitragStrecke {
     /** Hier darf er liegen. */
     stellen: [number, number][];
     aktuell: [number, number] | null;
+    /** Die Wege der übrigen Konvois der Seite: Auch dorthin darf er. */
+    andere?: { name: string; color: string | null; weg: [number, number][]; stellen: [number, number][] }[];
 }
 
 export interface BeitragAenderung {

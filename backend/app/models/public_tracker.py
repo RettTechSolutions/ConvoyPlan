@@ -512,6 +512,12 @@ class PublicTrackerPost(Base):
             ["public_tracker_convoys.tracker_id", "public_tracker_convoys.convoy_id"],
             ondelete="CASCADE",
         ),
+        # Fällt der andere Konvoi von der Seite, steht der Beitrag wieder beim eigenen.
+        ForeignKeyConstraint(
+            ["tracker_id", "gezeigt_bei"],
+            ["public_tracker_convoys.tracker_id", "public_tracker_convoys.convoy_id"],
+            ondelete="SET NULL (gezeigt_bei)", name="fk_public_tracker_posts_gezeigt_bei",
+        ),
         CheckConstraint(
             "status IN ('wartet', 'freigegeben', 'abgelehnt', 'zurueckgezogen')",
             name="ck_public_tracker_posts_status",
@@ -595,6 +601,9 @@ class PublicTrackerPost(Base):
     )
     upload_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     ort_quelle: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    # Die Presse hat ihn auf den Weg eines anderen Konvois der Seite gelegt.
+    # ``convoy_id`` bleibt der Zugang, über den er kam.
+    gezeigt_bei: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     # Die eine Nachricht des Bots je Beitrag, die er bei jedem Wechsel bearbeitet.
     card_message_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     # Telegram und WhatsApp: ``message.date`` — nicht EXIF, das stellt jedes

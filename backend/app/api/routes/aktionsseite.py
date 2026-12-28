@@ -151,6 +151,9 @@ class OeffentlicherKonvoi(_Streng):
     # An Bord von Fähre oder Autozug (``status`` bleibt ``pause``): ``position``
     # ist nach Fahrplan geschätzt, ``gap`` führt bis dorthin. Nie Name oder Schiff.
     ferry: Literal["faehre", "autozug"] | None
+    # Eine Gruppe, die wieder beim Konvoi ist (``status`` bleibt ``pause``): ``position``
+    # und Linie sind die vom Moment des Zusammenführens.
+    merged: bool
     driven_km: float
     total_km: float | None
     # Wie viele Fahrzeuge eingeplant sind — die Zahl, kein Fahrzeug selbst.

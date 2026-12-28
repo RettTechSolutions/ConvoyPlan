@@ -72,6 +72,7 @@ from app.models.user import User
 from app.models.vehicle import Vehicle
 from app.models.vehicle_position import VehiclePosition
 from app.models.waypoint import Waypoint
+from app.models.zusammenfuehrung import GruppenFahrt, Zusammenfuehrung
 from app.services import aktionsseite_video, audit
 
 EXPORT_FORMAT = "convoyplan-organisation"
@@ -111,7 +112,7 @@ EXPORTIERT = frozenset({
     "convoy_share_links", "leitstellen", "api_keys", "organization_mcp_policies",
     "user_activity_days", "audit_logs",
     "public_trackers", "public_tracker_convoys", "vehicle_position_trail",
-    "fahrt_punkte", "fahrt_plaene",
+    "fahrt_punkte", "fahrt_plaene", "zusammenfuehrungen", "gruppen_fahrten",
     "ortungsgeraete", "public_tracker_posts", "public_tracker_photos",
     "public_tracker_videos", "marschbefehl_vorlagen",
 })
@@ -292,6 +293,19 @@ async def build_org_export(db: AsyncSession, org: Organization) -> dict:
                 select(FahrtPlan)
                 .where(FahrtPlan.convoy_id.in_(convoy_ids))
                 .order_by(FahrtPlan.convoy_id, FahrtPlan.gueltig_ab),
+            )
+        ],
+        "zusammenfuehrungen": [
+            zeile(z) for z in await _alle(
+                db,
+                select(Zusammenfuehrung)
+                .where(Zusammenfuehrung.stamm_id.in_(convoy_ids)).order_by(Zusammenfuehrung.wann),
+            )
+        ],
+        "gruppen_fahrten": [
+            zeile(g) for g in await _alle(
+                db,
+                select(GruppenFahrt).where(GruppenFahrt.gruppe_id.in_(convoy_ids)).order_by(GruppenFahrt.bis),
             )
         ],
         "share_links": [

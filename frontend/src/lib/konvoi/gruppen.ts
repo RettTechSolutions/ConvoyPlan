@@ -17,6 +17,9 @@ export function familie<T extends Glied>(liste: readonly T[], konvoiId: string):
 	return [...liste.filter((k) => k.id === stamm), ...liste.filter((k) => istGruppe(k) && k.parent_convoy_id === stamm)];
 }
 
+export const ruecknehmbar = (k: Pick<Convoy, 'ruecknehmbar_bis'>, jetzt: number) =>
+	!!k.ruecknehmbar_bis && jetzt < Date.parse(k.ruecknehmbar_bis);
+
 /** Die Konvoiliste, jeder Unterkonvoi direkt unter seinem Stamm; sonst bleibt die Reihenfolge. */
 export function eingerueckt<T extends Glied>(liste: readonly T[]): { konvoi: T; tiefe: number }[] {
 	const ids = new Set(liste.map((k) => k.id));

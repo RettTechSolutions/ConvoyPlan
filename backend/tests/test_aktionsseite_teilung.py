@@ -262,7 +262,7 @@ async def test_foto_am_gemeinsamen_halt_bleibt_am_parkplatz(fahrt):
         seite = await _seite(db, fahrt)
         for p in (await db.execute(
             select(PublicTrackerPost).where(PublicTrackerPost.tracker_id == seite.id))).scalars():
-            st = await aktionsseite_korrektur.strecke(db, seite, p, m(540))
+            st = (await aktionsseite_korrektur.strecken(db, seite, p, m(540)))[0]
             assert {"lat": st.aktuell.lat, "lon": st.aktuell.lon} == post["position"]
 
 
@@ -332,6 +332,20 @@ async def test_erst_nach_der_ankunft_geteilt_die_linie_geht_bis_ans_ziel(fahrt, 
     else:
         assert a.LINIE_ABSTAND_ZUM_HALT_M <= abstand_m(lat, lon, *ziel) < 12_000
         assert g["gap"] == []
+
+
+async def test_rast_auf_dem_rueckweg_die_linie_behaelt_den_hinweg(fahrt):
+    """Die Route endet am Ziel. Auf dem Rückweg liegt alles jenseits des Halts „weiter vorn“
+    auf ihr, und die Linie fiel bis kurz hinter den Start zusammen."""
+    ziel, rast = (48.0, 13.8), (48.0, 11.5)
+    await verlauf(fahrt, weg(fahrt.spitze, 10, START, ziel) + halt(fahrt.spitze, 300, 400, ziel)
+                  + weg(fahrt.spitze, 402, ziel, rast) + halt(fahrt.spitze, 580, 800, rast))
+    [s] = await nutz(fahrt, 800)
+    assert s["status"] == "pause"
+    assert max(lon for lon, _ in s["trail"]) > 13.75
+    # Und der Halt bleibt geschützt.
+    lon, lat = s["trail"][-1]
+    assert abstand_m(lat, lon, *rast) >= a.LINIE_ABSTAND_ZUM_HALT_M
 
 
 def test_umgezogene_fuellen_loecher_bis_zum_teilen_und_vertreten_nie():

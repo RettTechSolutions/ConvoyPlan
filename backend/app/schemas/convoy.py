@@ -229,6 +229,12 @@ class ConvoyResponse(BaseModel):
     fahrt_vorhanden: bool = False
     # Gesetzt = durch Teilen entstandene Gruppe (services/gruppen.py).
     geteilt_at: datetime | None = None
+    # Die Gruppe ist wieder im Stamm aufgegangen und bleibt nur noch zum Nachsehen.
+    zusammengefuehrt_at: datetime | None = None
+    # Bis dahin lässt sich ein (auch teilweises) Zusammenführen zurücknehmen.
+    ruecknehmbar_bis: datetime | None = None
+    # Ob „Marschfolge wie vor der Teilung“ geht: Gruppen von vor dem Update kennen sie nicht.
+    marschfolge_bekannt: bool = False
 
     model_config = {"from_attributes": True}
 

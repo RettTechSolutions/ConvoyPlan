@@ -1486,7 +1486,25 @@ Bedingung `geteilt_at` hält einen Fahrer-Link aus fremden Unterkonvois heraus. 
 - **Neue Spalten von `Convoy` gehen beim Teilen von selbst mit** (Ausschlussliste in `services/konvoi_teilen.py`); was je Konvoi
   eindeutig sein muss, gehört auf die Liste.
 
-Tests: `tests/test_gruppen.py`, `test_konvoi_teilen*.py` (`…_kanal.py` am echten Kanal, samt gleichzeitigem Teilen),
+**Zusammenführen** (`services/konvoi_zusammenfuehren.py`, Migration `0108`, Spec
+`docs/superpowers/specs/2026-12-28-konvoi-zusammenfuehren-und-planen-design.md`, Schritt 1; Schritt 2, Teilungen über Wegpunkte planen, ist
+offen): `_umziehen` rückwärts. Sind alle zurück, ist die Gruppe `completed` mit `zusammengefuehrt_at` und bleibt leer stehen. Fünf Dinge:
+
+- **Wer wann in der Gruppe fuhr, steht nur in `gruppen_fahrten`** (gelesen über `gruppen_fahrten.laden`/`Familie.rollen`), nie in
+  `convoy_vehicles`. Wer Fahrzeuge eines Konvois für Vergangenes braucht (Linie, Bilanz, Zahl), liest dort.
+- **`zusammenfuehrungen` hält Ziel, Route und Zielpunkte der Seiten von davor**: Ein Halt nimmt den Stand, der bei seinem Beginn galt,
+  sonst spränge er mit „zurück zum Start“. Vor der Stichzeit gilt auf der Seite alles wie vorher; danach friert die Gruppe ein
+  (`_eingefroren`, `merged: true`, `status` bleibt `pause` wie bei `ferry`).
+- **Der Stamm zeigt den Abstecher nicht** (`ohne_abstecher_der_gruppe`): Bis ein Rückkehrer wieder am Verband ist, gilt der Weg eines
+  Gebliebenen; Halte zählen weiter am echten Verlauf (`Kandidat.echt`).
+- **Fotos bleiben am Zugang gespeichert**, gezeigt werden sie nach `eintrag_des_beitrags`. Nie `convoy_id` umschreiben: Tagesgrenzen, Alben und
+  „Rückgängig“ hängen daran.
+- **Bilanz summiert über `lkw`/`lkw_anteil`** der Fassung (`_anteile`), nicht über `fahrzeuge`; Fassungen von davor haben beides nicht.
+
+Tests: `tests/test_konvoi_zusammenfuehren.py`, `test_aktionsseite_zusammenfuehren.py`, `test_aktionsseite_bilanz_zusammenfuehren.py`,
+`frontend/e2e/konvoi-zusammenfuehren.spec.ts`. Anwenderdoku: `wiki/Konvoi-Planung.md`, „Gruppen wieder zusammenführen“.
+
+Tests zum Teilen: `tests/test_gruppen.py`, `test_konvoi_teilen*.py` (`…_kanal.py` am echten Kanal, samt gleichzeitigem Teilen),
 `test_aktionsseite_teilung.py`, `frontend/e2e/konvoi-teilen.spec.ts`, `fahrer-link-gruppe.spec.ts`, `tracking-gruppen.spec.ts`.
 Gegenstelle in der Begleit-App: Vertrag in `docs/tracking-app-plan.md`, „Geteilter Konvoi“. Anwenderdoku:
 `wiki/Konvoi-Planung.md`, „Konvoi teilen“.
@@ -1645,9 +1663,12 @@ anderen werden geleert. **Ort ändern und Bilder löschen** (`services/aktionsse
 Verschieben setzt `taken_at` (bei freigegebener Bilanz `bilanz_position`) auf eine Stelle, die die Seite **schon
 zeigt**; Linie, Stellen und eigener Ort in der Antwort nie mehr als das, sonst ortete der Presse-Link den Konvoi. Mit
 `ort_quelle = 'presse'` zählt in **jedem** Kanal auch `created_at` (`aktionsseite.zeiten_fuer_sichtbarkeit`, die eine
-Stelle dafür), sonst erschiene ein Foto vom jetzigen Halt nach dem Verschieben sofort. Gelöschte Bilder lassen die
+Stelle dafür), sonst erschiene ein Foto vom jetzigen Halt nach dem Verschieben sofort. Zur Wahl stehen die Wege **aller**
+Konvois der Seite (`strecken`): Ein Foto-Link gilt nach dem Teilen weiter, ein Foto der Gruppe kommt also über den Link des
+Stamms. Umgelegt heißt `gezeigt_bei` (Migration `0109`), `convoy_id` bleibt der Zugang; dann muss `created_at` auch beim
+Konvoi des Zugangs sichtbar sein (`zurueckgehalten` in `nutzlast`). Gelöschte Bilder lassen die
 übrigen aufrücken (`position = len(photos)` muss frei bleiben) und lösen die privaten Karten (`post_id = NULL`): Die
-zählen nur, *wie viele* Bilder jemand sah. Tests: `tests/test_aktionsseite_korrektur.py`,
+zählen nur, *wie viele* Bilder jemand sah. Tests: `tests/test_aktionsseite_korrektur*.py`,
 `frontend/e2e/presse-korrekturen.spec.ts`.
 `services/aktionsseite_presse.py` hält die Gültigkeit: Token
 `secrets.token_urlsafe(32)`, nur als SHA-256 gespeichert, geprüft **bei jedem

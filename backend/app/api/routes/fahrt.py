@@ -97,7 +97,11 @@ def antwort_bauen(daten: fahrtaufzeichnung.FahrtDaten) -> FahrtAntwort:
             for h in ausw.halte(punkte, plaene)
         ]
         antwort.luecken += [
-            FahrtLuecke(**kopf, beginn=lk.beginn, ende=lk.ende) for lk in ausw.luecken(punkte)
+            FahrtLuecke(**kopf, beginn=lk.beginn, ende=lk.ende, in_gruppe=next((
+                name for von, bis, name in daten.in_gruppe.get(spur.vehicle_id, ())
+                if lk.beginn < bis and von < lk.ende
+            ), None))
+            for lk in ausw.luecken(punkte)
         ]
     return antwort
 

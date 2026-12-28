@@ -327,8 +327,8 @@ function bilanzNeu(): AktionsseiteBilanz {
 		sperre: an('bilanz_sperre') ? 'Noch nicht abgeschlossen: Konvoi Bosnien.' : null,
 		hinweise: [], dank: null, zahlen: [], tage: 6,
 		konvois: [
-			{ convoy_id: 'c-bih', name: 'Konvoi Bosnien', km: 1350, km_quelle: 'verlauf', fahrzeuge: 12, laender: ['Österreich', 'Slowenien'] },
-			{ convoy_id: 'c-rou', name: 'Konvoi Rumänien', km: 1000, km_quelle: 'fahrt', fahrzeuge: 3, laender: ['Österreich', 'Ungarn', 'Rumänien'] },
+			{ convoy_id: 'c-bih', name: 'Konvoi Bosnien', km: 1350, km_quelle: 'verlauf', fahrzeuge: 12, lkw: 12, lkw_anteil: 12, laender: ['Österreich', 'Slowenien'] },
+			{ convoy_id: 'c-rou', name: 'Konvoi Rumänien', km: 1000, km_quelle: 'fahrt', fahrzeuge: 3, lkw: 3, lkw_anteil: 3, laender: ['Österreich', 'Ungarn', 'Rumänien'] },
 		],
 		beitraege: [
 			{ id: 'b-uebergabe', convoy_id: 'c-bih', at: '2026-12-29T10:00:00Z', text: 'Übergabe in Tuzla', bild_id: 'f-1', in_bilanz: true },

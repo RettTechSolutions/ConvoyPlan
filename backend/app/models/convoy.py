@@ -99,6 +99,11 @@ class Convoy(Base):
     # Gesetzt = dieser Unterkonvoi ist eine Gruppe seines Elternkonvois
     # (Migration 0107, services/gruppen.py).
     geteilt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Alle Fahrzeuge der Gruppe sind wieder im Stamm (Migration 0108,
+    # services/konvoi_zusammenfuehren.py). Sie bleibt abgeschlossen stehen.
+    zusammengefuehrt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Fahrzeug-IDs des Stamms in Marschfolge, wie sie beim Teilen war; nur an der Gruppe.
+    marschfolge_vorher: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
 
     owner: Mapped["User"] = relationship(back_populates="convoys")
     org: Mapped["Organization | None"] = relationship(back_populates="convoys", foreign_keys=[organization_id])

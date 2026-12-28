@@ -410,7 +410,7 @@ bestimmst du selbst.
 **Der Fahrer-Link gilt für alle weiter.** Niemand muss einen neuen Link öffnen, siehe
 [Live-Tracking → Wenn sich der Konvoi teilt](Live-Tracking#wenn-sich-der-konvoi-teilt).
 
-**Falsch geteilt?** Mit **In andere Gruppe verschieben** am Fahrzeug kommt es zurück. Sind alle zurück, kannst du die leere
+**Falsch geteilt?** Mit **In andere Gruppe verschieben** und **Nur verschieben** kommt ein Fahrzeug zurück. Sind alle zurück, kannst du die leere
 Gruppe löschen. Ist der ursprüngliche Konvoi schon abgeschlossen, muss er dafür zuerst wieder aktiv werden.
 
 Gut zu wissen:
@@ -420,6 +420,31 @@ Gut zu wissen:
 - Den ursprünglichen Konvoi kannst du nicht löschen, solange eine Gruppe unterwegs ist oder auf einer Aktionsseite steht.
 - Auf der öffentlichen Aktionsseite ergänzt nur ein Org-Admin die Gruppe, siehe
   [Aktionsseite → Wenn sich der Konvoi teilt](Aktionsseite#wenn-sich-der-konvoi-teilt).
+
+### Gruppen wieder zusammenführen
+
+Treffen sich die Gruppen wieder, etwa auf dem Rückweg, holst du sie mit **Gruppen zusammenführen** zurück. Der Knopf steht im
+Reiter **Plan** am ursprünglichen Konvoi und an der Gruppe, auch im Kontextmenü. Beide Konvois dürfen nicht abgeschlossen sein.
+
+**Wann:** Am besten, wenn sich die Fahrzeuge treffen, nicht schon bei der Abfahrt der Gruppe. Ab diesem Moment fahren
+alle in einem Konvoi mit einer Route, und die Strecke der Gruppe endet dort.
+
+1. **Fahrzeuge** prüfen. Wer noch nicht da ist, wird abgewählt; die Gruppe bleibt dann mit ihm bestehen.
+2. **Treffpunkt** eintragen, wenn er als Wegpunkt in der Route stehen soll.
+3. **Ziel des Konvois** wählen: zurück zum Start, unverändert oder ein anderes. Bei einem neuen Ziel wird das bisherige zum
+   Wegpunkt davor; gefahrene Wegpunkte bleiben.
+4. **Marschfolge** wählen: hinten anhängen oder wie vor der Teilung. Bei Gruppen, die vor diesem Update entstanden, geht nur das Erste.
+5. **Zusammenführen**. Danach berechnet ConvoyPlan die Route des Konvois neu.
+
+- Die Gruppe bleibt mit ihrer Strecke als **zusammengeführt** in der Liste stehen. Wieder aktivieren lässt sie sich nicht;
+  löschen, auch nach teilweiser Rückkehr, erst, wenn der ursprüngliche Konvoi auf keiner Aktionsseite mehr steht.
+- Hat der Konvoi schon einen Spitzenführer oder Schließenden, verliert der aus der Gruppe diese Funktion.
+- **Rückgängig** steht eine Stunde lang im Reiter **Plan**. Es stellt Ziel, Wegpunkte, Route und Marschfolge wieder her und geht nicht
+  mehr, sobald jemand etwas daran geändert hat.
+- Verschiebst du ein Fahrzeug aus der Gruppe zurück, fragt ConvoyPlan, ob es von ihrer Fahrt zurückkommt oder nur falsch
+  zugeordnet war. Nur beim Zusammenführen bleibt die Strecke der Gruppe auf der Aktionsseite und in der Bilanz richtig.
+- Im Fahrtbericht des Konvois steht für die Zeit dazwischen „in Gruppe …“ statt einer Lücke ohne Erklärung; die Strecke steht im
+  Bericht der Gruppe.
 
 ## Nächste Schritte
 

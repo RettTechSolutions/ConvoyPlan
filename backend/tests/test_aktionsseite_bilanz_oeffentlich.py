@@ -263,7 +263,7 @@ async def test_ohne_eigenen_zielpunkt_wird_das_foto_wieder_grob(aktion, client, 
         seite = await db.get(PublicTracker, uuid.UUID(s["id"]))
         post = (await db.execute(
             select(PublicTrackerPost).where(PublicTrackerPost.public_id == foto))).scalar_one()
-        da = (await korrektur.strecke(db, seite, post, vor(days=0))).aktuell
+        da = (await korrektur.strecken(db, seite, post, vor(days=0)))[0].aktuell
     assert (da.lat, da.lon) == regeln.vergroebern(*ZIEL)
     k = (await _abruf(client, s))["convoys"][0]
     assert tuple(k["posts"][0]["position"].values()) == regeln.vergroebern(*ZIEL)

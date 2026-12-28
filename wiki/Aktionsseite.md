@@ -134,6 +134,18 @@ Teilt ein Planer, muss ein Admin die Gruppe danach in der Aktionsseite ergänzen
   Aktionsseite einen eigenen Zielpunkt setzt.
 - Ist die Bilanz der Seite schon freigegeben, musst du sie zuerst zurücknehmen.
 
+**Führst du die Gruppen [wieder zusammen](Konvoi-Planung#gruppen-wieder-zusammenführen)**, gilt auf der Seite:
+
+- Beides erscheint erst nach der Verzögerung der Seite, auch das neue Ziel.
+- Die Gruppe bleibt mit Strecke und Fotos stehen; ihre Linie endet, wo sich die Konvois trafen. Die Linie des ursprünglichen
+  Konvois enthält ihren Abstecher nicht.
+- Halte und Fotos am bisherigen Ziel bleiben, wo die Seite sie zeigte.
+- Foto-Link, WhatsApp und Telegram der Gruppe gelten weiter. Was nach dem Zusammenführen aufgenommen wurde, erscheint beim
+  ursprünglichen Konvoi, sofern er auf derselben Seite steht.
+- Ein eigener Zielpunkt auf der Aktionsseite bleibt. Soll sie das neue Ziel zeigen, muss ein Admin ihn dort ändern. Nicht leeren,
+  sonst rückt das bisherige Ziel auf die ungefähre Stelle.
+- In der Bilanz zählt jeder Lkw und jeder Kilometer einmal, auch wenn ein Lkw in beiden Konvois fuhr.
+
 ## Fotos von unterwegs (Telegram)
 
 > **Drei Wege, dieselbe Freigabe:** Am schnellsten eingerichtet ist der
@@ -371,7 +383,7 @@ die Aktionsseite erst später angelegt wurde.
 | Angabe | Woher sie kommt |
 |---|---|
 | Kilometer je Konvoi | Strecke des Spitzenfahrzeugs, auf 10 km gerundet. Fiel es unterwegs aus, die des Fahrzeugs mit der längsten Strecke. Gezählt wird ab dem Aktivieren. Die Karte nennt die Quelle. |
-| Gemeinsam gefahren | Kilometer mal Lkw, über alle Konvois. Auf der Seite mit „rund“, weil nicht jeder Lkw seine Position sendet. |
+| Gemeinsam gefahren | Kilometer mal Lkw, über alle Konvois. Wer aus einer Gruppe zurückkam, zählt nur einmal. Auf der Seite mit „rund“, weil nicht jeder Lkw seine Position sendet. |
 | Länder | Aus der Strecke, ab 25 km je Land. Bitte prüfen, eine Fahrt entlang der Grenze kann ein Land zu viel ergeben. |
 | Tage | Vom ersten bis zum letzten Tag mit Positionen |
 | Eigene Zahlen, Dank | Tragen Sie ein, bis zu sechs Zahlen |

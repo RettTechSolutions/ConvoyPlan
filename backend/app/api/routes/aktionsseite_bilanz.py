@@ -74,6 +74,9 @@ class KonvoiZeile(KonvoiEingabe):
     name: str
     km_quelle: Literal["verlauf", "fahrt", "gespeichert", "keine"]
     fahrzeuge: int
+    # Für die Summen: Wer aus einer Gruppe zurückkam, zählt nur einmal.
+    lkw: int
+    lkw_anteil: float
 
 
 class BeitragZeile(BaseModel):

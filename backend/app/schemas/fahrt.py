@@ -47,6 +47,8 @@ class FahrtLuecke(BaseModel):
     name: str
     beginn: datetime
     ende: datetime
+    # Keine fehlenden Daten: Das Fahrzeug fuhr in dieser Gruppe, ihr Bericht hat die Strecke.
+    in_gruppe: str | None = None
 
 
 class FahrtAntwort(BaseModel):

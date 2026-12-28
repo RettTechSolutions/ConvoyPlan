@@ -254,8 +254,11 @@ async def test_delete_convoy_records_audit(monkeypatch):
 
     monkeypatch.setattr(convoys, "get_convoy_access", _access)
 
+    # Ein Stamm: Für eine Gruppe fragte das Löschen erst nach der Aktionsseite.
+    convoy_id = uuid.uuid4()
+    monkeypatch.setattr(convoys.gruppen, "sperren", AsyncMock(return_value=convoy_id))
     await convoys.delete_convoy(
-        convoy_id=uuid.uuid4(),
+        convoy_id=convoy_id,
         request=_request(),
         ctx=(user, org, "delete"),
         db=AsyncMock(),

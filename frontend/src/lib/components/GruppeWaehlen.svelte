@@ -2,15 +2,19 @@
 	// Wohin ein Fahrzeug eines geteilten Konvois soll. Gewählt wird mit einem Tipp; der
 	// Server lehnt ab, was nicht geht (abgeschlossene Gruppe), und sein Grund steht hier.
 	import { convoysApi, type Convoy } from '$lib/api';
+	import { istGruppe } from '$lib/konvoi/gruppen';
 
 	let {
 		konvoiId,
 		fahrzeug,
 		ziele,
 		onVerschoben,
+		onZusammenfuehren,
 		onClose,
 	}: {
 		konvoiId: string;
+		/** Zurück in den Stamm: Dort entscheidet sich, ob es ein Zusammenführen oder ein Versehen ist. */
+		onZusammenfuehren: () => void;
 		fahrzeug: { id: string; name: string };
 		ziele: Convoy[];
 		onVerschoben: (hinweise: string[]) => void;
@@ -20,12 +24,13 @@
 	let fehler = $state('');
 	let laeuft = $state(false);
 
-	async function verschieben(nach: string) {
+	async function verschieben(ziel: Convoy) {
 		if (laeuft) return;
+		if (!istGruppe(ziel)) return onZusammenfuehren();
 		laeuft = true;
 		fehler = '';
 		try {
-			onVerschoben((await convoysApi.fahrzeugVerschieben(konvoiId, fahrzeug.id, nach)).hinweise);
+			onVerschoben((await convoysApi.fahrzeugVerschieben(konvoiId, fahrzeug.id, ziel.id)).hinweise);
 		} catch (e) {
 			fehler = e instanceof Error && e.message ? e.message : 'Verschieben fehlgeschlagen';
 			laeuft = false;
@@ -40,7 +45,7 @@
 		<h2>In andere Gruppe verschieben</h2>
 		<p>Wohin soll <strong>{fahrzeug.name}</strong>?</p>
 		{#each ziele as z (z.id)}
-			<button type="button" class="gw-ziel" onclick={() => verschieben(z.id)} disabled={laeuft}>{z.name}</button>
+			<button type="button" class="gw-ziel" onclick={() => verschieben(z)} disabled={laeuft}>{z.name}</button>
 		{/each}
 		{#if fehler}<p class="gw-fehler" role="alert">{fehler}</p>{/if}
 		<button type="button" onclick={onClose} disabled={laeuft}>Abbrechen</button>

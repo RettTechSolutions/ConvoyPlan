@@ -52,7 +52,8 @@ ZIEL_UNGEFAEHR = (
 # Spalte von selbst mitkommt.
 NICHT_UEBERNOMMEN = frozenset({
     "id", "name", "end_point", "ziel_zufahrt_ausnahme", "share_token", "created_at",
-    "parent_convoy_id", "geteilt_at", "auto_aktivieren",
+    "parent_convoy_id", "geteilt_at", "zusammengefuehrt_at", "marschfolge_vorher",
+    "auto_aktivieren",
 })
 
 
@@ -226,8 +227,11 @@ async def _kopieren(db: AsyncSession, modell, von: uuid.UUID, nach: uuid.UUID, *
 
 
 async def _umziehen(
-    db: AsyncSession, von: uuid.UUID, nach: uuid.UUID, fahrzeuge: list[uuid.UUID], wann: datetime
+    db: AsyncSession, von: uuid.UUID, nach: uuid.UUID, fahrzeuge: list[uuid.UUID], wann: datetime,
+    *, fahrt: bool = True,
 ) -> None:
+    """Ohne ``fahrt`` bleibt die Fahrtaufzeichnung liegen: Kommt eine Gruppe zurück, steht
+    ihr Abstecher nur in ihrem Bericht. Den Verlauf braucht der Stamm trotzdem."""
     ohne_abgleich = {"synchronize_session": False}
     await db.execute(
         update(ConvoyVehicle)
@@ -262,6 +266,8 @@ async def _umziehen(
     )
 
     await _kopieren(db, VehiclePositionTrail, von, nach, VehiclePositionTrail.vehicle_id.in_(fahrzeuge))
+    if not fahrt:
+        return
     await _kopieren(
         db, FahrtPunkt, von, nach, FahrtPunkt.vehicle_id.in_(fahrzeuge),
         ohne=("id",), id=func.gen_random_uuid(),
@@ -395,6 +401,7 @@ async def teilen(
     gruppe = Convoy(
         id=uuid.uuid4(), name=name, end_point=geo_svc.point_to_wkt(*ziel),
         parent_convoy_id=stamm.id, geteilt_at=wann,
+        marschfolge_vorher=[str(z.vehicle_id) for z in alle],
         **{
             a.key: copy.deepcopy(getattr(stamm, a.key))
             for a in inspect(Convoy).column_attrs if a.key not in NICHT_UEBERNOMMEN

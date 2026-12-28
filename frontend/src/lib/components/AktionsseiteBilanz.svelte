@@ -29,7 +29,7 @@
 	let veroeffentlicht = $state<string | null | undefined>(undefined);
 	const seit = $derived(veroeffentlicht === undefined ? seite.bilanz_freigegeben_at : veroeffentlicht);
 
-	let konvois = $state<{ id: string; name: string; km: number | null; quelle: string; fahrzeuge: number; laender: string }[]>([]);
+	let konvois = $state<{ id: string; name: string; km: number | null; quelle: string; fahrzeuge: number; lkw: number; anteil: number; laender: string }[]>([]);
 	let zahlen = $state<{ wert: string; bezeichnung: string }[]>([]);
 	let tage = $state<number | null>(0);
 	let dank = $state('');
@@ -44,8 +44,8 @@
 	}
 
 	const summe = $derived({
-		km: konvois.reduce((s, k) => s + (k.km ?? 0) * k.fahrzeuge, 0),
-		lkw: konvois.reduce((s, k) => s + k.fahrzeuge, 0),
+		km: konvois.reduce((s, k) => s + (k.km ?? 0) * k.anteil, 0),
+		lkw: konvois.reduce((s, k) => s + k.lkw, 0),
 		laender: new Set(konvois.flatMap((k) => liste(k.laender))).size
 	});
 	const vollstaendig = $derived(
@@ -61,7 +61,7 @@
 		veroeffentlicht = b.freigegeben_at;
 		konvois = b.konvois.map((k) => ({
 			id: k.convoy_id, name: k.name, km: k.km, quelle: QUELLE[k.km_quelle],
-			fahrzeuge: k.fahrzeuge, laender: k.laender.join(', ')
+			fahrzeuge: k.fahrzeuge, lkw: k.lkw, anteil: k.lkw_anteil, laender: k.laender.join(', ')
 		}));
 		zahlen = b.zahlen.map((z) => ({ ...z }));
 		tage = b.tage;
@@ -164,7 +164,7 @@
 							<input type="text" bind:value={k.laender} placeholder="Österreich, Ungarn" />
 						</label>
 					</div>
-					<p class="hint">{k.fahrzeuge} Lkw · {k.quelle}</p>
+					<p class="hint">{k.fahrzeuge} Lkw{k.lkw < k.fahrzeuge ? ` (${k.fahrzeuge - k.lkw} davon schon in einer Gruppe gezählt)` : ''} · {k.quelle}</p>
 				</fieldset>
 			{/each}
 

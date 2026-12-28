@@ -219,7 +219,7 @@ def generate_fahrtbericht(
     if auswertung.luecken:
         _tabelle(
             pdf, ("Fahrzeug", "Von", "Bis"),
-            [(lk.name, _zeit(lk.beginn), _zeit(lk.ende)) for lk in auswertung.luecken],
+            [(f"{lk.name} (in Gruppe {lk.in_gruppe})" if lk.in_gruppe else lk.name, _zeit(lk.beginn), _zeit(lk.ende)) for lk in auswertung.luecken],
             (24, 22, 22),
         )
     else:
