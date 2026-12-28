@@ -16,8 +16,9 @@
 	import ShareLinkModal from '$lib/components/ShareLinkModal.svelte';
 	import ConvoyFormModal from '$lib/components/ConvoyFormModal.svelte';
 	import KonvoiTeilenDialog from '$lib/components/KonvoiTeilenDialog.svelte';
+	import ZusammenfuehrenDialog from '$lib/components/ZusammenfuehrenDialog.svelte';
 	import GruppeWaehlen from '$lib/components/GruppeWaehlen.svelte';
-	import { eingerueckt, familie, istGruppe } from '$lib/konvoi/gruppen';
+	import { eingerueckt, familie, istGruppe, ruecknehmbar } from '$lib/konvoi/gruppen';
 	import { get } from 'svelte/store';
 	import { page } from '$app/state';
 	import { orgStore } from '$lib/stores/org';
@@ -724,6 +725,7 @@
 			{ titel: r.name },
 			{ label: 'Bearbeiten…', icon: '✎', aktion: openEditConvoyForm },
 			darfTeilen && { label: 'Konvoi teilen…', icon: '⑂', aktion: () => (zeigeTeilen = true) },
+			offeneGruppen.length > 0 && { label: 'Gruppen zusammenführen…', icon: '⑃', aktion: () => (fuehrtZusammen = {}) },
 			{ label: 'Route berechnen', icon: '🗺', aus: !r.start_point || !r.end_point ? 'Start und Ziel fehlen noch' : loading, aktion: () => calculateRoute() },
 			{ label: 'Marschbefehl…', icon: '📋', aktion: openBefehlModal },
 			{ label: 'Roadbook (PDF)', icon: '🧭', aus: routeGeojson ? false : 'Zuerst die Route berechnen', aktion: () => downloadExport('roadbook') },
@@ -1064,6 +1066,57 @@
 			? familie(convoyList, selected.id).filter((k) => k.id !== selected!.id && k.status !== 'completed')
 			: []
 	);
+
+	// ── Gruppen zusammenführen ────────────────────────────────────────
+	/** `letztes`: Aufgegangen, weil jemand das letzte Fahrzeug der Gruppe verschieben wollte. */
+	let fuehrtZusammen = $state<{ letztes?: { id: string; name: string } } | null>(null);
+	let nimmtZurueck = $state(false);
+	/** Damit „wieder trennen" verschwindet, wenn seine Stunde um ist. */
+	let uhr = $state(Date.now());
+	$effect(() => {
+		const takt = setInterval(() => (uhr = Date.now()), 30_000);
+		return () => clearInterval(takt);
+	});
+	const stammKonvoi = $derived(selected ? familie(convoyList, selected.id).find((k) => !istGruppe(k)) : undefined);
+	/** Was sich zurückholen lässt: an der Gruppe nur sie selbst, am Stamm alle. */
+	const offeneGruppen = $derived(
+		darfKonvoiStatus && selected && stammKonvoi && stammKonvoi.status !== 'completed'
+			? familie(convoyList, selected.id).filter((k) => istGruppe(k) && k.status !== 'completed'
+				&& (k.id === selected!.id || !istGruppe(selected!)) && k.convoy_vehicles.length > 0)
+			: []
+	);
+	const ruecknehmbare = $derived(
+		darfKonvoiStatus && selected
+			? familie(convoyList, selected.id).filter((k) => istGruppe(k) && ruecknehmbar(k, uhr)
+				&& (k.id === selected!.id || !istGruppe(selected!)))
+			: []
+	);
+
+	async function zumStamm(stamm: Convoy, hinweise: string[]) {
+		await loadData();
+		selectConvoy(convoyList.find((c) => c.id === stamm.id) ?? stamm);
+		gruppenHinweise = hinweise;
+	}
+
+	async function nachZusammenfuehren(stamm: Convoy, hinweise: string[]) {
+		fuehrtZusammen = null;
+		await zumStamm(stamm, hinweise);
+		// Wie beim Teilen: Scheitert die Route, bleibt es beim Zusammenführen.
+		await calculateRoute();
+	}
+
+	async function zuruecknehmen(gruppe: Convoy) {
+		if (nimmtZurueck || !confirm(`„${gruppe.name}" wieder als eigene Gruppe führen? Ziel, Wegpunkte, Route und Marschfolge gelten wie vor dem Zusammenführen.`)) return;
+		nimmtZurueck = true;
+		try {
+			const antwort = await convoysApi.zusammenfuehrenRueckgaengig(gruppe.id);
+			await zumStamm(antwort.konvoi, antwort.hinweise);
+		} catch (e) {
+			error = e instanceof Error && e.message ? e.message : 'Rückgängig ging nicht';
+		} finally {
+			nimmtZurueck = false;
+		}
+	}
 
 	async function nachTeilen(gruppe: Convoy, hinweise: string[]) {
 		zeigeTeilen = false;
@@ -1652,7 +1705,7 @@
 				{#if convoyList.length === 0}<option value="">Kein Marschverband</option>{/if}
 				{#each eingerueckt(convoyList) as { konvoi: c, tiefe } (c.id)}
 					<option value={c.id} selected={selected?.id === c.id}>
-						{'  '.repeat(tiefe)}{c.parent_convoy_id ? '↳ ' : ''}{c.name}
+						{'  '.repeat(tiefe)}{c.parent_convoy_id ? '↳ ' : ''}{c.name}{c.zusammengefuehrt_at ? ' (zusammengeführt)' : ''}
 					</option>
 				{/each}
 			</select>
@@ -1716,11 +1769,18 @@
 						{#if darfTeilen}
 							<button class="btn-small teilen-knopf" onclick={() => (zeigeTeilen = true)}><span aria-hidden="true">⑂</span> Konvoi teilen</button>
 						{/if}
+						{#if offeneGruppen.length}
+							<button class="btn-small teilen-knopf" onclick={() => (fuehrtZusammen = {})}><span aria-hidden="true">⑃</span> Gruppen zusammenführen</button>
+						{/if}
+						{#each ruecknehmbare as g (g.id)}
+							<button class="btn-small teilen-knopf" disabled={nimmtZurueck} onclick={() => zuruecknehmen(g)}><span aria-hidden="true">↩</span> Rückgängig: „{g.name}“ wieder trennen</button>
+						{/each}
 						<p class="plan-kurz">
 							{selected.start_time ? new Date(selected.start_time).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ' Uhr' : 'Startzeit offen'}
 							· {selected.speed_urban_kmh}/{selected.speed_rural_kmh} km/h
 							· {ROUTENWAHL[selected.road_preference] ?? selected.road_preference}
 							{#if selected.parent_convoy_id}<span class="tag-pill">{istGruppe(selected) ? 'Gruppe' : 'Teilverband'}</span>{/if}
+							{#if selected.zusammengefuehrt_at}· zusammengeführt am {new Date(selected.zusammengefuehrt_at).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}{/if}
 						</p>
 						<details class="plan-details">
 							<summary>Alle Eckdaten</summary>
@@ -2862,11 +2922,24 @@
 	<KonvoiTeilenDialog konvoi={selected} istAdmin={$orgStore?.user_role === 'admin'} onGeteilt={nachTeilen} onClose={() => (zeigeTeilen = false)} />
 {/if}
 
+{#if fuehrtZusammen && stammKonvoi && offeneGruppen.length}
+	<ZusammenfuehrenDialog
+		stamm={stammKonvoi}
+		gruppen={offeneGruppen}
+		letztes={fuehrtZusammen.letztes}
+		onZusammengefuehrt={nachZusammenfuehren}
+		onVerschoben={(h) => { fuehrtZusammen = null; void nachVerschieben(h); }}
+		onClose={() => (fuehrtZusammen = null)}
+	/>
+{/if}
+
 {#if verschiebt && selected}
 	<GruppeWaehlen
 		konvoiId={selected.id}
 		fahrzeug={verschiebt}
 		ziele={andereGruppen}
+		letztes={istGruppe(selected) && selected.convoy_vehicles.length === 1}
+		onZusammenfuehren={() => { fuehrtZusammen = { letztes: verschiebt! }; verschiebt = null; }}
 		onVerschoben={nachVerschieben}
 		onClose={() => (verschiebt = null)}
 	/>

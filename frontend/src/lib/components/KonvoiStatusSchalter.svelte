@@ -59,7 +59,9 @@
 			{statusLabel(convoy.status)}
 		</span>
 	</div>
-	{#if darf}
+	{#if convoy.zusammengefuehrt_at}
+		<p class="hint">Die Fahrzeuge fahren wieder im ursprünglichen Konvoi.</p>
+	{:else if darf}
 		{#if aktiv}
 			<button class="btn btn-stop" onclick={() => setzen('completed')} disabled={busy}>⏹ Konvoi abschließen</button>
 		{:else}

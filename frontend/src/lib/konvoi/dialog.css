@@ -1,0 +1,58 @@
+/* Teilen und Zusammenführen: dieselbe Dialogform. Nicht gescoped, deshalb alles unter `kt-`. */
+/* Wie der Fahrzeug-Dialog: über Schublade und Installationsbanner, Fuß immer sichtbar. */
+.kt-hintergrund {
+	position: fixed; inset: 0; z-index: 9100; box-sizing: border-box;
+	height: 100vh; height: 100dvh;
+	display: flex; align-items: center; justify-content: center;
+	padding: 1rem; padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+	background: rgba(0, 0, 0, .5);
+}
+.kt-dialog {
+	width: 100%; max-width: 560px; max-height: 100%;
+	display: flex; flex-direction: column; overflow: hidden;
+	background: white; color: #333; border-radius: 8px; box-shadow: 0 12px 48px rgba(0, 0, 0, .45);
+	/* Fest weißer Grund in beiden Designs: Die Adresssuche nimmt sonst die Farben der Leiste. */
+	--surface-2: white; --text-1: #111; --text-muted: #666; --border: #ccc; --platzhalter: var(--platzhalter-auf-weiss);
+}
+.kt-kopf { display: flex; align-items: center; gap: .75rem; padding: .75rem 1.5rem; border-bottom: 1px solid #e5e5e5; flex-shrink: 0; }
+.kt-kopf h2 { margin: 0; flex: 1; font-size: 1.15rem; }
+.kt-zu { min-width: 44px; min-height: 44px; padding: .25rem; border: none; background: none; color: #666; font-size: 1.1rem; cursor: pointer; }
+.kt-dialog form { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.kt-rumpf { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1rem 1.5rem; display: flex; flex-direction: column; gap: 1rem; }
+.kt-feld { display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; font-weight: 600; min-width: 0; }
+.kt-dialog .kt-feld input {
+	width: 100%; box-sizing: border-box; padding: .5rem; border: 1px solid #ccc; border-radius: 4px;
+	font: inherit; font-size: 1rem; font-weight: 400; background: white; color: #111;
+}
+.kt-dialog .kt-feld input:focus { outline: none; border-color: var(--color-primary); box-shadow: 0 0 0 3px rgba(226, 61, 40, .12); }
+.kt-dialog .kt-feld .search-wrap { margin-bottom: 0; font-weight: 400; }
+.kt-ziel { font-weight: 400; font-size: .8rem; color: #166534; }
+.kt-dialog fieldset { margin: 0; padding: 0; border: none; min-width: 0; }
+.kt-dialog legend { padding: 0; margin-bottom: .25rem; font-size: .85rem; font-weight: 600; }
+.kt-dialog legend small { font-weight: 400; color: #666; }
+.kt-liste { display: grid; grid-template-columns: 1fr 1fr; gap: 0 .9rem; }
+.kt-haken { display: flex; align-items: center; gap: .5rem; min-height: 40px; min-width: 0; font-size: .9rem; cursor: pointer; }
+.kt-haken input { width: 18px; height: 18px; flex: 0 0 auto; margin: 0; }
+.kt-haken span { min-width: 0; overflow-wrap: anywhere; }
+.kt-seite { display: grid; grid-template-columns: 1fr 1fr auto; gap: .5rem .9rem; }
+.kt-dialog .kt-farbe input { width: 3.2rem; height: 2.4rem; padding: .15rem; }
+.kt-hinweis { margin: .25rem 0 0; font-size: .8rem; color: #666; }
+.kt-fehlt { margin: .25rem 0 0; font-size: .85rem; font-weight: 600; color: #8a5a00; }
+.kt-fuss { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: .5rem; flex-shrink: 0; padding: .85rem 1.5rem; border-top: 1px solid #e5e5e5; background: #f8f9fa; }
+.kt-fuss button { min-height: 44px; padding: .5rem 1rem; border: 1px solid #ccc; border-radius: 4px; background: white; color: #333; font-size: .88rem; cursor: pointer; }
+.kt-fuss .kt-haupt { background: #0F1B24; border-color: #0F1B24; color: white; font-weight: 600; }
+.kt-fuss button:disabled { opacity: .55; cursor: not-allowed; }
+.kt-fehler { flex: 1 1 100%; margin: 0; color: #b91c1c; font-size: .85rem; font-weight: 600; }
+@media (max-width: 560px) {
+	.kt-hintergrund { padding: .5rem; padding-bottom: calc(.5rem + env(safe-area-inset-bottom)); }
+	.kt-kopf { padding: .5rem 1rem; }
+	.kt-rumpf { padding: .85rem 1rem; }
+	.kt-liste { grid-template-columns: 1fr; }
+	.kt-seite { grid-template-columns: 1fr; }
+	.kt-fuss { padding: .75rem 1rem; }
+	.kt-fuss button { flex: 1; }
+}
+.kt-text { margin: 0; font-size: .9rem; overflow-wrap: anywhere; }
+.kt-feld > span small { font-weight: 400; color: #666; }
+.kt-feld select { width: 100%; box-sizing: border-box; min-height: 44px; padding: .5rem; border: 1px solid #ccc; border-radius: 4px; background: white; color: #111; font: inherit; font-size: 1rem; font-weight: 400; }
+.kt-weg { min-width: 32px; min-height: 32px; padding: 0; border: none; background: none; color: #666; cursor: pointer; }
