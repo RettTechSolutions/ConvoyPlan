@@ -105,7 +105,7 @@ async def test_presse_terminiert_und_die_karte_sagt_es(aktion, seite, telegram):
     assert "Termin der Presse" in karte
     async with AsyncSessionLocal() as db:
         eintrag = (await db.execute(
-            select(AuditLog).where(AuditLog.action == tg.AUDIT_TERMIN)
+            select(AuditLog).where(AuditLog.action == tg.AUDIT_TERMIN).order_by(AuditLog.created_at)
         )).scalars().all()
     assert eintrag and eintrag[-1].detail["name"] == "Person900"
 
