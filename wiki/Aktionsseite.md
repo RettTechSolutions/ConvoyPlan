@@ -59,7 +59,10 @@ Dazu fünf Regeln, die der Server durchsetzt — nicht die Seite im Browser:
    Konvoi-Planung, und fehlt auch das, der letzte Wegpunkt. Wer nur bis zur
    Fähre in Bari plant, fährt aber nach Albanien weiter: dann den Zielort über
    die Ortssuche setzen. Am Ziel (3 km Umkreis) zeigt die Seite „angekommen"
-   statt „Pause"; liegt das Ziel am Startort, erst nach der Rückkehr. Auf der Karte erscheint er nur mit dem Haken
+   statt „Pause"; liegt das Ziel am Startort, erst nach der Rückkehr.
+   Planst du Hin- und Rückfahrt in einem Konvoi und soll die Ankunft beim Empfänger
+   zählen, setze dessen Ort als Zielpunkt; das Formular weist darauf hin.
+   Auf der Karte erscheint er nur mit dem Haken
    „Zielort als Punkt auf der Karte zeigen", und auch dann grob: in der Mitte
    eines Feldes von rund 11 km, also bis zu 8 km daneben.
    **Ziel genau zeigen** setzt ihn genau dorthin, wo der Zielpunkt liegt. Nur für

@@ -119,6 +119,34 @@ test('das Ziel genau zeigen: aus, bis man es will, und nur zusammen mit dem Punk
 	expect(gesendet?.destination_exact).toBe(true);
 });
 
+test('Hin- und Rückfahrt in einem Konvoi: der Hinweis, dass die Ankunft erst daheim zählt', async ({ page }) => {
+	await page.route('**/api/geocode/search**', (r) =>
+		r.fulfill({ json: { provider: 'photon', results: [{ lat: 45.7983, lon: 24.1256, primary: 'Sibiu', secondary: 'Rumänien' }] } })
+	);
+	await page.goto(HUELLE);
+	await page.getByRole('button', { name: '+ Neue Aktionsseite' }).click();
+	const form = page.getByRole('form', { name: 'Aktionsseite' });
+	const warnung = form.getByTestId('rundfahrt-hinweis');
+
+	// Ziel woanders: kein Hinweis.
+	await form.getByLabel('KV 3 / Los B Ladeliste').check();
+	await expect(form.getByTestId('zielpunkt')).toBeVisible();
+	await expect(warnung).toHaveCount(0);
+	await form.getByLabel('KV 3 / Los B Ladeliste').uncheck();
+
+	await form.getByLabel('KV 1 Sibiu').check();
+	await expect(warnung).toContainText('„Angekommen“ steht deshalb erst nach der Rückkehr da');
+	// Der Startort als Zielort: nur, wenn er überhaupt auf die Karte kommt.
+	await expect(warnung).not.toContainText('auf der Karte');
+	await form.getByLabel(/Zielort als Punkt/).check();
+	await expect(warnung).toContainText('auf der Karte');
+
+	// Mit eigenem Zielpunkt ist es entschieden.
+	await form.getByTestId('zielpunkt').getByRole('combobox').fill('Sibiu');
+	await page.getByRole('option', { name: /Sibiu/ }).click();
+	await expect(warnung).toHaveCount(0);
+});
+
 test('unter einer Stunde Verzögerung gibt es nicht zur Auswahl', async ({ page }) => {
 	await page.goto(HUELLE);
 	await page.getByRole('button', { name: '+ Neue Aktionsseite' }).click();

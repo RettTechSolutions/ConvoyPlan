@@ -35,7 +35,8 @@ ursprünglichen SemVer-Nummern.
 - **Aktionsseite: „Angekommen" gilt jetzt am geplanten Ziel.** Ohne eigenen Zielpunkt zählte bisher nur der letzte
   Wegpunkt: An einem Tankhalt stand „Angekommen", am echten Ziel „Macht Pause". Jetzt gilt das 🏁 Ziel aus der Planung,
   und nur ohne eines der letzte Wegpunkt. Bei einer Rundfahrt steht „Angekommen" erst nach der Rückkehr, nicht schon bei
-  der Abfahrt.
+  der Abfahrt. Soll dort die Ankunft beim Empfänger zählen, braucht der Konvoi einen eigenen Zielpunkt; das Formular
+  weist darauf hin.
 
 ## [2026.12.31] – 2026-12-28
 

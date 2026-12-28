@@ -7,10 +7,12 @@ Ziel „Pause"; ohne Wegpunkte kam „angekommen" nie.
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
+from sqlalchemy.orm import selectinload
 
 from app.database import AsyncSessionLocal
 from app.models.convoy import Convoy
+from app.models.public_tracker import PublicTracker
 from app.models.waypoint import Waypoint
 from app.services import aktionsseite as a
 from app.services import geometry as geo_svc
@@ -136,6 +138,53 @@ def test_foto_vom_hof_liegt_wo_der_konvoi_zu_sehen_war():
     assert (foto["lat"], foto["lon"]) == (vorher["lat"], vorher["lon"])
     danach = a.beitrag_position(k, ende - timedelta(minutes=10), ende, HOF, jetzt=ende, **wie)
     assert (danach["lat"], danach["lon"]) == a.vergroebern(*HOF)
+
+
+def test_rundfahrt_anfahrt_zum_hof_ist_keine_rueckkehr():
+    """Nach dem Aktivieren von der Wache zum Hof: 7 km, die Runde geht 74 km weit."""
+    hof = _stehen(T0, 60)
+    an = [a.Punkt(T0 - timedelta(minutes=20 - i), 48.5, 11.9 + i * 0.005) for i in range(20)]
+    assert _status(an + hof, hof[-1].t) == "pause"
+
+
+def test_rundfahrt_ein_ausreisser_ist_keine_rueckkehr():
+    hof = _stehen(T0, 60)
+    weit_weg = a.Punkt(T0 + timedelta(minutes=17), 48.5, 12.9)
+    assert _status(hof[:4] + [weit_weg] + hof[4:], hof[-1].t) == "pause"
+
+
+def test_kurze_rundfahrt_kommt_auch_an():
+    runde = a.strecke([(12.0, 48.5), (12.08, 48.5), (12.0, 48.5)])  # knapp 6 km weit
+    los = _stehen(T0, 10)
+    weg = [a.Punkt(T0 + timedelta(minutes=10 + i), 48.5, 12.0 + min(i, 16 - i) * 0.01) for i in range(1, 16)]
+    da = _stehen(weg[-1].t + timedelta(minutes=1), 60)
+    assert _status(los + weg + da, da[-1].t, runde) == "angekommen"
+
+
+async def test_rundfahrt_ohne_route_erkennt_den_startpunkt(aktion, client):  # noqa: F811
+    """Ohne berechnete Route sagt der Startpunkt der Planung, dass es eine Rundfahrt ist."""
+    await _planen(aktion, ziel=ENDE)
+    jetzt = datetime.now(timezone.utc)
+    await verlauf(aktion, [(aktion.spitze, jetzt - timedelta(minutes=m), *ENDE) for m in range(240, 0, -5)])
+    seite = await seite_anlegen(
+        client, aktion, convoys=[{"convoy_id": str(aktion.convoy_id), "display_name": "Konvoi Bosnien"}]
+    )
+
+    async def status():
+        async with AsyncSessionLocal() as db:
+            tracker = await db.scalar(
+                select(PublicTracker).where(PublicTracker.slug == seite["slug"])
+                .options(selectinload(PublicTracker.convoys))
+            )
+            return (await a.nutzlast(db, tracker))["convoys"][0]["status"]
+
+    assert await status() == "angekommen"  # Start unbekannt: wie bisher
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            update(Convoy).where(Convoy.id == aktion.convoy_id).values(start_point=geo_svc.point_to_wkt(*ENDE))
+        )
+        await db.commit()
+    assert await status() == "pause"
 
 
 # ── Ziel genau zeigen ──────────────────────────────────────────────────────

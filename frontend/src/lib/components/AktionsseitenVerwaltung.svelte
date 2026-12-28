@@ -14,6 +14,7 @@
 	 */
 	import { klappbar } from '$lib/klappbar/klappbar';
 	import { onMount } from 'svelte';
+	import { haversine } from '$lib/tracking/eta';
 	import LocationSearch from '$lib/components/LocationSearch.svelte';
 	import TelegramBotKarte from '$lib/components/TelegramBotKarte.svelte';
 	import WhatsAppKarte from '$lib/components/WhatsAppKarte.svelte';
@@ -66,7 +67,9 @@
 	}
 
 	let seiten = $state<Aktionsseite[]>([]);
-	let konvois = $state<{ id: string; name: string }[]>([]);
+	/** `rundfahrt`: Das geplante Ziel liegt am Start, wie `_weg_ab` in `services/aktionsseite.py`. */
+	const ANKUNFT_RADIUS_M = 3000;
+	let konvois = $state<{ id: string; name: string; rundfahrt: boolean }[]>([]);
 	let laden = $state(true);
 	let fehler = $state('');
 	let erfolg = $state('');
@@ -85,7 +88,12 @@
 		try {
 			const [s, k] = await Promise.all([aktionsseitenApi.list(), convoysApi.list()]);
 			seiten = s;
-			konvois = k.map((c) => ({ id: c.id, name: c.name }));
+			konvois = k.map((c) => ({
+				id: c.id,
+				name: c.name,
+				rundfahrt:
+					!!c.start_point && !!c.end_point && haversine(c.start_point, c.end_point) <= ANKUNFT_RADIUS_M
+			}));
 		} catch (e) {
 			fehler = e instanceof Error ? e.message : 'Laden fehlgeschlagen';
 		} finally {
@@ -506,6 +514,13 @@
 										}}
 									/>
 									<span class="hint">Ohne: das Ziel aus der Planung, sonst der letzte Wegpunkt.</span>
+									{#if k.rundfahrt}
+										<p class="warnung" data-testid="rundfahrt-hinweis">
+											Das geplante Ziel liegt am Startort. „Angekommen“ steht deshalb erst nach der Rückkehr
+											da{#if formular.show_destination}, und auf der Karte erscheint der Startort als Ziel{/if}.
+											Soll die Ankunft beim Empfänger zählen, hier dessen Ort setzen.
+										</p>
+									{/if}
 								{/if}
 							</div>
 							<label class="farbe">

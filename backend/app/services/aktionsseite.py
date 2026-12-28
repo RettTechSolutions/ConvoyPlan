@@ -422,6 +422,10 @@ class Strecke:
         p = self.linie.interpolate(max(0.0, min(m, self.linie.length)))
         return p.y / _M_JE_GRAD, p.x / (_M_JE_GRAD * self.kos)
 
+    def weiteste(self, lat: float, lon: float) -> float:
+        """Luftlinie bis zum entferntesten Punkt der Route, in Metern."""
+        return self.linie.hausdorff_distance(self.meter(lat, lon))
+
 
 def strecke(koordinaten: list[tuple[float, float]]) -> Strecke | None:
     """Aus [lon, lat]-Paaren; ``None`` ohne brauchbare Route."""
@@ -725,6 +729,24 @@ class Lage:
     linie_bis: int = 0  # so viele aus ``punkte`` trägt die Linie
     haltungen: list[Haltung] = field(default_factory=list)  # alle, bis jetzt
     stern: tuple[float, float] | None = None  # genau gezeigtes Ziel (``Rahmen``)
+    weg_ab: float | None = None  # nur bei einer Rundfahrt (``_weg_ab``)
+
+
+def _weg_ab(
+    ziel: tuple[float, float] | None,
+    route: Strecke | None,
+    start: tuple[float, float] | None,
+) -> float | None:
+    """Wie weit vom Ziel ein Konvoi gewesen sein muss, um dort anzukommen.
+
+    ``None``: Das Ziel liegt nicht am Start, jede Stelle dort zählt. Bei einer
+    Rundfahrt ist es der halbe Weg bis zum fernsten Punkt der Route — die
+    Anfahrt zum Hof ist noch keine Rückkehr. Ohne Route sagt der geplante
+    Startpunkt, ob es eine ist; dann zählt schon, wer den Umkreis verließ."""
+    anfang = route.bei(0.0) if route is not None else start
+    if ziel is None or anfang is None or abstand_m(*anfang, *ziel) > ANKUNFT_RADIUS_M:
+        return None
+    return max(ANKUNFT_RADIUS_M, route.weiteste(*ziel) / 2) if route is not None else ANKUNFT_RADIUS_M
 
 
 def _am_ziel(
@@ -732,17 +754,19 @@ def _am_ziel(
     lon: float,
     bisher: list[Punkt],
     ziel: tuple[float, float] | None,
-    route: Strecke | None,
+    weg_ab: float | None,
 ) -> bool:
     """Ob der Konvoi an dieser Stelle angekommen ist.
 
-    Bei einer Rundfahrt liegt das Ziel am Start: Dort zählt es erst, wenn er
-    laut ``bisher`` schon weg war — sonst hieße es bei der Abfahrt „angekommen"."""
+    Bei einer Rundfahrt (``weg_ab``) liegt das Ziel am Start: Dort zählt es erst,
+    wenn er laut ``bisher`` schon weg war — sonst hieße es bei der Abfahrt
+    „angekommen". Zwei Punkte hintereinander, einer allein ist ein Ausreißer."""
     if ziel is None or abstand_m(lat, lon, *ziel) > ANKUNFT_RADIUS_M:
         return False
-    if route is None or abstand_m(*route.bei(0.0), *ziel) > ANKUNFT_RADIUS_M:
+    if weg_ab is None:
         return True
-    return any(abstand_m(p.lat, p.lon, *ziel) > ANKUNFT_RADIUS_M for p in bisher)
+    fern = [abstand_m(p.lat, p.lon, *ziel) > weg_ab for p in bisher]
+    return any(x and y for x, y in zip(fern, fern[1:]))
 
 
 def lage(
@@ -755,6 +779,7 @@ def lage(
     schluessel: bytes = b"",
     fuer: Kandidat | None = None,
     stern: tuple[float, float] | None = None,
+    start: tuple[float, float] | None = None,
 ) -> Lage | None:
     """Die Entscheidungen hinter ``konvoi``; ``None`` ohne jede Position.
 
@@ -763,7 +788,9 @@ def lage(
 
     ``stern`` ist das genau gezeigte Ziel: Wer dort angekommen ist und steht,
     erscheint an ihm statt in der Mitte der Rasterzelle. Verraten wird damit
-    nichts — der Punkt ist öffentlich, der echte Halt geht weiter nicht hinaus."""
+    nichts — der Punkt ist öffentlich, der echte Halt geht weiter nicht hinaus.
+
+    ``start`` ist der geplante Startpunkt; gebraucht wird er nur ohne ``route``."""
     jetzt = jetzt or stich
     gekuerzt = [Kandidat(k.spitze, k.reihenfolge, bis(k.punkte, stich)) for k in kandidaten]
     v = vertreter(gekuerzt, route) if fuer is None else gekuerzt[kandidaten.index(fuer)]
@@ -774,7 +801,8 @@ def lage(
     ergaenzt = set(punkte) - eigene
     alle = punkte + [p for p in bis(kandidaten[gekuerzt.index(v)].punkte, jetzt) if p.t > stich]
     letzter = punkte[-1]
-    angekommen = _am_ziel(letzter.lat, letzter.lon, punkte, ziel, route)
+    weg_ab = _weg_ab(ziel, route, start)
+    angekommen = _am_ziel(letzter.lat, letzter.lon, punkte, ziel, weg_ab)
 
     staende = [
         _stand(p, h, jetzt)
@@ -797,7 +825,9 @@ def lage(
             hg = Haltung(h, _stand(alle, h, jetzt), letzter.t, None)
 
     if hg is None:
-        return Lage(punkte, alle, angekommen, linie_bis=len(punkte), haltungen=alle_h, stern=stern)
+        return Lage(
+            punkte, alle, angekommen, linie_bis=len(punkte), haltungen=alle_h, stern=stern, weg_ab=weg_ab
+        )
 
     aktuell = hg.halt
     s_halt = route.entlang(aktuell.lat, aktuell.lon) if route else None
@@ -820,7 +850,7 @@ def lage(
         route,
         None if s_halt is None else s_halt + min(versatz, 0.0),
     )
-    return Lage(punkte, alle, angekommen, aktuell, lat, lon, versatz, ende, alle_h, stern)
+    return Lage(punkte, alle, angekommen, aktuell, lat, lon, versatz, ende, alle_h, stern, weg_ab)
 
 
 def konvoi(
@@ -981,7 +1011,7 @@ def beitrag_position(
     im_halt = halt_bei(lg, t)
     if im_halt is not None:
         h = im_halt.halt
-        if _am_ziel(h.lat, h.lon, alle[: h.anfang + 1], ziel, route):
+        if _am_ziel(h.lat, h.lon, alle[: h.anfang + 1], ziel, lg.weg_ab):
             lat, lon = lg.stern or vergroebern(im_halt.gemeinsam.lat, im_halt.gemeinsam.lon)
         else:
             lat, lon, _ = _parkplatz_von(im_halt, route, schluessel)
@@ -1250,6 +1280,7 @@ async def _beitraege(
     route: Strecke | None,
     schluessel: bytes,
     stern: tuple[float, float] | None,
+    start: tuple[float, float] | None,
 ) -> list[dict]:
     """Die freigegebenen Beiträge, die nach § 4.2 hinausgehen dürfen.
 
@@ -1268,7 +1299,9 @@ async def _beitraege(
     )).scalars().all()
     if not posts:
         return []
-    lg = lage(kandidaten, stich, ziel, jetzt=jetzt, route=route, schluessel=schluessel, stern=stern)
+    lg = lage(
+        kandidaten, stich, ziel, jetzt=jetzt, route=route, schluessel=schluessel, stern=stern, start=start
+    )
     raus = []
     for p in posts:
         if not (p.photos or p.link_url or p.video) or not all(
@@ -1299,6 +1332,7 @@ class Rahmen:
     schluessel: bytes
     # Das Ziel, wenn es genau auf der Karte steht (``ziel_genau``), für ``lage``.
     stern: tuple[float, float] | None
+    start: tuple[float, float] | None  # aus der Planung
 
 
 async def rahmen(db: AsyncSession, tracker: PublicTracker, tc: PublicTrackerConvoy) -> Rahmen:
@@ -1313,10 +1347,13 @@ async def rahmen(db: AsyncSession, tracker: PublicTracker, tc: PublicTrackerConv
             select(Route.distance_m, Route.geometry).where(Route.convoy_id == tc.convoy_id)
         )
     ).one_or_none()
+    start = geo_svc.wkb_to_point(
+        (await db.execute(select(Convoy.start_point).where(Convoy.id == tc.convoy_id))).scalar_one_or_none()
+    )
     return Rahmen(
         ziel, _strecke(route.geometry if route else None),
         route.distance_m if route else None, _schluessel(tracker.id, tc.convoy_id),
-        ziel_genau(tracker, tc),
+        ziel_genau(tracker, tc), (start["lat"], start["lon"]) if start else None,
     )
 
 
@@ -1357,7 +1394,8 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | N
         ziel, strecke_, schluessel = r.ziel, r.strecke, r.schluessel
         kandidaten = await _kandidaten(db, tc.convoy_id, stich, jetzt)
         lg = lage(
-            kandidaten, stich, ziel, jetzt=jetzt, route=strecke_, schluessel=schluessel, stern=r.stern
+            kandidaten, stich, ziel, jetzt=jetzt, route=strecke_, schluessel=schluessel,
+            stern=r.stern, start=r.start,
         )
         stand = konvoi(
             kandidaten, stich, ziel, jetzt=jetzt, route=strecke_, schluessel=schluessel, lg=lg
@@ -1368,7 +1406,7 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | N
             )
         beitraege = await _beitraege(
             db, tracker.id, tc.convoy_id, kandidaten, stich, ziel,
-            jetzt=jetzt, route=strecke_, schluessel=schluessel, stern=r.stern,
+            jetzt=jetzt, route=strecke_, schluessel=schluessel, stern=r.stern, start=r.start,
         )
         konvois.append(
             {

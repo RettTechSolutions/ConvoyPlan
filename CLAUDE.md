@@ -1530,7 +1530,10 @@ Filter beim Empfänger ließe sich mit den Entwicklertools aushebeln:
   (`public_tracker_convoys.destination_lat/lon`, Migration `0069`), sonst
   `convoys.end_point`, sonst der letzte Wegpunkt (`_ziel`). Er gilt auch für
   „angekommen" (`_am_ziel`; liegt er am Start der Route, erst nachdem der Konvoi
-  weg war) und geht nur mit `show_destination` und vergröbert hinaus — genau nur mit `destination_exact`
+  weg war: zwei Punkte hintereinander weiter als der halbe Weg zum fernsten Punkt
+  der Route, `_weg_ab` — Anfahrt zum Hof und GPS-Ausreißer zählen nicht; ohne Route
+  sagt `convoys.start_point`, ob es eine Rundfahrt ist. Der Org-Admin weist darauf
+  hin, `rundfahrt-hinweis`) und geht nur mit `show_destination` und vergröbert hinaus — genau nur mit `destination_exact`
   (Migration `0106`) und nur ein eigener Zielpunkt, nie `end_point`
   (`ziel_genau`, auch für die Bilanz); dann stehen Konvoi und Fotos nach der
   Ankunft an ihm (`Lage.stern`, `coarse` bleibt), nie am echten Halt. Test:
