@@ -357,7 +357,7 @@ class KonvoiEintrag(BaseModel):
     convoy_id: uuid.UUID
     display_name: str = Field(min_length=1, max_length=100)
     destination_label: str | None = Field(default=None, max_length=100)
-    # Ohne Angabe gilt der letzte Wegpunkt des Konvois.
+    # Ohne Angabe gilt das Ziel aus der Planung, sonst der letzte Wegpunkt.
     destination_point: Zielpunkt | None = None
     color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
 

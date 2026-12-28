@@ -55,10 +55,11 @@ Dazu fünf Regeln, die der Server durchsetzt — nicht die Seite im Browser:
 2. Verzögerung, Gestaltung (*Neutral* oder *Weihnachten*), optional „Sichtbar bis".
 3. Konvois ankreuzen und **öffentlich benennen** — „Konvoi Bosnien" statt des
    internen Namens. Ziel und Farbe sind optional.
-   **Zielpunkt auf der Karte:** Ohne Angabe gilt der letzte Wegpunkt des
-   Konvois. Der ist oft nicht das Ziel — wer bis zur Fähre in Bari plant,
-   fährt nach Albanien weiter. Dann den Zielort über die Ortssuche setzen; er
-   zählt auch für „angekommen". Auf der Karte erscheint er nur mit dem Haken
+   **Zielpunkt auf der Karte:** Ohne Angabe gilt das 🏁 Ziel aus der
+   Konvoi-Planung, und fehlt auch das, der letzte Wegpunkt. Wer nur bis zur
+   Fähre in Bari plant, fährt aber nach Albanien weiter: dann den Zielort über
+   die Ortssuche setzen. Am Ziel (3 km Umkreis) zeigt die Seite „angekommen"
+   statt „Pause"; liegt das Ziel am Startort, erst nach der Rückkehr. Auf der Karte erscheint er nur mit dem Haken
    „Zielort als Punkt auf der Karte zeigen", und auch dann grob.
 4. Anlegen. Danach steht das **Abruf-Token genau einmal** da, zusammen mit dem
    fertigen Eintrag für den EventTracker. Übernehmen, bevor die Seite verlassen

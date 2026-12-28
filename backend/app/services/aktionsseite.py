@@ -72,7 +72,7 @@ STEHEN_RADIUS_M = 300.0
 RASTER_GRAD = 0.1
 # Die Linie endet so weit vor einem Halt, dass sie ihn nicht verrät.
 LINIE_ABSTAND_ZUM_HALT_M = 10_000.0
-# Ziel erreicht, wenn der Konvoi so nah am letzten Wegpunkt ist.
+# Ziel erreicht, wenn der Konvoi so nah am Ziel ist (``rahmen``, ``_am_ziel``).
 ANKUNFT_RADIUS_M = 3_000.0
 # Ein Fahrzeug, allen voran die Spitze, vertritt den Konvoi, solange seine
 # letzte Position nicht deutlich älter ist als die frischeste im Konvoi.
@@ -726,6 +726,24 @@ class Lage:
     haltungen: list[Haltung] = field(default_factory=list)  # alle, bis jetzt
 
 
+def _am_ziel(
+    lat: float,
+    lon: float,
+    bisher: list[Punkt],
+    ziel: tuple[float, float] | None,
+    route: Strecke | None,
+) -> bool:
+    """Ob der Konvoi an dieser Stelle angekommen ist.
+
+    Bei einer Rundfahrt liegt das Ziel am Start: Dort zählt es erst, wenn er
+    laut ``bisher`` schon weg war — sonst hieße es bei der Abfahrt „angekommen"."""
+    if ziel is None or abstand_m(lat, lon, *ziel) > ANKUNFT_RADIUS_M:
+        return False
+    if route is None or abstand_m(*route.bei(0.0), *ziel) > ANKUNFT_RADIUS_M:
+        return True
+    return any(abstand_m(p.lat, p.lon, *ziel) > ANKUNFT_RADIUS_M for p in bisher)
+
+
 def lage(
     kandidaten: list[Kandidat],
     stich: datetime,
@@ -750,7 +768,7 @@ def lage(
     ergaenzt = set(punkte) - eigene
     alle = punkte + [p for p in bis(kandidaten[gekuerzt.index(v)].punkte, jetzt) if p.t > stich]
     letzter = punkte[-1]
-    angekommen = ziel is not None and abstand_m(letzter.lat, letzter.lon, *ziel) <= ANKUNFT_RADIUS_M
+    angekommen = _am_ziel(letzter.lat, letzter.lon, punkte, ziel, route)
 
     staende = [
         _stand(p, h, jetzt)
@@ -957,7 +975,7 @@ def beitrag_position(
     im_halt = halt_bei(lg, t)
     if im_halt is not None:
         h = im_halt.halt
-        if ziel is not None and abstand_m(h.lat, h.lon, *ziel) <= ANKUNFT_RADIUS_M:
+        if _am_ziel(h.lat, h.lon, alle[: h.anfang + 1], ziel, route):
             lat, lon = vergroebern(im_halt.gemeinsam.lat, im_halt.gemeinsam.lon)
         else:
             lat, lon, _ = _parkplatz_von(im_halt, route, schluessel)
@@ -1131,6 +1149,14 @@ async def _kandidaten(
 
 
 async def _ziel(db: AsyncSession, convoy_id: uuid.UUID) -> tuple[float, float] | None:
+    """Das Ziel aus der Planung, ohne es der letzte Wegpunkt."""
+    geplant = geo_svc.wkb_to_point(
+        (
+            await db.execute(select(Convoy.end_point).where(Convoy.id == convoy_id))
+        ).scalar_one_or_none()
+    )
+    if geplant is not None:
+        return geplant["lat"], geplant["lon"]
     letzter = (
         await db.execute(
             select(Waypoint)
@@ -1267,8 +1293,8 @@ class Rahmen:
 
 
 async def rahmen(db: AsyncSession, tracker: PublicTracker, tc: PublicTrackerConvoy) -> Rahmen:
-    # Der eigene Zielpunkt schlägt den letzten Wegpunkt — auch für
-    # „angekommen": Wer an der Fähre steht, ist nicht am Ziel.
+    # Der eigene Zielpunkt schlägt die Planung — auch für „angekommen":
+    # Wer nur bis zur Fähre plant, ist dort nicht am Ziel.
     if tc.destination_lat is not None and tc.destination_lon is not None:
         ziel = (tc.destination_lat, tc.destination_lon)
     else:

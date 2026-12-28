@@ -41,7 +41,7 @@
 		gewaehlt: boolean;
 		display_name: string;
 		destination_label: string;
-		/** Ohne eigenen Punkt gilt der letzte Wegpunkt — oft nur die Fähre. */
+		/** Ohne eigenen Punkt gilt das Ziel aus der Planung, sonst der letzte Wegpunkt. */
 		destination_point: { lat: number; lon: number } | null;
 		color: string;
 	}
@@ -491,7 +491,7 @@
 											if (!w.destination_label.trim()) w.destination_label = label.split(',')[0].trim();
 										}}
 									/>
-									<span class="hint">Ohne: der letzte Wegpunkt des Konvois.</span>
+									<span class="hint">Ohne: das Ziel aus der Planung, sonst der letzte Wegpunkt.</span>
 								{/if}
 							</div>
 							<label class="farbe">

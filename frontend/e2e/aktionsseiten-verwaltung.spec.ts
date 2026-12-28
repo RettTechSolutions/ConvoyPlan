@@ -64,8 +64,8 @@ test('Anlegen zeigt das Token einmal, mit dem Eintrag für den EventTracker', as
 	await expect(page.locator('body')).not.toContainText('tok_Zr8Qm2Lw5Xc9Vb3Nh7Kp');
 });
 
-test('der Zielpunkt kommt aus der Ortssuche, nicht vom letzten Wegpunkt', async ({ page }) => {
-	// Der letzte Wegpunkt ist oft nur die Fähre. Gesucht wird über dieselbe
+test('der Zielpunkt kommt aus der Ortssuche, nicht aus der Planung', async ({ page }) => {
+	// Geplant ist oft nur bis zur Fähre. Gesucht wird über dieselbe
 	// Ortssuche wie in der Planung; was gewählt ist, geht als Punkt mit.
 	await page.route('**/api/geocode/search**', (r) =>
 		r.fulfill({
@@ -83,7 +83,7 @@ test('der Zielpunkt kommt aus der Ortssuche, nicht vom letzten Wegpunkt', async 
 	await form.getByLabel('Öffentlicher Name').fill('Konvoi Albanien');
 
 	const ziel = form.getByTestId('zielpunkt');
-	await expect(ziel).toContainText('Ohne: der letzte Wegpunkt');
+	await expect(ziel).toContainText('Ohne: das Ziel aus der Planung, sonst der letzte Wegpunkt');
 	await ziel.getByRole('combobox').fill('Shkod');
 	await page.getByRole('option', { name: /Shkodër/ }).click();
 	await expect(ziel).toContainText('42.0683, 19.5126');

@@ -1,0 +1,138 @@
+"""Aktionsseite: welches Ziel gilt, und wann „angekommen" stimmt.
+
+Das 🏁 Ziel aus der Planung zählte lange nicht: Ohne eigenen Zielpunkt galt der
+letzte Wegpunkt. War das ein Tankhalt, stand dort „angekommen" und am echten
+Ziel „Pause"; ohne Wegpunkte kam „angekommen" nie.
+"""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import update
+
+from app.database import AsyncSessionLocal
+from app.models.convoy import Convoy
+from app.models.waypoint import Waypoint
+from app.services import aktionsseite as a
+from app.services import geometry as geo_svc
+from tests.aktionsseite_fixtures import (  # noqa: F401 — Fixtures, per Import aktiviert
+    aktion,
+    client,
+    fahrt,
+    h,
+    reset_db_engine,
+    seite_anlegen,
+    verlauf,
+)
+
+# ── Welches Ziel gilt ──────────────────────────────────────────────────────
+
+ENDE = (48.5, 12.69)  # hier endet ``fahrt`` mit 60 Punkten
+WOANDERS = (47.0, 15.0)
+
+
+async def _planen(aktion, *, ziel=None, wegpunkt=None):
+    async with AsyncSessionLocal() as db:
+        if ziel:
+            await db.execute(
+                update(Convoy).where(Convoy.id == aktion.convoy_id)
+                .values(end_point=geo_svc.point_to_wkt(*ziel))
+            )
+        if wegpunkt:
+            db.add(Waypoint(
+                convoy_id=aktion.convoy_id, name="Tankhalt", type="fuel_stop", order_index=0,
+                location=geo_svc.point_to_wkt(*wegpunkt),
+            ))
+        await db.commit()
+
+
+@pytest.mark.parametrize(
+    ("ziel", "wegpunkt", "eigener", "status"),
+    [
+        (ENDE, None, None, "angekommen"),  # nur das Ziel der Planung
+        (ENDE, WOANDERS, None, "angekommen"),  # es schlägt den letzten Wegpunkt
+        (WOANDERS, ENDE, None, "pause"),  # am Tankhalt ist niemand angekommen
+        (None, ENDE, None, "angekommen"),  # ohne Ziel weiter der letzte Wegpunkt
+        (ENDE, None, WOANDERS, "pause"),  # der eigene Zielpunkt schlägt beides
+        (None, None, None, "pause"),
+    ],
+)
+async def test_welches_ziel_gilt(aktion, client, ziel, wegpunkt, eigener, status):  # noqa: F811
+    await _planen(aktion, ziel=ziel, wegpunkt=wegpunkt)
+    ende = datetime.now(timezone.utc) - timedelta(minutes=150)
+    punkte = fahrt(aktion.spitze, ende, 60)
+    stehen = [(aktion.spitze, ende + timedelta(minutes=m), *ENDE) for m in range(5, 146, 5)]
+    await verlauf(aktion, punkte + stehen)
+    konvoi = {"convoy_id": str(aktion.convoy_id), "display_name": "Konvoi Bosnien"}
+    if eigener:
+        konvoi["destination_point"] = {"lat": eigener[0], "lon": eigener[1]}
+    seite = await seite_anlegen(client, aktion, convoys=[konvoi], show_destination=True)
+    r = await client.get(f"/api/public/aktion/{seite['slug']}", headers=h(seite["fetch_token"]))
+    stand = r.json()["convoys"][0]
+    assert stand["status"] == status
+
+    # Auf der Karte steht dasselbe Ziel, grob.
+    gilt = eigener or ziel or wegpunkt
+    grob = a.vergroebern(*gilt) if gilt else None
+    assert stand["destination_point"] == (grob and {"lat": grob[0], "lon": grob[1]})
+
+
+# ── Rundfahrt: das Ziel ist der Hof, an dem es losgeht ─────────────────────
+
+T0 = datetime(2026, 12, 18, 6, 0, tzinfo=timezone.utc)
+HOF = (48.5, 12.0)
+RUNDE = a.strecke([(12.0, 48.5), (13.0, 48.5), (13.0, 48.6), (12.0, 48.6), (12.0, 48.5)])
+
+
+def _stehen(ab: datetime, minuten: int, wo=HOF) -> list[a.Punkt]:
+    return [a.Punkt(ab + timedelta(minutes=m), *wo) for m in range(0, minuten + 1, 5)]
+
+
+def _runde() -> list[a.Punkt]:
+    hof = _stehen(T0, 60)
+    los = hof[-1].t
+    weg = [a.Punkt(los + timedelta(minutes=i), 48.5, 12.0 + i * 0.01) for i in range(1, 61)]
+    heim = [a.Punkt(weg[-1].t + timedelta(minutes=i), 48.5, 12.6 - i * 0.01) for i in range(1, 60)]
+    return hof + weg + heim + _stehen(heim[-1].t + timedelta(minutes=1), 60)
+
+
+def _status(punkte, stich, route=RUNDE):
+    return a.konvoi(
+        [a.Kandidat(True, 0, punkte)], stich, HOF, jetzt=punkte[-1].t, route=route, schluessel=b"x"
+    )["status"]
+
+
+def test_rundfahrt_ist_vor_der_abfahrt_nicht_angekommen():
+    hof = _stehen(T0, 60)
+    assert _status(hof, hof[-1].t) == "pause"
+
+
+def test_rundfahrt_auf_den_ersten_metern_nicht_angekommen():
+    los = [a.Punkt(T0 + timedelta(minutes=i), 48.5, 12.0 + i * 0.01) for i in range(3)]
+    assert _status(los, los[-1].t) == "unterwegs"
+
+
+def test_rundfahrt_nach_der_rueckkehr_angekommen():
+    punkte = _runde()
+    assert _status(punkte, T0 + timedelta(minutes=150)) == "unterwegs"
+    assert _status(punkte, punkte[-1].t) == "angekommen"
+
+
+def test_ohne_rundfahrt_reicht_ein_verlauf_der_erst_am_ziel_beginnt():
+    """Sendet das Fahrzeug erst am Ziel wieder, ist es trotzdem angekommen."""
+    hin = a.strecke([(10.0, 48.5), (12.0, 48.5)])
+    da = _stehen(T0, 60)
+    assert _status(da, da[-1].t, hin) == "angekommen"
+
+
+def test_foto_vom_hof_liegt_wo_der_konvoi_zu_sehen_war():
+    """Vor der Abfahrt auf dem Parkplatz, nach der Rückkehr am Ziel. Zwei
+    verschiedene Orte für denselben Halt grenzten ihn ein."""
+    punkte = _runde()
+    k = [a.Kandidat(True, 0, punkte)]
+    ende = punkte[-1].t
+    wie = dict(route=RUNDE, schluessel=b"x")
+    vorher = a.konvoi(k, T0 + timedelta(minutes=40), HOF, jetzt=ende, **wie)["position"]
+    foto = a.beitrag_position(k, T0 + timedelta(minutes=30), ende, HOF, jetzt=ende, **wie)
+    assert (foto["lat"], foto["lon"]) == (vorher["lat"], vorher["lon"])
+    danach = a.beitrag_position(k, ende - timedelta(minutes=10), ende, HOF, jetzt=ende, **wie)
+    assert (danach["lat"], danach["lon"]) == a.vergroebern(*HOF)

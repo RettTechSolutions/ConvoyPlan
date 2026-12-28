@@ -21,6 +21,13 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Behoben
+
+- **Aktionsseite: „Angekommen" gilt jetzt am geplanten Ziel.** Ohne eigenen Zielpunkt zählte bisher nur der letzte
+  Wegpunkt: An einem Tankhalt stand „Angekommen", am echten Ziel „Macht Pause". Jetzt gilt das 🏁 Ziel aus der Planung,
+  und nur ohne eines der letzte Wegpunkt. Bei einer Rundfahrt steht „Angekommen" erst nach der Rückkehr, nicht schon bei
+  der Abfahrt.
+
 ## [2026.12.31] – 2026-12-28
 
 ### Hinzugefügt

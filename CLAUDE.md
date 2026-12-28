@@ -1527,9 +1527,11 @@ Filter beim Empfänger ließe sich mit den Entwicklertools aushebeln:
   `_kandidaten`, damit Karte und Beiträge dasselbe sehen. Test:
   `tests/test_aktionsseite_planung.py`.
 - **Ziel**: der eigene Zielpunkt des Konvois an der Seite
-  (`public_tracker_convoys.destination_lat/lon`, Migration `0069`), sonst der
-  letzte Wegpunkt. Er gilt auch für „angekommen" und geht nur mit
-  `show_destination` und vergröbert hinaus.
+  (`public_tracker_convoys.destination_lat/lon`, Migration `0069`), sonst
+  `convoys.end_point`, sonst der letzte Wegpunkt (`_ziel`). Er gilt auch für
+  „angekommen" (`_am_ziel`; liegt er am Start der Route, erst nachdem der Konvoi
+  weg war) und geht nur mit `show_destination` und vergröbert hinaus. Test:
+  `tests/test_aktionsseite_ziel.py`.
 - **Positivliste**: die Pydantic-Modelle in `api/routes/aktionsseite.py`,
   jedes mit `extra="forbid"`. Sie sind zugleich der Vertrag mit dem
   EventTracker; `tests/test_aktionsseite_felder.py` schreibt sie aus. Kein

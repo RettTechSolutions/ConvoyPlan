@@ -2403,7 +2403,7 @@ export interface AktionsseiteKonvoi {
     convoy_id: string;
     display_name: string;
     destination_label: string | null;
-    /** Eigener Zielpunkt; ohne ihn gilt der letzte Wegpunkt des Konvois. */
+    /** Eigener Zielpunkt; ohne ihn gilt das Ziel aus der Planung, sonst der letzte Wegpunkt. */
     destination_point: { lat: number; lon: number } | null;
     color: string | null;
 }
