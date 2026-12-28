@@ -28,7 +28,7 @@ from sqlalchemy.orm import selectinload
 from app.config import settings
 from app.models.convoy import Convoy, ConvoyVehicle
 from app.models.fahrtaufzeichnung import FahrtPunkt
-from app.models.public_tracker import PublicTracker, PublicTrackerPost, VehiclePositionTrail
+from app.models.public_tracker import PublicTracker, PublicTrackerConvoy, PublicTrackerPost, VehiclePositionTrail
 from app.services import aktionsseite, geofabrik
 from app.services import kartengebiet as kg
 from app.services.aktionsseite import Kandidat, Punkt, strecke_km
@@ -376,9 +376,10 @@ async def freigeben(
             r = await aktionsseite.rahmen(db, tracker, c)
             wie = {"jetzt": jetzt, "route": r.strecke, "schluessel": r.schluessel}
             # Einmal für alle Fotos: Die Seite ist hier gesperrt, und bei einer
-            # langen Aufzeichnung kostet das eine Sekunde.
+            # langen Aufzeichnung kostet das eine Sekunde. Ohne ``stern``: Was hier
+            # gespeichert wird, überlebt den Schalter „Ziel genau zeigen“.
             lg = await asyncio.to_thread(
-                lambda: aktionsseite.lage(f.kandidaten, stich, r.ziel, fuer=f.wer, stern=r.stern, start=r.start, **wie)
+                lambda: aktionsseite.lage(f.kandidaten, stich, r.ziel, fuer=f.wer, start=r.start, **wie)
             ) if f.wer else None
             if not fassung:
                 stand = await asyncio.to_thread(
@@ -393,6 +394,8 @@ async def freigeben(
                     lambda t: aktionsseite.beitrag_position(f.kandidaten, t, stich, r.ziel, lg=lg, **wie),
                     p.taken_at,
                 ) if lg else None
+                if p.bilanz_position and aktionsseite.beitrag_am_ziel(lg, p.taken_at, r.ziel):
+                    p.bilanz_position = {**p.bilanz_position, "am_ziel": True}
         c.bilanz = {**fassung, **konvois[c.convoy_id]}
     for p in waehlbar:
         p.in_bilanz = p.public_id in beitraege
@@ -415,12 +418,32 @@ async def zuruecknehmen(db: AsyncSession, tracker: PublicTracker) -> None:
     )
 
 
+def ort(tracker: PublicTracker, c: PublicTrackerConvoy | None, p: PublicTrackerPost) -> dict | None:
+    """Wo ein Foto der Bilanz liegt. Genau am Ziel nur, solange der Schalter es sagt.
+
+    Gespeichert ist der grobe Ort mit ``am_ziel``. 2026.12.32 speicherte den
+    genauen Zielpunkt selbst; der wird hier wieder grob."""
+    pos = p.bilanz_position
+    if not pos or not pos["coarse"] or c is None:
+        return pos
+    genau = aktionsseite.ziel_genau(tracker, c)
+    if pos.get("am_ziel"):
+        return {**pos, "lat": genau[0], "lon": genau[1]} if genau else pos
+    if genau is None and c.destination_lat is not None and c.destination_lon is not None and (
+        (pos["lat"], pos["lon"]) == (round(c.destination_lat, 5), round(c.destination_lon, 5))
+    ):
+        lat, lon = aktionsseite.vergroebern(pos["lat"], pos["lon"])
+        return {**pos, "lat": lat, "lon": lon}
+    return pos
+
+
 async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime) -> dict:
     """Die öffentliche Antwort nach der Freigabe — nur aus der gespeicherten Fassung.
 
     Ein Konvoi, der erst danach auf die Seite kam, fehlt bis zur nächsten
     Freigabe; einer, der herausgenommen wurde, fällt aus den Summen."""
     dabei = [c for c in tracker.convoys if c.bilanz is not None]
+    je_konvoi = {c.convoy_id: c for c in dabei}
     posts: dict[uuid.UUID, list[dict]] = {}
     for p in (await db.execute(
         select(PublicTrackerPost)
@@ -435,7 +458,7 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime) ->
     )).scalars():
         if p.photos or p.link_url:
             posts.setdefault(p.convoy_id, []).append(
-                aktionsseite.beitrag_oeffentlich(p, p.bilanz_position)
+                aktionsseite.beitrag_oeffentlich(p, ort(tracker, je_konvoi.get(p.convoy_id), p))
             )
     konvois = []
     for nr, c in enumerate(dabei, start=1):
