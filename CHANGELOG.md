@@ -23,6 +23,9 @@ ursprünglichen SemVer-Nummern.
 
 ### Hinzugefügt
 
+- **Fehler und Wünsche aus der Begleit-App melden.** Besatzungen melden jetzt ohne Konto, der Tracking-Link genügt. Die
+  Meldung steht wie jede andere unter „Meldungen" und geht von einer selbst gehosteten Instanz auch an den Hersteller.
+  Braucht eine App-Fassung mit dem Eintrag „Fehler oder Wunsch melden" in den Einstellungen.
 - **Konvoi teilen.** Fährt ein Teil des Konvois woanders hin, wird daraus vor, während oder nach der Trennung eine eigene
   Gruppe mit eigenem Ziel, eigener Route, eigenem Zeitplan und eigenen Alarmen. Der Fahrer-Link gilt für alle weiter, das Senden
   läuft ohne Unterbrechung durch. Fahrzeuge lassen sich zwischen den Gruppen verschieben. Auf der Aktionsseite

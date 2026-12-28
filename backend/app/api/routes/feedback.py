@@ -9,7 +9,8 @@ jede Änderung an den Meldungen läge dann an zwei Orten.
 eingeschlossen. Gerade die laufen als erste in das, was noch nicht rund ist, und
 ein Melde-Dialog, der ausgerechnet dort nicht aufgeht, verschenkt die Hälfte der
 Rückmeldungen. Ein Superadmin ohne Organisationssitzung darf ebenfalls melden —
-er sitzt im selben Portal.
+er sitzt im selben Portal. Dazu jeder mit einem gültigen Freigabelink: Die
+Besatzung in der Begleit-App hat kein Konto (`POST /api/track/{slug}/feedback`).
 
 **Wer liest:** ausschließlich Superadmins. Eine Meldung trägt Seiten-URL,
 Browser-Kennung und womöglich ein Bildschirmfoto mit Einsatzdaten darauf; das
@@ -24,13 +25,14 @@ ein größeres Problem als das Limit — und dafür gibt es das Telefon.
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_person, get_org_context, oauth2_optional, require_superadmin
 from app.database import get_db
+from app.models.convoy import Convoy
 from app.models.feedback import (
     FeedbackReport,
     KIND_BUG,
@@ -40,6 +42,7 @@ from app.models.feedback import (
     STATUSES_ABGESCHLOSSEN,
 )
 from app.models.organization import Organization
+from app.models.share_link import ConvoyShareLink
 from app.models.user import User
 from app.schemas.feedback import (
     FeedbackCreate,
@@ -48,6 +51,7 @@ from app.schemas.feedback import (
     FeedbackReportOut,
     FeedbackStats,
     FeedbackSubmitted,
+    FeedbackUeberLink,
     FeedbackUpdate,
 )
 from app.services import audit
@@ -55,9 +59,12 @@ from app.services import betriebsart
 from app.services import feedback as feedback_svc
 from app.services import feedback_weiterleitung
 from app.services import melder_benachrichtigung
+from app.services import share_links as share_links_svc
 from app.services.rate_limit import rate_limit
 
 router = APIRouter(prefix="/feedback", tags=["feedback"])
+# Unter /track, damit der Lizenzwächter ihn wie den übrigen Link-Zugang ausnimmt.
+link_router = APIRouter(prefix="/track", tags=["track", "feedback"])
 admin_router = APIRouter(prefix="/admin/feedback", tags=["feedback", "admin"])
 
 
@@ -122,10 +129,41 @@ async def submit_feedback(
     Scheitert das Ablegen, bleibt die Meldung ohne Bild bestehen — der Text ist
     das, worauf es ankommt.
     """
+    return await _annehmen(
+        data,
+        request,
+        hintergrund,
+        db,
+        org=ctx.org,
+        user_id=ctx.user.id,
+        reporter_email=ctx.user.email,
+        reporter_name=ctx.user.full_name or None,
+        reporter_role=ctx.role,
+        is_demo=bool(getattr(ctx.user, "is_demo", False)),
+        benachrichtigen=data.benachrichtigen,
+    )
+
+
+async def _annehmen(
+    data: FeedbackCreate,
+    request: Request,
+    hintergrund: BackgroundTasks,
+    db: AsyncSession,
+    *,
+    org: Organization | None,
+    user_id: uuid.UUID | None,
+    reporter_email: str | None,
+    reporter_name: str | None,
+    reporter_role: str | None,
+    is_demo: bool,
+    benachrichtigen: bool,
+    kennung: uuid.UUID | None = None,
+) -> FeedbackSubmitted:
+    """Prüfen, ablegen, vormerken — gleich für Konto und Freigabelink."""
     bild = feedback_svc.decode_screenshot(data.screenshot) if data.screenshot else None
 
     bericht = FeedbackReport(
-        id=uuid.uuid4(),
+        id=kennung or uuid.uuid4(),
         kind=data.kind,
         title=data.title,
         description=data.description,
@@ -135,15 +173,15 @@ async def submit_feedback(
         # gemeldete Störung erst einmal einzuebnen.
         priority=data.severity,
         status=STATUS_NEU,
-        org_id=ctx.org.id if ctx.org else None,
-        org_slug=ctx.org.slug if ctx.org else None,
-        org_name=ctx.org.name if ctx.org else None,
-        user_id=ctx.user.id,
-        reporter_email=ctx.user.email,
-        reporter_name=ctx.user.full_name or None,
-        reporter_role=ctx.role,
-        is_demo=bool(getattr(ctx.user, "is_demo", False)),
-        benachrichtigen=data.benachrichtigen,
+        org_id=org.id if org else None,
+        org_slug=org.slug if org else None,
+        org_name=org.name if org else None,
+        user_id=user_id,
+        reporter_email=reporter_email,
+        reporter_name=reporter_name,
+        reporter_role=reporter_role,
+        is_demo=is_demo,
+        benachrichtigen=benachrichtigen,
         page_url=data.page_url,
         user_agent=data.user_agent,
         app_version=data.app_version,
@@ -164,9 +202,9 @@ async def submit_feedback(
         db,
         audit.FEEDBACK_SUBMITTED,
         request=request,
-        actor_id=ctx.user.id,
-        actor_email=ctx.user.email,
-        org_id=ctx.org.id if ctx.org else None,
+        actor_id=user_id,
+        actor_email=reporter_email if user_id else None,
+        org_id=org.id if org else None,
         target_type="feedback_report",
         target_id=str(bericht.id),
         detail={"kind": bericht.kind, "severity": bericht.severity},
@@ -174,6 +212,78 @@ async def submit_feedback(
     if bericht.weiterleitung == feedback_weiterleitung.OFFEN:
         hintergrund.add_task(feedback_weiterleitung.sofort_weiterleiten, bericht.id)
     return FeedbackSubmitted(id=bericht.id, kind=bericht.kind, created_at=bericht.created_at)
+
+
+async def link_melder(
+    slug: str,
+    db: AsyncSession = Depends(get_db),
+    x_track_token: str | None = Header(default=None, alias="X-Track-Token"),
+) -> tuple[ConvoyShareLink, Organization | None]:
+    """Der Freigabelink als Ausweis: gültig und, bei Passwort, mit Sitzungstoken."""
+    link = (
+        await db.execute(select(ConvoyShareLink).where(ConvoyShareLink.slug == slug))
+    ).scalar_one_or_none()
+    if link is None or link.revoked:
+        raise HTTPException(status_code=404, detail="Tracking-Link nicht gefunden")
+    if link.password_hash is not None:
+        token_slug = share_links_svc.decode_session_token(x_track_token) if x_track_token else None
+        if token_slug != slug:
+            raise HTTPException(status_code=401, detail="Dieser Link ist passwortgeschützt")
+    org = (
+        await db.execute(
+            select(Organization)
+            .join(Convoy, Convoy.organization_id == Organization.id)
+            .where(Convoy.id == link.convoy_id)
+        )
+    ).scalar_one_or_none()
+    return link, org
+
+
+@link_router.post(
+    "/{slug}/feedback",
+    response_model=FeedbackSubmitted,
+    status_code=201,
+    dependencies=[Depends(rate_limit("track-feedback", max_attempts=10, window_seconds=3600, count_attempts=True))],
+)
+async def submit_feedback_ueber_link(
+    data: FeedbackUeberLink,
+    request: Request,
+    hintergrund: BackgroundTasks,
+    ausweis: tuple[ConvoyShareLink, Organization | None] = Depends(link_melder),
+    db: AsyncSession = Depends(get_db),
+):
+    """Eine Meldung aus der Begleit-App, ohne Konto.
+
+    Die Organisation kommt aus dem Link, nie aus dem Körper. Ab hier ist es eine
+    Meldung wie jede andere, samt Weiterleitung an den Hersteller. Tracking-ID und
+    Konvoi stehen nicht darin: Die ID ist ein Zugangsmittel.
+    """
+    link, org = ausweis
+    if data.id is not None:
+        vorhanden = await db.get(FeedbackReport, data.id)
+        if vorhanden is not None:
+            if vorhanden.title != data.title or vorhanden.org_slug != (org.slug if org else None):
+                raise HTTPException(status_code=409, detail="Diese Kennung gehört zu einer anderen Meldung")
+            return JSONResponse(
+                status_code=200,
+                content=FeedbackSubmitted(
+                    id=vorhanden.id, kind=vorhanden.kind, created_at=vorhanden.created_at
+                ).model_dump(mode="json"),
+            )
+    return await _annehmen(
+        data,
+        request,
+        hintergrund,
+        db,
+        org=org,
+        user_id=None,
+        reporter_email=data.email,
+        reporter_name=None,
+        reporter_role="fahrer-link" if link.scope == "driver" else "lese-link",
+        is_demo=bool(org and org.is_demo),
+        benachrichtigen=data.benachrichtigen and data.email is not None,
+        kennung=data.id,
+    )
 
 
 @router.get("/empfaenger", response_model=FeedbackEmpfaenger)
