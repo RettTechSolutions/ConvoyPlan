@@ -1844,7 +1844,9 @@ Löcher und Lkw-Zahl kommen aus `aktionsseite.konvoi` bzw. der Einplanung, nie v
 `aktionsseite_bilanz.nutzlast`. `_fahrt` nimmt beide Quellen erst
 ab `aktiv_seit`, das Spitzenfahrzeug (nicht das zuletzt sendende) und rechnet Halte mit **allen** Fahrzeugen aus dem
 Verlauf wie die Live-Seite: ein zweiter Parkplatz für denselben Halt grenzte ihn ein. Gesperrt, solange ein Konvoi nicht `completed` ist oder Punkte jünger als die
-Verzögerung hat. Freigegebene Seiten schreiben keinen Verlauf mehr (`aktive_konvois`); `purge_old_beitraege` behält
+Verzögerung hat. Der Ort eines Fotos (`bilanz_position`) wird **grob** gespeichert, am Ziel mit `am_ziel`; genau macht
+ihn erst `aktionsseite_bilanz.ort` beim Ausliefern, solange `ziel_genau` gilt — sonst überlebte der genaue Punkt das
+Ausschalten. Wer `bilanz_position` liest, geht darüber. Freigegebene Seiten schreiben keinen Verlauf mehr (`aktive_konvois`); `purge_old_beitraege` behält
 `in_bilanz`, ein zurückgezogener Beitrag fällt trotzdem heraus. Tests: `tests/test_aktionsseite_bilanz*.py`,
 `frontend/e2e/aktionsseite-bilanz.spec.ts`.
 
@@ -3016,7 +3018,9 @@ den ISO-Codes); freischaltbar ist, was zu ≥ 15 % in der Region liegt.
   außerhalb heraus (`kartengebiet.treffer_filtern`), beim Anbieter wird dafür das
   Doppelte angefragt (bis 10), und `ausgeblendet`/`kartengebiet` gehen mit hinaus —
   `LocationSearch.svelte` nennt sie, statt „keine Treffer" zu zeigen. Nicht
-  bestimmbar: ungefiltert.
+  bestimmbar: ungefiltert. Eine eingegebene Koordinate ist selbst der Treffer (`geocoding.koordinate_lesen`,
+  `provider: koordinate`), ohne Anbieter und HERE-Budget, aber mit Gebietsfilter; ihr `label` ist leer, sonst stünde
+  sie als öffentlicher Zielname auf der Aktionsseite. Test: `tests/test_koordinaten_in_der_suche.py`.
 - **Leitstellen** (`GET /api/org/leitstellen/` und `/geojson`): zusätzlich zu
   `anpassung.sichtbar` `kartengebiet.leitstellen_filter` — eigene und solche ohne Gebiet
   immer, globale ab `LEITSTELLE_MIN_ANTEIL` (20 %) ihrer Fläche im Gebiet (eine bloße

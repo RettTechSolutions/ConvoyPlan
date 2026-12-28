@@ -13,6 +13,8 @@
 		lon: number;
 		primary: string;
 		secondary: string;
+		/** Name für den Aufrufer; leer bei einer Koordinate — sie ist kein Ortsname. */
+		label: string;
 	}
 
 	interface Props {
@@ -93,7 +95,8 @@
 				lat: r.lat,
 				lon: r.lon,
 				primary: r.primary,
-				secondary: r.secondary
+				secondary: r.secondary,
+				label: data.provider === 'koordinate' ? '' : [r.primary, r.secondary].filter(Boolean).join(', ')
 			}));
 			ausgeblendet = data.ausgeblendet ?? 0;
 			gebiet = data.kartengebiet ?? null;
@@ -113,7 +116,7 @@
 	}
 
 	function select(r: Suggestion) {
-		onSelect(r.lat, r.lon, [r.primary, r.secondary].filter(Boolean).join(', '));
+		onSelect(r.lat, r.lon, r.label);
 		query = r.primary;
 		results = [];
 		open = false;

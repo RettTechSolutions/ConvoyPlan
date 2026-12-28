@@ -29,9 +29,12 @@ async def search_address(
     Der HERE-Key bleibt serverseitig — das Frontend fragt nur diesen Proxy an.
     Ein monatlicher HERE-Kostendeckel (``HERE_MONTHLY_LIMIT``) schaltet nach
     Erreichen des Budgets für den Rest des Monats auf Photon um, damit keine
-    Kosten entstehen. Antwort: ``{"provider": "here"|"photon"|null, "results":
+    Kosten entstehen. Antwort: ``{"provider": "here"|"photon"|"koordinate"|null, "results":
     [{lat, lon, primary, secondary}, ...], "ausgeblendet": n, "kartengebiet":
     "Deutschland"|null}``.
+
+    Eine eingegebene Koordinate ist selbst der Treffer (``provider`` =
+    ``koordinate``) und geht an keinen Anbieter.
 
     Mit Organisation im Token gilt deren Kartengebiet
     (``services/kartengebiet.py``): Treffer außerhalb fallen heraus, und
@@ -47,7 +50,9 @@ async def search_address(
         except kg.KartengebietUnbekannt as exc:
             logger.info("Kartengebiet für die Adresssuche nicht bestimmbar: %s", exc)
     try:
-        here_key = await geo_svc.resolve_here_key(db)
+        # Eine Koordinate fragt keinen Anbieter, also auch kein HERE-Budget.
+        ist_punkt = geo_svc.koordinate_lesen(q) is not None
+        here_key = "" if ist_punkt else await geo_svc.resolve_here_key(db)
         # Vor dem HERE-Aufruf das Monatsbudget verbuchen. Ist der Deckel
         # erreicht, den Key fallen lassen → search() nutzt dann Photon.
         if here_key and settings.here_monthly_limit > 0:
