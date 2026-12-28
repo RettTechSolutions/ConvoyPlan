@@ -58,7 +58,7 @@ Organisation holen) und lest die Antwort.
 |---|---|
 | **Foto** | Ganz normal an die Nummer schicken (JPEG, PNG oder WebP). Ein paar Worte in die Bildunterschrift. |
 | **Mehrere Fotos** | Kurz hintereinander schicken: Bilder, die innerhalb von **30 Sekunden** nach dem ersten kommen, werden **ein** Beitrag (bis 10 Bilder). Die Bildunterschrift des ersten zählt. |
-| **Video** | Bis **60 Sekunden**. Der **Ton geht mit** — Gespräche und Durchsagen sind später hörbar. |
+| **Video** | Bis **5 Minuten**. Der **Ton geht mit** — Gespräche und Durchsagen sind später hörbar. |
 | **Link** | Ein Link zu **Instagram, YouTube, Facebook oder TikTok**, gern mit ein paar Worten dazu. |
 
 Schickt **direkt**, nicht weitergeleitet: Weitergeleitetes wird nicht
@@ -108,7 +108,7 @@ Ohne Schrägstrich, groß oder klein — alles geht:
 - **Eure Nummer und euer Name** stehen nicht auf der Seite. Die Nummer sieht
   auch die Presse nie; sie sieht höchstens euren WhatsApp-Namen, damit sie
   nachfragen kann — sofern eure Organisation das nicht abgeschaltet hat.
-- **Videos** werden auf höchstens 720p verkleinert und starten auf der Seite
+- **Videos** werden auf höchstens 720p verkleinert (über drei Minuten: 540p) und starten auf der Seite
   stumm; wer zuschaut, kann den Ton einschalten.
 - **Löschen in WhatsApp nimmt nichts von der Seite.** Soll ein Beitrag doch
   nicht erscheinen oder wieder weg, sagt der Presse Bescheid: Sie kann ihn

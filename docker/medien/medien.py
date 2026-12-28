@@ -4,7 +4,7 @@ Angesprochen nur vom Backend im Compose-Netz (``app/services/aktionsseite_video.
 ohne veröffentlichten Port. Nur Python-Standardbibliothek und das ffmpeg
 dieses Images — der Container hat nichts außer Rechenzeit.
 
-``POST /video?max_sekunden=60`` mit den Bytes des Videos im Körper:
+``POST /video?max_sekunden=300`` mit den Bytes des Videos im Körper:
 
 - **200** ``{"breite", "hoehe", "sekunden", "ton", "video", "poster"}`` —
   ``video`` ist ein MP4 (H.264/AAC, ``+faststart``), ``poster`` ein JPEG,
@@ -19,9 +19,9 @@ entstehen (``-map_metadata -1``, ``-map_chapters -1``, nur eine Bild- und eine
 Tonspur, keine Untertitel- oder Datenspuren). Gedreht wird nach der
 Drehangabe des Handys, die danach ebenfalls weg ist.
 
-Eins nach dem anderen: Ein Video kostet je nach Rechner zehn bis sechzig
-Sekunden CPU. Was kommt, während eins läuft, wartet — schon mit dem Körper:
-Zwei große Videos zugleich passten nicht ins tmpfs. Gelesen wird stückweise auf
+Eins nach dem anderen: Ein Video kostet je nach Länge und Rechner zehn
+Sekunden bis einige Minuten CPU. Was kommt, während eins läuft, wartet — schon
+mit dem Körper: Zwei große Videos zugleich passten nicht ins tmpfs. Gelesen wird stückweise auf
 die Platte, nie ganz in den Speicher.
 """
 import base64
@@ -39,7 +39,16 @@ PORT = int(os.environ.get("PORT", "8090"))
 MAX_BYTES = int(os.environ.get("MEDIEN_MAX_BYTES", str(200 * 1024 * 1024)))
 STUECK = 1024 * 1024
 MAX_SEKUNDEN_OBERGRENZE = 300
+# Ein Ergebnis bleibt unter 25 MB (``MAX_AUSGANG`` im Backend), egal wie lang: Der
+# EventTracker nimmt höchstens 30 MB, und jeder Zuschauer lädt es im Mobilfunk.
+# Bis zwei Minuten reicht das für volle Bitrate, darüber sinkt sie.
+MAX_KBIT = 195_000
+VIDEO_KBITS = 1500
+TON_KBITS = 96
 LANGE_KANTE = 1280
+# Unter dieser Bitrate sieht ein kleineres Bild besser aus als 720p mit Klötzchen.
+KLEINER_UNTER_KBITS = 1000
+LANGE_KANTE_KLEIN = 960
 MAX_FPS = 30
 # Zeitgrenze je ffmpeg-Lauf; danach wird abgebrochen statt den Container zu binden.
 ZEITGRENZE = int(os.environ.get("MEDIEN_ZEITGRENZE", "480"))
@@ -84,6 +93,12 @@ def _ffmpeg(*argumente: str) -> None:
         raise Abgelehnt("Das Video lässt sich nicht umwandeln.")
 
 
+def bitrate_und_kante(dauer: float) -> tuple[int, int]:
+    """Höchste Videobitrate (kbit/s) und lange Kante für ein Video dieser Länge."""
+    kbits = min(VIDEO_KBITS, int(MAX_KBIT / dauer) - TON_KBITS)
+    return kbits, LANGE_KANTE if kbits >= KLEINER_UNTER_KBITS else LANGE_KANTE_KLEIN
+
+
 def _ablegen(quelle, laenge: int, pfad: str) -> None:
     with open(pfad, "wb") as f:
         while laenge:
@@ -105,12 +120,15 @@ def umwandeln(quelle, laenge: int, max_sekunden: float) -> dict:
         if dauer <= 0:
             raise Abgelehnt("Das Video hat keine Länge.")
         if dauer > max_sekunden + 0.5:
-            raise Abgelehnt(f"Das Video ist länger als {int(max_sekunden)} Sekunden.")
+            minuten, rest = divmod(int(max_sekunden), 60)
+            grenze = f"{minuten} Minuten" if minuten > 1 and not rest else f"{int(max_sekunden)} Sekunden"
+            raise Abgelehnt(f"Das Video ist länger als {grenze}.")
         # Lange Kante höchstens 1280 (720p bei 16:9), gerade Maße für H.264.
         # `iw`/`ih` sind schon gedreht: ffmpeg wendet die Drehangabe vorher an.
+        kbits, kante = bitrate_und_kante(dauer)
         skalieren = (
-            f"scale=w='if(gte(iw,ih),min({LANGE_KANTE},iw),-2)'"
-            f":h='if(gte(iw,ih),-2,min({LANGE_KANTE},ih))',setsar=1,format=yuv420p"
+            f"scale=w='if(gte(iw,ih),min({kante},iw),-2)'"
+            f":h='if(gte(iw,ih),-2,min({kante},ih))',setsar=1,format=yuv420p"
         )
         _ffmpeg(
             # Auch fürs Dekodieren: Ohne Angabe nimmt ffmpeg einen Thread je Kern
@@ -121,9 +139,9 @@ def umwandeln(quelle, laenge: int, max_sekunden: float) -> dict:
             "-t", str(max_sekunden),
             "-vf", skalieren, "-fpsmax", str(MAX_FPS),
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
-            "-maxrate", "1500k", "-bufsize", "3000k",
+            "-maxrate", f"{kbits}k", "-bufsize", f"{2 * kbits}k",
             "-profile:v", "high", "-level:v", "4.0",
-            "-c:a", "aac", "-b:a", "96k", "-ac", "2",
+            "-c:a", "aac", "-b:a", f"{TON_KBITS}k", "-ac", "2",
             "-threads", THREADS,
             # Keine Encoderkennung, keine Zeitstempel in den Boxen.
             "-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact",

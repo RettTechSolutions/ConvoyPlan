@@ -62,6 +62,13 @@ async function mitVideos(page: Page, eingriff: Eingriff = () => {}, umwandeln = 
 	return { ...basis, server };
 }
 const oeffnenMitVideos = (page: Page) => oeffnen(page, { seite: { videos: true } });
+/** Schreibt eine andere Länge in den Kopf (`mvhd`) der Probe. */
+function mitLaenge(datei: Buffer, sekunden: number): Buffer {
+	const b = Buffer.from(datei);
+	const mvhd = b.indexOf('mvhd') + 4;
+	b.writeUInt32BE(sekunden * b.readUInt32BE(mvhd + 12), mvhd + 16);
+	return b;
+}
 const knopf = (page: Page) => absenden(page, / abschicken$/);
 
 // ── Datei lesen ────────────────────────────────────────────────────────
@@ -160,8 +167,8 @@ test('was der Medien-Container ablehnt, steht am Video', async ({ page }) => {
 test('zu lang, zu groß oder kaputt sagt die Seite sofort', async ({ page }) => {
 	const { server } = await mitVideos(page);
 	const hinweis = page.getByTestId('foto-hinweis');
-	await galerie(page).setInputFiles([film(probe('lang.mp4'), 'lang.mp4'), film(probe('text.mp4'), 'kaputt.mp4')]);
-	await expect(hinweis).toContainText('Das Video (lang.mp4) ist 1:05 Minuten lang, höchstens 60 Sekunden.');
+	await galerie(page).setInputFiles([film(mitLaenge(probe('lang.mp4'), 301), 'lang.mp4'), film(probe('text.mp4'), 'kaputt.mp4')]);
+	await expect(hinweis).toContainText('Das Video (lang.mp4) ist 5:01 Minuten lang, höchstens 5 Minuten.');
 	await expect(hinweis).toContainText('Das Video (kaputt.mp4) kann die Seite nicht lesen.');
 	// 200 MB durch Playwright zu schicken dauert; der Browser legt die Datei selbst an.
 	await galerie(page).evaluate((feld: HTMLInputElement, bytes) => {

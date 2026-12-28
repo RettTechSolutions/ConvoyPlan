@@ -21,6 +21,12 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Geändert
+
+- **Aktionsseite: Videos dürfen jetzt fünf Minuten lang sein** statt 60 Sekunden, über Telegram, WhatsApp und
+  Foto-Link. Damit die Datei für Zuschauer unter 25 MB bleibt, sinkt über zwei Minuten die Bildqualität, ab etwa drei
+  Minuten auf 540p. Telegram gibt dem Bot weiterhin höchstens 20 MB je Video; größere gehen über den Foto-Link.
+
 ## [2026.12.30] – 2026-12-27
 
 ### Geändert

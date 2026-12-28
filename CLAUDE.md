@@ -1765,7 +1765,8 @@ Vorschau stellen die Dienste selbst. Tests: `tests/test_aktionsseite_link_vorsch
 **Videos** (§ 15, Migration `0072`): `services/aktionsseite_video.py` schickt sie an den
 Medien-Container (`docker/medien`, Dienst `medien`, `MEDIEN_URL`), der sie mit ffmpeg neu
 kodiert — eigener Container, weil ffmpeg mit x264 GPL ist und ConvoyPlan auch kommerziell
-lizenziert wird; **nie** ffmpeg/PyAV ins Backend-Image. Höchstens 60 s, 720p, mit Ton (die
+lizenziert wird; **nie** ffmpeg/PyAV ins Backend-Image. Höchstens 5 min, 720p, mit Ton (über 2 min sinkt die Bitrate, ab rund 3 min 540p: das Ergebnis
+bleibt unter 25 MB, `bitrate_und_kante`; die 5 min stehen auch in `VIDEO_SEKUNDEN` im Browser) (die
 Karte sagt der Presse „vor dem Freigeben anhören"). Die Datei liegt unter
 `/uploads/aktionsseite/videos/<public_id>.mp4`; über den 20 MB von `getFile` holt
 `video_fassung` eine von Telegrams kleineren Fassungen (`qualities`, nur Codecs, die der

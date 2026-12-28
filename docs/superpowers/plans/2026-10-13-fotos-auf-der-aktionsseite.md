@@ -894,6 +894,13 @@ Regeln (§ 4). Drei Entscheidungen der Organisation:
 - **60 Sekunden, 720p.** Längeres lehnt der Bot ab (Telegram nennt die Länge
   vorab, ohne Abruf), statt still zu kürzen. Rund 1,5 Mbit/s, also höchstens
   um 12 MB je Video — das trägt der EventTracker je Zuschauer, der abspielt.
+  **Geändert am 28. Dezember 2026: 5 Minuten.** Ein Video von 1:20 wurde
+  abgelehnt. Schneiden in mehrere Beiträge ist verworfen: zwei Freigaben für
+  ein Video, und eine Hälfte allein ist missverständlich. Damit die Datei
+  trotzdem unter 25 MB bleibt (der EventTracker nimmt 30), sinkt über zwei
+  Minuten die Bitrate, ab etwa drei Minuten auch das Bild auf 540p
+  (`bitrate_und_kante` in `medien.py`). Telegram gibt dem Bot ohnehin höchstens
+  20 MB, dort kostet das kaum Qualität.
 - **Dateien im Volume**, nicht in der Datenbank: `/uploads/aktionsseite/videos/`
   auf dem vorhandenen Upload-Volume (im Backup als `uploads.tar.gz`). Das
   Standbild bleibt als `PublicTrackerPhoto` in der Datenbank.
