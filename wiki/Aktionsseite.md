@@ -121,7 +121,10 @@ auf die Seite: mit eigenem Anzeigenamen, eigenem Ziel, eigener Farbe und eigenem
 Teilt ein Planer, muss ein Admin die Gruppe danach in der Aktionsseite ergänzen.
 
 - Beide Linien beginnen am gemeinsamen Start und liegen bis zum Abzweig übereinander.
-- Halte aus der Zeit vor dem Teilen bleiben für beide an derselben, ungenauen Stelle.
+- Ein gemeinsamer Halt steht für beide an derselben, ungenauen Stelle, auch wenn später Fahrzeuge zwischen den Gruppen
+  wechseln. Halte aus der Zeit vor dem Teilen bleiben, wo die Seite sie schon zeigte.
+- Fährt eine Gruppe weiter, während die andere noch am gemeinsamen Halt steht, zeigt ihre Linie dort nur die geplante
+  Strecke. Ihre Fotos von diesem Halt erscheinen, sobald auch die andere weg ist, spätestens nach 24 Stunden.
 - Fotos, Telegram-Gruppe, WhatsApp-, Foto- und Presse-Link bleiben beim ursprünglichen Konvoi. Die Gruppe kann eigene bekommen.
 - Ist die Bilanz der Seite schon freigegeben, musst du sie zuerst zurücknehmen.
 

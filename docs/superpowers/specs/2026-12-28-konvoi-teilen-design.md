@@ -130,12 +130,15 @@ zusieht, bleibt, wo er ist.
   Gruppe auf der Aktionsseite ergänzen muss.
 - Beide Linien beginnen am Start und liegen bis zum Abzweig übereinander. Kilometer und Fahrzeugzahl stimmen dadurch je
   Eintrag, und in der Bilanz zählt jeder Lkw den gemeinsamen Weg genau einmal.
-- **Ein Halt, der vor dem Teilen begann, bleibt genau, wo ihn die Seite schon zeigte.** Parkplatz und Schutzbereich werden
-  für beide Linien gerechnet wie vor dem Teilen: Schlüssel und Route des Stamms, Fahrzeuge aus Stamm und Gruppen zusammen.
-  Das gilt auch für einen Halt, den die Gruppe nach dem Abzweig, aber vor dem nachträglichen Teilen machte. Es zählt der
-  Zeitpunkt, zu dem das jeweilige Fahrzeug umzog. Danach rechnet jede Gruppe mit eigener Route, der
-  Schlüssel bleibt der des Stamms: Halten beide später am selben Platz, verriete ein zweiter Versatz den Ort.
+- **Ein Halt steht an einem Ort, gleich welcher Eintrag oder welches Fahrzeug ihn zeigt.** Parkplatz und Schutzbereich
+  hängen nur am Halt und an der Familie: der Schlüssel des Stamms, die Fahrzeuge aus Stamm und Gruppen zusammen und die
+  Route des Stamms, wenn der Halt an ihr liegt (2 km), sonst die nächste unter der des Stamms und denen der Gruppen, die es
+  bei Beginn des Halts schon gab. Ein Halt von vor dem Teilen bleibt damit, wo ihn die Seite schon zeigte, auch nach dem
+  Abzweig; ein Umzug, auch zurück oder ein zweiter, ändert nichts. Das Ziel zählt ebenso: Ist der Halt das Ziel eines
+  Konvois der Familie auf dieser Seite, steht er für alle dort.
   Es gilt auch, wenn nur eine der beiden auf der Seite steht.
+- Steht eine Gruppe noch an einem gemeinsamen Halt und auf derselben Seite, spart die Linie der weitergefahrenen ihn aus,
+  und ihre Fotos von dort warten, beides höchstens 24 h. Nicht an einem öffentlichen Ziel und nicht in der Bilanz.
 - Umgezogene Fahrzeuge vertreten den Stamm nicht mehr, füllen aber bis zum Teilen seine Funklöcher.
 - Verzögerung, Vergröberung und Positivliste bleiben, wie sie sind. Kein neues Feld im Vertrag.
 - Fotos, Telegram-Gruppe, WhatsApp-, Foto- und Presse-Zugänge bleiben beim Stamm. Die Gruppe kann eigene bekommen.

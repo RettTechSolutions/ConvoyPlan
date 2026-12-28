@@ -23,7 +23,7 @@ from geoalchemy2.shape import to_shape
 from sqlalchemy import delete, exists, func, inspect, literal, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import aliased, selectinload
 
 from app.models.convoy import Convoy, ConvoyVehicle
 from app.models.fahrtaufzeichnung import FahrtPlan, FahrtPunkt
@@ -33,7 +33,7 @@ from app.models.vehicle_position import VehiclePosition
 from app.models.waypoint import Waypoint
 from app.services import fahrtaufzeichnung, gruppen, positionsverlauf
 from app.services import geometry as geo_svc
-from app.services.aktionsseite import Strecke, strecke
+from app.services.aktionsseite import MAX_KONVOIS, Strecke, strecke
 from app.services.waypoint_order import is_pending, visiting_order
 
 # Weiter weg ist ein Fahrzeug abgebogen; seine nächste Stelle auf der Route sagt dann
@@ -59,10 +59,21 @@ class Abgelehnt(Exception):
         super().__init__(grund)
 
 
+@dataclass(frozen=True)
+class SeitenEintrag:
+    """Wie die neue Gruppe auf einer Aktionsseite steht."""
+
+    tracker_id: uuid.UUID
+    display_name: str
+    destination_label: str | None = None
+    color: str | None = None
+
+
 @dataclass
 class Ergebnis:
     konvoi_id: uuid.UUID
     hinweise: list[str] = field(default_factory=list)
+    seiten: list[PublicTracker] = field(default_factory=list)  # auf denen die Gruppe jetzt steht
 
 
 # ── Vorauswahl der gemeinsamen Wegpunkte ───────────────────────────────────
@@ -254,22 +265,69 @@ async def _umziehen(
         await _kopieren(db, FahrtPlan, von, nach, ohne=("id",), id=func.gen_random_uuid())
 
 
-async def _bilanz_pruefen(db: AsyncSession, *convoy_ids: uuid.UUID) -> None:
+async def _bilanz_pruefen(db: AsyncSession, *convoy_ids: uuid.UUID, aendern: bool = False) -> None:
     """Mit freigegebener Bilanz zählte ein umziehendes Fahrzeug doppelt. Die Seiten
-    bleiben bis zum Commit gesperrt, damit keine dazwischen freigegeben wird."""
+    bleiben bis zum Commit gesperrt, damit keine dazwischen freigegeben wird — mit
+    ``aendern`` gleich zum Schreiben, denn eine lesende Sperre zu verschärfen kann im
+    Deadlock enden."""
     seiten = (await db.execute(
         select(PublicTracker.title, PublicTracker.bilanz_freigegeben_at)
         .where(PublicTracker.id.in_(
             select(PublicTrackerConvoy.tracker_id).where(PublicTrackerConvoy.convoy_id.in_(convoy_ids))
         ))
         .order_by(PublicTracker.id)
-        .with_for_update(read=True)
+        .with_for_update(read=not aendern, key_share=aendern)
     )).all()
     for titel, freigegeben in seiten:
         if freigegeben is not None:
-            raise Abgelehnt(
-                409, f"Die Bilanz der Aktionsseite „{titel}“ ist freigegeben – bitte erst die Bilanz zurücknehmen."
-            )
+            raise Abgelehnt(409, _bilanz_grund(titel))
+
+
+def _bilanz_grund(titel: str) -> str:
+    return f"Die Bilanz der Aktionsseite „{titel}“ ist freigegeben – bitte erst die Bilanz zurücknehmen."
+
+
+def seite_gesperrt(seite: PublicTracker) -> str | None:
+    """Warum auf diese Seite keine neue Gruppe kann; ``seite.convoys`` ist geladen."""
+    if seite.bilanz_freigegeben_at is not None:
+        return _bilanz_grund(seite.title)
+    if len(seite.convoys) >= MAX_KONVOIS:
+        return f"Auf der Aktionsseite „{seite.title}“ stehen schon zehn Konvois – mehr gehen nicht."
+    return None
+
+
+async def seiten(db: AsyncSession, convoy_id: uuid.UUID, org_id: uuid.UUID) -> list[PublicTracker]:
+    """Die Aktionsseiten der Organisation, auf denen dieser Konvoi steht."""
+    return list(await db.scalars(
+        select(PublicTracker)
+        .where(
+            PublicTracker.organization_id == org_id,
+            exists().where(
+                PublicTrackerConvoy.tracker_id == PublicTracker.id, PublicTrackerConvoy.convoy_id == convoy_id
+            ),
+        )
+        .options(selectinload(PublicTracker.convoys))
+        .order_by(PublicTracker.created_at.desc())
+        # Beim Teilen erst nach der Sperre gelesen: Es zählt der Stand von jetzt.
+        .execution_options(populate_existing=True)
+    ))
+
+
+async def _seiten_waehlen(
+    db: AsyncSession, stamm: Convoy, eintraege: Sequence[SeitenEintrag]
+) -> list[tuple[PublicTracker, SeitenEintrag]]:
+    if not eintraege:
+        return []
+    vorhanden = {t.id: t for t in await seiten(db, stamm.id, stamm.organization_id)}
+    gewaehlt = []
+    for e in eintraege:
+        t = vorhanden.get(e.tracker_id)
+        if t is None:
+            raise Abgelehnt(409, "Der Konvoi steht nicht mehr auf der gewählten Aktionsseite – bitte neu laden.")
+        if (grund := seite_gesperrt(t)) is not None:
+            raise Abgelehnt(409, grund)
+        gewaehlt.append((t, e))
+    return gewaehlt
 
 
 def _ohne_spitze(name: str, vorher, nachher) -> list[str]:
@@ -289,8 +347,12 @@ async def teilen(
     ziel: tuple[float, float],
     vehicle_ids: Sequence[uuid.UUID],
     wegpunkt_ids: Sequence[uuid.UUID],
+    aktionsseiten: Sequence[SeitenEintrag] = (),
 ) -> Ergebnis:
-    """Die Fahrzeuge in eine neue Gruppe des Konvois. ``Abgelehnt``, wenn es nicht geht."""
+    """Die Fahrzeuge in eine neue Gruppe des Konvois. ``Abgelehnt``, wenn es nicht geht.
+
+    Mit ``aktionsseiten`` steht die Gruppe danach neben dem Stamm auf diesen Seiten. Ob
+    der Handelnde das darf, prüft der Aufrufer."""
     gewaehlt = set(vehicle_ids)
     if not gewaehlt:
         raise Abgelehnt(422, "Bitte mindestens ein Fahrzeug für die neue Gruppe wählen.")
@@ -306,7 +368,8 @@ async def teilen(
         raise Abgelehnt(409, "Eine Gruppe lässt sich nicht noch einmal teilen – bitte den ursprünglichen Konvoi teilen.")
     if stamm.status == "completed":
         raise Abgelehnt(409, "Der Konvoi ist abgeschlossen und lässt sich nicht mehr teilen.")
-    await _bilanz_pruefen(db, stamm.id)
+    await _bilanz_pruefen(db, stamm.id, aendern=bool(aktionsseiten))
+    auf_seiten = await _seiten_waehlen(db, stamm, aktionsseiten)
 
     alle = _nach_marschfolge(await _zuordnungen(db, stamm.id))
     if not gewaehlt <= {z.vehicle_id for z in alle}:
@@ -344,7 +407,14 @@ async def teilen(
     await _umziehen(db, stamm.id, gruppe.id, [z.vehicle_id for z in gehen], wann)
     await _nummerieren(db, stamm.id, bleiben)
     await _nummerieren(db, gruppe.id, gehen)
-    return Ergebnis(gruppe.id, _ohne_spitze(stamm.name, alle, bleiben))
+    for seite, e in auf_seiten:
+        seite.convoys.append(PublicTrackerConvoy(
+            convoy_id=gruppe.id, display_name=e.display_name, destination_label=e.destination_label,
+            destination_lat=ziel[0], destination_lon=ziel[1], color=e.color,
+            position=max(c.position for c in seite.convoys) + 1,
+        ))
+    await db.flush()
+    return Ergebnis(gruppe.id, _ohne_spitze(stamm.name, alle, bleiben), [t for t, _ in auf_seiten])
 
 
 # ── Verschieben ───────────────────────────────────────────────────────────

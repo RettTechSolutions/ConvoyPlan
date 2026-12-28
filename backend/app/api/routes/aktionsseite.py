@@ -39,7 +39,7 @@ from app.models.public_tracker import (
     PublicTrackerPhotoData,
     PublicTrackerPost,
 )
-from app.services import aktionsseite, aktionsseite_video, audit, gruppen, org_module, positionsverlauf
+from app.services import aktionsseite, aktionsseite_video, audit, org_module, positionsverlauf
 
 public_router = APIRouter(prefix="/public/aktion", tags=["aktionsseite"])
 org_router = APIRouter(
@@ -353,13 +353,18 @@ class Zielpunkt(BaseModel):
     lon: float = Field(ge=-180, le=180)
 
 
-class KonvoiEintrag(BaseModel):
-    convoy_id: uuid.UUID
+class KonvoiAnzeige(BaseModel):
+    """Wie ein Konvoi draußen heißt; auch beim Teilen (``routes/konvoi_teilen.py``)."""
+
     display_name: str = Field(min_length=1, max_length=100)
     destination_label: str | None = Field(default=None, max_length=100)
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+
+
+class KonvoiEintrag(KonvoiAnzeige):
+    convoy_id: uuid.UUID
     # Ohne Angabe gilt das Ziel aus der Planung, sonst der letzte Wegpunkt.
     destination_point: Zielpunkt | None = None
-    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
 
 
 class AktionsseiteDaten(BaseModel):
@@ -381,7 +386,7 @@ class AktionsseiteDaten(BaseModel):
     welcome_note: str | None = Field(default=None, max_length=WILLKOMMEN_MAX)
     valid_until: datetime | None = None
     enabled: bool = True
-    convoys: list[KonvoiEintrag] = Field(default_factory=list, max_length=10)
+    convoys: list[KonvoiEintrag] = Field(default_factory=list, max_length=aktionsseite.MAX_KONVOIS)
 
     @field_validator("theme")
     @classmethod
@@ -514,14 +519,6 @@ async def _konvois_setzen(
             # Fremde und unbekannte Konvois gleich behandeln: ob es einen
             # Konvoi in einer anderen Organisation gibt, geht niemanden an.
             raise HTTPException(status_code=422, detail="Unbekannter Konvoi")
-        # Zwei Konvois einer Teilung zeigten ihren gemeinsamen Halt an zwei Parkplätzen
-        # und grenzten ihn damit ein. Entfällt, sobald die Seite mit der Familie rechnet.
-        staemme = [(await gruppen.familie(db, i))[0] for i in ids]
-        if len(set(staemme)) < len(set(ids)):
-            raise HTTPException(
-                status_code=409,
-                detail="Ein geteilter Konvoi und seine Gruppen können noch nicht auf derselben Aktionsseite stehen.",
-            )
     # Bleibende Konvois werden geändert, nicht ersetzt: An ihrer Zeile hängen
     # Telegram-Gruppen und Beiträge, und ein neuer Titel der Seite darf die
     # nicht löschen. Nur wer aus der Liste fällt, nimmt seine mit.

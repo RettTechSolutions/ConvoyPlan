@@ -1473,9 +1473,13 @@ Bedingung `geteilt_at` hält einen Fahrer-Link aus fremden Unterkonvois heraus. 
   `gruppe`). `broadcast` geht an eine Gruppe, `broadcast_familie` an alle.
 - **Ein Link wird über seinen Slug getrennt** (`link_trennen`), nicht über den Raum: In dem der Gruppe hängen auch andere.
 - **Verlauf und Fahrtaufzeichnung werden kopiert** und bleiben im Stamm: Er braucht sie für Funklöcher und gemeinsame Halte.
-- **Aktionsseite: ein Halt, ein Parkplatz.** `_schluessel` nimmt immer den Stamm. Halte vor `umgezogen_at` rechnet jede Gruppe mit
-  Route und Fahrzeugen von damals (`Herkunft`); wer einen weiteren Leser von `lage` baut, reicht sie mit. Zwei Versätze für
-  denselben Halt grenzten ihn ein.
+- **Aktionsseite: ein Halt, ein Parkplatz.** Wo ein Halt steht, hängt nur an ihm und der Familie (`Herkunft.route_fuer`,
+  `ziel_am`), nie an dem Eintrag oder Fahrzeug, das ihn zeigt: `_schluessel` nimmt immer den Stamm (aus der Datenbank), die
+  Route ist die des Stamms, wenn der Halt an ihr liegt (`LUECKE_NAEHE_M`), sonst die nächste unter ihr und den Gruppen, die es
+  bei Beginn des Halts schon gab. `umgezogen_at` entscheidet nur, wie weit Verwandte Löcher füllen — hinge der Ort daran,
+  bekäme ein Halt nach einem Umzug zurück einen zweiten Platz und wäre eingegrenzt. Steht eine Gruppe **derselben Seite** noch
+  an einem gemeinsamen Halt, sparen Linie und Fotos der anderen ihn aus (`_noch_besetzt`, höchstens 24 h, nicht in der
+  Bilanz). Wer einen weiteren Leser von `lage` baut, reicht `herkunft` aus `rahmen` mit.
 - **Neue Spalten von `Convoy` gehen beim Teilen von selbst mit** (Ausschlussliste in `services/konvoi_teilen.py`); was je Konvoi
   eindeutig sein muss, gehört auf die Liste.
 

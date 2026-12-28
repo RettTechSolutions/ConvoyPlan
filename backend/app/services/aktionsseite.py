@@ -30,6 +30,9 @@ Dazu: Ein Konvoi **in Planung** ist noch nicht losgefahren. Seine Fahrzeuge
 senden zum Teil schon, stehen aber auf dem Hof — hinaus geht davon nichts, auch
 nicht, nachdem er aktiv geschaltet ist (``Convoy.aktiv_seit``).
 
+Und: Ein **geteilter** Konvoi zeigt einen gemeinsamen Halt an einem Ort, auf der
+Seite des Stamms wie auf der seiner Gruppen (``Herkunft``).
+
 Die Entscheidungen sind reine Funktionen ohne Datenbank und Uhr;
 ``nutzlast`` setzt sie mit den Daten zusammen.
 """
@@ -39,12 +42,12 @@ import hmac
 import math
 import uuid
 from bisect import bisect_left, bisect_right
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 
 from geoalchemy2.shape import to_shape
 from shapely.geometry import LineString, Point
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, case, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
@@ -64,6 +67,7 @@ from app.services import ueberfahrt_lauf
 from app.services.positionsverlauf import abstand_m
 
 MIN_VERZOEGERUNG_MIN = 60
+MAX_KONVOIS = 10  # je Seite
 MAX_VERZOEGERUNG_MIN = 360
 
 # Ab wann ein Konvoi als stehend gilt: so lange innerhalb des Radius.
@@ -129,6 +133,10 @@ ANSCHLUSS_DRIFT = timedelta(minutes=10)
 # zu dessen Ende so viel fehlen.
 SPUR_FENSTER = timedelta(hours=2)
 SPUR_REST_M = 40_000.0
+# Wie lange nach der Abfahrt Linie und Fotos einen gemeinsamen Halt höchstens
+# aussparen, weil Fahrzeuge einer anderen Gruppe noch dort stehen. Gedeckelt, sonst
+# hielte ein Telefon, das dort verstummt ist, beides für immer zurück.
+FREMDER_HALT_HOECHSTENS = timedelta(hours=24)
 
 
 @dataclass(frozen=True)
@@ -147,6 +155,10 @@ class Kandidat:
     punkte: list[Punkt] = field(default_factory=list)
     # „An Bord" von Hand (``services/ueberfahrt.py``).
     ueberfahrt: dict | None = None
+    # Seit wann das Fahrzeug in seinem Konvoi ist; ``None``: seit dem Start im Stamm.
+    umgezogen: datetime | None = None
+    # Nur bei Verwandten: Ihr Konvoi steht auf derselben Seite.
+    auf_seite: bool = False
 
 
 def stichzeit(jetzt: datetime, verzoegerung_min: int) -> datetime:
@@ -213,6 +225,8 @@ def _nicht_abgehaengt(kandidaten: list[Kandidat], route: "Strecke | None") -> li
             and route.linie.distance(route.meter(p.lat, p.lon)) <= ABGEHAENGT_M
         ):
             ort[i] = route.entlang(p.lat, p.lon)
+    if not ort:
+        return kandidaten  # alle abseits der Route: Es gibt kein Voraus
     raus = []
     for i, k in enumerate(kandidaten):
         voraus = sum(m - ort[i] > ABGEHAENGT_M for m in ort.values()) if i in ort else 0
@@ -728,6 +742,61 @@ class Haltung:
     bis: datetime | None  # ``None``: Schutzbereich noch nicht verlassen
 
 
+@dataclass(frozen=True)
+class Zweig:
+    """Route und Ziel eines Konvois der Familie; der Stamm hat kein ``geteilt_at``."""
+
+    geteilt_at: datetime | None
+    route: Strecke | None
+    # Sein Ziel, soweit es für diese Seite zählt (``_familie``), und wie bei ``Rahmen``.
+    ziel: tuple[float, float] | None = None
+    weg_ab: float | None = None
+    stern: tuple[float, float] | None = None
+    ziel_oeffentlich: bool = False
+    # Ab hier zählt das Ziel nicht mehr.
+    ziel_bis: datetime | None = None
+
+
+@dataclass(frozen=True)
+class Herkunft:
+    """Die Familie eines geteilten Konvois, für den Stamm wie für seine Gruppen.
+
+    Zwei Orte für denselben Halt grenzten ihn ein. Wo ein Halt steht, hängt deshalb
+    nur an ihm und der Familie (``route_fuer``, ``ziel_am``), nie an dem Konvoi oder
+    dem Fahrzeug, das ihn zeigt: Ein Umzug ändert daran nichts. Ein Halt von vor dem
+    Teilen bleibt so, wo ihn der Stamm zeigte. Der Schlüssel ist immer der des
+    Stamms, auch danach."""
+
+    zweige: list[Zweig]  # der Stamm zuerst, dann nach ``geteilt_at``
+    # Der eigene Zielpunkt, soweit er öffentlich ist (``ziel_oeffentlich``).
+    ankunft: tuple[float, float] | None
+    # Die Fahrzeuge der übrigen Familie. Sie vertreten nie; für Halte zählt ihr
+    # ganzer Verlauf, zum Füllen von Löchern nur der gemeinsame Teil.
+    andere: list[Kandidat]
+
+    def _damals(self, g: Stand) -> list[Zweig]:
+        return [z for z in self.zweige if z.geteilt_at is None or z.geteilt_at <= g.ab]
+
+    def route_fuer(self, g: Stand) -> Strecke | None:
+        """Die des Stamms, wenn der Halt an ihr liegt, sonst die nächste. ``None`` nur,
+        wenn es gar keine gibt: Das Raster enthielte den Halt, die Route nicht."""
+        def abstand(z: Zweig) -> float:
+            return z.route.linie.distance(z.route.meter(g.lat, g.lon))
+
+        mit = [z for z in self._damals(g) if z.route is not None]
+        if mit and mit[0].geteilt_at is None and abstand(mit[0]) <= LUECKE_NAEHE_M:
+            return mit[0].route
+        return min(mit, key=abstand).route if mit else None
+
+    def ziel_am(self, g: Stand, bisher: list[Punkt]) -> Zweig | None:
+        """Wessen Ziel der Halt ist. Ist er für einen „angekommen“, steht er auch bei
+        den anderen dort."""
+        return next((
+            z for z in self._damals(g)
+            if (z.ziel_bis is None or g.ab < z.ziel_bis) and _am_ziel(g.lat, g.lon, bisher, z.ziel, z.weg_ab)
+        ), None)
+
+
 def haltungen(
     punkte: list[Punkt],
     staende: list[Stand],
@@ -753,6 +822,43 @@ def haltungen(
 
 
 @dataclass(frozen=True)
+class Platz:
+    """Wo ein Halt gezeigt wird, und die Route, an der er dabei gemessen ist."""
+
+    lat: float
+    lon: float
+    versatz: float
+    route: Strecke | None
+    am_ziel: bool
+
+
+def _platz(
+    hg: Haltung,
+    bisher: list[Punkt],
+    route: Strecke | None,
+    schluessel: bytes,
+    am_ziel: bool,
+    stern: tuple[float, float] | None,
+    herkunft: Herkunft | None,
+) -> Platz:
+    """``bisher``: der Verlauf bis zum Halt; ``route``, ``am_ziel`` und ``stern`` sind
+    die eigenen und gelten nur für einen ungeteilten Konvoi."""
+    if herkunft is not None:
+        route = herkunft.route_fuer(hg.gemeinsam)
+        zweig = herkunft.ziel_am(hg.gemeinsam, bisher)
+        if zweig is None and am_ziel and herkunft.ankunft is not None:
+            # Beim Teilen schon am eigenen Ziel. Der Punkt ist ohnehin öffentlich und
+            # hängt nicht am Halt, ist also kein zweiter Versatz.
+            return Platz(*herkunft.ankunft, 0.0, route, True)
+        am_ziel, stern = zweig is not None, zweig and zweig.stern
+    if am_ziel:
+        # Am Ziel kein Versatz die Route zurück: Die Lagerhalle steht nicht
+        # auf der Seite, ein Parkplatz 20 km davor wäre aber falsch.
+        return Platz(*(stern or vergroebern(hg.gemeinsam.lat, hg.gemeinsam.lon)), 0.0, route, True)
+    return Platz(*_parkplatz_von(hg, route, schluessel), route, False)
+
+
+@dataclass(frozen=True)
 class Lage:
     """Was zur Stichzeit über einen Konvoi entschieden ist.
 
@@ -771,6 +877,14 @@ class Lage:
     haltungen: list[Haltung] = field(default_factory=list)  # alle, bis jetzt
     stern: tuple[float, float] | None = None  # genau gezeigtes Ziel (``Rahmen``)
     weg_ab: float | None = None  # nur bei einer Rundfahrt (``_weg_ab``)
+    platz: Platz | None = None  # nur mit ``halt``
+    herkunft: Herkunft | None = None
+    # Verläufe der übrigen Familie, soweit sie Löcher füllen dürfen.
+    fueller: list[list[Punkt]] = field(default_factory=list)
+    # Verlassene Halte, an denen andere aus der Familie noch stehen.
+    besetzt: list[Haltung] = field(default_factory=list)
+    # Wo diese anderen gerade stehen.
+    fremd: list[Haltung] = field(default_factory=list)
 
 
 def _weg_ab(
@@ -810,6 +924,54 @@ def _am_ziel(
     return any(x and y for x, y in zip(fern, fern[1:]))
 
 
+def _gemeinsam_gefahren(v: Kandidat, andere: list[Kandidat], stich: datetime) -> list[list[Punkt]]:
+    """Die Verläufe der ``andere`` bis zur Stichzeit und nur, solange sie mit ``v``
+    in einem Konvoi fuhren — bis der erste von beiden umzog."""
+    raus = []
+    for k in andere:
+        umzuege = [t for t in (v.umgezogen, k.umgezogen) if t is not None]
+        if umzuege and (punkte := [p for p in bis(k.punkte, stich) if p.t < min(umzuege)]):
+            raus.append(punkte)
+    return raus
+
+
+def _noch_besetzt(
+    eigene: list[Haltung],
+    alle: list[Punkt],
+    herkunft: Herkunft,
+    staende: list[Stand],
+    stich: datetime,
+    jetzt: datetime,
+    schluessel: bytes,
+) -> tuple[list[Haltung], list[Haltung]]:
+    """Wo andere aus der Familie noch stehen, und welche dieser Halte der Vertreter
+    schon verlassen hat.
+
+    Ihr Eintrag parkt daneben, und die Linie dieses hier liefe durch den Autohof. Nur
+    wessen Konvoi auf derselben Seite steht: Sonst zeigt niemand den Halt, und ein
+    Verlauf, den dort keiner mehr schreibt, hielte Linie und Fotos zurück. Nicht an
+    einem öffentlichen Ziel."""
+    def geheim(h: Haltung, punkte: list[Punkt]) -> bool:
+        ziel = herkunft.ziel_am(h.gemeinsam, punkte[: h.halt.anfang + 1])
+        return ziel is None or not ziel.ziel_oeffentlich
+
+    # Ohne das Ende: Kamen zwei in derselben Minute an, ist es je nach Fahrzeug ein anderes.
+    def beginn(h: Haltung) -> tuple[datetime, float, float]:
+        return h.gemeinsam.ab, h.gemeinsam.lat, h.gemeinsam.lon
+
+    fremd = [
+        h for p in (bis(k.punkte, jetzt) for k in herkunft.andere if k.auf_seite)
+        for h in haltungen(p, staende, jetzt, schluessel)
+        if h.von <= stich and (h.bis is None or stich < h.bis) and geheim(h, p)
+    ]
+    besetzt = {beginn(h) for h in fremd}
+    return [
+        h for h in eigene
+        if h.bis is not None and h.bis <= stich < h.bis + FREMDER_HALT_HOECHSTENS
+        and beginn(h) in besetzt and geheim(h, alle)
+    ], fremd
+
+
 def lage(
     kandidaten: list[Kandidat],
     stich: datetime,
@@ -821,6 +983,7 @@ def lage(
     fuer: Kandidat | None = None,
     stern: tuple[float, float] | None = None,
     start: tuple[float, float] | None = None,
+    herkunft: Herkunft | None = None,
 ) -> Lage | None:
     """Die Entscheidungen hinter ``konvoi``; ``None`` ohne jede Position.
 
@@ -831,14 +994,19 @@ def lage(
     erscheint an ihm statt in der Mitte der Rasterzelle. Verraten wird damit
     nichts — der Punkt ist öffentlich, der echte Halt geht weiter nicht hinaus.
 
-    ``start`` ist der geplante Startpunkt; gebraucht wird er nur ohne ``route``."""
+    ``start`` ist der geplante Startpunkt; gebraucht wird er nur ohne ``route``.
+
+    ``herkunft`` gehört zu jedem geteilten Konvoi (``rahmen``). ``konvoi`` und die
+    Beiträge lesen sie aus der ``Lage``, die sie deshalb bekommen müssen."""
     jetzt = jetzt or stich
-    gekuerzt = [Kandidat(k.spitze, k.reihenfolge, bis(k.punkte, stich)) for k in kandidaten]
+    gekuerzt = [replace(k, punkte=bis(k.punkte, stich)) for k in kandidaten]
     v = vertreter(gekuerzt, route) if fuer is None else gekuerzt[kandidaten.index(fuer)]
     if v is None or not v.punkte:
         return None
     eigene = set(v.punkte)
-    punkte = auffuellen(v.punkte, [k.punkte for k in gekuerzt if k is not v and k.punkte])
+    andere = [bis(k.punkte, jetzt) for k in herkunft.andere] if herkunft else []
+    fueller = _gemeinsam_gefahren(v, herkunft.andere, stich) if herkunft else []
+    punkte = auffuellen(v.punkte, [k.punkte for k in gekuerzt if k is not v and k.punkte] + fueller)
     ergaenzt = set(punkte) - eigene
     alle = punkte + [p for p in bis(kandidaten[gekuerzt.index(v)].punkte, jetzt) if p.t > stich]
     letzter = punkte[-1]
@@ -847,7 +1015,7 @@ def lage(
 
     staende = [
         _stand(p, h, jetzt)
-        for p in (bis(k.punkte, jetzt) for k in kandidaten)
+        for p in [*(bis(k.punkte, jetzt) for k in kandidaten), *andere]
         for h in halte(p, jetzt)
     ]
     alle_h = haltungen(alle, staende, jetzt, schluessel, ergaenzt)
@@ -865,33 +1033,35 @@ def lage(
             h = Halt(len(punkte) - 1, len(punkte) - 1, letzter.lat, letzter.lon)
             hg = Haltung(h, _stand(alle, h, jetzt), letzter.t, None)
 
+    besetzt, fremd = (
+        _noch_besetzt(alle_h, alle, herkunft, staende, stich, jetzt, schluessel) if herkunft else ([], [])
+    )
+    dazu = {
+        "haltungen": alle_h, "stern": stern, "weg_ab": weg_ab, "herkunft": herkunft, "fueller": fueller,
+        "besetzt": besetzt, "fremd": fremd,
+    }
     if hg is None:
-        return Lage(
-            punkte, alle, angekommen, linie_bis=len(punkte), haltungen=alle_h, stern=stern, weg_ab=weg_ab
-        )
+        return Lage(punkte, alle, angekommen, linie_bis=len(punkte), **dazu)
 
     aktuell = hg.halt
-    s_halt = route.entlang(aktuell.lat, aktuell.lon) if route else None
-    if angekommen:
-        # Am Ziel kein Versatz die Route zurück: Die Lagerhalle steht nicht
-        # auf der Seite, ein Parkplatz 20 km davor wäre aber falsch.
-        lat, lon = stern or vergroebern(hg.gemeinsam.lat, hg.gemeinsam.lon)
-        versatz = 0.0
-    else:
-        lat, lon, versatz = _parkplatz_von(hg, route, schluessel)
-        if route is not None:
-            # Ab dem eigenen Halt gemessen, nicht ab dem gemeinsamen Stand.
-            versatz += route.entlang(hg.gemeinsam.lat, hg.gemeinsam.lon) - s_halt
+    platz = _platz(hg, punkte, route, schluessel, angekommen, stern, herkunft)
+    s_halt = platz.route.entlang(aktuell.lat, aktuell.lon) if platz.route else None
+    versatz = platz.versatz
+    if not platz.am_ziel and s_halt is not None:
+        # Ab dem eigenen Halt gemessen, nicht ab dem gemeinsamen Stand.
+        versatz += platz.route.entlang(hg.gemeinsam.lat, hg.gemeinsam.lon) - s_halt
     # Nur bis zum Halt: Nach der Abfahrt zeigte die Linie sonst die genaue
     # Spitze, während der Konvoi noch als haltend gilt.
     ende = linie_ende(
         punkte[: aktuell.anfang + 1],
         (aktuell.lat, aktuell.lon),
-        [(lat, lon)],
-        route,
+        [(platz.lat, platz.lon)],
+        platz.route,
         None if s_halt is None else s_halt + min(versatz, 0.0),
     )
-    return Lage(punkte, alle, angekommen, aktuell, lat, lon, versatz, ende, alle_h, stern, weg_ab)
+    return Lage(
+        punkte, alle, angekommen, aktuell, platz.lat, platz.lon, versatz, ende, platz=platz, **dazu
+    )
 
 
 def konvoi(
@@ -913,13 +1083,15 @@ def konvoi(
     if lg is None:
         return {"status": "vor_abfahrt", "position": None, "trail": [], "holes": [], "gap": [], "driven_km": 0.0}
     letzter = lg.punkte[-1]
-    gezeigt = lg.punkte[: lg.linie_bis]
+    gezeigt = [p for p in lg.punkte[: lg.linie_bis] if not any(h.von <= p.t < h.bis for h in lg.besetzt)]
     trail, nach = linie_mit_loechern(gezeigt)
     ende = jetzt or stich
-    verlaeufe = [bis(k.punkte, ende) for k in kandidaten] if nach else []
+    verlaeufe = [*(bis(k.punkte, ende) for k in kandidaten), *lg.fueller] if nach else []
     # Dieselben Löcher in derselben Reihenfolge wie ``nach``.
     spuren = [
-        _spur(p, q, verlaeufe, stich, ende)
+        # Wo andere noch stehen, gilt nur die geplante Route: Der Weg zeigte den Halt.
+        None if any(p.t < h.von and h.bis <= q.t for h in lg.besetzt)
+        else _spur(p, q, verlaeufe, stich, ende)
         for p, q in zip(gezeigt, gezeigt[1:])
         if abstand_m(p.lat, p.lon, q.lat, q.lon) > LOCH_AB_M
     ] if nach else []
@@ -944,7 +1116,8 @@ def konvoi(
         "trail": trail,
         "holes": loecher(trail, nach, route, spuren),
         # Nicht am Ziel: Dort führte das Stück zur Lagerhalle.
-        "gap": luecke(trail[-1], (lg.lat, lg.lon), route) if trail and not lg.angekommen else [],
+        "gap": luecke(trail[-1], (lg.lat, lg.lon), lg.platz.route)
+        if trail and not (lg.angekommen or lg.platz.am_ziel) else [],
         # Ganze Kilometer, passend zum Parkplatz — der genaue Stand verriete
         # mit der Gesamtlänge der Route die Stelle des Halts.
         "driven_km": float(max(round(gefahren), 0)),
@@ -1062,14 +1235,25 @@ def beitrag_position(
     alle = lg.alle
     im_halt = halt_bei(lg, t)
     if im_halt is not None:
-        if _halt_am_ziel(lg, im_halt, ziel):
-            lat, lon = lg.stern or vergroebern(im_halt.gemeinsam.lat, im_halt.gemeinsam.lon)
-        else:
-            lat, lon, _ = _parkplatz_von(im_halt, route, schluessel)
-        return {"lat": lat, "lon": lon, "coarse": True}
+        platz = _platz(
+            im_halt, alle[: im_halt.halt.anfang + 1], route, schluessel,
+            _halt_am_ziel(lg, im_halt, ziel), lg.stern, lg.herkunft,
+        )
+        return {"lat": platz.lat, "lon": platz.lon, "coarse": True}
 
     wo = stelle_zur_zeit(alle, t)
     return wo and {"lat": wo[0], "lon": wo[1], "coarse": False}
+
+
+def _bei_verwandten(lg: Lage, t: datetime, stich: datetime) -> bool:
+    """Ob ``t`` an einem Halt liegt, an dem andere der Familie noch stehen, ohne dass es
+    für den Vertreter einer war — er hielt dort zu kurz. Das Foto läge genau dort."""
+    if stich >= t + FREMDER_HALT_HOECHSTENS or not any(h.von <= t for h in lg.fremd):
+        return False
+    wo = stelle_zur_zeit(lg.alle, t)
+    return wo is not None and any(
+        h.von <= t and abstand_m(wo[0], wo[1], h.gemeinsam.lat, h.gemeinsam.lon) <= SCHUTZ_MIN_M for h in lg.fremd
+    )
 
 
 def beitrag_sichtbar(
@@ -1095,6 +1279,8 @@ def beitrag_sichtbar(
        vergröbert ohnehin da.
     4. Hält er gerade irgendwo, nur was die Linie schon zeigt. Sonst stünde
        ein Foto hinter dem Ende der Linie und verriete, wie weit er ist.
+    5. Nicht, solange am selben Halt noch eine andere Gruppe des geteilten
+       Konvois steht, höchstens aber ``FREMDER_HALT_HOECHSTENS``.
     """
     if t > stich or (ab is not None and jetzt < ab):
         return False
@@ -1104,6 +1290,8 @@ def beitrag_sichtbar(
     im_halt = halt_bei(lg, t)
     if im_halt is not None and (im_halt.bis is None or stich < im_halt.bis):
         return lg.angekommen and lg.halt == im_halt.halt
+    if im_halt in lg.besetzt or _bei_verwandten(lg, t, stich):
+        return False
     if lg.halt is None:
         return True
     if lg.linie_bis == 0:
@@ -1222,12 +1410,24 @@ async def verlauf_des_vertreters(
     return rohe[fahrzeug] if fahrzeug in rohe else await ganz(fahrzeug)
 
 
+# Wer erst nach dem Teilen in die Gruppe kam, war nie im Stamm. Für ihn gilt ihr
+# Beginn: Bis dahin füllen die anderen seine Löcher.
+UMGEZOGEN = func.coalesce(
+    ConvoyVehicle.umgezogen_at,
+    case((Convoy.parent_convoy_id.is_not(None), Convoy.geteilt_at)),
+)
+
+
 async def _kandidaten(
     db: AsyncSession, convoy_id: uuid.UUID, stich: datetime, jetzt: datetime
 ) -> list[Kandidat]:
     fahrzeuge = (
-        await db.execute(select(ConvoyVehicle).where(ConvoyVehicle.convoy_id == convoy_id))
-    ).scalars().all()
+        await db.execute(
+            select(ConvoyVehicle, UMGEZOGEN)
+            .join(Convoy, Convoy.id == ConvoyVehicle.convoy_id)
+            .where(ConvoyVehicle.convoy_id == convoy_id)
+        )
+    ).all()
     fruehestens = await verlauf_ab(db, convoy_id, stich)
     # In Planung ohne Punkte, aber mit den Fahrzeugen: Ihre Zahl ist öffentlich.
     zeilen = [] if fruehestens is None else (
@@ -1252,8 +1452,9 @@ async def _kandidaten(
             reihenfolge=cv.position,
             punkte=bis(je_fahrzeug.get(cv.vehicle_id, []), jetzt),
             ueberfahrt=cv.ueberfahrt,
+            umgezogen=umgezogen,
         )
-        for cv in fahrzeuge
+        for cv, umgezogen in fahrzeuge
     ]
 
 
@@ -1288,12 +1489,12 @@ def _strecke(geometrie) -> Strecke | None:
     return strecke(list(to_shape(geometrie).coords))
 
 
-def _schluessel(tracker_id: uuid.UUID, convoy_id: uuid.UUID) -> bytes:
-    """Geheim je Seite und Konvoi: Wer den Versatz eines Halts kennt, kennt
+def _schluessel(tracker_id: uuid.UUID, stamm_id: uuid.UUID) -> bytes:
+    """Geheim je Seite und Stamm: Wer den Versatz eines Halts kennt, kennt
     damit weder den nächsten noch den einer anderen Seite."""
     return hmac.new(
         settings.jwt_secret.encode(),
-        f"aktionsseite-parken:{tracker_id}:{convoy_id}".encode(),
+        f"aktionsseite-parken:{tracker_id}:{stamm_id}".encode(),
         hashlib.sha256,
     ).digest()
 
@@ -1352,8 +1553,7 @@ async def _beitraege(
     jetzt: datetime,
     route: Strecke | None,
     schluessel: bytes,
-    stern: tuple[float, float] | None,
-    start: tuple[float, float] | None,
+    lg: Lage | None,
 ) -> list[dict]:
     """Die freigegebenen Beiträge, die nach § 4.2 hinausgehen dürfen.
 
@@ -1370,11 +1570,8 @@ async def _beitraege(
         .options(selectinload(PublicTrackerPost.photos), selectinload(PublicTrackerPost.video))
         .order_by(PublicTrackerPost.taken_at.desc())
     )).scalars().all()
-    if not posts:
+    if not posts or lg is None:
         return []
-    lg = lage(
-        kandidaten, stich, ziel, jetzt=jetzt, route=route, schluessel=schluessel, stern=stern, start=start
-    )
     raus = []
     for p in posts:
         if not (p.photos or p.link_url or p.video) or not all(
@@ -1406,28 +1603,126 @@ class Rahmen:
     # Das Ziel, wenn es genau auf der Karte steht (``ziel_genau``), für ``lage``.
     stern: tuple[float, float] | None
     start: tuple[float, float] | None  # aus der Planung
+    herkunft: Herkunft | None = None  # nur bei einem geteilten Konvoi
 
 
-async def rahmen(db: AsyncSession, tracker: PublicTracker, tc: PublicTrackerConvoy) -> Rahmen:
+async def ziel_der_seite(db: AsyncSession, tc: PublicTrackerConvoy) -> tuple[float, float] | None:
     # Der eigene Zielpunkt schlägt die Planung — auch für „angekommen":
     # Wer nur bis zur Fähre plant, ist dort nicht am Ziel.
     if tc.destination_lat is not None and tc.destination_lon is not None:
-        ziel = (tc.destination_lat, tc.destination_lon)
-    else:
-        ziel = await _ziel(db, tc.convoy_id)
-    route = (
-        await db.execute(
-            select(Route.distance_m, Route.geometry).where(Route.convoy_id == tc.convoy_id)
-        )
+        return tc.destination_lat, tc.destination_lon
+    return await _ziel(db, tc.convoy_id)
+
+
+async def _route(db: AsyncSession, convoy_id: uuid.UUID) -> tuple[Strecke | None, int | None]:
+    zeile = (
+        await db.execute(select(Route.geometry, Route.distance_m).where(Route.convoy_id == convoy_id))
     ).one_or_none()
-    start = geo_svc.wkb_to_point(
-        (await db.execute(select(Convoy.start_point).where(Convoy.id == tc.convoy_id))).scalar_one_or_none()
+    return (_strecke(zeile.geometry), zeile.distance_m) if zeile else (None, None)
+
+
+def _punkt(wkb) -> tuple[float, float] | None:
+    c = geo_svc.wkb_to_point(wkb)
+    return (c["lat"], c["lon"]) if c else None
+
+
+async def rahmen(
+    db: AsyncSession, tracker: PublicTracker, tc: PublicTrackerConvoy, stich: datetime, jetzt: datetime
+) -> Rahmen:
+    ziel = await ziel_der_seite(db, tc)
+    route, distance_m = await _route(db, tc.convoy_id)
+    # Der Stamm aus der Datenbank, nicht aus der Tabelle in ``gruppen``: Wäre die
+    # nach einem Neustart leer, bekäme ein gemeinsamer Halt einen zweiten Versatz.
+    kind = aliased(Convoy)
+    z = (await db.execute(
+        select(
+            Convoy.start_point, Convoy.parent_convoy_id, Convoy.geteilt_at,
+            exists().where(kind.parent_convoy_id == Convoy.id, kind.geteilt_at.is_not(None)).label("hat_gruppen"),
+        ).where(Convoy.id == tc.convoy_id)
+    )).one()
+    ist_gruppe = z.parent_convoy_id is not None and z.geteilt_at is not None
+    stamm_id = z.parent_convoy_id if ist_gruppe else tc.convoy_id
+    r = Rahmen(
+        ziel, route, distance_m, _schluessel(tracker.id, stamm_id), ziel_genau(tracker, tc), _punkt(z.start_point),
     )
-    return Rahmen(
-        ziel, _strecke(route.geometry if route else None),
-        route.distance_m if route else None, _schluessel(tracker.id, tc.convoy_id),
-        ziel_genau(tracker, tc), (start["lat"], start["lon"]) if start else None,
+    if ist_gruppe or z.hat_gruppen:
+        r = replace(r, herkunft=await _familie(db, tracker, tc, stamm_id, r, stich, jetzt))
+    return r
+
+
+async def _familie(
+    db: AsyncSession, tracker: PublicTracker, tc: PublicTrackerConvoy, stamm_id: uuid.UUID,
+    r: Rahmen, stich: datetime, jetzt: datetime,
+) -> Herkunft:
+    zeilen = (await db.execute(
+        select(Convoy.id, Convoy.geteilt_at, Convoy.start_point, Route.geometry, PublicTrackerConvoy)
+        .outerjoin(Route, Route.convoy_id == Convoy.id)
+        .outerjoin(PublicTrackerConvoy, and_(
+            PublicTrackerConvoy.convoy_id == Convoy.id, PublicTrackerConvoy.tracker_id == tracker.id,
+        ))
+        .where((Convoy.id == stamm_id) | (Convoy.parent_convoy_id == stamm_id) & Convoy.geteilt_at.is_not(None))
+        .order_by(Convoy.id != stamm_id, Convoy.geteilt_at, Convoy.id)
+    )).all()
+    erste = min((z.geteilt_at for z in zeilen if z.id != stamm_id), default=None)
+    zweige = []
+    for z in zeilen:
+        eintrag, route = z.PublicTrackerConvoy, _strecke(z.geometry)
+        # Das Ziel eines Konvois, den die Seite nicht zeigt, zählt nicht: Dort stünde
+        # ein Halt sonst im Raster statt am Parkplatz. Nur vor dem Teilen gab es allein
+        # den Stamm, und so zeigte ihn die Seite womöglich schon.
+        ziel = None
+        if eintrag is not None:
+            ziel = await ziel_der_seite(db, eintrag)
+        elif z.id == stamm_id:
+            ziel = await _ziel(db, stamm_id)
+        zweige.append(Zweig(
+            None if z.id == stamm_id else z.geteilt_at, route, ziel, _weg_ab(ziel, route, _punkt(z.start_point)),
+            ziel_genau(tracker, eintrag) if eintrag else None,
+            eintrag is not None and ziel_oeffentlich(tracker, eintrag, ziel) is not None,
+            erste if eintrag is None else None,
+        ))
+    ankunft = ziel_oeffentlich(tracker, tc, r.ziel)
+    return Herkunft(
+        zweige, (ankunft["lat"], ankunft["lon"]) if ankunft else None,
+        await _verwandte(
+            db, tc.convoy_id, stich, jetzt,
+            {z.id for z in zeilen if z.id != tc.convoy_id},
+            {z.id for z in zeilen if z.PublicTrackerConvoy is not None},
+        ),
     )
+
+
+async def _verwandte(
+    db: AsyncSession, convoy_id: uuid.UUID, stich: datetime, jetzt: datetime,
+    uebrige: set[uuid.UUID], auf_seite: set[uuid.UUID],
+) -> list[Kandidat]:
+    """Die Fahrzeuge der übrigen Familie mit ihrem Verlauf.
+
+    Jedes aus dem Konvoi, in dem es heute steht: Dorthin ist sein Verlauf kopiert.
+    Ab wann er zählt, sagt ``convoy_id`` — auch für eine Gruppe, die wieder in
+    Planung ist, denn der gemeinsame Halt war vorher."""
+    ab = await verlauf_ab(db, convoy_id, stich)
+    if ab is None:
+        return []
+    je_fahrzeug: dict[uuid.UUID, Kandidat] = {}
+    for vid, konvoi_id, umgezogen, t, lat, lon in await db.execute(
+        select(
+            ConvoyVehicle.vehicle_id, ConvoyVehicle.convoy_id, UMGEZOGEN,
+            VehiclePositionTrail.recorded_at, VehiclePositionTrail.lat, VehiclePositionTrail.lon,
+        )
+        .join(Convoy, Convoy.id == ConvoyVehicle.convoy_id)
+        .join(VehiclePositionTrail, and_(
+            VehiclePositionTrail.convoy_id == ConvoyVehicle.convoy_id,
+            VehiclePositionTrail.vehicle_id == ConvoyVehicle.vehicle_id,
+        ))
+        .where(ConvoyVehicle.convoy_id.in_(uebrige), VehiclePositionTrail.recorded_at.between(ab, jetzt))
+        .order_by(VehiclePositionTrail.recorded_at)
+    ):
+        k = je_fahrzeug.setdefault(vid, Kandidat(
+            False, 0, umgezogen=umgezogen, auf_seite=konvoi_id in auf_seite,
+        ))
+        k.punkte.append(Punkt(t, lat, lon))
+    return list(je_fahrzeug.values())
 
 
 def ziel_genau(tracker: PublicTracker, tc: PublicTrackerConvoy) -> tuple[float, float] | None:
@@ -1463,12 +1758,12 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | N
     stich = stichzeit(jetzt, tracker.delay_minutes)
     konvois = []
     for nr, tc in enumerate(tracker.convoys, start=1):
-        r = await rahmen(db, tracker, tc)
+        r = await rahmen(db, tracker, tc, stich, jetzt)
         ziel, strecke_, schluessel = r.ziel, r.strecke, r.schluessel
         kandidaten = await _kandidaten(db, tc.convoy_id, stich, jetzt)
         lg = lage(
             kandidaten, stich, ziel, jetzt=jetzt, route=strecke_, schluessel=schluessel,
-            stern=r.stern, start=r.start,
+            stern=r.stern, start=r.start, herkunft=r.herkunft,
         )
         stand = konvoi(
             kandidaten, stich, ziel, jetzt=jetzt, route=strecke_, schluessel=schluessel, lg=lg
@@ -1479,7 +1774,7 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | N
             )
         beitraege = await _beitraege(
             db, tracker.id, tc.convoy_id, kandidaten, stich, ziel,
-            jetzt=jetzt, route=strecke_, schluessel=schluessel, stern=r.stern, start=r.start,
+            jetzt=jetzt, route=strecke_, schluessel=schluessel, lg=lg,
         )
         konvois.append(
             {

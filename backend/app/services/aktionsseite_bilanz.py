@@ -16,7 +16,7 @@ import asyncio
 import math
 import uuid
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -29,7 +29,7 @@ from app.config import settings
 from app.models.convoy import Convoy, ConvoyVehicle
 from app.models.fahrtaufzeichnung import FahrtPunkt
 from app.models.public_tracker import PublicTracker, PublicTrackerConvoy, PublicTrackerPost, VehiclePositionTrail
-from app.services import aktionsseite, geofabrik
+from app.services import aktionsseite, geofabrik, gruppen
 from app.services import kartengebiet as kg
 from app.services.aktionsseite import Kandidat, Punkt, strecke_km
 from app.services.positionsverlauf import abstand_m
@@ -153,12 +153,19 @@ def _waehlen(km: dict[uuid.UUID, float], spitzen: list[uuid.UUID]) -> uuid.UUID 
     return max(km, key=lambda v: km[v])
 
 
-async def _fahrt(db: AsyncSession, convoy_id: uuid.UUID, jetzt: datetime) -> _Fahrt:
+async def _fahrt(
+    db: AsyncSession, convoy_id: uuid.UUID, jetzt: datetime, *, wie: uuid.UUID | None = None
+) -> _Fahrt:
+    """``wie``: der Konvoi, dessen Beginn gilt, wenn es nicht der eigene ist."""
     # Dieselbe Grenze für beide Quellen: Hof und Probefahrt vor dem Aktivieren
     # gehen nie hinaus.
-    ab = await aktionsseite.verlauf_ab(db, convoy_id, jetzt, fenster=None)
+    ab = await aktionsseite.verlauf_ab(db, wie or convoy_id, jetzt, fenster=None)
     plan = (await db.execute(
-        select(ConvoyVehicle.vehicle_id, ConvoyVehicle.sonderfunktion, ConvoyVehicle.position)
+        select(
+            ConvoyVehicle.vehicle_id, ConvoyVehicle.sonderfunktion, ConvoyVehicle.position,
+            aktionsseite.UMGEZOGEN.label("umgezogen"),
+        )
+        .join(Convoy, Convoy.id == ConvoyVehicle.convoy_id)
         .where(ConvoyVehicle.convoy_id == convoy_id).order_by(ConvoyVehicle.position)
     )).all() if ab is not None else []
     dabei = [z.vehicle_id for z in plan]
@@ -208,6 +215,7 @@ async def _fahrt(db: AsyncSession, convoy_id: uuid.UUID, jetzt: datetime) -> _Fa
             Kandidat(
                 spitze=z.sonderfunktion == "spitzenführer", reihenfolge=z.position,
                 punkte=strecke if z.vehicle_id == wer else je_fahrzeug.get(z.vehicle_id, []),
+                umgezogen=z.umgezogen,
             )
             for z in plan
         ]
@@ -223,6 +231,25 @@ async def _fahrt(db: AsyncSession, convoy_id: uuid.UUID, jetzt: datetime) -> _Fa
         )
 
     return await asyncio.to_thread(bauen)
+
+
+async def _herkunft(
+    db: AsyncSession, convoy_id: uuid.UUID, r: aktionsseite.Rahmen, jetzt: datetime
+) -> aktionsseite.Herkunft | None:
+    """Wie auf der Live-Seite, aber mit den Verläufen aus ``_fahrt``: Mit anderen
+    fänden Stamm und Gruppe für einen gemeinsamen Halt nicht denselben Beginn. Ohne
+    ``auf_seite``: Die Fahrt ist vorbei, kein Halt ist mehr besetzt. Und wie in
+    ``freigeben`` kein genauer Zielpunkt."""
+    if r.herkunft is None:
+        return None
+    andere = [
+        k for i in await gruppen.familie(db, convoy_id) if i != convoy_id
+        for k in (await _fahrt(db, i, jetzt, wie=convoy_id)).kandidaten
+    ]
+    return replace(
+        r.herkunft, andere=andere, zweige=[replace(z, stern=None) for z in r.herkunft.zweige],
+        ankunft=r.herkunft.ankunft and aktionsseite.vergroebern(*r.ziel),
+    )
 
 
 async def _fahrzeugzahl(db: AsyncSession, convoy_id: uuid.UUID) -> int:
@@ -373,13 +400,16 @@ async def freigeben(
         fassung = dict(c.bilanz or {})
         if not fassung or ohne_ort:
             f = await _fahrt(db, c.convoy_id, jetzt)
-            r = await aktionsseite.rahmen(db, tracker, c)
+            r = await aktionsseite.rahmen(db, tracker, c, stich, jetzt)
+            herkunft = await _herkunft(db, c.convoy_id, r, jetzt)
             wie = {"jetzt": jetzt, "route": r.strecke, "schluessel": r.schluessel}
             # Einmal für alle Fotos: Die Seite ist hier gesperrt, und bei einer
             # langen Aufzeichnung kostet das eine Sekunde. Ohne ``stern``: Was hier
             # gespeichert wird, überlebt den Schalter „Ziel genau zeigen“.
             lg = await asyncio.to_thread(
-                lambda: aktionsseite.lage(f.kandidaten, stich, r.ziel, fuer=f.wer, start=r.start, **wie)
+                lambda: aktionsseite.lage(
+                    f.kandidaten, stich, r.ziel, fuer=f.wer, start=r.start, herkunft=herkunft, **wie
+                )
             ) if f.wer else None
             if not fassung:
                 stand = await asyncio.to_thread(
@@ -465,7 +495,7 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime) ->
         ziel = None
         if tracker.show_destination:
             ziel = aktionsseite.ziel_oeffentlich(
-                tracker, c, (await aktionsseite.rahmen(db, tracker, c)).ziel
+                tracker, c, await aktionsseite.ziel_der_seite(db, c)
             )
         konvois.append({
             "key": str(nr),
