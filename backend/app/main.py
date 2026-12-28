@@ -160,6 +160,19 @@ def _verify_security_config() -> None:
         )
 
 
+async def _gruppen_laden() -> None:
+    """Welche Gruppe zu welchem Stamm gehört, steht im Speicher (services/gruppen.py)."""
+    from app.database import get_db_session
+    from app.services import gruppen
+
+    try:
+        async with get_db_session() as db:
+            await gruppen.laden(db)
+    except Exception:
+        # Kein Grund, den Start zu verweigern: die Abfragen je Frame tragen den Stamm nach.
+        logger.warning("Gruppen geteilter Konvois nicht geladen", exc_info=True)
+
+
 async def _heal_caddy_config() -> None:
     """Bring an already-installed instance up to the current proxy baseline.
 
@@ -186,6 +199,7 @@ async def _heal_caddy_config() -> None:
 async def _lifespan(_app: FastAPI):
     _verify_security_config()
     await _heal_caddy_config()
+    await _gruppen_laden()
     # Update-Benachrichtigung (Modus "notify"): prüft periodisch, ob im
     # aktiven Kanal ein Update verfügbar ist, und mailt die Superadmins.
     # Schläft vor dem ersten Check, belastet den Start also nicht.

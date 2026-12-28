@@ -25,7 +25,7 @@ from app.schemas.convoy import (
     UpdateVehicleInConvoyRequest,
 )
 from app.schemas.waypoint import WaypointCreate, WaypointReorderItem, WaypointResponse, WaypointUpdate
-from app.services import audit, auto_aktivierung, fahrtaufzeichnung, halte_vorschlag, linksabbieger, zeitplan
+from app.services import audit, auto_aktivierung, fahrtaufzeichnung, gruppen, halte_vorschlag, linksabbieger, zeitplan
 from app.services import geometry as geo_svc
 from app.services.tracking import tracking_manager
 
@@ -334,6 +334,7 @@ async def delete_convoy(
     convoy_name = convoy.name
     await db.delete(convoy)
     await db.commit()
+    gruppen.vergessen(str(convoy_id))
 
     await audit.record(
         db, audit.CONVOY_DELETED, request=request, actor_id=user.id,
