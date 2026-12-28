@@ -196,6 +196,69 @@ test.describe('In andere Gruppe verschieben', () => {
 	});
 });
 
+test.describe('Aktionsseite', () => {
+	const SEITE = {
+		tracker_id: 't1', title: 'Weihnachtstrucker 2026', aktiv: true, display_name: 'Konvoi Albanien',
+		destination_label: 'Shkodra', color: '#aa3300', gesperrt: null as string | null,
+	};
+	const mitSeiten = (page: Page, seiten: object[], extra: Record<string, Antwort> = {}) =>
+		oeffnen(page, { [`GET /api/convoys/${CONVOY}/teilen/seiten`]: seiten, ...extra });
+	const haken = (page: Page, titel = SEITE.title) => dialog(page).getByRole('checkbox', { name: `Auf „${titel}“ zeigen` });
+
+	test('der Admin veröffentlicht mit: Haken bei aktiver Seite gesetzt', async ({ page }) => {
+		const aufrufe = await mitSeiten(page, [SEITE, { ...SEITE, tracker_id: 't2', title: 'Sommeraktion', aktiv: false }]);
+		await knopf(page).click();
+		await expect(haken(page)).toBeChecked();
+		await expect(haken(page, 'Sommeraktion')).not.toBeChecked();
+		await ausfuellen(page);
+		const d = dialog(page);
+		await expect(d.getByLabel('Anzeigename')).toHaveValue('Konvoi Albanien');
+		// Das neue Ziel ersetzt den Zielnamen des Stamms, solange ihn niemand anfasst.
+		await expect(d.getByLabel('Zielname')).toHaveValue('Dresden');
+		await d.getByLabel('Anzeigename').fill('Konvoi Sachsen');
+		await d.getByRole('button', { name: 'Teilen', exact: true }).click();
+		await expect.poll(() => an(aufrufe, '/teilen')).toHaveLength(1);
+		expect(an(aufrufe, '/teilen')[0].koerper).toEqual({
+			name: NAME, ziel: { lat: 51.05, lon: 13.74 }, vehicle_ids: ['v-mtw'], wegpunkt_ids: ['wp-fulda'],
+			aktionsseiten: [{ tracker_id: 't1', display_name: 'Konvoi Sachsen', destination_label: 'Dresden', color: '#aa3300' }],
+		});
+	});
+
+	test('ohne Haken geht das Feld gar nicht mit', async ({ page }) => {
+		const aufrufe = await mitSeiten(page, [SEITE]);
+		await knopf(page).click();
+		await haken(page).uncheck();
+		await ausfuellen(page);
+		await dialog(page).getByRole('button', { name: 'Teilen', exact: true }).click();
+		await expect.poll(() => an(aufrufe, '/teilen')).toHaveLength(1);
+		expect(Object.keys(an(aufrufe, '/teilen')[0].koerper as object).sort()).toEqual(['name', 'vehicle_ids', 'wegpunkt_ids', 'ziel']);
+	});
+
+	test('eine gesperrte Seite nennt den Grund und lässt sich nicht wählen', async ({ page }) => {
+		await mitSeiten(page, [{ ...SEITE, gesperrt: 'Die Bilanz ist freigegeben.' }]);
+		await knopf(page).click();
+		await expect(dialog(page)).toContainText('Die Bilanz ist freigegeben.');
+		await expect(haken(page)).toBeDisabled();
+		await expect(haken(page)).not.toBeChecked();
+	});
+
+	test('der Planer sieht den Hinweis statt des Blocks, und niemand fragt die Seiten ab', async ({ page }) => {
+		const gefragt: string[] = [];
+		page.on('request', (r) => { if (r.url().includes('/teilen/seiten')) gefragt.push(r.url()); });
+		await mitSeiten(page, [SEITE], {
+			'GET /api/auth/me': {
+				user_id: 'u2', email: 'planer@example.org', is_superadmin: false, org_id: 'o1', org_slug: 'km-plan',
+				org_name: 'THW OV Musterstadt', role: 'planer', is_demo: false,
+			},
+		});
+		await knopf(page).click();
+		await expect(dialog(page)).toContainText('muss ein Admin die neue Gruppe dort ergänzen');
+		await ausfuellen(page);
+		await expect(haken(page)).toHaveCount(0);
+		expect(gefragt).toEqual([]);
+	});
+});
+
 test.describe('am Telefon', () => {
 	test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 	test('Dialog passt und lässt sich bedienen', async ({ page }) => {

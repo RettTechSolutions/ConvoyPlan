@@ -2858,7 +2858,7 @@
 {/if}
 
 {#if zeigeTeilen && selected}
-	<KonvoiTeilenDialog konvoi={selected} onGeteilt={nachTeilen} onClose={() => (zeigeTeilen = false)} />
+	<KonvoiTeilenDialog konvoi={selected} istAdmin={$orgStore?.user_role === 'admin'} onGeteilt={nachTeilen} onClose={() => (zeigeTeilen = false)} />
 {/if}
 
 {#if verschiebt && selected}

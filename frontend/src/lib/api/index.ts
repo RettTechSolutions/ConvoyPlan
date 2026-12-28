@@ -724,6 +724,20 @@ export interface KonvoiTeilen {
 	ziel: Point;
 	vehicle_ids: string[];
 	wegpunkt_ids: string[];
+	/** Nur Org-Admin; ohne gewählte Seite fehlt das Feld. */
+	aktionsseiten?: { tracker_id: string; display_name: string; destination_label: string | null; color: string | null }[];
+}
+
+/** Eine Aktionsseite, auf der der Stamm steht (`GET …/teilen/seiten`). */
+export interface TeilenSeite {
+	tracker_id: string;
+	title: string;
+	aktiv: boolean;
+	display_name: string;
+	destination_label: string | null;
+	color: string | null;
+	/** Warum die Gruppe dort nicht erscheinen kann. */
+	gesperrt: string | null;
 }
 
 // Convoys
@@ -752,6 +766,8 @@ export const convoysApi = {
 	/** Welche Wegpunkte die gewählten Fahrzeuge schon hinter sich haben. */
 	teilenVorschlag: (id: string, vehicle_ids: string[]) =>
 		api.post<{ wegpunkte: string[] }>(`/api/convoys/${id}/teilen/vorschlag`, { vehicle_ids }),
+	/** Nur Org-Admin (sonst 403). */
+	teilenSeiten: (id: string) => api.get<TeilenSeite[]>(`/api/convoys/${id}/teilen/seiten`),
 	teilen: (id: string, daten: KonvoiTeilen) =>
 		api.post<{ konvoi: Convoy; hinweise: string[] }>(`/api/convoys/${id}/teilen`, daten),
 	/** Ein Fahrzeug in eine andere Gruppe derselben Familie, `nach` ist deren Konvoi. */

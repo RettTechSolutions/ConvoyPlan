@@ -4,14 +4,17 @@
 	// samt Eingabe offen und nennt seinen Grund.
 	import { onDestroy, onMount } from 'svelte';
 	import LocationSearch from '$lib/components/LocationSearch.svelte';
-	import { convoysApi, type Convoy } from '$lib/api';
+	import { convoysApi, type Convoy, type TeilenSeite } from '$lib/api';
 
 	let {
 		konvoi,
+		istAdmin,
 		onGeteilt,
 		onClose,
 	}: {
 		konvoi: Convoy;
+		/** Nur ein Org-Admin veröffentlicht; alle anderen sehen dazu einen Hinweis. */
+		istAdmin: boolean;
 		onGeteilt: (gruppe: Convoy, hinweise: string[]) => void;
 		onClose: () => void;
 	} = $props();
@@ -31,10 +34,46 @@
 	let fehler = $state('');
 	let laeuft = $state(false);
 	let namensfeld: HTMLInputElement | undefined;
-	onMount(() => namensfeld?.focus());
+	onMount(() => {
+		namensfeld?.focus();
+		if (istAdmin) void seitenLaden();
+	});
+
+	// ── Aktionsseiten, auf denen der Konvoi steht ──
+	type Eintrag = TeilenSeite & { gewaehlt: boolean; zielname: string; farbe: string };
+	let seiten = $state<Eintrag[]>([]);
+	// svelte-ignore state_referenced_locally
+	let seitenStand = $state<'laedt' | 'da' | 'fehler'>(istAdmin ? 'laedt' : 'da');
+
+	async function seitenLaden() {
+		try {
+			// Mit Frist: Während einer Fahrt darf eine hängende Abfrage das Teilen nicht aufhalten.
+			const liste = await Promise.race([
+				convoysApi.teilenSeiten(stamm.id),
+				new Promise<never>((_, nein) => setTimeout(() => nein(new Error('Frist')), 8_000)),
+			]);
+			seiten = liste.map((s) => ({
+				...s, gewaehlt: s.aktiv && !s.gesperrt, zielname: zielname ?? s.destination_label ?? '', farbe: s.color ?? '#f4c542',
+			}));
+			seitenStand = 'da';
+		} catch {
+			seitenStand = 'fehler';
+		}
+	}
+
+	/** Kurzname des neuen Ziels. Der des Stamms wäre falsch, sobald die Gruppe woandershin fährt. */
+	let zielname: string | null = null;
+	const angefasst = new Set<string>();
+	function zielSetzen(lat: number, lon: number, label: string) {
+		ziel = { lat, lon, label };
+		zielname = label.split(',')[0].trim().slice(0, 100);
+		for (const s of seiten) if (!angefasst.has(s.tracker_id)) s.zielname = zielname;
+	}
+	const gewaehlteSeiten = $derived(seiten.filter((s) => s.gewaehlt && !s.gesperrt));
 
 	const alleGehen = $derived(gehen.length === fahrzeuge.length);
-	const bereit = $derived(!!name.trim() && !!ziel && gehen.length > 0 && !alleGehen);
+	const bereit = $derived(!!name.trim() && !!ziel && gehen.length > 0 && !alleGehen
+		&& seitenStand !== 'laedt' && gewaehlteSeiten.every((s) => s.display_name.trim()));
 
 	let lauf = 0;
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -64,6 +103,12 @@
 				ziel: { lat: ziel.lat, lon: ziel.lon },
 				vehicle_ids: fahrzeuge.filter((f) => gehen.includes(f.id)).map((f) => f.id),
 				wegpunkt_ids: wegpunkte.filter((w) => gemeinsam.includes(w.id)).map((w) => w.id),
+				...(gewaehlteSeiten.length ? {
+					aktionsseiten: gewaehlteSeiten.map((s) => ({
+						tracker_id: s.tracker_id, display_name: s.display_name.trim(),
+						destination_label: s.zielname.trim() || null, color: s.farbe,
+					})),
+				} : {}),
 			});
 			onGeteilt(antwort.konvoi, antwort.hinweise);
 		} catch (e) {
@@ -90,7 +135,7 @@
 
 				<div class="kt-feld" role="group" aria-label="Ziel">
 					<span>Ziel</span>
-					<LocationSearch placeholder="Zieladresse suchen…" onSelect={(lat, lon, label) => (ziel = { lat, lon, label })} />
+					<LocationSearch placeholder="Zieladresse suchen…" onSelect={zielSetzen} />
 					{#if ziel}<small class="kt-ziel">✓ {ziel.label}</small>{/if}
 				</div>
 
@@ -119,6 +164,38 @@
 							{/each}
 						</div>
 						<p class="kt-hinweis">Vorausgewählt ist, was die gewählten Fahrzeuge schon hinter sich haben.</p>
+					</fieldset>
+				{/if}
+
+				{#if !istAdmin}
+					<p class="kt-hinweis">Steht der Konvoi auf einer Aktionsseite, muss ein Admin die neue Gruppe dort ergänzen.</p>
+				{:else if seitenStand === 'fehler'}
+					<p class="kt-fehlt">Die Aktionsseiten ließen sich nicht laden. Die Gruppe lässt sich später im Org-Admin ergänzen.</p>
+				{:else if seiten.length}
+					<fieldset>
+						<legend>Aktionsseite</legend>
+						{#each seiten as s (s.tracker_id)}
+							<label class="kt-haken">
+								<input type="checkbox" bind:checked={s.gewaehlt} disabled={!!s.gesperrt} />
+								<span>Auf „{s.title}“ zeigen</span>
+							</label>
+							{#if s.gesperrt}
+								<p class="kt-hinweis">{s.gesperrt}</p>
+							{:else if s.gewaehlt}
+								<div class="kt-seite">
+									<label class="kt-feld">Anzeigename
+										<input bind:value={s.display_name} maxlength="100" />
+									</label>
+									<label class="kt-feld">Zielname
+										<input bind:value={s.zielname} oninput={() => angefasst.add(s.tracker_id)} maxlength="100" />
+									</label>
+									<label class="kt-feld kt-farbe">Farbe
+										<input type="color" bind:value={s.farbe} />
+									</label>
+								</div>
+								<p class="kt-hinweis">Anzeigename und Zielname sind öffentlich.</p>
+							{/if}
+						{/each}
 					</fieldset>
 				{/if}
 
@@ -169,6 +246,8 @@
 	.kt-haken { display: flex; align-items: center; gap: .5rem; min-height: 40px; min-width: 0; font-size: .9rem; cursor: pointer; }
 	.kt-haken input { width: 18px; height: 18px; flex: 0 0 auto; margin: 0; }
 	.kt-haken span { min-width: 0; overflow-wrap: anywhere; }
+	.kt-seite { display: grid; grid-template-columns: 1fr 1fr auto; gap: .5rem .9rem; }
+	.kt-farbe :global(input) { width: 3.2rem; height: 2.4rem; padding: .15rem; }
 	.kt-hinweis { margin: .25rem 0 0; font-size: .8rem; color: #666; }
 	.kt-fehlt { margin: .25rem 0 0; font-size: .85rem; font-weight: 600; color: #8a5a00; }
 	.kt-fuss { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: .5rem; flex-shrink: 0; padding: .85rem 1.5rem; border-top: 1px solid #e5e5e5; background: #f8f9fa; }
@@ -181,6 +260,7 @@
 		.kt-kopf { padding: .5rem 1rem; }
 		.kt-rumpf { padding: .85rem 1rem; }
 		.kt-liste { grid-template-columns: 1fr; }
+		.kt-seite { grid-template-columns: 1fr; }
 		.kt-fuss { padding: .75rem 1rem; }
 		.kt-fuss button { flex: 1; }
 	}
