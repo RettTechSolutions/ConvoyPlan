@@ -334,6 +334,20 @@ async def test_erst_nach_der_ankunft_geteilt_die_linie_geht_bis_ans_ziel(fahrt, 
         assert g["gap"] == []
 
 
+async def test_rast_auf_dem_rueckweg_die_linie_behaelt_den_hinweg(fahrt):
+    """Die Route endet am Ziel. Auf dem Rückweg liegt alles jenseits des Halts „weiter vorn“
+    auf ihr, und die Linie fiel bis kurz hinter den Start zusammen."""
+    ziel, rast = (48.0, 13.8), (48.0, 11.5)
+    await verlauf(fahrt, weg(fahrt.spitze, 10, START, ziel) + halt(fahrt.spitze, 300, 400, ziel)
+                  + weg(fahrt.spitze, 402, ziel, rast) + halt(fahrt.spitze, 580, 800, rast))
+    [s] = await nutz(fahrt, 800)
+    assert s["status"] == "pause"
+    assert max(lon for lon, _ in s["trail"]) > 13.75
+    # Und der Halt bleibt geschützt.
+    lon, lat = s["trail"][-1]
+    assert abstand_m(lat, lon, *rast) >= a.LINIE_ABSTAND_ZUM_HALT_M
+
+
 def test_umgezogene_fuellen_loecher_bis_zum_teilen_und_vertreten_nie():
     """Spitze ist ein Umgezogener; das Bleibende hat zwei Löcher, eins vor und eins
     nach dem Teilen. Nur das erste darf er füllen."""

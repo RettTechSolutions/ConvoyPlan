@@ -56,14 +56,15 @@ def stellen(
     lg: Lage,
     sichtbar: Callable[[datetime], bool],
     position: Callable[[datetime], dict | None],
+    ende: datetime,
 ) -> list[Stelle]:
-    """Wo ein Beitrag liegen darf, der Zeit nach.
+    """Wo ein Beitrag bis ``ende`` liegen darf, der Zeit nach.
 
     ``sichtbar`` und ``position`` sind ``beitrag_sichtbar`` und
     ``beitrag_position`` dieses Konvois: Was hier steht, legt die Seite genauso."""
     raus: list[Stelle] = []
     for p in lg.punkte[: lg.linie_bis]:
-        if aktionsseite.halt_bei(lg, p.t) is not None:
+        if p.t > ende or aktionsseite.halt_bei(lg, p.t) is not None:
             continue
         if raus and abstand_m(raus[-1].lat, raus[-1].lon, p.lat, p.lon) < STELLEN_ABSTAND_M:
             continue
@@ -71,7 +72,7 @@ def stellen(
     for h in lg.haltungen:
         t = lg.alle[h.halt.anfang].t
         # Überlappen sich zwei Schutzbereiche, gilt der erste.
-        if aktionsseite.halt_bei(lg, t) is not h or not sichtbar(t):
+        if aktionsseite.halt_bei(lg, t) is not h or t > ende or not sichtbar(t):
             continue
         pos = position(t)
         if pos is not None:
@@ -132,16 +133,14 @@ async def strecke(
         return Strecke(weg, _aufgefuellt(weg), Stelle(pos["lat"], pos["lon"]) if pos else None)
 
     stich = aktionsseite.stichzeit(jetzt, seite.delay_minutes)
-    r = await aktionsseite.rahmen(db, seite, tc, stich, jetzt)
-    kandidaten = await aktionsseite._kandidaten(db, tc.convoy_id, stich, jetzt)
+    an = await aktionsseite.ansicht(db, seite, tc, stich, jetzt)
+    r, kandidaten = an.r, an.kandidaten
     zeiten = aktionsseite.zeiten_fuer_sichtbarkeit(post)
 
     def rechnen() -> Strecke:
-        wie = {"jetzt": jetzt, "route": r.strecke, "schluessel": r.schluessel}
-        lg = aktionsseite.lage(
-            kandidaten, stich, r.ziel, stern=r.stern, start=r.start, herkunft=r.herkunft, **wie
-        )
-        if lg is None:
+        wie = an.wie(jetzt)
+        lg_karte, lg = an.lagen(stich, jetzt)
+        if lg_karte is None or lg is None:
             return Strecke([], [], None)
 
         def sichtbar(t: datetime) -> bool:
@@ -150,13 +149,13 @@ async def strecke(
         def position(t: datetime) -> dict | None:
             return aktionsseite.beitrag_position(kandidaten, t, stich, r.ziel, lg=lg, **wie)
 
-        stand = aktionsseite.konvoi(kandidaten, stich, r.ziel, lg=lg, **wie)
+        stand = aktionsseite.konvoi(kandidaten, an.stich, r.ziel, lg=lg_karte, **wie)
         # Nur, was die Seite zeigen dürfte: Sonst verriete ein wartendes Foto,
         # wo der Konvoi gerade hält.
         pos = position(post.taken_at) if all(map(sichtbar, zeiten)) else None
         return Strecke(
             _weg(stand["trail"], stand["holes"]),
-            stellen(lg, sichtbar, position) if stand["trail"] else [],
+            stellen(lg, sichtbar, position, an.stich) if stand["trail"] else [],
             Stelle(pos["lat"], pos["lon"]) if pos else None,
         )
 

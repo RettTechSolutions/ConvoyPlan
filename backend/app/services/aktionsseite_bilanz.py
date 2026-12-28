@@ -509,6 +509,7 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime) ->
             "holes": c.bilanz["holes"],
             "gap": [],
             "ferry": None,
+            "merged": False,
             "driven_km": float(c.bilanz["km"]),
             "total_km": None,
             "vehicles": c.bilanz["fahrzeuge"],
