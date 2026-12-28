@@ -623,7 +623,9 @@ async def test_bild_bleibt_stehen_wird_gemeldet_und_begrenzt_wiederholt(
     [k] = await _karten(aktion)
     assert k.bild in ("offen", "verdeckt")
     warnungen = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-    assert len(warnungen) == 1 and "Tauern" not in warnungen[0] and str(ANNA) not in warnungen[0]
+    # Ohne die Karten-ID: Eine zufällige UUID enthält manchmal zufällig die Chat-Nummer.
+    [warnung] = [w.replace(str(k.id), "") for w in warnungen]
+    assert "Tauern" not in warnung and str(ANNA) not in warnung
     await _abgleich(aktion)
     assert len(telegram.gesendet("editMessageMedia")) == 1  # erst nach der Pause
     for h_ in range(1, 48):
