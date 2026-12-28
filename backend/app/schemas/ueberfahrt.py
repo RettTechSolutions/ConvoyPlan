@@ -85,20 +85,24 @@ class UeberfahrtZeile(UeberfahrtImLink):
     ab_quelle: Literal["eingetragen", "zeitplan"] | None
 
 
-class FahrzeugAnBord(BaseModel):
+class FahrzeugAnBordImLink(BaseModel):
     vehicle_id: uuid.UUID
     nr: int
     ab: datetime
     an: datetime
-    quelle: Literal["automatisch", "manuell"]
     # Falsch: Es sendet gerade selbst, die echte Position gilt.
     geschaetzt: bool
     ueberfaellig: bool
 
 
+class FahrzeugAnBord(FahrzeugAnBordImLink):
+    # Ob die Führung es eingetragen hat: nur für die Tracking-Ansicht.
+    quelle: Literal["automatisch", "manuell"]
+
+
 class UeberfahrtLinkAntwort(BaseModel):
     ueberfahrten: list[UeberfahrtImLink]
-    fahrzeuge: list[FahrzeugAnBord]
+    fahrzeuge: list[FahrzeugAnBordImLink]
 
 
 class UeberfahrtAntwort(BaseModel):

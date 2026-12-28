@@ -9,7 +9,7 @@
  *
  * Ohne DOM und ohne eigene Uhr, geprüft von `e2e/ueberfahrt.spec.ts`.
  */
-import type { FahrzeugAnBord, UeberfahrtZeile, VehiclePosition } from '$lib/api';
+import type { FahrzeugAnBord, FahrzeugAnBordImLink, UeberfahrtZeile, VehiclePosition } from '$lib/api';
 import { laenge, teilLinie } from './restroute';
 
 export type Art = UeberfahrtZeile['art'];
@@ -40,7 +40,7 @@ function stelle(linie: number[][], x: number): number[] {
  */
 export function mitSchaetzung(
 	positionen: Map<string, VehiclePosition>,
-	fahrzeuge: FahrzeugAnBord[],
+	fahrzeuge: FahrzeugAnBordImLink[],
 	ueberfahrten: Pick<UeberfahrtZeile, 'nr' | 'linie' | 'art'>[],
 	jetzt: number,
 ): Map<string, VehiclePosition> {

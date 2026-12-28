@@ -2171,9 +2171,12 @@ Kein AIS: günstige Dienste empfangen meist nur küstennah, bei Zügen hilft es 
 
 **Fahrer- und Lese-Link** lesen denselben Stand (`ueberfahrt_lauf.antwort`) über `GET /api/track/{slug}/ueberfahrten`, alle
 30 s und nur bei `TrackPublic.hat_ueberfahrt`; das zählt nicht als Zugriff. Was dort steht, sieht jeder mit dem Link:
-`UeberfahrtImLink` ist die Positivliste (keine MMSI, nichts von Hand Eingetragenes). Im Browser ist es
+`UeberfahrtImLink` und `FahrzeugAnBordImLink` sind die Positivliste (keine MMSI, nicht, ob „an Bord“ von Hand gesetzt ist).
+Im Browser ist es
 `link-ueberfahrten.svelte.ts` für Fahrer-Link und App-Karte, auch dort nur Anzeige: Ansagen, Restroute und Abbiegehinweis
-rechnen mit echten Positionen. Gegenstelle in der Begleit-App: `packages/track-api/src/ueberfahrt.ts`; Felder nur hinzufügen.
+rechnen mit echten Positionen. Weil an Bord keine Funkstille gilt, meldet der Fahrer-Link wie die Tracking-Ansicht
+„Überfahrt überfällig“ (`faehre-banner`, nicht für das eigene Fahrzeug). Gegenstelle in der Begleit-App:
+`packages/track-api/src/ueberfahrt.ts`; Felder nur hinzufügen.
 
 Tests: `tests/test_ueberfahrt.py` (Regel), `test_ueberfahrt_api.py` (auch die Links), `test_aktionsseite_faehre.py`,
 `frontend/e2e/ueberfahrt.spec.ts` (Rechnung), `ueberfahrt-im-tracking.spec.ts`, `ueberfahrt-im-fahrer-link.spec.ts`,

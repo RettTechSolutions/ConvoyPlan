@@ -185,8 +185,12 @@ async def test_fahrer_und_lese_link_sehen_wer_an_bord_ist(see, client, scope):  
     assert set(r.json()) == {"ueberfahrten", "fahrzeuge"}
     [ue] = r.json()["ueberfahrten"]
     assert set(ue) == {"nr", "km", "laenge_km", "von_m", "bis_m", "linie", "art", "name", "schiff", "ab", "an"}
-    # Dieselbe Antwort wie in der Tracking-Ansicht.
-    assert r.json()["fahrzeuge"] == (await client.get(_url(see), headers=h(see.admin))).json()["fahrzeuge"]
+    # Dieselbe Antwort wie in der Tracking-Ansicht, ohne ``quelle``: Ob die Führung
+    # „an Bord" von Hand gesetzt hat, geht den Link nichts an.
+    [f] = r.json()["fahrzeuge"]
+    assert set(f) == {"vehicle_id", "nr", "ab", "an", "geschaetzt", "ueberfaellig"}
+    [intern] = (await client.get(_url(see), headers=h(see.admin))).json()["fahrzeuge"]
+    assert intern.pop("quelle") == "automatisch" and f == intern
     assert [f["vehicle_id"] for f in r.json()["fahrzeuge"]] == [str(see.spitze)]
     # Die Abfrage alle 30 s ist kein Zugriff: gezählt ist nur das Öffnen.
     async with AsyncSessionLocal() as db:

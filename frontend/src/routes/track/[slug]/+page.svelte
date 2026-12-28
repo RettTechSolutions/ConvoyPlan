@@ -272,7 +272,11 @@
 	let stilleUhr = $state(Date.now());
 	let stilleTakt: ReturnType<typeof setInterval> | null = null;
 	let gehoert = new Map<string, Gehoert>();
-	let stillen = $state<{ id: string; seit: number; kmh: number }[]>([]);
+	// Dazu, wer nach der Ankunft von Fähre oder Autozug stumm bleibt: An Bord gilt
+	// keine Funkstille, ohne diese Meldung fiele er niemandem auf.
+	type Stille = { art: 'funkstille' | 'faehre'; id: string; seit: number; kmh?: number };
+	const stilleKey = (f: Stille) => `${f.art}:${f.id}`;
+	let stillen = $state<Stille[]>([]);
 	let stilleAusgeblendet = $state<ReadonlySet<string>>(new Set());
 	// Der öffentliche Kanal beantwortet keine Pings (`socket.ts`): Ob er lebt
 	// oder nur alle schweigen, sieht man ihm erst nach drei Minuten an — genau
@@ -293,6 +297,9 @@
 	let anzeigePositionen = $derived(
 		mitSchaetzung(livePositions, ueberfahrt.stand.fahrzeuge, ueberfahrt.stand.ueberfahrten, stilleUhr)
 	);
+	// Überfällig, solange auch seit der letzten Abfrage keine echte Position kam.
+	let ueberfaellige = $derived(ueberfahrt.stand.fahrzeuge
+		.filter((f) => f.ueberfaellig && anzeigePositionen.get(f.vehicle_id)?.geschaetzt));
 	const ueberfahrtVon = (nr: number) => ueberfahrt.stand.ueberfahrten.find((u) => u.nr === nr);
 
 	$effect(() => {
@@ -310,18 +317,22 @@
 		const status = statusVon;
 		const eigenes = isDriver ? myVehicleId : '';
 		const lebt = jetzt - letzteNachricht < LEBENSZEICHEN_MS;
-		const neu = funkstille(gehoert, livePositions, (id) => status.get(id) ?? '', jetzt, lebt ? verbundenSeit : null)
-			.filter((f) => f.id !== eigenes && !anBord.has(f.id));
+		const neu: Stille[] = [
+			...funkstille(gehoert, livePositions, (id) => status.get(id) ?? '', jetzt, lebt ? verbundenSeit : null)
+				.filter((f) => !anBord.has(f.id))
+				.map((f) => ({ art: 'funkstille' as const, ...f })),
+			...ueberfaellige.map((f) => ({ art: 'faehre' as const, id: f.vehicle_id, seit: Date.parse(f.an) })),
+		].filter((f) => f.id !== eigenes).sort((a, b) => a.seit - b.seit);
 		untrack(() => {
-			const vorher = new Set(stillen.map((f) => f.id));
-			if (neu.some((f) => !vorher.has(f.id) && !stilleAusgeblendet.has(f.id))) notifySignal(false);
-			const bleiben = [...stilleAusgeblendet].filter((id) => neu.some((f) => f.id === id));
+			const vorher = new Set(stillen.map(stilleKey));
+			if (neu.some((f) => !vorher.has(stilleKey(f)) && !stilleAusgeblendet.has(stilleKey(f)))) notifySignal(false);
+			const bleiben = [...stilleAusgeblendet].filter((k) => neu.some((f) => stilleKey(f) === k));
 			if (bleiben.length !== stilleAusgeblendet.size) stilleAusgeblendet = new Set(bleiben);
-			if (neu.map((f) => `${f.id}@${f.seit}`).join() !== stillen.map((f) => `${f.id}@${f.seit}`).join()) stillen = neu;
+			if (neu.map((f) => `${stilleKey(f)}@${f.seit}`).join() !== stillen.map((f) => `${stilleKey(f)}@${f.seit}`).join()) stillen = neu;
 		});
 	});
-	let sichtbareStillen = $derived(stillen.filter((f) => !stilleAusgeblendet.has(f.id)));
-	let stilleSeit = $derived(new Map(stillen.map((f) => [f.id, f.seit])));
+	let sichtbareStillen = $derived(stillen.filter((f) => !stilleAusgeblendet.has(stilleKey(f))));
+	let stilleSeit = $derived(new Map(stillen.filter((f) => f.art === 'funkstille').map((f) => [f.id, f.seit])));
 	function minutenSeit(t: number): number {
 		return Math.max(1, Math.floor((stilleUhr - t) / 60_000));
 	}
@@ -341,7 +352,7 @@
 				soll: sollAus(felder),
 				ist: istAus(felder),
 				betriebsstoff: betriebsstoffVon(v),
-				anBord: bord && schiff ? { name: ueberfahrtName(schiff), an: fmtTime(bord.an), ueberfaellig: bord.ueberfaellig } : null,
+				anBord: bord && schiff ? { name: ueberfahrtName(schiff), an: fmtTime(bord.an), ueberfaellig: ueberfaellige.includes(bord) } : null,
 				naechster: pos && !bord?.geschaetzt ? naechsterHalt(blasenLinie, blasenHalte, pos, data?.start_time ?? null, Date.now()) : null,
 				vordermann: vordermann(marschfolge, blasenStaende, v.id),
 				stilleSeitMin: stilleSeit.has(v.id) ? minutenSeit(stilleSeit.get(v.id)!) : null,
@@ -1116,7 +1127,7 @@
 							<div class="ueberfahrt" data-testid="ueberfahrt-{u.nr}">
 								<strong>{ART_ICON[u.art]} {ueberfahrtName(u)}</strong>
 								{#if bord.length}
-									<span>{bord.length} von {data.vehicles.length} an Bord · Ankunft etwa {fmtTime(bord[0].an)}</span>
+									<span>{bord.length} von {data.vehicles.length} an Bord · {#if bord.some((f) => ueberfaellige.includes(f))}überfällig, kein Signal seit der Ankunft {fmtTime(bord[0].an)}{:else}Ankunft etwa {fmtTime(bord[0].an)}{/if}</span>
 									{#if bord.some((f) => f.geschaetzt)}
 										<span>Position nach Fahrplan geschätzt, solange an Bord kein GPS ankommt.</span>
 									{/if}
@@ -1259,15 +1270,20 @@
 			{/if}
 			{#if sichtbareStillen.length > 0}
 				{@const f = sichtbareStillen[0]}
-				<div class="stille-banner" data-testid="funkstille-banner" role="alert">
-					<span class="pb-icon">📵</span>
+				<div class="stille-banner" data-testid="{f.art}-banner" role="alert">
+					<span class="pb-icon">{f.art === 'faehre' ? '⛴' : '📵'}</span>
 					<div class="pb-text">
-						<strong>Funkstille: {vehicleNames.get(f.id) ?? 'Fahrzeug'}</strong>
-						· keine Position, zuletzt {Math.round(f.kmh)} km/h
+						{#if f.art === 'faehre'}
+							<strong>Überfahrt überfällig: {vehicleNames.get(f.id) ?? 'Fahrzeug'}</strong>
+							· kein Signal seit der Ankunft {fmtTime(new Date(f.seit).toISOString())}
+						{:else}
+							<strong>Funkstille: {vehicleNames.get(f.id) ?? 'Fahrzeug'}</strong>
+							· keine Position, zuletzt {Math.round(f.kmh ?? 0)} km/h
+						{/if}
 						<div class="pb-note">seit {minutenSeit(f.seit)} min{#if sichtbareStillen.length > 1} · {sichtbareStillen.length - 1} weitere{/if}</div>
 					</div>
-					<button class="pb-btn" onclick={() => mapView?.showVehicle(f.id)}>Letzte Position</button>
-					<button class="pb-btn dim" onclick={() => (stilleAusgeblendet = new Set([...stilleAusgeblendet, f.id]))} aria-label="Ausblenden">✕</button>
+					<button class="pb-btn" onclick={() => mapView?.showVehicle(f.id)}>{f.art === 'faehre' ? 'Zeigen' : 'Letzte Position'}</button>
+					<button class="pb-btn dim" onclick={() => (stilleAusgeblendet = new Set([...stilleAusgeblendet, stilleKey(f)]))} aria-label="Ausblenden">✕</button>
 				</div>
 			{/if}
 			<!-- Route-point announcement (Leitstellenwechsel / Wegpunkt erreicht) -->

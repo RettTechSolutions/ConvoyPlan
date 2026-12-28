@@ -79,8 +79,9 @@ test('an Bord: geschätzt auf See, ohne Funkstille', async ({ page }) => {
 test('nach der Ankunft stumm: Hinweis statt Funkstille', async ({ page }) => {
 	const iso = (min: number) => new Date(Date.now() + min * MIN).toISOString();
 	await oeffnen(page, () => lage({
-		ab: -140, an: -20,
-		bord: [{ vehicle_id: 'v1', nr: 0, ab: iso(-140), an: iso(-20), quelle: 'automatisch', geschaetzt: true, ueberfaellig: true }],
+		// Eine halbe Minute Abstand: Genau auf der Grenze stünde mal 19, mal 20 min da.
+		ab: -140, an: -20.5,
+		bord: [{ vehicle_id: 'v1', nr: 0, ab: iso(-140), an: iso(-20.5), quelle: 'automatisch', geschaetzt: true, ueberfaellig: true }],
 	}));
 	await expect(page.getByTestId('faehre-banner')).toContainText('Überfahrt überfällig: Akkon 10/1');
 	await expect(page.getByTestId('faehre-banner')).toContainText('seit 20 min');
