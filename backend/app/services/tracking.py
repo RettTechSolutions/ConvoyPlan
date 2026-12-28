@@ -43,6 +43,10 @@ class TrackingManager:
         # Über welchen Link (Slug) eine Verbindung kam. Nach einem Umzug steht sie in einem
         # anderen Raum, gesperrt wird trotzdem ihr Link (``link_trennen``).
         self._links: dict[WebSocket, str] = {}
+        # Angemeldete Ansichten, die ``gruppen=1`` nicht mitschickten: Ein vor dem Update
+        # geöffneter Tab hat schon eine Kennung, liest Unbekanntes aber als Position ohne
+        # Koordinaten, und seine Karte bricht bis zum Neuladen.
+        self._ohne_gruppen: set[WebSocket] = set()
         # Quittungen nach (Stamm, client_id), damit eine Meldung, die nach dem Teilen
         # wiederholt wird, nicht zweimal zählt. Ein Future statt des Werts,
         # damit ein Duplikat, das eintrifft, während das Original noch in der
@@ -125,13 +129,20 @@ class TrackingManager:
         while len(self._acks) >= self._ACK_MAX:
             del self._acks[next(iter(self._acks))]
 
-    async def connect(self, convoy_id: str, ws: WebSocket, mit_kennung: bool = False, link: str | None = None):
+    async def connect(self, convoy_id: str, ws: WebSocket, mit_kennung: bool = False, link: str | None = None,
+                      ohne_gruppen: bool = False):
         await ws.accept()
         self._connections[convoy_id].append(ws)
         if mit_kennung:
             self._mit_kennung.add(ws)
         if link is not None:
             self._links[ws] = link
+        if ohne_gruppen:
+            self._ohne_gruppen.add(ws)
+
+    def kennt_gruppen(self, ws: WebSocket) -> bool:
+        """Ob diese Verbindung ``gruppe`` und ``gruppen_geaendert`` bekommen darf."""
+        return ws in self._mit_kennung and ws not in self._ohne_gruppen
 
     def umziehen(self, ws: WebSocket, von: str, nach: str) -> None:
         """In den Raum einer anderen Gruppe; Kennung und Link behält die Verbindung.
@@ -144,6 +155,7 @@ class TrackingManager:
     def disconnect(self, convoy_id: str, ws: WebSocket):
         self._mit_kennung.discard(ws)
         self._links.pop(ws, None)
+        self._ohne_gruppen.discard(ws)
         try:
             self._connections[convoy_id].remove(ws)
         except ValueError:
@@ -230,6 +242,8 @@ class TrackingManager:
         dead: list[WebSocket] = []
         for ws in list(self._connections.get(convoy_id, [])):
             if ws not in self._mit_kennung:
+                continue
+            if data.get("type") == "gruppen_geaendert" and not self.kennt_gruppen(ws):
                 continue
             try:
                 await ws.send_json(data)

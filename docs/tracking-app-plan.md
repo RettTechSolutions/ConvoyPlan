@@ -88,9 +88,13 @@ Ein Fahrer-Link führt nach dem Teilen in mehrere Gruppen. Senden und Belegen ge
 - `GET /api/track/{slug}/gruppe?fahrzeug=<id>` → `{gruppe: {id, name} | null, positions}` für laufende Abfragen (App-Karte), zählt nicht als Zugriff; `positions` nur, wenn das Fahrzeug nicht im Konvoi des Links fährt.
 - `{"type": "gruppe", "vehicle_id", "gruppe": {"id", "name"}}`: Die Verbindung hört ab jetzt diese Gruppe. Danach kommen
   `belegungen` und `fahrt_aufzeichnung` wie nach dem Aufbau. Neu laden mit `?fahrzeug=`, GPS weiterlaufen lassen.
+- Zurück geht es **ohne** `gruppe`: Nach `freigeben` (wenn das Gerät kein anderes Fahrzeug hält) oder wenn das Fahrzeug in keiner
+  Gruppe mehr steht, hört die Verbindung wieder den Konvoi des Links und bekommt nur `belegungen` und `fahrt_aufzeichnung`.
+  Dann ohne `?fahrzeug=` neu laden.
 - `{"type": "gruppen_geaendert"}`: Es wurde geteilt oder verschoben. Neu laden.
 
-Beide Frames bekommen nur Verbindungen mit `client=`. Felder nur hinzufügen.
+Beide Frames bekommen nur Verbindungen mit `client=`, am angemeldeten Kanal (`/api/ws/tracking/…`) zusätzlich nur mit
+`gruppen=1`. Felder nur hinzufügen.
 
 #### Zweitgerät und Meldezeit (nur mit `client=`)
 

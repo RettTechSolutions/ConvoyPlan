@@ -349,3 +349,21 @@ test('scheitert die Liste beim Öffnen, kommt der Umschalter mit dem nächsten V
 	await page.clock.runFor(16_000);
 	await expect(umschalter(page)).toBeVisible();
 });
+
+test('ein unbekannter Frame stört weder Karte noch spätere Positionen', async ({ page }) => {
+	const fehler: string[] = [];
+	page.on('pageerror', (e) => fehler.push(e.message));
+	const g = await oeffnen(page, { stamm: [konvoiFahrzeug({ vehicle: LF }), konvoiFahrzeug({ position: 2, vehicle: ELW })] });
+	// Nur wer es anmeldet, bekommt die Gruppenframes: Ein älterer Tab läse sie als Position.
+	expect(new URL(g.verbindungen[0]!.url).searchParams.get('gruppen')).toBe('1');
+	const marker = page.locator('.maplibregl-marker', { hasText: 'Florian 1/44' });
+	await expect(marker).toBeVisible();
+	const vorher = await marker.getAttribute('style');
+
+	g.senden({ type: 'aus_der_zukunft', vehicle_id: 'v1' });
+	g.senden({ type: 'position', vehicle_id: 'v2', lat: null, lon: 8.66 });
+	g.senden({ type: 'position', vehicle_id: 'v1', lat: 50.17, lon: 8.7, speed_kmh: 40, heading: 0 });
+	await expect.poll(() => marker.getAttribute('style')).not.toBe(vorher);
+	await expect(page.locator('.maplibregl-marker', { hasText: 'Florian 1/11' })).toBeVisible();
+	expect(fehler).toEqual([]);
+});

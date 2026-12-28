@@ -68,10 +68,6 @@ ursprünglichen SemVer-Nummern.
   und nur ohne eines der letzte Wegpunkt. Bei einer Rundfahrt steht „Angekommen" erst nach der Rückkehr, nicht schon bei
   der Abfahrt. Soll dort die Ankunft beim Empfänger zählen, braucht der Konvoi einen eigenen Zielpunkt; das Formular
   weist darauf hin.
-- **Aktionsseite: Teilt sich der Konvoi, zeigt die Karte den Teil, der zum Ziel fährt.** Bog das Spitzenfahrzeug
-  unterwegs ab, folgte ihm die Seite auch dann, wenn andere der geplanten Route bis ans Ziel folgten. Jetzt vertritt den
-  Konvoi, wer auf der Route weitergefahren ist. Biegen mehr Fahrzeuge ab, als weiterfahren, gilt es als Umleitung,
-  bis eines das Ende der Route erreicht.
 
 ## [2026.12.31] – 2026-12-28
 

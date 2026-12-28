@@ -236,9 +236,11 @@ async function openSocket(convoyId: string) {
 	// For local dev without Caddy set VITE_WS_HOST=localhost:8000 in .env.local.
 	const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
 	const backendHost = import.meta.env.VITE_WS_HOST ?? window.location.host;
+	// `gruppen=1`: Diese Fassung kennt `gruppe` und `gruppen_geaendert`. Ein älterer Tab läse
+	// sie als Position, deshalb schickt der Server sie nur dem, der sie so anmeldet.
 	const socket = new WebSocket(
 		`${protocol}//${backendHost}/api/ws/tracking/${convoyId}` +
-			`?token=${encodeURIComponent(ticket)}&client=${encodeURIComponent(geraeteKennung())}`
+			`?token=${encodeURIComponent(ticket)}&client=${encodeURIComponent(geraeteKennung())}&gruppen=1`
 	);
 	ws = socket;
 	socketConvoyId = raumConvoyId = convoyId;
@@ -372,7 +374,9 @@ async function openSocket(convoyId: string) {
 				return new Map(m);
 			});
 			gpsRevoked.set(data.vehicle_id);
-		} else {
+		} else if (Number.isFinite(data.lat) && Number.isFinite(data.lon)) {
+			// Nur mit Koordinaten: Ein Frame, den erst eine neuere Fassung des Servers kennt,
+			// stünde sonst ohne Ort im Store, und die Karte bräche daran.
 			livePositions.update((m) => {
 				// Der Tracker schickt keinen Zeitstempel mit; ohne ihn ließe sich
 				// nicht sagen, ob er noch sendet (`trackerHaeltPosition`).

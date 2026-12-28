@@ -531,12 +531,13 @@ class Geraet:
 
 
 @contextlib.asynccontextmanager
-async def _offen(a, kennung=APP, *, weg="link", slug=None):
+async def _offen(a, kennung=APP, *, weg="link", slug=None, gruppen_frames="1"):
     ws = Geraet()
     if weg == "link":
         lauf = track_module.track_ws(slug or a.driver, ws, token=None, client=kennung)
     else:
-        lauf = tracking_module.tracking_ws(str(a.convoy_id), ws, token=getattr(a, weg), client=kennung)
+        lauf = tracking_module.tracking_ws(
+            str(a.convoy_id), ws, token=getattr(a, weg), client=kennung, gruppen_frames=gruppen_frames)
     task = asyncio.create_task(lauf)
     try:
         for _ in range(500):
@@ -933,3 +934,26 @@ async def test_protokolliert_vor_der_nachricht(client, verband, monkeypatch):  #
     assert (await client.delete(f"/api/convoys/{gruppe}", headers=h(a.admin))).status_code == 204
     geteilt_, verschoben, geloescht = AKTIONEN
     assert geteilt_ in stand[0] and verschoben in stand[1] and geloescht in stand[2]
+
+
+@pytest.mark.parametrize("kennt", [None, "1"])
+async def test_alte_ansicht_bekommt_keine_gruppenframes(client, verband, kennt):  # noqa: F811
+    """Ein vor dem Update geöffneter Tab schickt schon ``client``, liest Unbekanntes aber als
+    Position ohne Koordinaten, und die Karte bricht. Die Frames bekommt nur, wer sie anmeldet."""
+    a = verband
+    async with _offen(a, weg="fahrer", gruppen_frames=kennt) as ws, _offen(a, FUEHRUNG) as link:
+        ws.sent.clear()
+        gruppe = await _teilen(client, a, a.schluss)
+        assert ws.typen() == (["gruppen_geaendert"] if kennt else [])
+        assert link.typen()[-1] == "gruppen_geaendert"  # am Fahrer-Link ohne Anmeldung
+        await link.sagen(_pos(a.spitze))
+        assert str(a.spitze) in [f["vehicle_id"] for f in ws.sent if f["type"] == "position"]
+
+        await ws.sagen(_pos(a.schluss))
+        assert ws.raum == gruppe
+        erwartet = ["belegung", "gruppe", "belegungen", "fahrt_aufzeichnung", "position"]
+        assert ws.typen() == [t for t in erwartet if kennt or t != "gruppe"]
+        # Die Anmeldung zieht mit um.
+        ws.sent.clear()
+        assert (await _verschieben(client, a, gruppe, a.schluss, a.convoy_id)).status_code == 200
+        assert ws.typen() == (["gruppen_geaendert"] if kennt else [])

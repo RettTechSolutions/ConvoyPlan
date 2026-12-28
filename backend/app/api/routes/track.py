@@ -765,7 +765,7 @@ async def umzug_melden(
     if not mit_kennung:
         return
     raum = str(nach)
-    if vehicle_id is not None:
+    if vehicle_id is not None and tracking_manager.kennt_gruppen(ws):
         async with AsyncSessionLocal() as db:
             name = await db.scalar(select(Convoy.name).where(Convoy.id == nach))
         try:

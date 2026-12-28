@@ -535,6 +535,7 @@ async def tracking_ws(
     ws: WebSocket,
     token: str = Query(...),
     client: str | None = Query(default=None),
+    gruppen_frames: str | None = Query(default=None, alias="gruppen"),
 ):
     try:
         token_data = decode_stream_token(token)
@@ -572,7 +573,9 @@ async def tracking_ws(
     convoy_id = str(convoy_uuid)
     # Wer für ein Fahrzeug sendet, folgt ihm in seine Gruppe; wer zusieht, bleibt.
     raum = convoy_id
-    await tracking_manager.connect(raum, ws, mit_kennung=durchsetzen)
+    await tracking_manager.connect(
+        raum, ws, mit_kennung=durchsetzen, ohne_gruppen=gruppen_frames != "1"
+    )
     if durchsetzen:
         await belegung.stand_senden(convoy_id, kennung, ws)
     try:
