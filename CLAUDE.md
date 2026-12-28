@@ -1555,7 +1555,9 @@ Filter beim Empfänger ließe sich mit den Entwicklertools aushebeln:
   Fahrzeug, darf das keinen Halt haben oder anfahren — das Ende zeigte ihn.
   Test: `tests/test_aktionsseite_auffuellen.py`. Für die Route gilt: Nur, wo beide an der Route liegen und sie höchstens
   2,5-mal so lang ist wie die Luftlinie; sonst bleibt es bei der Geraden.
-  `trail` enthält weiter nur gemessene Punkte, auch die eines anderen Fahrzeugs.
+  `trail` enthält weiter nur gemessene Punkte, auch die eines anderen Fahrzeugs — außer dem Ende eines Lochs, das erst am
+  Ziel aufhört (`bis_ans_ziel`): Die Linie endet davor, das Loch hätte sonst kein hinteres Ende und fehlte. Wo es aufhört,
+  hängt nur am **gezeigten** Ort (4 km vor dem genauen Ziel, 18 km vor der Mitte des Rasterfelds), nie am Halt.
 - **In Planung = noch nicht losgefahren**: keine Punkte, keine Beiträge, nur die
   Zahl der Fahrzeuge. Nach dem Aktivieren zählt der Verlauf erst ab
   `convoys.aktiv_seit` (Migration `0097`, gesetzt beim Wechsel aus `planning`,
