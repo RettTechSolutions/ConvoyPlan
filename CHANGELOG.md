@@ -21,6 +21,12 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Abgeschlossene Meldungen werden nach zwölf Monaten gelöscht**, samt Bildschirmfoto. Gezählt wird ab der letzten
+  Bearbeitung, offene Meldungen bleiben. Die Frist steht in `RETENTION_FEEDBACK_DAYS`, `0` schaltet sie ab. Das gilt
+  ab dem Update auch für ältere Meldungen.
+
 ## [2026.12.34] – 2026-12-28
 
 ### Hinzugefügt

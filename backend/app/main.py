@@ -210,6 +210,7 @@ async def _lifespan(_app: FastAPI):
     from app.services.lizenz_ablauf import lizenz_ablauf_loop
     from app.services.feedback_weiterleitung import weiterleitung_loop
     from app.services.melder_benachrichtigung import benachrichtigung_loop
+    from app.services.feedback_aufbewahrung import aufbewahrung_loop
     from app.services.anwesenheit import anwesenheit_loop
     from app.services.aktionsseite_telegram import telegram_schleife
     from app.services.aktionsseite_presse import presse_hinweis_schleife
@@ -238,6 +239,9 @@ async def _lifespan(_app: FastAPI):
     # Hosting-Server: dem Melder den Stand seiner Meldung mailen, sobald die
     # Wartezeit nach einer Änderung im Portal um ist.
     melder_task = asyncio.create_task(benachrichtigung_loop())
+    # Abgeschlossene Meldungen nach Ablauf der Frist samt Bild löschen — hier und
+    # nicht im Retention-Container, weil nur das Backend die Bilder hat.
+    aufbewahrung_task = asyncio.create_task(aufbewahrung_loop())
     # Meldet dem Updater, ob Nutzer angemeldet sind — solange hält er ein
     # automatisches Update zurück (docker/updater/anwesenheit.sh).
     anwesenheit_task = asyncio.create_task(anwesenheit_loop())
@@ -289,6 +293,7 @@ async def _lifespan(_app: FastAPI):
         expiry_task.cancel()
         feedback_task.cancel()
         melder_task.cancel()
+        aufbewahrung_task.cancel()
         anwesenheit_task.cancel()
         telegram_task.cancel()
         presse_hinweis_task.cancel()
@@ -303,7 +308,7 @@ async def _lifespan(_app: FastAPI):
         outcome = await asyncio.gather(
             notify_task, alert_task, metrics_task, expiry_task, feedback_task, melder_task, anwesenheit_task,
             telegram_task, presse_hinweis_task, abgleich_task, meldung_task, abholen_task, wiederherstellung_task, sicherung_task,
-            erlaubnis_task, whatsapp_task, auto_aktivierung_task,
+            erlaubnis_task, whatsapp_task, auto_aktivierung_task, aufbewahrung_task,
             return_exceptions=True,
         )
         logger.debug("Hintergrund-Tasks beendet: %r", outcome)
