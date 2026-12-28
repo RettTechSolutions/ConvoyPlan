@@ -365,17 +365,16 @@ async def delete_convoy(
     await _stamm_loeschbar(db, convoy_id)
     await db.delete(convoy)
     await db.commit()
-    if stamm_id != convoy_id:
-        # Vor dem Vergessen, sonst gehörte ihr Raum nicht mehr zur Familie.
-        gruppen.merken(str(convoy_id), str(stamm_id))
-        await tracking_manager.broadcast_familie(str(convoy_id), {"type": "gruppen_geaendert"})
-    gruppen.vergessen(str(convoy_id))
-
     await audit.record(
         db, audit.CONVOY_DELETED, request=request, actor_id=user.id,
         actor_email=user.email, org_id=org.id, target_type="convoy",
         target_id=convoy_id, detail={"name": convoy_name},
     )
+    if stamm_id != convoy_id:
+        # Vor dem Vergessen, sonst gehörte ihr Raum nicht mehr zur Familie.
+        gruppen.merken(str(convoy_id), str(stamm_id))
+        await tracking_manager.broadcast_familie(str(convoy_id), {"type": "gruppen_geaendert"})
+    gruppen.vergessen(str(convoy_id))
 
 
 # --- Vehicle assignment ---

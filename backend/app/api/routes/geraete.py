@@ -461,7 +461,9 @@ async def meldungen(
     for m in liste:
         schon = [
             q for k in konvois
-            if (q := tracking_manager.bekannte_quittung((str(k), m.client_id))) is not None
+            if (q := tracking_manager.bekannte_quittung(
+                tracking_manager.ack_schluessel(str(k), m.client_id)
+            )) is not None
         ]
         if not konvois:
             ergebnisse.append(nahfunk.abgelehnt(m.client_id, "kein-konvoi"))

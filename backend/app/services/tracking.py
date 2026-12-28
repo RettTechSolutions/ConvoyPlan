@@ -73,8 +73,10 @@ class TrackingManager:
         self._listeners.clear()
 
     @staticmethod
-    def _ack_schluessel(key: tuple[str, str]) -> tuple[str, str]:
-        return gruppen.stamm(key[0]), key[1]
+    def ack_schluessel(convoy_id: str, client_id: str) -> tuple[str, str]:
+        """Der Schlüssel für die Quittungen unten. Je Frame **einmal** bilden: Verschwindet die
+        Gruppe währenddessen, ergäbe er danach etwas anderes, und die Quittung bliebe offen."""
+        return gruppen.stamm(convoy_id), client_id
 
     def claim_ack(self, key: tuple[str, str]) -> "asyncio.Future | None":
         """Reserviert eine Kennung — oder liefert die Quittung, die schon dafür läuft.
@@ -83,7 +85,6 @@ class TrackingManager:
         Ergebnis über ``settle_ack`` (oder gibt die Kennung mit ``forget_ack``
         wieder frei).
         """
-        key = self._ack_schluessel(key)
         now = time.monotonic()
         entry = self._acks.get(key)
         if entry is not None and now - entry[0] <= self._ACK_TTL_S:
@@ -96,13 +97,13 @@ class TrackingManager:
         """Die Quittung zu einer Kennung, die schon verarbeitet wird oder wurde — ohne zu
         reservieren. Für ``meldungen``: Eine Meldung, die der Kanal schon hatte, ist nicht
         veraltet, nur weil sie über den Tracker spät ankommt."""
-        entry = self._acks.get(self._ack_schluessel(key))
+        entry = self._acks.get(key)
         if entry is not None and time.monotonic() - entry[0] <= self._ACK_TTL_S:
             return entry[1]
         return None
 
     def settle_ack(self, key: tuple[str, str], ack: dict) -> None:
-        entry = self._acks.get(self._ack_schluessel(key))
+        entry = self._acks.get(key)
         if entry is not None and not entry[1].done():
             entry[1].set_result(ack)
 
@@ -112,7 +113,7 @@ class TrackingManager:
         Wer schon auf sie wartet, bekommt ``ack`` — dieselbe Antwort wie das
         Original — und darf danach erneut versuchen.
         """
-        entry = self._acks.pop(self._ack_schluessel(key), None)
+        entry = self._acks.pop(key, None)
         if entry is not None and not entry[1].done():
             entry[1].set_result(ack)
 

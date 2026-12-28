@@ -16,13 +16,14 @@ from sqlalchemy import delete, event, select, update
 from app.api.routes import track as track_module
 from app.api.routes import tracking as tracking_module
 from app.database import AsyncSessionLocal, engine
+from app.models.audit_log import AuditLog
 from app.models.convoy import Convoy, ConvoyVehicle
 from app.models.ortungsgeraet import Ortungsgeraet
 from app.models.route import Route
 from app.models.share_link import ConvoyShareLink
 from app.models.vehicle_position import VehiclePosition
 from app.services import belegung as belegung_modul
-from app.services import alarm_quittung, anwesenheit, gruppen, konvoi_teilen
+from app.services import alarm_quittung, anwesenheit, audit, gruppen, konvoi_teilen
 from app.services import positionsquelle as pq
 from app.services.belegung import Belegungen
 from app.services.tracking import tracking_manager
@@ -845,3 +846,90 @@ async def test_abbruch_beim_umzug_laesst_nichts_liegen(client, geteilt, monkeypa
         monkeypatch.setattr(belegung_modul, "stand_senden", kaputt)
         ws._frames.put_nowait(_belegen(geteilt.schluss))  # ``_offen`` prüft den Raum am Ende
     assert links.konvois() == set()
+
+
+async def test_freigeben_fuehrt_zurueck_zum_konvoi_des_links(client, geteilt):  # noqa: F811
+    """Ohne Fahrzeug zeigt die Seite wieder den Konvoi des Links, also hört sie auch dort."""
+    async with _offen(geteilt) as ws:
+        await ws.sagen(_belegen(geteilt.schluss))
+        assert ws.raum == geteilt.gruppe
+        await ws.sagen({"type": "freigeben", "vehicle_id": str(geteilt.schluss)})
+        assert ws.raum == geteilt.convoy_id
+        assert ws.typen() == ["belegung", "belegungen", "fahrt_aufzeichnung"]
+
+
+async def test_freigeben_bleibt_wer_noch_ein_fahrzeug_haelt(client, geteilt):  # noqa: F811
+    async with _offen(geteilt) as ws:
+        await ws.sagen(_belegen(geteilt.schluss))
+        await ws.sagen({"type": "freigeben", "vehicle_id": str(geteilt.spitze)})
+        assert ws.raum == geteilt.gruppe
+
+
+async def test_quittung_kommt_an_auch_wenn_die_gruppe_dabei_verschwindet(geteilt, monkeypatch):  # noqa: F811
+    begonnen, weiter = asyncio.Event(), asyncio.Event()
+
+    async def langsam(*_):
+        begonnen.set()
+        await weiter.wait()
+        return {"result": "ok"}
+
+    monkeypatch.setattr(track_module, "_ingest_driver_status", langsam)
+    args = (geteilt.gruppe, "status", _meldung("status", geteilt.schluss), "c-weg")
+    erste = asyncio.create_task(track_module._ingest_acked(*args))
+    await asyncio.wait_for(begonnen.wait(), 5)
+    zweite = asyncio.create_task(track_module._ingest_acked(*args))
+    await asyncio.sleep(0)  # hängt jetzt an der Quittung der ersten
+    gruppen.vergessen(str(geteilt.gruppe))
+    weiter.set()
+    assert await asyncio.wait_for(erste, 5) == await asyncio.wait_for(zweite, 5)
+
+
+async def test_angemeldeter_umzug_haelt_keine_sitzung_offen(client, geteilt, monkeypatch):  # noqa: F811
+    """Eine hängende Verbindung hielte sonst eine Datenbankverbindung aus dem Vorrat fest."""
+    offen, gesehen = [0], {}
+
+    @contextlib.asynccontextmanager
+    async def gezaehlt():
+        async with AsyncSessionLocal() as db:
+            offen[0] += 1
+            try:
+                yield db
+            finally:
+                offen[0] -= 1
+
+    def beobachtet(name, original):
+        async def ruf(*args):
+            gesehen[name] = offen[0]
+            return await original(*args)
+        return ruf
+
+    monkeypatch.setattr(tracking_module, "umzug_melden", beobachtet("umzug", tracking_module.umzug_melden))
+    monkeypatch.setattr(belegung_modul, "pruefen", beobachtet("belegung", belegung_modul.pruefen))
+    async with _offen(geteilt, weg="fahrer") as ws:
+        monkeypatch.setattr(tracking_module, "AsyncSessionLocal", gezaehlt)
+        await ws.sagen(_pos(geteilt.schluss))
+        assert ws.raum == geteilt.gruppe and gesehen == {"umzug": 0, "belegung": 0}
+
+
+AKTIONEN = (audit.CONVOY_GETEILT, audit.CONVOY_FAHRZEUG_VERSCHOBEN, audit.CONVOY_DELETED)
+
+
+async def test_protokolliert_vor_der_nachricht(client, verband, monkeypatch):  # noqa: F811
+    """Eine hängende Verbindung darf den Eintrag im Audit-Log nicht aufhalten."""
+    a, stand = verband, []
+
+    async def senden(_, data):
+        if data["type"] == "gruppen_geaendert":
+            async with AsyncSessionLocal() as db:
+                stand.append(set(await db.scalars(select(AuditLog.action).where(
+                    AuditLog.target_id.in_([str(k) for k in ziele]), AuditLog.action.in_(AKTIONEN)))))
+
+    ziele = [a.convoy_id]
+    monkeypatch.setattr(tracking_manager, "broadcast_familie", senden)
+    gruppe = await _teilen(client, a, a.schluss, a.dritter)
+    ziele.append(gruppe)
+    assert (await _verschieben(client, a, gruppe, a.dritter, a.convoy_id)).status_code == 200
+    ziele[:] = [gruppe]
+    assert (await client.delete(f"/api/convoys/{gruppe}", headers=h(a.admin))).status_code == 204
+    geteilt_, verschoben, geloescht = AKTIONEN
+    assert geteilt_ in stand[0] and verschoben in stand[1] and geloescht in stand[2]

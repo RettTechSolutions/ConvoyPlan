@@ -567,7 +567,7 @@ async def _ingest_acked(convoy_uuid: uuid.UUID, frame: str, raw: dict, client_id
     Meldung selbst wird nicht wiederholt: Ein zweiter technischer Halt wäre ein
     zweiter Alarm bei allen Beteiligten.
     """
-    key = (str(convoy_uuid), client_id)
+    key = tracking_manager.ack_schluessel(str(convoy_uuid), client_id)
     known = tracking_manager.claim_ack(key)
     if known is not None:
         return await known
@@ -842,6 +842,10 @@ async def track_ws(
                 continue
             if kind == "freigeben":
                 await belegung.freigeben(convoy_id, vehicle_id, kennung)
+                if raum != convoy_id and not belegung.belegungen.gehalten(convoy_id, kennung):
+                    # Ohne Fahrzeug zeigt die Seite den Konvoi des Links, nicht mehr die Gruppe.
+                    raum = raum_wechseln(ws, raum, convoy_uuid, kennung, fahrer_link=True)
+                    await umzug_melden(ws, convoy_uuid, None, kennung, durchsetzen)
                 continue
             # Bei jedem Frame: Das Fahrzeug kann seit dem letzten umgezogen sein.
             ziel = await _im_verband(convoy_uuid, vehicle_id)

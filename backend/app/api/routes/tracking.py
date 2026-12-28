@@ -588,6 +588,7 @@ async def tracking_ws(
                 await _alarm_quittieren(convoy_id, user, ws, raw, kennung)
                 continue
             if isinstance(raw, dict) and raw.get("type") in ("belegen", "freigeben"):
+                # Nach ``freigeben`` bleibt sie im Raum: Diese Ansicht zeigt weiter die Gruppe.
                 belegt = await _belegung_bearbeiten(convoy_id, user, ws, raw, kennung, durchsetzen)
                 if belegt is not None and str(belegt[0]) != raum:
                     raum = raum_wechseln(ws, raum, belegt[0], kennung, fahrer_link=False)
@@ -604,23 +605,26 @@ async def tracking_ws(
                 ziel = await gruppen.konvoi_des_fahrzeugs(db, convoy_uuid, pos.vehicle_id)
                 try:
                     await get_convoy_access(ziel or convoy_uuid, user, db, require="fahrer")
+                    darf = True
                 except HTTPException:
-                    await ws.close(code=4403)
-                    return
-                if ziel is None:
-                    if raum != convoy_id:
-                        raum = raum_wechseln(ws, raum, convoy_uuid, kennung, fahrer_link=False)
-                        await umzug_melden(ws, convoy_uuid, None, kennung, durchsetzen)
-                    continue
-                if not await belegung.pruefen(
-                    convoy_id, str(pos.vehicle_id), kennung, ws, durchsetzen
-                ):
-                    continue
-                if str(ziel) != raum:
-                    raum = raum_wechseln(ws, raum, ziel, kennung, fahrer_link=False)
-                    await umzug_melden(ws, ziel, str(pos.vehicle_id), kennung, durchsetzen)
-                # Erst jetzt festhalten: Belegung und Umzug senden Nachrichten, darauf soll kein
-                # Teilen warten. Zog das Fahrzeug eben um, ist es dieselbe Organisation.
+                    darf = False
+            # Belegung und Umzug senden Nachrichten: Darauf soll weder eine Datenbankverbindung
+            # noch ein Teilen warten, deshalb danach eine eigene Sitzung für die Position.
+            if not darf:
+                await ws.close(code=4403)
+                return
+            if ziel is None:
+                if raum != convoy_id:
+                    raum = raum_wechseln(ws, raum, convoy_uuid, kennung, fahrer_link=False)
+                    await umzug_melden(ws, convoy_uuid, None, kennung, durchsetzen)
+                continue
+            if not await belegung.pruefen(convoy_id, str(pos.vehicle_id), kennung, ws, durchsetzen):
+                continue
+            if str(ziel) != raum:
+                raum = raum_wechseln(ws, raum, ziel, kennung, fahrer_link=False)
+                await umzug_melden(ws, ziel, str(pos.vehicle_id), kennung, durchsetzen)
+            async with AsyncSessionLocal() as db:
+                # Zog das Fahrzeug eben um, ist es dieselbe Organisation: Das Recht gilt noch.
                 cv = await gruppen.zuordnung(db, convoy_uuid, pos.vehicle_id)
                 if cv is None:
                     continue
