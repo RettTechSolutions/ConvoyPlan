@@ -23,6 +23,10 @@ ursprünglichen SemVer-Nummern.
 
 ### Behoben
 
+- **Aktionsseite: Teilt sich der Konvoi, zeigt die Karte den Teil, der zum Ziel fährt.** Bog das Spitzenfahrzeug
+  unterwegs ab, folgte ihm die Seite auch dann, wenn andere der geplanten Route bis ans Ziel folgten. Jetzt vertritt den
+  Konvoi, wer auf der Route weitergefahren ist. Biegen mehr Fahrzeuge ab, als weiterfahren, gilt es als Umleitung,
+  bis eines das Ende der Route erreicht.
 - **Aktionsseite: „Ziel genau zeigen" gilt auch für eine freigegebene Bilanz.** Wer den Haken nach der Freigabe
   herausnahm, bekam nur den Zielpunkt wieder grob; Fotos vom Ziel zeigten weiter den genauen Ort. Jetzt folgen sie
   dem Haken, auch in schon freigegebenen Bilanzen.

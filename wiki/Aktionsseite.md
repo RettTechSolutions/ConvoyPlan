@@ -384,3 +384,10 @@ Die Seite ist nur so gut wie die Positionen, die ankommen:
   sind mehr als 10 km voraus), zeigt die Seite das vorderste Fahrzeug der
   Marschfolge, das gerade sendet. Stehen beide auf demselben Rastplatz (keine 2 km
   auseinander), bleibt der gezeigte Pausenort derselbe.
+- Teilt sich der Konvoi, folgt die Seite dem Teil auf der geplanten Route: Ein
+  Fahrzeug, das mehr als 10 km neben ihr fährt, wird nicht mehr gezeigt, sobald ein
+  anderes auf ihr mehr als 10 km weiter ist als bis zum Abzweig. Biegen mehr
+  Fahrzeuge ab, als weiterfahren, gilt es als Umleitung, bis eines das Ende der
+  Route erreicht. Kommt das abgebogene
+  Fahrzeug später auf die Route zurück, kann es wieder gezeigt werden — fährt es
+  dauerhaft eigene Wege, nimm es aus dem Verband.
