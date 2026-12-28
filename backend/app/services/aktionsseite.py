@@ -724,6 +724,7 @@ class Lage:
     versatz: float = 0.0
     linie_bis: int = 0  # so viele aus ``punkte`` trägt die Linie
     haltungen: list[Haltung] = field(default_factory=list)  # alle, bis jetzt
+    stern: tuple[float, float] | None = None  # genau gezeigtes Ziel (``Rahmen``)
 
 
 def _am_ziel(
@@ -753,11 +754,16 @@ def lage(
     route: Strecke | None = None,
     schluessel: bytes = b"",
     fuer: Kandidat | None = None,
+    stern: tuple[float, float] | None = None,
 ) -> Lage | None:
     """Die Entscheidungen hinter ``konvoi``; ``None`` ohne jede Position.
 
     ``fuer`` ist einer der ``kandidaten`` und vertritt den Konvoi statt des
-    zuletzt sendenden (Bilanz); die Halte kommen weiter von allen."""
+    zuletzt sendenden (Bilanz); die Halte kommen weiter von allen.
+
+    ``stern`` ist das genau gezeigte Ziel: Wer dort angekommen ist und steht,
+    erscheint an ihm statt in der Mitte der Rasterzelle. Verraten wird damit
+    nichts — der Punkt ist öffentlich, der echte Halt geht weiter nicht hinaus."""
     jetzt = jetzt or stich
     gekuerzt = [Kandidat(k.spitze, k.reihenfolge, bis(k.punkte, stich)) for k in kandidaten]
     v = vertreter(gekuerzt, route) if fuer is None else gekuerzt[kandidaten.index(fuer)]
@@ -791,14 +797,14 @@ def lage(
             hg = Haltung(h, _stand(alle, h, jetzt), letzter.t, None)
 
     if hg is None:
-        return Lage(punkte, alle, angekommen, linie_bis=len(punkte), haltungen=alle_h)
+        return Lage(punkte, alle, angekommen, linie_bis=len(punkte), haltungen=alle_h, stern=stern)
 
     aktuell = hg.halt
     s_halt = route.entlang(aktuell.lat, aktuell.lon) if route else None
     if angekommen:
         # Am Ziel kein Versatz die Route zurück: Die Lagerhalle steht nicht
         # auf der Seite, ein Parkplatz 20 km davor wäre aber falsch.
-        lat, lon = vergroebern(hg.gemeinsam.lat, hg.gemeinsam.lon)
+        lat, lon = stern or vergroebern(hg.gemeinsam.lat, hg.gemeinsam.lon)
         versatz = 0.0
     else:
         lat, lon, versatz = _parkplatz_von(hg, route, schluessel)
@@ -814,7 +820,7 @@ def lage(
         route,
         None if s_halt is None else s_halt + min(versatz, 0.0),
     )
-    return Lage(punkte, alle, angekommen, aktuell, lat, lon, versatz, ende, alle_h)
+    return Lage(punkte, alle, angekommen, aktuell, lat, lon, versatz, ende, alle_h, stern)
 
 
 def konvoi(
@@ -976,7 +982,7 @@ def beitrag_position(
     if im_halt is not None:
         h = im_halt.halt
         if _am_ziel(h.lat, h.lon, alle[: h.anfang + 1], ziel, route):
-            lat, lon = vergroebern(im_halt.gemeinsam.lat, im_halt.gemeinsam.lon)
+            lat, lon = lg.stern or vergroebern(im_halt.gemeinsam.lat, im_halt.gemeinsam.lon)
         else:
             lat, lon, _ = _parkplatz_von(im_halt, route, schluessel)
         return {"lat": lat, "lon": lon, "coarse": True}
@@ -1243,6 +1249,7 @@ async def _beitraege(
     jetzt: datetime,
     route: Strecke | None,
     schluessel: bytes,
+    stern: tuple[float, float] | None,
 ) -> list[dict]:
     """Die freigegebenen Beiträge, die nach § 4.2 hinausgehen dürfen.
 
@@ -1261,7 +1268,7 @@ async def _beitraege(
     )).scalars().all()
     if not posts:
         return []
-    lg = lage(kandidaten, stich, ziel, jetzt=jetzt, route=route, schluessel=schluessel)
+    lg = lage(kandidaten, stich, ziel, jetzt=jetzt, route=route, schluessel=schluessel, stern=stern)
     raus = []
     for p in posts:
         if not (p.photos or p.link_url or p.video) or not all(
@@ -1290,6 +1297,8 @@ class Rahmen:
     strecke: Strecke | None
     distance_m: int | None
     schluessel: bytes
+    # Das Ziel, wenn es genau auf der Karte steht (``ziel_genau``), für ``lage``.
+    stern: tuple[float, float] | None
 
 
 async def rahmen(db: AsyncSession, tracker: PublicTracker, tc: PublicTrackerConvoy) -> Rahmen:
@@ -1307,21 +1316,29 @@ async def rahmen(db: AsyncSession, tracker: PublicTracker, tc: PublicTrackerConv
     return Rahmen(
         ziel, _strecke(route.geometry if route else None),
         route.distance_m if route else None, _schluessel(tracker.id, tc.convoy_id),
+        ziel_genau(tracker, tc),
     )
+
+
+def ziel_genau(tracker: PublicTracker, tc: PublicTrackerConvoy) -> tuple[float, float] | None:
+    """Der Zielpunkt, wenn er genau hinausgeht.
+
+    Nur, wenn jemand ihn eigens für diese Seite gesetzt hat: Das Ziel aus der
+    Planung ist oft das Lager, und der Haken gilt für alle Konvois der Seite."""
+    if not (tracker.show_destination and tracker.destination_exact):
+        return None
+    if tc.destination_lat is None or tc.destination_lon is None:
+        return None
+    return round(tc.destination_lat, 5), round(tc.destination_lon, 5)
 
 
 def ziel_oeffentlich(
     tracker: PublicTracker, tc: PublicTrackerConvoy, ziel: tuple[float, float] | None
 ) -> dict | None:
-    """Der Zielpunkt, wie er hinausgeht: gar nicht, vergröbert oder genau.
-
-    Genau nur, wenn jemand ihn eigens für diese Seite gesetzt hat: Das Ziel aus
-    der Planung ist oft das Lager, und der Haken gilt für alle Konvois der Seite."""
+    """Der Zielpunkt, wie er hinausgeht: gar nicht, vergröbert oder genau."""
     if not tracker.show_destination or ziel is None:
         return None
-    if tracker.destination_exact and tc.destination_lat is not None and tc.destination_lon is not None:
-        return {"lat": round(tc.destination_lat, 5), "lon": round(tc.destination_lon, 5)}
-    lat, lon = vergroebern(*ziel)
+    lat, lon = ziel_genau(tracker, tc) or vergroebern(*ziel)
     return {"lat": lat, "lon": lon}
 
 
@@ -1339,8 +1356,11 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | N
         r = await rahmen(db, tracker, tc)
         ziel, strecke_, schluessel = r.ziel, r.strecke, r.schluessel
         kandidaten = await _kandidaten(db, tc.convoy_id, stich, jetzt)
+        lg = lage(
+            kandidaten, stich, ziel, jetzt=jetzt, route=strecke_, schluessel=schluessel, stern=r.stern
+        )
         stand = konvoi(
-            kandidaten, stich, ziel, jetzt=jetzt, route=strecke_, schluessel=schluessel
+            kandidaten, stich, ziel, jetzt=jetzt, route=strecke_, schluessel=schluessel, lg=lg
         )
         if stand["status"] == "pause":
             stand = auf_der_faehre(
@@ -1348,7 +1368,7 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | N
             )
         beitraege = await _beitraege(
             db, tracker.id, tc.convoy_id, kandidaten, stich, ziel,
-            jetzt=jetzt, route=strecke_, schluessel=schluessel,
+            jetzt=jetzt, route=strecke_, schluessel=schluessel, stern=r.stern,
         )
         konvois.append(
             {

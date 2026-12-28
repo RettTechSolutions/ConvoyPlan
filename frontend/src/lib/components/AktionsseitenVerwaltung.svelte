@@ -410,7 +410,7 @@
 				<span
 					>Ziel genau zeigen — nur für öffentlich bekannte Orte, nicht für Lager oder
 					Privatadressen: Der Punkt steht schon vor der Ankunft im Netz. Gilt nur für Konvois mit
-					eigenem Zielpunkt, das Ziel aus der Planung bleibt grob</span
+					eigenem Zielpunkt, das Ziel aus der Planung bleibt grob. Nach der Ankunft steht der Konvoi an diesem Punkt</span
 				>
 			</label>
 		{/if}

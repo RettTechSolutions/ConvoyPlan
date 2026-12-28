@@ -53,7 +53,7 @@ class PublicTracker(Base):
     # Zielort als Punkt zeigen (vergröbert) — sonst nur der Text.
     show_destination: Mapped[bool] = mapped_column(Boolean, default=False)
     # Den Punkt genau statt vergröbert — nur einen eigens gesetzten, nie das Ziel
-    # aus der Planung (``aktionsseite.ziel_oeffentlich``).
+    # aus der Planung (``aktionsseite.ziel_genau``).
     destination_exact: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false()
     )

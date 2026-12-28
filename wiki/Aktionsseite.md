@@ -65,8 +65,11 @@ Dazu fünf Regeln, die der Server durchsetzt — nicht die Seite im Browser:
    **Ziel genau zeigen** setzt ihn genau dorthin, wo der Zielpunkt liegt. Nur für
    öffentlich bekannte Orte nehmen (Rathausplatz), nicht für Lager oder
    Privatadressen: Der Punkt steht schon vor der Ankunft im Netz. Das Ziel aus
-   der Planung bleibt immer grob, genau wird nur ein eigener Zielpunkt. Der
-   Konvoi selbst erscheint auch nach der Ankunft weiter grob.
+   der Planung bleibt immer grob, genau wird nur ein eigener Zielpunkt. Nach
+   der Ankunft stehen auch der Konvoi und die Fotos vom Ziel an diesem Punkt,
+   nicht dort, wo die Lkw tatsächlich parken. Fotos in einer freigegebenen
+   Bilanz behalten ihren Ort, wenn der Haken später wechselt; neu gesetzt wird
+   er mit Zurücknehmen und erneutem Freigeben.
 4. Anlegen. Danach steht das **Abruf-Token genau einmal** da, zusammen mit dem
    fertigen Eintrag für den EventTracker. Übernehmen, bevor die Seite verlassen
    wird — gespeichert ist nur ein Hash. Der Eintrag enthält auch die Adresse

@@ -378,7 +378,7 @@ async def freigeben(
             # Einmal für alle Fotos: Die Seite ist hier gesperrt, und bei einer
             # langen Aufzeichnung kostet das eine Sekunde.
             lg = await asyncio.to_thread(
-                lambda: aktionsseite.lage(f.kandidaten, stich, r.ziel, fuer=f.wer, **wie)
+                lambda: aktionsseite.lage(f.kandidaten, stich, r.ziel, fuer=f.wer, stern=r.stern, **wie)
             ) if f.wer else None
             if not fassung:
                 stand = await asyncio.to_thread(

@@ -24,7 +24,8 @@ ursprünglichen SemVer-Nummern.
 ### Hinzugefügt
 
 - **Aktionsseite: „Ziel genau zeigen".** Der Zielort lag auf der öffentlichen Karte immer in der Mitte eines Feldes von
-  rund 11 km. Auf Wunsch steht er jetzt genau am eigenen Zielpunkt. Standard ist aus, das Ziel aus der Planung bleibt grob.
+  rund 11 km. Auf Wunsch steht er jetzt genau am eigenen Zielpunkt. Nach der Ankunft
+  stehen dann auch Konvoi und Fotos dort. Standard ist aus, das Ziel aus der Planung bleibt grob.
 
 ### Behoben
 

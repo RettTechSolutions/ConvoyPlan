@@ -1532,7 +1532,8 @@ Filter beim Empfänger ließe sich mit den Entwicklertools aushebeln:
   „angekommen" (`_am_ziel`; liegt er am Start der Route, erst nachdem der Konvoi
   weg war) und geht nur mit `show_destination` und vergröbert hinaus — genau nur mit `destination_exact`
   (Migration `0106`) und nur ein eigener Zielpunkt, nie `end_point`
-  (`ziel_oeffentlich`, auch für die Bilanz). Test:
+  (`ziel_genau`, auch für die Bilanz); dann stehen Konvoi und Fotos nach der
+  Ankunft an ihm (`Lage.stern`, `coarse` bleibt), nie am echten Halt. Test:
   `tests/test_aktionsseite_ziel.py`.
 - **Positivliste**: die Pydantic-Modelle in `api/routes/aktionsseite.py`,
   jedes mit `extra="forbid"`. Sie sind zugleich der Vertrag mit dem

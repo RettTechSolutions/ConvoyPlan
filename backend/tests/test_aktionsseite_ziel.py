@@ -168,3 +168,52 @@ async def test_ziel_genau_nur_auf_wunsch_und_nur_der_eigene_punkt(
     assert r.json()["convoys"][0]["destination_point"] == (
         punkt and {"lat": punkt[0], "lon": punkt[1]}
     )
+
+
+@pytest.mark.parametrize("genau", [True, False])
+async def test_nach_der_ankunft_steht_der_konvoi_am_stern(aktion, client, genau):  # noqa: F811
+    """Am genau gezeigten Ziel, nie am echten Halt ein paar hundert Meter weiter."""
+    ende = datetime.now(timezone.utc) - timedelta(minutes=150)
+    stehen = [(aktion.spitze, ende + timedelta(minutes=m), *ENDE) for m in range(5, 146, 5)]
+    await verlauf(aktion, fahrt(aktion.spitze, ende, 60) + stehen)
+    stern = (ENDE[0] + 0.01, ENDE[1])
+    seite = await seite_anlegen(
+        client, aktion, show_destination=True, destination_exact=genau,
+        convoys=[{
+            "convoy_id": str(aktion.convoy_id), "display_name": "Konvoi Albanien",
+            "destination_point": {"lat": stern[0], "lon": stern[1]},
+        }],
+    )
+    r = await client.get(f"/api/public/aktion/{seite['slug']}", headers=h(seite["fetch_token"]))
+    k = r.json()["convoys"][0]
+    assert k["status"] == "angekommen"
+    wo = (k["position"]["lat"], k["position"]["lon"])
+    assert wo == (pytest.approx(stern) if genau else a.vergroebern(*ENDE))
+    assert wo != ENDE
+    # Weiter „ungefähr": Es ist das Ziel, nicht der Standort der Lkw.
+    assert k["position"]["coarse"] is True
+
+
+def test_nur_am_ziel_zaehlt_der_stern():
+    """Eine Pause unterwegs bleibt auf ihrem Parkplatz, ein Foto vom Ziel liegt am Stern."""
+    hin = a.strecke([(12.0, 48.5), (14.0, 48.5)])
+    stern = (48.51, 13.0)
+    weg = [a.Punkt(T0 + timedelta(minutes=i), 48.5, 12.0 + i * 0.01) for i in range(51)]
+    rast = _stehen(weg[-1].t, 60, (48.5, 12.5))
+    weiter = [a.Punkt(rast[-1].t + timedelta(minutes=i), 48.5, 12.5 + i * 0.01) for i in range(1, 51)]
+    punkte = weg + rast + weiter + _stehen(weiter[-1].t + timedelta(minutes=1), 60, (48.5, 13.0))
+    k = [a.Kandidat(True, 0, punkte)]
+    ende = punkte[-1].t
+    wie = dict(jetzt=ende, route=hin, schluessel=b"x")
+
+    pause = rast[-1].t - timedelta(minutes=10)
+    mit, ohne = (
+        a.konvoi(k, pause, stern, lg=a.lage(k, pause, stern, stern=s, **wie), **wie) for s in (stern, None)
+    )
+    assert mit == ohne and mit["status"] == "pause"
+
+    lg = a.lage(k, ende, stern, stern=stern, **wie)
+    foto = a.beitrag_position(k, ende - timedelta(minutes=5), ende, stern, lg=lg, **wie)
+    assert foto == {"lat": stern[0], "lon": stern[1], "coarse": True}
+    unterwegs = a.beitrag_position(k, pause, ende, stern, lg=lg, **wie)
+    assert (unterwegs["lat"], unterwegs["lon"]) == (mit["position"]["lat"], mit["position"]["lon"])
