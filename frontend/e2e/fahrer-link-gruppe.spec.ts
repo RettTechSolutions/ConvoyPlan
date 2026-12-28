@@ -1,0 +1,180 @@
+import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
+import { blockExternal, fahrzeug, position, toene, tonZaehler, trackPayload } from './fixtures';
+
+// Der Konvoi wird unterwegs geteilt, der Fahrer-Link bleibt: Wer in die neue Gruppe
+// zieht, bekommt deren Route und Namen, ohne etwas zu drücken. Die andere Gruppe steht
+// nur noch zur Auswahl da.
+
+const SLUG = 'gRuPpE';
+const STAMM = { id: 'c1', name: 'Verlegung Nord' };
+const OST = { id: 'g1', name: 'Verlegung Ost' };
+const LINIE = { stamm: [[8.5, 50.0], [8.9, 50.0]], ost: [[8.5, 50.0], [8.7, 50.0], [8.7, 50.4]] };
+const ALARM_TS = '2026-12-28T09:12:44.123456+00:00';
+
+const mit = (gruppe: object | null, teil: object) => ({ ...fahrzeug(teil), gruppe });
+type Art = 'ungeteilt' | 'stamm' | 'ost';
+
+/** Was der Server antwortet: `v2` und `v3` sind in die Gruppe Ost gezogen, `v1` und `v4` blieben. */
+function nutzlast(art: Art, scope: 'driver' | 'track' = 'driver') {
+	const geteilt = art !== 'ungeteilt';
+	const stamm = [
+		mit(geteilt ? STAMM : null, { id: 'v1', name: 'ELW 1', callsign: 'Florian 1/11', position: 1, sonderfunktion: null }),
+		mit(geteilt ? STAMM : null, { id: 'v4', name: 'KdoW', callsign: 'Florian 1/10', position: 4, sonderfunktion: null }),
+	];
+	const ost = [
+		mit(geteilt ? OST : null, { id: 'v2', name: 'LF 10', callsign: 'Florian 1/44', position: 2, sonderfunktion: null }),
+		mit(geteilt ? OST : null, { id: 'v3', name: 'MTW', callsign: 'Florian 1/19', position: 3, sonderfunktion: null }),
+	];
+	const ich = art === 'ost' ? OST : STAMM;
+	return {
+		...trackPayload(scope, art === 'ost' ? [...ost, ...stamm] : [...stamm, ...ost]),
+		name: ich.name, gruppe: geteilt ? ich : null,
+		geojson: { type: 'LineString', coordinates: art === 'ost' ? LINIE.ost : LINIE.stamm },
+		positions: art === 'ungeteilt' ? [position('v1'), position('v3')] : [position(art === 'ost' ? 'v3' : 'v1')],
+	};
+}
+
+async function oeffnen(page: Page, { geteilt = false, pfad = '' } = {}) {
+	const lage = { geteilt };
+	const abrufe: (string | null)[] = [];
+	const gesendet: Record<string, unknown>[] = [];
+	let kanal: WebSocketRoute | null = null;
+	let kanaele = 0;
+	await tonZaehler(page);
+	await page.context().grantPermissions(['geolocation']);
+	await page.context().setGeolocation({ latitude: 50.0, longitude: 8.6 });
+	await blockExternal(page);
+	await page.routeWebSocket(/\/api\/ws\/track\//, (ws) => {
+		kanal = ws;
+		kanaele++;
+		ws.onMessage((roh) => gesendet.push(JSON.parse(String(roh))));
+		ws.send(JSON.stringify({ type: 'belegungen', vehicle_ids: [] }));
+	});
+	await page.route(/\/api\/track\/[^/?]+(\?.*)?$/, (route) => {
+		const wer = new URL(route.request().url()).searchParams.get('fahrzeug');
+		abrufe.push(wer);
+		return route.fulfill({ json: nutzlast(!lage.geteilt ? 'ungeteilt' : wer === 'v2' || wer === 'v3' ? 'ost' : 'stamm') });
+	});
+	await page.goto(`/track/${SLUG}${pfad}`, { waitUntil: 'domcontentloaded' });
+	await expect.poll(() => kanal !== null).toBe(true);
+	return {
+		abrufe, gesendet, kanaele: () => kanaele,
+		senden: (n: unknown) => kanal!.send(JSON.stringify(n)),
+		teilen(fahrzeug?: string) {
+			lage.geteilt = true;
+			// Beides kommt: der Umzug der eigenen Verbindung und „die Gruppen haben sich geändert".
+			if (fahrzeug) kanal!.send(JSON.stringify({ type: 'gruppe', vehicle_id: fahrzeug, gruppe: OST }));
+			kanal!.send(JSON.stringify({ type: 'gruppen_geaendert' }));
+		},
+	};
+}
+
+const karte = (page: Page) => page.locator('.map');
+const hinweis = (page: Page) => page.getByTestId('gruppen-hinweis');
+const zeile = (page: Page, name: string) => page.locator('.vehicle-row', { hasText: name });
+const positionen = (g: Record<string, unknown>[]) => g.filter((n) => typeof n.lat === 'number');
+
+test('GPS läuft über das Teilen hinweg', async ({ page }) => {
+	const s = await oeffnen(page);
+	await page.getByLabel('Fahrzeug').selectOption('v2');
+	await page.getByRole('button', { name: /GPS senden/ }).click();
+	await expect.poll(() => positionen(s.gesendet).length).toBeGreaterThan(0);
+	const abrufeVorher = s.abrufe.length;
+
+	s.teilen('v2');
+	await expect(hinweis(page)).toContainText('Du fährst jetzt in „Verlegung Ost“');
+	await expect(page.locator('.sidebar .convoy-name')).toHaveText('Verlegung Ost');
+	await expect(karte(page)).toHaveAttribute('data-route-ende', '8.7000,50.4000');
+	await expect(page.getByText('GPS aktiv')).toBeVisible();
+
+	// Beide Frames zusammen laden einmal, und zwar für dieses Fahrzeug.
+	expect(s.abrufe.slice(abrufeVorher)).toEqual(['v2']);
+	expect(s.kanaele()).toBe(1);
+	expect(s.gesendet.some((n) => n.type === 'freigeben')).toBe(false);
+
+	const vorher = positionen(s.gesendet).length;
+	await page.context().setGeolocation({ latitude: 50.01, longitude: 8.7 });
+	await expect.poll(() => positionen(s.gesendet).length).toBeGreaterThan(vorher);
+	expect(positionen(s.gesendet).at(-1)).toMatchObject({ vehicle_id: 'v2', lat: 50.01 });
+
+	await hinweis(page).getByRole('button', { name: 'Schließen' }).click();
+	await expect(hinweis(page)).toHaveCount(0);
+});
+
+test('die Auswahl ist nach Gruppen gegliedert, die Liste zeigt nur die eigene', async ({ page }) => {
+	const s = await oeffnen(page);
+	await expect(page.getByLabel('Fahrzeug').locator('optgroup')).toHaveCount(0);
+	await page.getByLabel('Fahrzeug').selectOption('v2');
+	s.teilen('v2');
+	await expect(hinweis(page)).toBeVisible();
+	const gruppen = page.getByLabel('Fahrzeug').locator('optgroup');
+	await expect(gruppen).toHaveCount(2);
+	expect(await gruppen.evaluateAll((l) => l.map((g) => (g as HTMLOptGroupElement).label))).toEqual(['Verlegung Ost', 'Verlegung Nord']);
+	await expect(page.locator('.vehicle-row')).toHaveCount(2);
+	await expect(zeile(page, 'ELW 1')).toHaveCount(0);
+});
+
+test('Alarm der anderen Gruppe erscheint nicht', async ({ page }) => {
+	const s = await oeffnen(page, { geteilt: true });
+	await page.getByLabel('Fahrzeug').selectOption('v2');
+	s.senden({ type: 'gruppe', vehicle_id: 'v2', gruppe: OST });
+	await expect(page.locator('.sidebar .convoy-name')).toHaveText('Verlegung Ost');
+	const alarm = (id: string, label: string) => ({
+		type: 'alert', alert_type: 'breakdown', vehicle_id: id, vehicle_label: label, level: null, note: null, ts: ALARM_TS,
+	});
+	s.senden(alarm('v1', 'Florian 1/11'));
+	s.senden({ type: 'position', vehicle_id: 'v1', lat: 50.0, lon: 8.88, speed_kmh: 60, heading: 90 });
+	// Der eigene Alarm danach beweist, dass der erste schon verarbeitet ist.
+	s.senden(alarm('v3', 'Florian 1/19'));
+	await expect(page.getByTestId('alarm-banner')).toContainText('Florian 1/19');
+	await expect(page.getByTestId('alarm-protokoll').locator('.alert-row')).toHaveCount(1);
+	expect(await toene(page)).toBeGreaterThan(0);
+	await expect(page.locator('.maplibregl-marker', { hasText: 'Florian 1/11' })).toHaveCount(0);
+});
+
+test('das Protokoll bleibt beim Umzug, und bekannte Alarme tönen nicht noch einmal', async ({ page }) => {
+	const s = await oeffnen(page);
+	await page.getByLabel('Fahrzeug').selectOption('v2');
+	s.senden({ type: 'alert', alert_type: 'breakdown', vehicle_id: 'v3', vehicle_label: 'Florian 1/19', level: null, note: null, ts: ALARM_TS });
+	await expect(page.getByTestId('alarm-protokoll').locator('.alert-row')).toHaveCount(1);
+	const vorher = await toene(page);
+	s.teilen('v2');
+	await expect(hinweis(page)).toBeVisible();
+	await expect(page.getByTestId('alarm-protokoll').locator('.alert-row')).toHaveCount(1);
+	expect(await toene(page)).toBe(vorher);
+});
+
+test('wer im Stamm bleibt, behält Namen und Route und bekommt keinen Hinweis', async ({ page }) => {
+	const s = await oeffnen(page);
+	await page.getByLabel('Fahrzeug').selectOption('v1');
+	s.teilen();
+	await expect(page.locator('.vehicle-row')).toHaveCount(2);
+	await expect(page.locator('.sidebar .convoy-name')).toHaveText('Verlegung Nord');
+	await expect(hinweis(page)).toHaveCount(0);
+	// Wer in die andere Gruppe wechselt, wählt sein neues Fahrzeug weiter hier.
+	await expect(page.getByLabel('Fahrzeug').locator('option', { hasText: 'LF 10' })).toBeAttached();
+});
+
+test('App-Karte sendet nichts', async ({ page }) => {
+	const s = await oeffnen(page, { geteilt: true, pfad: '/karte?fahrzeug=v2' });
+	// Die Karte lädt für ihr Fahrzeug und zeigt dessen Gruppe.
+	expect(s.abrufe[0]).toBe('v2');
+	await expect(karte(page)).toHaveAttribute('data-route-ende', '8.7000,50.4000');
+	s.senden({ type: 'gruppen_geaendert' });
+	s.senden({ type: 'position', vehicle_id: 'v1', lat: 50.0, lon: 8.88, speed_kmh: 60, heading: 90 });
+	s.senden({ type: 'position', vehicle_id: 'v2', lat: 50.0, lon: 8.65, speed_kmh: 60, heading: 90 });
+	await expect(page.locator('.maplibregl-marker', { hasText: 'Florian 1/44' })).toHaveCount(1);
+	await expect(page.locator('.maplibregl-marker', { hasText: 'Florian 1/11' })).toHaveCount(0);
+	await expect.poll(() => s.abrufe.length).toBeGreaterThan(1);
+	expect(s.gesendet).toEqual([]);
+});
+
+test('App-Karte erfährt vom Teilen, auch ohne Nachricht am Kanal', async ({ page }) => {
+	await page.clock.install();
+	const s = await oeffnen(page, { pfad: '/karte?fahrzeug=v2' });
+	await expect(karte(page)).toHaveAttribute('data-route-ende', '8.9000,50.0000');
+	await page.route(/\/api\/track\/[^/?]+(\?.*)?$/, (r) => r.fulfill({ json: nutzlast('ost') }));
+	await page.clock.runFor(31_000);
+	await expect(karte(page)).toHaveAttribute('data-route-ende', '8.7000,50.4000');
+	expect(s.gesendet).toEqual([]);
+});
