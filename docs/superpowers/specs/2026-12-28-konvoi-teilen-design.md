@@ -1,6 +1,6 @@
 # Konvoi teilen: Design
 
-Stand 2026-12-28, **Entwurf, noch nicht freigegeben**. Betrifft ConvoyPlan (Backend, Frontend); die Begleit-App
+Stand 2026-12-28, freigegeben im Gespräch. Betrifft ConvoyPlan (Backend, Frontend); die Begleit-App
 bekommt einen Folge-PR. Der EventTracker bleibt unverändert.
 
 ## Absicht
