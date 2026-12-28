@@ -64,10 +64,11 @@ async function oeffnen(page: Page, { geteilt = false, pfad = '' } = {}) {
 		return route.fulfill({ json: antwort });
 	});
 	// Die kleine Nachfrage: zählt nicht als Zugriff, Positionen nur aus einer anderen Gruppe.
+	// Ohne oder mit unbekanntem Fahrzeug `null`, auch wenn geteilt ist (`track_gruppe`).
 	await page.route(/\/api\/track\/[^/?]+\/gruppe(\?.*)?$/, (route) => {
 		const wer = new URL(route.request().url()).searchParams.get('fahrzeug');
 		gruppenAbrufe.push(wer);
-		return route.fulfill({ json: !lage.geteilt ? { gruppe: null, positions: [] }
+		return route.fulfill({ json: !lage.geteilt || !['v1', 'v2', 'v3', 'v4'].includes(wer ?? '') ? { gruppe: null, positions: [] }
 			: inOst(wer) ? { gruppe: OST, positions: [position('v3', { recorded_at: new Date().toISOString() })] } : { gruppe: STAMM, positions: [] } });
 	});
 	await page.goto(`/track/${SLUG}${pfad}`, { waitUntil: 'domcontentloaded' });
@@ -103,8 +104,9 @@ test('GPS läuft über das Teilen hinweg', async ({ page }) => {
 	await expect(karte(page)).toHaveAttribute('data-route-ende', '8.7000,50.4000');
 	await expect(page.getByText('GPS aktiv')).toBeVisible();
 
-	// Beide Frames zusammen laden einmal, und zwar für dieses Fahrzeug.
-	expect(s.abrufe.slice(abrufeVorher)).toEqual(['v2']);
+	// Beide Frames zusammen laden einmal für dieses Fahrzeug, dazu einmal den Konvoi des
+	// Links: Nur so ist beim ersten Teilen sicher, dass die Gruppe nicht der Stamm ist.
+	expect(s.abrufe.slice(abrufeVorher)).toEqual(['v2', null]);
 	expect(s.kanaele()).toBe(1);
 	expect(s.gesendet.some((n) => n.type === 'freigeben')).toBe(false);
 
@@ -192,12 +194,12 @@ test('App-Karte erfährt vom Teilen, auch ohne Nachricht am Kanal', async ({ pag
 	s.lage.geteilt = true;
 	await page.clock.runFor(31_000);
 	await expect(karte(page)).toHaveAttribute('data-route-ende', '8.7000,50.4000');
-	expect(s.abrufe).toHaveLength(2);
+	const geladen = s.abrufe.length;
 	// In der Gruppe kommen die Positionen mit der kleinen Nachfrage, ohne weiteren vollen Abruf.
-	await page.clock.runFor(11_000);
-	await expect.poll(() => s.gruppenAbrufe.length).toBeGreaterThan(2);
+	const gefragt = s.gruppenAbrufe.length;
+	await expect.poll(async () => { await page.clock.runFor(11_000); return s.gruppenAbrufe.length; }, { timeout: 20_000 }).toBeGreaterThan(gefragt);
 	await expect(page.locator('.maplibregl-marker', { hasText: 'Florian 1/19' })).toHaveCount(1);
-	expect(s.abrufe).toHaveLength(2);
+	expect(s.abrufe).toHaveLength(geladen);
 	expect(s.gesendet).toEqual([]);
 });
 
@@ -329,4 +331,12 @@ test('heißt die Gruppe wie der Stamm, wird der Umzug trotzdem erkannt', async (
 	await page.getByLabel('Fahrzeug').selectOption('v2');
 	s.teilen('v2');
 	await expect(hinweis(page)).toBeVisible();
+});
+
+test('App-Karte mit unbekanntem Fahrzeug lädt im geteilten Konvoi nicht immer wieder voll', async ({ page }) => {
+	await page.clock.install();
+	const s = await oeffnen(page, { geteilt: true, pfad: '/karte?fahrzeug=weg' });
+	await expect(karte(page)).toHaveAttribute('data-route-ende', '8.9000,50.0000');
+	await expect.poll(async () => { await page.clock.runFor(11_000); return s.gruppenAbrufe.length; }, { timeout: 20_000 }).toBeGreaterThan(3);
+	expect(s.abrufe.length).toBeLessThanOrEqual(2);
 });
