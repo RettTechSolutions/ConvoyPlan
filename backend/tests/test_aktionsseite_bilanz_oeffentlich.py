@@ -5,7 +5,7 @@ Live-Stands — auch, wenn die Retention den Verlauf längst gelöscht hat. Ein
 zurückgezogenes Foto verschwindet trotzdem sofort.
 """
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import delete, select, update
@@ -15,6 +15,8 @@ from app.database import AsyncSessionLocal
 from app.models.convoy import Convoy
 from app.models.public_tracker import PublicTracker, PublicTrackerPost
 from app.models.route import Route
+from app.services import aktionsseite as regeln
+from app.services import aktionsseite_korrektur as korrektur
 from app.services import positionsverlauf, retention
 from tests.aktionsseite_bilanz_fixtures import (  # noqa: F401 — Fixture, per Import aktiviert
     beitrag,
@@ -201,3 +203,81 @@ async def test_konvoi_aus_der_seite_genommen_faellt_aus_den_summen(aktion, clien
             await db.execute(delete(PublicTracker).where(PublicTracker.organization_id == aktion.org_id))
             await db.execute(delete(Convoy).where(Convoy.id == nummer_zwei))
             await db.commit()
+
+
+# ── Foto vom Ziel: genau nur, solange der Schalter es sagt ─────────────────
+
+ZIEL = (48.5, 15.09)  # hier endet ``fahrt`` mit 300 Punkten
+STERN = (ZIEL[0] + 0.012, ZIEL[1])
+
+
+async def _schalten(client, aktion, seite, *, genau, stern=STERN):
+    konvoi = {"convoy_id": str(aktion.convoy_id), "display_name": "Konvoi Bosnien"}
+    if stern:
+        konvoi["destination_point"] = {"lat": stern[0], "lon": stern[1]}
+    r = await client.put(f"/api/org/aktionsseiten/{seite['id']}", headers=h(aktion.admin), json={
+        "title": "Danke", "show_destination": True, "destination_exact": genau, "convoys": [konvoi]})
+    assert r.status_code == 200, r.text
+
+
+async def _foto_und_ziel(client, seite):
+    k = (await _abruf(client, seite))["convoys"][0]
+    foto, ziel = k["posts"][0], k["destination_point"]
+    assert foto["coarse"] is True
+    return tuple(foto["position"].values()), tuple(ziel.values())
+
+
+@pytest.fixture
+async def am_ziel(aktion, client):
+    """Eine abgeschlossene Fahrt mit einem Foto vom Ziel, dort stand sie zwei Stunden."""
+    s = await seite_anlegen(client, aktion)
+    ankunft = vor(days=1)
+    stehen = [(aktion.spitze, ankunft + timedelta(minutes=m), *ZIEL) for m in range(5, 121, 5)]
+    await verlauf(aktion, fahrt(aktion.spitze, ankunft, 300) + stehen)
+    await status(aktion.convoy_id, "completed")
+    foto, _ = await beitrag(s, aktion.convoy_id, ankunft + timedelta(minutes=60))
+    return s, foto
+
+
+@pytest.mark.parametrize("bei_freigabe", [True, False])
+async def test_foto_vom_ziel_folgt_dem_schalter_auch_nach_der_freigabe(
+    aktion, client, am_ziel, bei_freigabe
+):
+    s, foto = am_ziel
+    await _schalten(client, aktion, s, genau=bei_freigabe)
+    await freigeben(client, aktion, s, beitraege=[foto])
+    await verlauf_loeschen(aktion.convoy_id)
+    grob = regeln.vergroebern(*ZIEL)
+    for genau in (bei_freigabe, not bei_freigabe, bei_freigabe):
+        await _schalten(client, aktion, s, genau=genau)
+        assert await _foto_und_ziel(client, s) == ((STERN, STERN) if genau else (grob, grob))
+
+
+async def test_ohne_eigenen_zielpunkt_wird_das_foto_wieder_grob(aktion, client, am_ziel):
+    s, foto = am_ziel
+    await _schalten(client, aktion, s, genau=True)
+    await freigeben(client, aktion, s, beitraege=[foto])
+    await _schalten(client, aktion, s, genau=True, stern=None)
+    # Auch die Presse sieht auf ihrer Karte nur, was öffentlich ist.
+    async with AsyncSessionLocal() as db:
+        seite = await db.get(PublicTracker, uuid.UUID(s["id"]))
+        post = (await db.execute(
+            select(PublicTrackerPost).where(PublicTrackerPost.public_id == foto))).scalar_one()
+        da = (await korrektur.strecke(db, seite, post, vor(days=0))).aktuell
+    assert (da.lat, da.lon) == regeln.vergroebern(*ZIEL)
+    k = (await _abruf(client, s))["convoys"][0]
+    assert tuple(k["posts"][0]["position"].values()) == regeln.vergroebern(*ZIEL)
+
+
+async def test_vor_der_aenderung_gespeicherte_fotos_werden_auch_grob(aktion, client, am_ziel):
+    """2026.12.32 speicherte den genauen Punkt selbst, ohne ``am_ziel``."""
+    s, foto = am_ziel
+    await _schalten(client, aktion, s, genau=True)
+    await freigeben(client, aktion, s, beitraege=[foto])
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(PublicTrackerPost).where(PublicTrackerPost.public_id == foto).values(
+            bilanz_position={"lat": STERN[0], "lon": STERN[1], "coarse": True}))
+        await db.commit()
+    assert (await _foto_und_ziel(client, s))[0] == STERN
+    await _schalten(client, aktion, s, genau=False)
+    assert (await _foto_und_ziel(client, s))[0] == regeln.vergroebern(*STERN)

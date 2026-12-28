@@ -21,6 +21,12 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Behoben
+
+- **Aktionsseite: „Ziel genau zeigen" gilt auch für eine freigegebene Bilanz.** Wer den Haken nach der Freigabe
+  herausnahm, bekam nur den Zielpunkt wieder grob; Fotos vom Ziel zeigten weiter den genauen Ort. Jetzt folgen sie
+  dem Haken, auch in schon freigegebenen Bilanzen.
+
 ## [2026.12.32] – 2026-12-28
 
 ### Hinzugefügt
