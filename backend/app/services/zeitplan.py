@@ -13,7 +13,7 @@ fährt mit der Ankunft weiter. Erkennbar ist das an
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -25,6 +25,7 @@ from app.models.route import Route
 from app.models.waypoint import Waypoint
 from app.services import faehre, schedule, waypoint_order
 from app.services import geometry as geo_svc
+from app.services import route_steps
 
 Coords = tuple[float, float]
 
@@ -108,3 +109,35 @@ async def nachziehen(db: AsyncSession, convoy_id: uuid.UUID) -> None:
             punkte.append((wp, (c["lat"], c["lon"])))
     setzen(punkte, abmarsch, (linie or {}).get("coordinates") or [],
            route.distance_m, route.duration_s, route.faehren)
+
+
+def durchfahrtszeit(
+    convoy: Convoy, route: Route, coords: list[list[float]]
+) -> Callable[[float], datetime] | None:
+    """Wann die Spitze bei Meter *m* der Linie ist: Fahrzeit bis dort plus die Halte davor.
+
+    Ortszeit ohne Zone; ``None`` ohne Abmarschzeit. *convoy* mit geladenen Wegpunkten."""
+    if convoy.start_time is None or not route.distance_m:
+        return None
+    abmarsch = ortszeit(convoy.start_time)
+    faehren = route.faehren or []
+    achse = faehre.Zeitachse(
+        route.distance_m, max(0.0, (route.duration_s or 0) - faehre.dauer_gesamt_s(faehren)), faehren,
+    )
+    linie_m = route_steps.cumulative_m(coords)[-1]
+    faktor = route.distance_m / linie_m if linie_m else 1.0
+    halte = []
+    for wp in sorted(convoy.waypoints, key=lambda w: w.order_index):
+        c = geo_svc.waypoint_coords(wp)
+        if c["lat"] is not None and c["lon"] is not None:
+            halte.append((wp, (c["lat"], c["lon"])))
+    staende = waypoint_order.cumulative_along_route(coords, [c for _, c in halte]) if halte else []
+    pausen = [(stand, wp.hold_duration_min or 0) for stand, (wp, _) in zip(staende, halte)]
+
+    def zeit(m: float) -> datetime:
+        weg = m * faktor
+        return abmarsch + timedelta(
+            seconds=achse.reisezeit(weg), minutes=sum(p for stand, p in pausen if stand <= weg)
+        )
+
+    return zeit

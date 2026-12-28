@@ -58,6 +58,8 @@ from app.models.public_tracker import (
 from app.models.route import Route
 from app.models.waypoint import Waypoint
 from app.services import geometry as geo_svc
+from app.services import ueberfahrt as ueberfahrt_svc
+from app.services import ueberfahrt_lauf
 from app.services.positionsverlauf import abstand_m
 
 MIN_VERZOEGERUNG_MIN = 60
@@ -142,6 +144,8 @@ class Kandidat:
     spitze: bool
     reihenfolge: int
     punkte: list[Punkt] = field(default_factory=list)
+    # „An Bord" von Hand (``services/ueberfahrt.py``).
+    ueberfahrt: dict | None = None
 
 
 def stichzeit(jetzt: datetime, verzoegerung_min: int) -> datetime:
@@ -852,6 +856,42 @@ def konvoi(
     }
 
 
+def auf_der_faehre(
+    stand: dict,
+    kandidaten: list[Kandidat],
+    ueberfahrten: list[ueberfahrt_svc.Ueberfahrt],
+    stich: datetime,
+    route: Strecke | None,
+) -> dict:
+    """Der Stand eines Konvois, der zur Stichzeit an Bord war.
+
+    Am Hafen verstummt gilt er als haltend und stünde stundenlang auf einem
+    Parkplatz davor. Stattdessen steht er dort, wo Fähre oder Autozug nach
+    Fahrplan war (``services/ueberfahrt.py``) — gerechnet nur mit Punkten bis zur
+    Stichzeit. ``status`` bleibt ``pause`` für einen EventTracker, der ``ferry``
+    nicht kennt. Fotos vom Hafen hält ``beitrag_sichtbar`` weiter zurück."""
+    if stand["status"] != "pause" or not ueberfahrten:
+        return stand
+    kurz = [Kandidat(k.spitze, k.reihenfolge, bis(k.punkte, stich), k.ueberfahrt) for k in kandidaten]
+    v = vertreter(kurz, route)
+    if v is None or not v.punkte:
+        return stand
+    p = v.punkte[-1]
+    st = ueberfahrt_svc.stand(ueberfahrten, ueberfahrt_svc.Fix(p.t, p.lat, p.lon), v.ueberfahrt, stich)
+    # Überfällig heißt, dass niemand weiß, wo er ist: dann wieder die Pause.
+    if st is None or not st.geschaetzt or st.ueberfaellig:
+        return stand
+    ue = next(u for u in ueberfahrten if u.nr == st.nr)
+    lat, lon = (round(x, 4) for x in ue.linie.bei(st.anteil))
+    trail = stand["trail"]
+    return {
+        **stand,
+        "position": {"lat": lat, "lon": lon, "coarse": True, "at": stich},
+        "gap": _routenstueck(trail[-1], [lon, lat], route, math.inf) if trail else [],
+        "ferry": ue.art,
+    }
+
+
 # ── Beiträge (Fotos von unterwegs) ─────────────────────────────────────────
 #
 # Plan: docs/superpowers/plans/2026-10-13-fotos-auf-der-aktionsseite.md, § 4.
@@ -1084,6 +1124,7 @@ async def _kandidaten(
             spitze=cv.sonderfunktion == "spitzenführer",
             reihenfolge=cv.position,
             punkte=bis(je_fahrzeug.get(cv.vehicle_id, []), jetzt),
+            ueberfahrt=cv.ueberfahrt,
         )
         for cv in fahrzeuge
     ]
@@ -1260,6 +1301,10 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | N
         stand = konvoi(
             kandidaten, stich, ziel, jetzt=jetzt, route=strecke_, schluessel=schluessel
         )
+        if stand["status"] == "pause":
+            stand = auf_der_faehre(
+                stand, kandidaten, await ueberfahrt_lauf.laden(db, tc.convoy_id), stich, strecke_
+            )
         beitraege = await _beitraege(
             db, tracker.id, tc.convoy_id, kandidaten, stich, ziel,
             jetzt=jetzt, route=strecke_, schluessel=schluessel,
@@ -1281,6 +1326,7 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | N
                 # Eingeplant, nicht gerade unterwegs: Die Zahl ändert sich mit
                 # der Planung, nicht mit einem Ausfall auf der Strecke.
                 "vehicles": len(kandidaten),
+                "ferry": None,
                 **stand,
                 "countries": [],
                 "posts": beitraege,

@@ -4,8 +4,7 @@ import logging
 import re
 import uuid
 from urllib.parse import quote
-from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
@@ -59,7 +58,6 @@ from app.services import halte_vorschlag
 from app.services import overpass as overpass_svc
 from app.services import overpass_lokal
 from app.services import importer as importer_svc
-from app.services import route_steps as route_steps_svc
 from app.services import waypoint_order
 
 logger = logging.getLogger(__name__)
@@ -1157,30 +1155,6 @@ async def bruecken_pruefen(
     return route.bruecken
 
 
-def _durchfahrtszeit(convoy: Convoy, route: Route, coords: list) -> Callable[[float], datetime] | None:
-    """Wann die Spitze bei Meter *m* der Linie ist: Fahrzeit bis dort plus die Halte davor."""
-    abmarsch, _ = _stored_route_times(convoy, route)
-    if abmarsch is None or not route.distance_m:
-        return None
-    faehren = route.faehren or []
-    achse = faehre_svc.Zeitachse(
-        route.distance_m, max(0.0, (route.duration_s or 0) - faehre_svc.dauer_gesamt_s(faehren)), faehren,
-    )
-    linie_m = route_steps_svc.cumulative_m(coords)[-1]
-    faktor = route.distance_m / linie_m if linie_m else 1.0
-    halte = [w for w in sorted(convoy.waypoints, key=lambda w: w.order_index) if _waypoint_latlon(w)]
-    staende = waypoint_order.cumulative_along_route(coords, [_waypoint_latlon(w) for w in halte]) if halte else []
-    pausen = [(stand, w.hold_duration_min or 0) for stand, w in zip(staende, halte)]
-
-    def zeit(m: float) -> datetime:
-        weg = m * faktor
-        return abmarsch + timedelta(
-            seconds=achse.reisezeit(weg), minutes=sum(p for stand, p in pausen if stand <= weg)
-        )
-
-    return zeit
-
-
 @router.post("/{convoy_id}/route/baustellen", response_model=BaustellenPruefung)
 async def baustellen_pruefen(
     convoy_id: uuid.UUID,
@@ -1205,7 +1179,7 @@ async def baustellen_pruefen(
     breite_m = max(breiten) / 100 if breiten else None
     gewicht_t = routing_svc.verbandsgrenzen(fahrzeuge).get("max_weight_t")
     abmarsch, _ = _stored_route_times(convoy, route)
-    durchfahrt = _durchfahrtszeit(convoy, route, coords)
+    durchfahrt = zeitplan_svc.durchfahrtszeit(convoy, route, coords)
 
     # Der Abruf dauert; die Sitzung hält dabei keine Transaktion offen.
     await db.commit()
