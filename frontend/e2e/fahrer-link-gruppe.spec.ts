@@ -178,3 +178,56 @@ test('App-Karte erfährt vom Teilen, auch ohne Nachricht am Kanal', async ({ pag
 	await expect(karte(page)).toHaveAttribute('data-route-ende', '8.7000,50.4000');
 	expect(s.gesendet).toEqual([]);
 });
+
+test('ein Frame für ein anderes Fahrzeug oder dieselbe Gruppe ändert nichts', async ({ page }) => {
+	const s = await oeffnen(page, { geteilt: true });
+	await page.getByLabel('Fahrzeug').selectOption('v2');
+	await expect(page.locator('.sidebar .convoy-name')).toHaveText('Verlegung Ost');
+	await hinweis(page).getByRole('button', { name: 'Schließen' }).click();
+	const vorher = s.abrufe.length;
+
+	// Eine Meldung für das vorige Fahrzeug zieht die Verbindung hin und wieder her.
+	s.senden({ type: 'gruppe', vehicle_id: 'v1', gruppe: STAMM });
+	s.senden({ type: 'gruppe', vehicle_id: 'v2', gruppe: OST });
+	// Fahrzeugwechsel innerhalb der Gruppe: freigeben und belegen, also wieder ein Frame.
+	await page.getByLabel('Fahrzeug').selectOption('v3');
+	s.senden({ type: 'gruppe', vehicle_id: 'v3', gruppe: OST });
+	await page.waitForTimeout(800);
+	expect(s.abrufe.length).toBe(vorher);
+	await expect(hinweis(page)).toHaveCount(0);
+	await expect(page.locator('.sidebar .convoy-name')).toHaveText('Verlegung Ost');
+});
+
+test('Fahrzeug abgegeben: die Ansicht zeigt wieder den Konvoi des Links', async ({ page }) => {
+	const s = await oeffnen(page, { geteilt: true });
+	await page.getByLabel('Fahrzeug').selectOption('v2');
+	await expect(hinweis(page)).toBeVisible();
+	await page.getByLabel('Fahrzeug').selectOption('');
+	// Dazu kommt kein `gruppe`, nur der Stand wie beim Aufbau.
+	s.senden({ type: 'belegungen', vehicle_ids: [] });
+	s.senden({ type: 'fahrt_aufzeichnung', an: false });
+	await expect(page.locator('.sidebar .convoy-name')).toHaveText('Verlegung Nord');
+	await expect(karte(page)).toHaveAttribute('data-route-ende', '8.9000,50.0000');
+	expect(s.abrufe.at(-1)).toBeNull();
+	await expect(hinweis(page)).toHaveCount(0);
+});
+
+test('Gruppe gelöscht: das Fahrzeug steht nirgends mehr, das Senden endet', async ({ page }) => {
+	const s = await oeffnen(page, { geteilt: true });
+	await page.getByLabel('Fahrzeug').selectOption('v2');
+	await expect(page.locator('.sidebar .convoy-name')).toHaveText('Verlegung Ost');
+	await page.getByRole('button', { name: /GPS senden/ }).click();
+	await expect(page.getByText('GPS aktiv')).toBeVisible();
+
+	// Der Server behandelt das unbekannte Fahrzeug, als fehlte die Angabe.
+	const stamm = nutzlast('stamm');
+	await page.route(/\/api\/track\/[^/?]+(\?.*)?$/, (r) => r.fulfill({
+		json: { ...stamm, gruppe: null, vehicles: stamm.vehicles.filter((v) => v.id === 'v1' || v.id === 'v4').map((v) => ({ ...v, gruppe: null })) },
+	}));
+	s.senden({ type: 'gruppen_geaendert' });
+	await expect(page.locator('.sidebar .convoy-name')).toHaveText('Verlegung Nord');
+	await expect(page.getByText('Dein Fahrzeug steht nicht mehr in diesem Konvoi.')).toBeVisible();
+	await expect(page.getByText('GPS aktiv')).toHaveCount(0);
+	await expect(page.getByLabel('Fahrzeug')).toHaveValue('');
+	await expect(hinweis(page)).toHaveCount(0);
+});

@@ -199,18 +199,32 @@
 		fahrtLive = null;
 		alarmeVorbelegen(neu);
 		ueberfahrt.starten(neu.hat_ueberfahrt, gewechselt);
+		if (myVehicleId && !neu.vehicles.some((v) => v.id === myVehicleId)) {
+			// Mit der gelöschten Gruppe aus dem Konvoi gefallen: Der Server verwirft, was es sendet.
+			stopTransmitting();
+			myVehicleId = '';
+			driverError = 'Dein Fahrzeug steht nicht mehr in diesem Konvoi.';
+		}
 		if (!gewechselt) return;
 		fortschritt = new Fortschritt();
 		maxFrontM = 0;
 		announcedIds = new Set();
 		seededAnnouncements = false;
 		pointEvent = null;
-		if (myVehicleId) neueGruppe = neu.gruppe?.name ?? neu.name;
+		neueGruppe = myVehicleId ? (neu.gruppe?.name ?? neu.name) : null;
 	}
 
 	// Ein Fahrzeug der anderen Gruppe gewählt: Dann gilt deren Route.
 	$effect(() => {
 		if (myVehicleId && fremde.has(myVehicleId)) untrack(() => nachladenPlanen());
+	});
+	// Fahrzeug abgegeben: Der Server stellt die Verbindung ohne `gruppe`-Frame zurück auf
+	// den Konvoi des Links, also gilt wieder dessen Stand.
+	let hatteFahrzeug = false;
+	$effect(() => {
+		const hat = !!myVehicleId;
+		if (hatteFahrzeug && !hat) untrack(() => { if (data?.gruppe) nachladenPlanen(); });
+		hatteFahrzeug = hat;
 	});
 
 	let myStatus = $derived.by(() => {
