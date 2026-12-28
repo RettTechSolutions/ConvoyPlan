@@ -5,7 +5,7 @@ MCP-Werkzeug: Wer während der Fahrt teilt, soll den Dialog vor sich haben.
 """
 import uuid
 from datetime import datetime, timezone
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
@@ -18,7 +18,7 @@ from app.api.routes import convoys as konvoi_routen
 from app.database import get_db
 from app.models.convoy import Convoy
 from app.schemas.convoy import ConvoyResponse
-from app.services import aktionsseite, audit, konvoi_teilen, org_module
+from app.services import aktionsseite, audit, konvoi_teilen, konvoi_zusammenfuehren, org_module
 from app.services import geometry as geo_svc
 from app.services.tracking import tracking_manager
 
@@ -90,6 +90,19 @@ class VerschiebenAnfrage(BaseModel):
 
 class VerschiebenAntwort(BaseModel):
     hinweise: list[str]
+
+
+class Treffpunkt(Zielpunkt):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)] = "Treffpunkt"
+
+
+class ZusammenfuehrenAnfrage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    vehicle_ids: list[uuid.UUID] | None = None  # None = alle der Gruppe
+    treffpunkt: Treffpunkt | None = None
+    ziel: Literal["start"] | Zielpunkt | None = None  # None = unverändert
+    marschfolge: Literal["hinten", "vorher"] = "hinten"
 
 
 async def _konvoi(convoy_id: uuid.UUID, ctx: OrgCtx, db: AsyncSession) -> Convoy:
@@ -214,3 +227,73 @@ async def verschieben(
     )
     await tracking_manager.broadcast_familie(str(convoy_id), {"type": "gruppen_geaendert"})
     return {"hinweise": ergebnis.hinweise}
+
+
+async def _nach_zusammenfuehren(
+    db: AsyncSession, request: Request, ctx: OrgCtx, aktion: str, gruppe: Convoy,
+    ergebnis: konvoi_zusammenfuehren.Ergebnis, detail: dict,
+) -> dict:
+    user, org, _ = ctx
+    await db.commit()
+    konvoi_teilen.nachziehen()
+    await audit.record(
+        db, aktion, request=request, actor_id=user.id, actor_email=user.email, org_id=org.id,
+        target_type="convoy", target_id=ergebnis.stamm_id,
+        detail={"gruppe": gruppe.name, "gruppe_id": str(gruppe.id), **detail},
+    )
+    for slug in ergebnis.links:
+        await tracking_manager.link_trennen(slug)
+    await tracking_manager.broadcast_familie(str(ergebnis.stamm_id), {"type": "gruppen_geaendert"})
+    for slug in ergebnis.seiten:
+        seiten_routen._vergessen(slug)
+    stamm = (await db.execute(
+        konvoi_routen._convoy_query_for_org(org.id)
+        .where(Convoy.id == ergebnis.stamm_id)
+        .execution_options(populate_existing=True)
+    )).scalar_one()
+    return {"konvoi": await konvoi_routen._serialize_one(db, stamm), "hinweise": ergebnis.hinweise}
+
+
+@router.post("/{convoy_id}/zusammenfuehren", response_model=TeilenAntwort)
+async def zusammenfuehren(
+    convoy_id: uuid.UUID,
+    data: ZusammenfuehrenAnfrage,
+    request: Request,
+    ctx: OrgCtx = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+):
+    """Die Gruppe ``convoy_id`` zurück in ihren Stamm; die Antwort nennt den Stamm."""
+    gruppe = await _konvoi(convoy_id, ctx, db)
+    ziel = data.ziel if isinstance(data.ziel, Zielpunkt) else None
+    await konvoi_routen._gebiet_pruefen(
+        db, ctx[1].id, [("Der Treffpunkt", data.treffpunkt), ("Das Ziel", ziel)]
+    )
+    try:
+        ergebnis = await konvoi_zusammenfuehren.zusammenfuehren(
+            db, convoy_id, vehicle_ids=data.vehicle_ids,
+            treffpunkt=data.treffpunkt and (data.treffpunkt.name, data.treffpunkt.lat, data.treffpunkt.lon),
+            ziel=(ziel.lat, ziel.lon) if ziel else data.ziel, marschfolge=data.marschfolge,
+        )
+    except konvoi_teilen.Abgelehnt as e:
+        raise HTTPException(e.status, e.grund) from e
+    return await _nach_zusammenfuehren(
+        db, request, ctx, audit.CONVOY_ZUSAMMENGEFUEHRT, gruppe, ergebnis,
+        {"fahrzeuge": "alle" if data.vehicle_ids is None else sorted(str(v) for v in set(data.vehicle_ids))},
+    )
+
+
+@router.post("/{convoy_id}/zusammenfuehren/rueckgaengig", response_model=TeilenAntwort)
+async def zusammenfuehren_rueckgaengig(
+    convoy_id: uuid.UUID,
+    request: Request,
+    ctx: OrgCtx = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+):
+    gruppe = await _konvoi(convoy_id, ctx, db)
+    try:
+        ergebnis = await konvoi_zusammenfuehren.rueckgaengig(db, convoy_id)
+    except konvoi_teilen.Abgelehnt as e:
+        raise HTTPException(e.status, e.grund) from e
+    return await _nach_zusammenfuehren(
+        db, request, ctx, audit.CONVOY_ZUSAMMENFUEHREN_ZURUECK, gruppe, ergebnis, {}
+    )

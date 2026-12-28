@@ -71,6 +71,8 @@ CONVOY_UPDATED = "convoy.updated"
 CONVOY_DELETED = "convoy.deleted"
 CONVOY_GETEILT = "convoy.geteilt"
 CONVOY_FAHRZEUG_VERSCHOBEN = "convoy.fahrzeug_verschoben"
+CONVOY_ZUSAMMENGEFUEHRT = "convoy.zusammengefuehrt"
+CONVOY_ZUSAMMENFUEHREN_ZURUECK = "convoy.zusammenfuehren_rueckgaengig"
 # Sondergenehmigung für die Zufahrt zu einem Wegpunkt gesetzt oder entfernt
 # (Start und Ziel stehen in ``convoy.updated`` unter ``changed``).
 WAYPOINT_ZUFAHRT_AUSNAHME = "waypoint.zufahrt_ausnahme"

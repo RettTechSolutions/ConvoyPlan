@@ -31,6 +31,8 @@ from app.services import geometry as geo_svc
 from app.services.ortungsgeraet import LAUFEND
 from app.services.tracking import tracking_manager
 
+ZUSAMMENGEFUEHRT = "Diese Gruppe ist wieder im ursprünglichen Konvoi aufgegangen."
+
 router = APIRouter(prefix="/convoys", tags=["convoys"])
 
 
@@ -142,6 +144,7 @@ def _serialize_convoy(convoy: Convoy, *, fahrt_vorhanden: bool = False) -> dict:
         "fahrt_vorhanden": fahrt_vorhanden,
         # Eine Gruppe, deren Stamm gelöscht wurde, ist keine mehr.
         "geteilt_at": convoy.geteilt_at if convoy.parent_convoy_id else None,
+        "zusammengefuehrt_at": convoy.zusammengefuehrt_at,
         # Ganze Zeile statt Feldauswahl: `ConvoyVehicleItem` hat für jedes Feld
         # einen Vorgabewert, also fällt ein hier vergessenes nicht auf — die
         # Antwort enthält es dann als `null`, und das Eingetragene sieht beim
@@ -254,6 +257,8 @@ async def update_convoy(
         _auto_aktivieren_pruefen(
             update_data.get("status", convoy.status), update_data.get("start_time", convoy.start_time)
         )
+    if convoy.zusammengefuehrt_at is not None and update_data.get("status", "completed") != "completed":
+        raise HTTPException(status_code=409, detail=ZUSAMMENGEFUEHRT)
     fahrt_vorher = convoy.fahrt_aufzeichnen
     status_vorher = convoy.status
     abmarsch_vorher = convoy.start_time
@@ -415,6 +420,8 @@ async def add_vehicle_to_convoy(
     # auch wenn gerade jemand teilt oder es nebenan hinzufügt.
     if await gruppen.sperren(db, convoy_id) is None:
         raise HTTPException(status_code=404, detail="Convoy not found")
+    if await db.scalar(select(Convoy.zusammengefuehrt_at).where(Convoy.id == convoy_id)):
+        raise HTTPException(status_code=409, detail=ZUSAMMENGEFUEHRT)
     existing_result = await db.execute(
         select(ConvoyVehicle).where(ConvoyVehicle.convoy_id == convoy_id)
     )

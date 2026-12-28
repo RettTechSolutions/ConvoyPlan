@@ -229,6 +229,8 @@ class ConvoyResponse(BaseModel):
     fahrt_vorhanden: bool = False
     # Gesetzt = durch Teilen entstandene Gruppe (services/gruppen.py).
     geteilt_at: datetime | None = None
+    # Die Gruppe ist wieder im Stamm aufgegangen und bleibt nur noch zum Nachsehen.
+    zusammengefuehrt_at: datetime | None = None
 
     model_config = {"from_attributes": True}
 

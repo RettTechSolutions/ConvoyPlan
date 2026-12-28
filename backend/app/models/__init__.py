@@ -48,6 +48,7 @@ from app.models.datenbezug import DatenbezugAbruf, DatenbezugSperre
 from app.models.datenstand import Datenstand
 from app.models.rastplatz import Rastplatz
 from app.models.wiederherstellungspunkt import Wiederherstellungspunkt
+from app.models.zusammenfuehrung import GruppenFahrt, Zusammenfuehrung
 from app.models.system_metric import SystemMetricDaily, SystemMetricSample, UserActivityDay
 
 __all__ = [
@@ -59,7 +60,7 @@ __all__ = [
     "OrganizationKartengebiet",
     "KartengebietUmriss",
     "PublicTracker", "PublicTrackerConvoy", "VehiclePositionTrail", "Ortungsgeraet",
-    "FahrtPunkt", "FahrtPlan",
+    "FahrtPunkt", "FahrtPlan", "GruppenFahrt", "Zusammenfuehrung",
     "PublicTrackerTelegram", "PublicTrackerChat", "PublicTrackerPresse", "PublicTrackerPresseKarte", "PublicTrackerPresseLink", "PublicTrackerCode",
     "PublicTrackerPost", "PublicTrackerPhoto", "PublicTrackerPhotoData", "PublicTrackerVideo",
     "PublicTrackerWhatsApp", "PublicTrackerWaAbsender", "PublicTrackerWaEingang",
