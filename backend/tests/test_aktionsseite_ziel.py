@@ -266,3 +266,75 @@ def test_nur_am_ziel_zaehlt_der_stern():
     assert foto == {"lat": stern[0], "lon": stern[1], "coarse": True}
     unterwegs = a.beitrag_position(k, pause, ende, stern, lg=lg, **wie)
     assert (unterwegs["lat"], unterwegs["lon"]) == (mit["position"]["lat"], mit["position"]["lon"])
+
+
+# ── Die letzten Kilometer zum genau gezeigten Ziel ─────────────────────────
+
+HIN = a.strecke([(12.0, 48.5), (14.0, 48.5)])
+
+
+def _ankunft(halt_lon=12.8, stern=(48.505, 12.81), route=HIN, ohne=(), mit_stern=True):
+    """Fahrt nach Osten bis ``halt_lon`` und Stand dort. ``ohne``: Funkloch (von, bis) in Grad."""
+    n = round((halt_lon - 12.0) * 100)
+    weg = [a.Punkt(T0 + timedelta(minutes=i), 48.5, 12.0 + i * 0.01) for i in range(n + 1)]
+    if ohne:
+        weg = [p for p in weg if not ohne[0] < p.lon < ohne[1]]
+    punkte = weg + _stehen(weg[-1].t, 90, (48.5, halt_lon))
+    k = [a.Kandidat(True, 0, punkte)]
+    wie = dict(jetzt=punkte[-1].t, route=route, schluessel=b"x")
+    stich = punkte[-1].t - timedelta(minutes=10)
+    lg = a.lage(k, stich, stern, stern=stern if mit_stern else None, **wie)
+    return a.konvoi(k, stich, stern, lg=lg, **wie), stern
+
+
+@pytest.mark.parametrize("route", [HIN, None])
+def test_am_genauen_ziel_fehlt_die_strecke_nicht(route):
+    """Gemeldet: angekommen, aber die Linie endete zehn Kilometer davor."""
+    stand, stern = _ankunft(route=route)
+    assert stand["status"] == "angekommen"
+    lon, lat = stand["trail"][-1]
+    assert a.LINIE_ABSTAND_ZUM_STERN_M < a.abstand_m(lat, lon, *stern) < 6_000
+    assert stand["gap"] == [stand["trail"][-1], [stern[1], stern[0]]]
+
+
+def test_die_linie_zum_ziel_verraet_den_halt_nicht():
+    """Wo im Umkreis die Lkw wirklich stehen, ändert an der Karte nichts."""
+    bilder = [_ankunft(halt_lon=lon)[0] for lon in (12.78, 12.80, 12.84)]
+    assert len({str((b["trail"], b["gap"], b["position"]["lat"], b["position"]["lon"])) for b in bilder}) == 1
+
+
+def test_ohne_genaues_ziel_endet_die_linie_weiter_zehn_kilometer_davor():
+    stand, _ = _ankunft(mit_stern=False)
+    lon, lat = stand["trail"][-1]
+    assert a.abstand_m(lat, lon, 48.5, 12.8) >= a.LINIE_ABSTAND_ZUM_HALT_M
+    assert stand["gap"] == []
+
+
+def test_funkloch_vor_dem_ziel_folgt_der_route_oder_bleibt_leer():
+    """Eine lange Gerade behauptete eine Straße."""
+    bogen = a.strecke([(12.0, 48.5), (12.45, 48.5), (12.6, 48.6), (12.75, 48.5), (14.0, 48.5)])
+    stand, stern = _ankunft(route=bogen, ohne=(12.4, 12.795))
+    assert stand["gap"][0] == stand["trail"][-1] and stand["gap"][-1] == [stern[1], stern[0]]
+    assert max(lat for _, lat in stand["gap"]) > 48.59
+    # Bis zum Kreis um den Zielpunkt, nicht weiter: Dahinter liegt oft das Lager.
+    assert all(a.abstand_m(lat, lon, *stern) > 3_900 for lon, lat in stand["gap"][:-1])
+    assert _ankunft(route=None, ohne=(12.4, 12.795))[0]["gap"] == []
+
+
+def test_pause_kurz_vor_dem_ziel_bleibt_geschuetzt():
+    """Rast acht Kilometer davor, dann weiter ans Ziel: Solange ihr
+    Schutzbereich gilt, endet die Linie vor ihr."""
+    rast = (48.5, 12.7)
+    weg = [a.Punkt(T0 + timedelta(minutes=i), 48.5, 12.0 + i * 0.01) for i in range(71)]
+    pause = _stehen(weg[-1].t, 60, rast)
+    weiter = [a.Punkt(pause[-1].t + timedelta(minutes=i), 48.5, 12.7 + i * 0.01) for i in range(1, 11)]
+    punkte = weg + pause + weiter + _stehen(weiter[-1].t, 60, (48.5, 12.8))
+    k, stern = [a.Kandidat(True, 0, punkte)], (48.505, 12.81)
+    wie = dict(jetzt=punkte[-1].t, route=HIN, schluessel=b"x")
+    stich = punkte[-1].t - timedelta(minutes=10)
+    lg = a.lage(k, stich, stern, stern=stern, **wie)
+    assert lg.halt.lon == rast[1], "sonst prüft der Test nichts"
+    stand = a.konvoi(k, stich, stern, lg=lg, **wie)
+    lon, lat = stand["trail"][-1]
+    assert a.abstand_m(lat, lon, *rast) >= a.LINIE_ABSTAND_ZUM_HALT_M
+    assert stand["gap"] == []

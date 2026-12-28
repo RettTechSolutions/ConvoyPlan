@@ -1491,7 +1491,7 @@ Filter beim Empfänger ließe sich mit den Entwicklertools aushebeln:
   bis jetzt begonnen hat — nie eine Position in Fahrt. Ohne Route bleibt es
   beim Raster von etwa 10 km.
 - **Lücke in der Pause** (`gap`, `luecke`): die geplante Route vom Linienende
-  bis zum Parkplatz, höchstens 60 km, nicht am Ziel. Gerechnet nur aus
+  bis zum Parkplatz, höchstens 60 km, am Ziel nur zum genau gezeigten Punkt. Gerechnet nur aus
   öffentlichen Werten und der Route, nie aus dem Halt. Geplante Halte sind
   Wegpunkte: Der Abstecher zum Autohof stünde sonst als Zacken auf der Karte,
   deshalb `_ohne_abstecher` und 250 m Toleranz. Wer das genauer macht, zeigt
@@ -1539,7 +1539,9 @@ Filter beim Empfänger ließe sich mit den Entwicklertools aushebeln:
   hin, `rundfahrt-hinweis`) und geht nur mit `show_destination` und vergröbert hinaus — genau nur mit `destination_exact`
   (Migration `0106`) und nur ein eigener Zielpunkt, nie `end_point`
   (`ziel_genau`, auch für die Bilanz); dann stehen Konvoi und Fotos nach der
-  Ankunft an ihm (`Lage.stern`, `coarse` bleibt), nie am echten Halt. Test:
+  Ankunft an ihm (`Lage.stern`, `coarse` bleibt), nie am echten Halt. Liegt auch der Halt am Ziel
+  (`Lage.am_stern`), endet die Linie 4 km vor dem **Zielpunkt** statt 10 km vor dem Halt,
+  und `gap` (`zum_stern`) führt gerade hin — nie die Route entlang, die endet oft am Lager. Test:
   `tests/test_aktionsseite_ziel.py`.
 - **Positivliste**: die Pydantic-Modelle in `api/routes/aktionsseite.py`,
   jedes mit `extra="forbid"`. Sie sind zugleich der Vertrag mit dem
