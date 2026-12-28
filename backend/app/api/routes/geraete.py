@@ -719,7 +719,8 @@ async def baken(
     x_track_token: str | None = Header(default=None, alias="X-Track-Token"),
     db: AsyncSession = Depends(get_db),
 ):
-    """Bake-Kennungen der Tracker an den Fahrzeugen dieses Konvois, für drei Fenster.
+    """Bake-Kennungen der Tracker an den Fahrzeugen dieses Konvois, für drei Fenster — nach
+    dem Teilen an denen aller Gruppen, wie die Fahrzeugliste des Links.
 
     Die App schlägt damit das Fahrzeug vor, in dem sie sitzt; belegt wird es erst, wenn
     die Besatzung es wählt (``belegen``). Nur Tracker der Organisation des Konvois, nur
@@ -730,7 +731,9 @@ async def baken(
     org_id = (
         await db.execute(select(Convoy.organization_id).where(Convoy.id == link.convoy_id))
     ).scalar_one_or_none()
-    fahrzeuge = select(ConvoyVehicle.vehicle_id).where(ConvoyVehicle.convoy_id == link.convoy_id)
+    fahrzeuge = select(ConvoyVehicle.vehicle_id).where(
+        ConvoyVehicle.convoy_id.in_(await gruppen.familie(db, link.convoy_id))
+    )
     geraete = (
         await db.execute(
             select(Ortungsgeraet).where(

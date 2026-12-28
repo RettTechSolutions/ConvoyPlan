@@ -27,6 +27,7 @@ from app.schemas.share_link import (
     TrackAuthRequest,
     TrackAuthResponse,
     TrackGate,
+    TrackGruppe,
     TrackHaltVermerk,
     TrackPosition,
     TrackPublic,
@@ -78,6 +79,75 @@ async def _bump_access(db: AsyncSession, link_id: uuid.UUID) -> None:
     await db.commit()
 
 
+def _fahrzeug(cv: ConvoyVehicle, gruppe: TrackGruppe | None, *, eigene: bool) -> TrackVehicle:
+    """``eigene=False``: aus einer anderen Gruppe, nur zur Auswahl. Ohne Status und Meldungen,
+    denn deren Änderungen hört die Verbindung nicht — ein alter Alarm bliebe stehen."""
+    v = cv.vehicle
+    gemeldet = {
+        "vehicle_status": cv.vehicle_status,
+        "staerke_soll_fuehrer": cv.staerke_soll_fuehrer,
+        "staerke_soll_unterfuehrer": cv.staerke_soll_unterfuehrer,
+        "staerke_soll_mannschaften": cv.staerke_soll_mannschaften,
+        "staerke_ist_fuehrer": cv.staerke_ist_fuehrer,
+        "staerke_ist_unterfuehrer": cv.staerke_ist_unterfuehrer,
+        "staerke_ist_mannschaften": cv.staerke_ist_mannschaften,
+        "alarm_ts": alarm_quittung.alarm_ts(cv),
+        "alarm_quittiert_at": cv.alarm_quittiert_at,
+        "alarm_quittiert_von": cv.alarm_quittiert_von,
+        "tracker_uebersteuert_at": cv.tracker_uebersteuert_at,
+        "betriebsstoff_verbrauch": cv.betriebsstoff_verbrauch,
+        "betriebsstoff_tank": cv.betriebsstoff_tank,
+        "betriebsstoff_fuellstand": cv.betriebsstoff_fuellstand,
+        "betriebsstoff_gemeldet_at": cv.betriebsstoff_gemeldet_at,
+    } if eigene else {"vehicle_status": "planned"}
+    return TrackVehicle(
+        id=cv.vehicle_id,
+        name=v.name,
+        callsign=v.callsign,
+        sonderfunktion=cv.sonderfunktion,
+        position=cv.position,
+        propulsion=v.propulsion or "combustion",
+        tank_capacity_l=v.tank_capacity_l,
+        fuel_consumption_l100km=v.fuel_consumption_l100km,
+        battery_capacity_kwh=v.battery_capacity_kwh,
+        consumption_kwh_100km=v.consumption_kwh_100km,
+        gruppe=gruppe,
+        **gemeldet,
+    )
+
+
+async def _gruppen(
+    db: AsyncSession, convoy: Convoy
+) -> tuple[TrackGruppe | None, list[tuple[Convoy, TrackGruppe]]]:
+    """Der Konvoi als Gruppe seiner Familie und die übrigen; ``None``, wenn nie geteilt wurde."""
+    familie = await gruppen.familie(db, convoy.id)
+    if len(familie) < 2:
+        return None, []
+    konvois = await db.scalars(
+        select(Convoy)
+        .where(Convoy.id.in_([k for k in familie if k != convoy.id]))
+        .options(selectinload(Convoy.convoy_vehicles).selectinload(ConvoyVehicle.vehicle))
+    )
+    andere = sorted(konvois, key=lambda k: familie.index(k.id))
+    return TrackGruppe(id=convoy.id, name=convoy.name), [
+        (k, TrackGruppe(id=k.id, name=k.name)) for k in andere
+    ]
+
+
+async def _gezeigter_konvoi(db: AsyncSession, link: ConvoyShareLink, fahrzeug: str | None) -> uuid.UUID:
+    """Die Gruppe, in der ``fahrzeug`` fährt, sonst der Konvoi des Links.
+
+    Nur am Fahrer-Link; ein Lese-Link zeigt immer seinen Konvoi. Unbekanntes ist kein Fehler:
+    Das Fahrzeug kann ausgeplant sein, und die Seite soll trotzdem laden."""
+    if link.scope != "driver" or fahrzeug is None:
+        return link.convoy_id
+    try:
+        vehicle_id = uuid.UUID(fahrzeug)
+    except ValueError:
+        return link.convoy_id
+    return await gruppen.konvoi_des_fahrzeugs(db, link.convoy_id, vehicle_id) or link.convoy_id
+
+
 async def _build_payload(convoy_id: uuid.UUID, db: AsyncSession, scope: str = "track") -> TrackPublic:
     convoy_result = await db.execute(
         select(Convoy)
@@ -121,35 +191,13 @@ async def _build_payload(convoy_id: uuid.UUID, db: AsyncSession, scope: str = "t
         )
         for w in waypoints_sorted
     ]
+    # Der Fahrer-Link nennt die Fahrzeuge aller Gruppen, die des gezeigten Konvois zuerst:
+    # Auch eine App, die von Gruppen nichts weiß, findet so ihr Fahrzeug.
+    gruppe, andere = (await _gruppen(db, convoy)) if scope == "driver" else (None, [])
     vehicles = [
-        TrackVehicle(
-            id=cv.vehicle_id,
-            name=cv.vehicle.name,
-            callsign=cv.vehicle.callsign,
-            sonderfunktion=cv.sonderfunktion,
-            vehicle_status=cv.vehicle_status,
-            position=cv.position,
-            staerke_soll_fuehrer=cv.staerke_soll_fuehrer,
-            staerke_soll_unterfuehrer=cv.staerke_soll_unterfuehrer,
-            staerke_soll_mannschaften=cv.staerke_soll_mannschaften,
-            staerke_ist_fuehrer=cv.staerke_ist_fuehrer,
-            staerke_ist_unterfuehrer=cv.staerke_ist_unterfuehrer,
-            staerke_ist_mannschaften=cv.staerke_ist_mannschaften,
-            propulsion=cv.vehicle.propulsion or "combustion",
-            tank_capacity_l=cv.vehicle.tank_capacity_l,
-            fuel_consumption_l100km=cv.vehicle.fuel_consumption_l100km,
-            alarm_ts=alarm_quittung.alarm_ts(cv),
-            alarm_quittiert_at=cv.alarm_quittiert_at,
-            alarm_quittiert_von=cv.alarm_quittiert_von,
-            tracker_uebersteuert_at=cv.tracker_uebersteuert_at,
-            battery_capacity_kwh=cv.vehicle.battery_capacity_kwh,
-            consumption_kwh_100km=cv.vehicle.consumption_kwh_100km,
-            betriebsstoff_verbrauch=cv.betriebsstoff_verbrauch,
-            betriebsstoff_tank=cv.betriebsstoff_tank,
-            betriebsstoff_fuellstand=cv.betriebsstoff_fuellstand,
-            betriebsstoff_gemeldet_at=cv.betriebsstoff_gemeldet_at,
-        )
-        for cv in sorted(convoy.convoy_vehicles, key=lambda c: c.position)
+        _fahrzeug(cv, g, eigene=k is convoy)
+        for k, g in [(convoy, gruppe), *andere]
+        for cv in sorted(k.convoy_vehicles, key=lambda c: c.position)
     ]
     track_positions = [
         TrackPosition(
@@ -186,12 +234,14 @@ async def _build_payload(convoy_id: uuid.UUID, db: AsyncSession, scope: str = "t
         positions=track_positions,
         fahrt_aufzeichnen=bool(convoy.fahrt_aufzeichnen),
         hat_ueberfahrt=bool(route and route.faehren),
+        gruppe=gruppe,
     )
 
 
 @router.get("/{slug}", response_model=TrackPublic | TrackGate)
 async def get_track(
     slug: str,
+    fahrzeug: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
     x_track_token: str | None = Header(default=None, alias="X-Track-Token"),
 ):
@@ -210,7 +260,7 @@ async def get_track(
                 scope=link.scope,
             )
 
-    payload = await _build_payload(link.convoy_id, db, scope=link.scope)
+    payload = await _build_payload(await _gezeigter_konvoi(db, link, fahrzeug), db, scope=link.scope)
     await _bump_access(db, link.id)
     return payload
 
@@ -218,6 +268,7 @@ async def get_track(
 @router.get("/{slug}/ueberfahrten", response_model=UeberfahrtLinkAntwort)
 async def track_ueberfahrten(
     slug: str,
+    fahrzeug: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
     x_track_token: str | None = Header(default=None, alias="X-Track-Token"),
 ):
@@ -230,7 +281,7 @@ async def track_ueberfahrten(
         token_slug = share_links_svc.decode_session_token(x_track_token) if x_track_token else None
         if token_slug != slug:
             raise HTTPException(status_code=401, detail="Dieser Link ist passwortgeschützt")
-    convoy = await db.get(Convoy, link.convoy_id)
+    convoy = await db.get(Convoy, await _gezeigter_konvoi(db, link, fahrzeug))
     if convoy is None:
         raise HTTPException(status_code=404, detail="Marschverband nicht gefunden")
     antwort = await ueberfahrt_lauf.antwort(db, convoy)
