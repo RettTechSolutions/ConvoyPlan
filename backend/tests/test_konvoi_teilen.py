@@ -667,14 +667,13 @@ async def test_stamm_loeschen_gruppe_auf_aktionsseite_409(client, stamm):  # noq
     assert r.status_code == 409 and "Aktionsseite" in r.json()["detail"]
 
 
-async def test_gruppe_und_stamm_auf_derselben_seite_409(client, stamm):  # noqa: F811
-    gruppe = await _gruppe(client, stamm)
+async def test_stamm_und_gruppen_auf_derselben_seite(client, stamm):  # noqa: F811
+    ost = await _gruppe(client, stamm)
+    sued = await _gruppe(client, stamm, stamm.dritter, name="Süd")
     seite = await seite_anlegen(client, stamm)
     body = {
         "title": "T", "theme": "neutral", "delay_minutes": 120,
-        "convoys": [{"convoy_id": str(k), "display_name": "X"} for k in (stamm.convoy_id, gruppe)],
+        "convoys": [{"convoy_id": str(k), "display_name": "X"} for k in (stamm.convoy_id, ost, sued)],
     }
-    assert (await client.put(
-        f"/api/org/aktionsseiten/{seite['id']}", json=body, headers=h(stamm.admin))).status_code == 409
-    body["convoys"].pop(0)
-    assert (await client.post("/api/org/aktionsseiten", json=body, headers=h(stamm.admin))).status_code == 201
+    r = await client.put(f"/api/org/aktionsseiten/{seite['id']}", json=body, headers=h(stamm.admin))
+    assert r.status_code == 200, r.text

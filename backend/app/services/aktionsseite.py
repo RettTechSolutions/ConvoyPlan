@@ -67,6 +67,7 @@ from app.services import ueberfahrt as ueberfahrt_svc
 from app.services.positionsverlauf import abstand_m
 
 MIN_VERZOEGERUNG_MIN = 60
+MAX_KONVOIS = 10  # je Seite
 MAX_VERZOEGERUNG_MIN = 360
 
 # Ab wann ein Konvoi als stehend gilt: so lange innerhalb des Radius.

@@ -4,22 +4,27 @@ Die Regeln und die Transaktion stehen in ``services/konvoi_teilen.py``. Bewusst 
 MCP-Werkzeug: Wer während der Fahrt teilt, soll den Dialog vor sich haben.
 """
 import uuid
+from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import OrgCtx, get_org_context
 from app.api.guards import get_convoy_access
+from app.api.routes import aktionsseite as seiten_routen
 from app.api.routes import convoys as konvoi_routen
 from app.database import get_db
 from app.models.convoy import Convoy
 from app.schemas.convoy import ConvoyResponse
-from app.services import audit, konvoi_teilen
+from app.services import aktionsseite, audit, konvoi_teilen, org_module
 from app.services import geometry as geo_svc
 
 router = APIRouter(prefix="/convoys", tags=["convoys"])
+
+# Vorgabe im Formular der Aktionsseite, solange keine Farbe gewählt ist.
+FARBE_VORGABE = "#f4c542"
 
 
 class Zielpunkt(BaseModel):
@@ -37,6 +42,12 @@ class VorschlagAntwort(BaseModel):
     wegpunkte: list[uuid.UUID]
 
 
+class SeitenEintrag(seiten_routen.KonvoiAnzeige):
+    model_config = ConfigDict(extra="forbid")
+
+    tracker_id: uuid.UUID
+
+
 class TeilenAnfrage(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -44,6 +55,25 @@ class TeilenAnfrage(BaseModel):
     ziel: Zielpunkt
     vehicle_ids: list[uuid.UUID]
     wegpunkt_ids: list[uuid.UUID] = []
+    # Auf welche Aktionsseiten des Stamms die Gruppe soll; ihr Zielpunkt dort ist ``ziel``.
+    aktionsseiten: list[SeitenEintrag] = []
+
+    @field_validator("aktionsseiten")
+    @classmethod
+    def _eindeutig(cls, v: list[SeitenEintrag]) -> list[SeitenEintrag]:
+        if len({s.tracker_id for s in v}) != len(v):
+            raise ValueError("Eine Aktionsseite ist doppelt eingetragen")
+        return v
+
+
+class SeiteDesStamms(BaseModel):
+    tracker_id: uuid.UUID
+    title: str
+    aktiv: bool
+    display_name: str
+    destination_label: str | None
+    color: str
+    gesperrt: str | None  # warum dort keine weitere Gruppe geht
 
 
 class TeilenAntwort(BaseModel):
@@ -81,6 +111,28 @@ async def teilen_vorschlag(
     return {"wegpunkte": await konvoi_teilen.vorauswahl(db, convoy_id, data.vehicle_ids)}
 
 
+@router.get("/{convoy_id}/teilen/seiten", response_model=list[SeiteDesStamms])
+async def teilen_seiten(
+    convoy_id: uuid.UUID, ctx: OrgCtx = Depends(get_org_context), db: AsyncSession = Depends(get_db)
+):
+    """Die Aktionsseiten, auf denen der Konvoi steht, mit seinem Eintrag dort."""
+    _, org, role = ctx
+    seiten_routen._require_admin(role)
+    await _konvoi(convoy_id, ctx, db)
+    if not await org_module.freigegeben(db, org.id, org_module.AKTIONSSEITEN):
+        return []
+    jetzt = datetime.now(timezone.utc)
+    zeilen = []
+    for t in await konvoi_teilen.seiten(db, convoy_id, org.id):
+        eintrag = next(c for c in t.convoys if c.convoy_id == convoy_id)
+        zeilen.append({
+            "tracker_id": t.id, "title": t.title, "aktiv": aktionsseite.ist_aktiv(t, jetzt),
+            "display_name": eintrag.display_name, "destination_label": eintrag.destination_label,
+            "color": eintrag.color or FARBE_VORGABE, "gesperrt": konvoi_teilen.seite_gesperrt(t),
+        })
+    return zeilen
+
+
 @router.post("/{convoy_id}/teilen", response_model=TeilenAntwort, status_code=status.HTTP_201_CREATED)
 async def teilen(
     convoy_id: uuid.UUID,
@@ -89,8 +141,13 @@ async def teilen(
     ctx: OrgCtx = Depends(get_org_context),
     db: AsyncSession = Depends(get_db),
 ):
-    user, org, _ = ctx
+    user, org, role = ctx
     convoy = await _konvoi(convoy_id, ctx, db)
+    if data.aktionsseiten:
+        # Teilen darf auch ein Planer, eine Aktionsseite ändern nur ein Admin.
+        seiten_routen._require_admin(role)
+        if not await org_module.freigegeben(db, org.id, org_module.AKTIONSSEITEN):
+            raise HTTPException(status_code=403, detail=org_module.gesperrt_text(org_module.AKTIONSSEITEN))
     start = geo_svc.wkb_to_point(convoy.start_point)
     # Vor der Transaktion: Das Gebiet nachzuladen kann dauern, und so lange soll
     # niemand auf den Stamm warten.
@@ -101,6 +158,7 @@ async def teilen(
         ergebnis = await konvoi_teilen.teilen(
             db, convoy_id, name=data.name, ziel=(data.ziel.lat, data.ziel.lon),
             vehicle_ids=data.vehicle_ids, wegpunkt_ids=data.wegpunkt_ids,
+            aktionsseiten=[konvoi_teilen.SeitenEintrag(**s.model_dump()) for s in data.aktionsseiten],
         )
     except konvoi_teilen.Abgelehnt as e:
         raise HTTPException(e.status, e.grund) from e
@@ -114,6 +172,13 @@ async def teilen(
             "fahrzeuge": sorted(str(v) for v in set(data.vehicle_ids)),
         },
     )
+    for t in ergebnis.seiten:
+        seiten_routen._vergessen(t.slug)
+        await audit.record(
+            db, seiten_routen.UPDATED, request=request, actor_id=user.id, actor_email=user.email,
+            org_id=org.id, target_type="aktionsseite", target_id=str(t.id),
+            detail={"enabled": t.enabled, "delay_minutes": t.delay_minutes, "convoys": len(t.convoys)},
+        )
     gruppe = (await db.execute(
         konvoi_routen._convoy_query_for_org(org.id)
         .where(Convoy.id == ergebnis.konvoi_id)
