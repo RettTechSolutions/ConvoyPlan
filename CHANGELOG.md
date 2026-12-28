@@ -21,6 +21,15 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Behoben
+
+- **Aktionsseite: Teilt sich der Konvoi, zeigt die Karte den Teil, der zum Ziel fährt.** Bog das Spitzenfahrzeug
+  unterwegs ab, folgte ihm die Seite auch dann, wenn andere der geplanten Route bis ans Ziel folgten. Jetzt vertritt den
+  Konvoi, wer auf der Route weitergefahren ist. Biegen mehr Fahrzeuge ab, als weiterfahren, gilt es als Umleitung,
+  bis eines das Ende der Route erreicht.
+
+## [2026.12.32] – 2026-12-28
+
 ### Hinzugefügt
 
 - **Aktionsseite: „Ziel genau zeigen".** Der Zielort lag auf der öffentlichen Karte immer in der Mitte eines Feldes von
@@ -31,6 +40,10 @@ ursprünglichen SemVer-Nummern.
   Ankunft noch nicht, erscheint „Überfahrt überfällig". Dasselbe zeigt der Reiter „Karte" der Begleit-App;
   ihre Fahrzeugliste braucht dafür eine neue App-Fassung.
 
+### Geändert
+
+- Backend: `fastapi` 0.169.0. Build-Werkzeuge des Frontends: `postcss` 8.5.35, `serialize-javascript` 7.1.6.
+
 ### Behoben
 
 - **Aktionsseite: „Angekommen" gilt jetzt am geplanten Ziel.** Ohne eigenen Zielpunkt zählte bisher nur der letzte
@@ -38,10 +51,6 @@ ursprünglichen SemVer-Nummern.
   und nur ohne eines der letzte Wegpunkt. Bei einer Rundfahrt steht „Angekommen" erst nach der Rückkehr, nicht schon bei
   der Abfahrt. Soll dort die Ankunft beim Empfänger zählen, braucht der Konvoi einen eigenen Zielpunkt; das Formular
   weist darauf hin.
-- **Aktionsseite: Teilt sich der Konvoi, zeigt die Karte den Teil, der zum Ziel fährt.** Bog das Spitzenfahrzeug
-  unterwegs ab, folgte ihm die Seite auch dann, wenn andere der geplanten Route bis ans Ziel folgten. Jetzt vertritt den
-  Konvoi, wer auf der Route weitergefahren ist. Biegen mehr Fahrzeuge ab, als weiterfahren, gilt es als Umleitung,
-  bis eines das Ende der Route erreicht.
 
 ## [2026.12.31] – 2026-12-28
 
@@ -1890,7 +1899,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.31...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.32...HEAD
+[2026.12.32]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.31...v2026.12.32
 [2026.12.31]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.30...v2026.12.31
 [2026.12.30]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.29...v2026.12.30
 [2026.12.29]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.28...v2026.12.29
