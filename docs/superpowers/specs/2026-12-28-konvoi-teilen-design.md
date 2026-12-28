@@ -124,8 +124,8 @@ zusieht, bleibt, wo er ist.
 
 ## Regeln: Aktionsseite
 
-- Die Gruppe wird ein eigener Eintrag der Seite mit eigenem Anzeigenamen, Zielnamen, Farbe und Zielpunkt (das Ziel aus dem
-  Dialog). Standard im Dialog: an, wenn der Stamm auf einer aktiven Seite steht. Grenze von zehn Konvois bleibt.
+- Die Gruppe wird ein eigener Eintrag der Seite mit eigenem Anzeigenamen, Zielnamen und Farbe; als Ziel gilt
+  das aus dem Dialog, nur ungefähr. Standard im Dialog: an, wenn der Stamm auf einer aktiven Seite steht. Grenze von zehn Konvois bleibt.
 - **Nur ein Org-Admin veröffentlicht**, wie bisher. Ein Planer sieht den Block nicht, sondern den Hinweis, dass ein Admin die
   Gruppe auf der Aktionsseite ergänzen muss.
 - Beide Linien beginnen am Start und liegen bis zum Abzweig übereinander. Kilometer und Fahrzeugzahl stimmen dadurch je
@@ -144,8 +144,9 @@ zusieht, bleibt, wo er ist.
 - Fotos, Telegram-Gruppe, WhatsApp-, Foto- und Presse-Zugänge bleiben beim Stamm. Die Gruppe kann eigene bekommen.
   Bekannte Grenze: Ein Foto, das ein Fahrer der Gruppe über einen Zugang des Stamms schickt, liegt beim Stamm und folgt
   dessen Schutzbereich. Es kann erscheinen, während die Gruppe noch am fotografierten Ort rastet; das prüft die Presse.
-- Zeigt die Seite Ziele genau (`destination_exact`), bekommt die Gruppe keinen eigenen Zielpunkt, sondern einen Hinweis: Das
-  Ziel aus dem Dialog ist oft das Lager und ginge sonst metergenau hinaus.
+- Die Gruppe bekommt auf der Seite nie von selbst einen eigenen Zielpunkt; es gilt ihr Ziel aus der Planung, vergröbert. Das
+  Ziel aus dem Dialog ist oft das Lager und ginge mit `destination_exact` sonst metergenau hinaus, auch wenn der Schalter erst
+  später angeht. Ist er schon an, sagt es ein Hinweis nach dem Teilen.
 - Hat die Seite eine freigegebene Bilanz, kann keine Gruppe dazukommen und kein Fahrzeug eines ihrer Konvois umziehen
   (409): erst die Bilanz zurücknehmen. Sonst zählte ein Lkw doppelt.
 

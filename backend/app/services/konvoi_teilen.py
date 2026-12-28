@@ -413,15 +413,14 @@ async def teilen(
     await _nummerieren(db, stamm.id, bleiben)
     await _nummerieren(db, gruppe.id, gehen)
     hinweise = _ohne_spitze(stamm.name, alle, bleiben)
+    if any(seite.destination_exact for seite, _ in auf_seiten):
+        hinweise.append(ZIEL_UNGEFAEHR)
     for seite, e in auf_seiten:
-        # Ein eigener Zielpunkt ginge mit ``destination_exact`` metergenau hinaus, und der aus
-        # dem Dialog ist oft das Lager. Leer gilt derselbe Punkt aus der Planung, vergröbert.
-        punkt = (None, None) if seite.destination_exact else ziel
-        if seite.destination_exact and ZIEL_UNGEFAEHR not in hinweise:
-            hinweise.append(ZIEL_UNGEFAEHR)
+        # Ohne eigenen Zielpunkt: Der ginge mit ``destination_exact`` metergenau hinaus, und das
+        # Ziel aus dem Dialog ist oft das Lager. Es gilt trotzdem, als Ziel der Planung.
         seite.convoys.append(PublicTrackerConvoy(
             convoy_id=gruppe.id, display_name=e.display_name, destination_label=e.destination_label,
-            destination_lat=punkt[0], destination_lon=punkt[1], color=e.color,
+            color=e.color,
             position=max(c.position for c in seite.convoys) + 1,
         ))
     await db.flush()

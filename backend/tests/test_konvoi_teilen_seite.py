@@ -107,7 +107,7 @@ async def test_admin_teilt_und_veroeffentlicht(client, stamm):  # noqa: F811
     assert (alt.convoy_id, alt.display_name, alt.position) == (vorher.convoy_id, vorher.display_name, vorher.position)
     assert (neu.convoy_id, neu.display_name, neu.destination_label, neu.color, neu.position) == (
         gruppe, "Konvoi Ost", "Sofia", "#112233", 1)
-    assert (neu.destination_lat, neu.destination_lon) == (ZIEL["lat"], ZIEL["lon"])
+    assert (neu.destination_lat, neu.destination_lon) == (None, None)
     assert seite["slug"] not in routen._cache
     async with AsyncSessionLocal() as db:
         for modell in (PublicTrackerChat, PublicTrackerPost):
@@ -124,16 +124,19 @@ async def test_admin_teilt_und_veroeffentlicht(client, stamm):  # noqa: F811
     assert r.status_code == 200, r.text
 
 
-async def test_genaues_ziel_nur_wenn_jemand_es_setzt(client, stamm):  # noqa: F811
+@pytest.mark.parametrize("schon_an", [True, False])
+async def test_genaues_ziel_nur_wenn_jemand_es_setzt(client, stamm, schon_an):  # noqa: F811
     """Das Ziel aus dem Dialog ist oft das Lager. Mit „Ziel genau zeigen“ ginge es sonst
-    metergenau hinaus, vor der Ankunft und danach."""
+    metergenau hinaus, vor der Ankunft und danach — auch, wenn der Schalter erst nach
+    dem Teilen angeht."""
     ziel = {"lat": 48.51234, "lon": 13.01234}
-    seite = await seite_anlegen(client, stamm, show_destination=True, destination_exact=True)
+    seite = await seite_anlegen(client, stamm, show_destination=True, destination_exact=schon_an)
     r = await client.post(
         f"/api/convoys/{stamm.convoy_id}/teilen", headers=h(stamm.admin),
         json={**_koerper(stamm.schluss, ziel=ziel), "aktionsseiten": [eintrag(seite)]})
     assert r.status_code == 201, r.text
-    assert any("nur ungefähr" in x for x in r.json()["hinweise"])
+    assert any("nur ungefähr" in x for x in r.json()["hinweise"]) is schon_an
+    await setzen(PublicTracker, PublicTracker.id == uuid.UUID(seite["id"]), destination_exact=True)
     gruppe = uuid.UUID(r.json()["konvoi"]["id"])
     _, neu = await konvois_der_seite(seite)
     assert (neu.destination_lat, neu.destination_lon) == (None, None)

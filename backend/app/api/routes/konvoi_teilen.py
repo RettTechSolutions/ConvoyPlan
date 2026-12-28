@@ -56,7 +56,7 @@ class TeilenAnfrage(BaseModel):
     ziel: Zielpunkt
     vehicle_ids: list[uuid.UUID]
     wegpunkt_ids: list[uuid.UUID] = []
-    # Auf welche Aktionsseiten des Stamms die Gruppe soll; ihr Zielpunkt dort ist ``ziel``.
+    # Auf welche Aktionsseiten des Stamms die Gruppe soll; ``ziel`` gilt dort nur ungefähr.
     aktionsseiten: list[SeitenEintrag] = []
 
     @field_validator("aktionsseiten")
