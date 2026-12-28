@@ -24,7 +24,8 @@ ursprünglichen SemVer-Nummern.
 ### Hinzugefügt
 
 - **Fähre und Autozug auch im Fahrer-Link und Lese-Link.** Fahrzeuge an Bord stehen dort jetzt wie in der Tracking-Ansicht
-  geschätzt auf der Fährlinie, mit Ankunft und ohne falsche „Funkstille". Dasselbe zeigt der Reiter „Karte" der Begleit-App;
+  geschätzt auf der Fährlinie, mit Ankunft und ohne falsche „Funkstille". Meldet sich eines 15 Minuten nach der
+  Ankunft noch nicht, erscheint „Überfahrt überfällig". Dasselbe zeigt der Reiter „Karte" der Begleit-App;
   ihre Fahrzeugliste braucht dafür eine neue App-Fassung.
 
 ## [2026.12.31] – 2026-12-28

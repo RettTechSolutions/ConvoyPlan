@@ -4,6 +4,8 @@ import { blockExternal, fahrzeug, position, trackPayload } from './fixtures';
 // Fähre und Autozug im Fahrer-Link und in der Karte der Begleit-App. Die Zusagen:
 //  - an Bord steht ein Fahrzeug auf See und nicht am Hafen, erkennbar geschätzt;
 //  - es löst keine Funkstille aus, und eine Schätzung geht nie an den Server;
+//  - 15 min nach der Ankunft noch stumm: „Überfahrt überfällig" statt Stille,
+//    nicht für das eigene Fahrzeug, und eine echte Position beendet es;
 //  - ohne Überfahrt auf der Route (oder mit altem Server) fragt niemand danach.
 
 const MIN = 60_000;
@@ -11,7 +13,7 @@ const SLUG = 'Qat9zBYn';
 const LINIE = [[8.6, 50.0], [8.8, 50.0]];
 const iso = (min: number) => new Date(Date.now() + min * MIN).toISOString();
 
-async function oeffnen(page: Page, adresse: string, opts: { hat?: boolean; scope?: 'track' | 'driver'; fehler?: () => boolean } = {}) {
+async function oeffnen(page: Page, adresse: string, opts: { hat?: boolean; scope?: 'track' | 'driver'; fehler?: () => boolean; ueberfaellig?: boolean } = {}) {
 	await blockExternal(page);
 	const gesendet: Record<string, unknown>[] = [];
 	let kanal: WebSocketRoute | null = null;
@@ -35,7 +37,7 @@ async function oeffnen(page: Page, adresse: string, opts: { hat?: boolean; scope
 	}));
 	const abfragen: string[] = [];
 	const ab = iso(-60);
-	const an = iso(60);
+	const an = iso(opts.ueberfaellig ? -20.5 : 60);
 	await page.route('**/api/track/*/ueberfahrten', (route) => {
 		abfragen.push(route.request().method());
 		if (opts.fehler?.()) return route.abort();
@@ -44,7 +46,7 @@ async function oeffnen(page: Page, adresse: string, opts: { hat?: boolean; scope
 				nr: 0, km: 7, laenge_km: 14, von_m: 7150, bis_m: 21_450, linie: LINIE,
 				art: 'faehre', name: 'Bari–Durrës', schiff: null, ab, an,
 			}],
-			fahrzeuge: [{ vehicle_id: 'v1', nr: 0, ab, an, quelle: 'automatisch', geschaetzt: true, ueberfaellig: false }],
+			fahrzeuge: [{ vehicle_id: 'v1', nr: 0, ab, an, geschaetzt: true, ueberfaellig: !!opts.ueberfaellig }],
 		} });
 	});
 	await page.goto(adresse, { waitUntil: 'domcontentloaded' });
@@ -88,6 +90,47 @@ for (const scope of ['driver', 'track'] as const) {
 		expect(gesendet.filter((f) => 'lat' in f)).toEqual([]);
 	});
 }
+
+for (const scope of ['driver', 'track'] as const) {
+	test(`nach der Ankunft weiter stumm: überfällig, bis eine Position kommt (${scope})`, async ({ page }) => {
+		await page.clock.install({ time: new Date() });
+		const { senden } = await oeffnen(page, `/track/${SLUG}`, { hat: true, scope, ueberfaellig: true });
+		const banner = page.getByTestId('faehre-banner');
+		await expect(banner).toContainText('Überfahrt überfällig: Akkon 10/1');
+		await expect(banner).toContainText('kein Signal seit der Ankunft');
+		await expect(banner).toContainText('seit 20 min');
+		await expect(page.getByTestId('ueberfahrt-0')).toContainText('überfällig');
+		await expect(page.getByTestId('ueberfahrt-0')).not.toContainText('Ankunft etwa');
+
+		// Ausgeblendet bleibt es weg, auch nach der nächsten Abfrage.
+		await banner.getByRole('button', { name: 'Ausblenden' }).click();
+		await page.clock.runFor(35_000);
+		await expect(banner).toHaveCount(0);
+
+		// Es meldet sich: sofort keine Überfälligkeit mehr, auch vor der nächsten Abfrage.
+		senden('v1', 8.8);
+		await page.clock.runFor(5_000);
+		await expect(page.getByTestId('ueberfahrt-0')).not.toContainText('überfällig');
+	});
+}
+
+test('eine echte Position beendet die Meldung vor der nächsten Abfrage', async ({ page }) => {
+	await page.clock.install({ time: new Date() });
+	const { senden, abfragen } = await oeffnen(page, `/track/${SLUG}`, { hat: true, ueberfaellig: true });
+	await expect(page.getByTestId('faehre-banner')).toBeVisible();
+	const vorher = abfragen.length;
+	senden('v1', 8.8);
+	await page.clock.runFor(5_000);
+	await expect(page.getByTestId('faehre-banner')).toHaveCount(0);
+	expect(abfragen.length).toBe(vorher);
+});
+
+test('das eigene Fahrzeug meldet sich nicht selbst als überfällig', async ({ page }) => {
+	await page.addInitScript((k) => sessionStorage.setItem(k, 'v1'), `cp-track-driver-${SLUG}`);
+	await oeffnen(page, `/track/${SLUG}`, { hat: true, ueberfaellig: true });
+	await expect(page.getByTestId('ueberfahrt-0')).toContainText('überfällig');
+	await expect(page.getByTestId('faehre-banner')).toHaveCount(0);
+});
 
 test('die Karte der Begleit-App zeigt die Schätzung und sendet nichts', async ({ page }) => {
 	const { gesendet } = await oeffnen(page, `/track/${SLUG}/karte?fahrzeug=v1`, { hat: true });

@@ -341,9 +341,11 @@ export interface UeberfahrtZeile {
 export type UeberfahrtImLink = Pick<UeberfahrtZeile,
 	'nr' | 'km' | 'laenge_km' | 'von_m' | 'bis_m' | 'linie' | 'art' | 'name' | 'schiff' | 'ab' | 'an'>;
 
+export type FahrzeugAnBordImLink = Omit<FahrzeugAnBord, 'quelle'>;
+
 export interface UeberfahrtLinkAntwort {
 	ueberfahrten: UeberfahrtImLink[];
-	fahrzeuge: FahrzeugAnBord[];
+	fahrzeuge: FahrzeugAnBordImLink[];
 }
 
 export interface UeberfahrtAngaben {
