@@ -646,12 +646,13 @@
 	function standUebernehmen(neu: NonNullable<Awaited<ReturnType<typeof standHolen>>>) {
 		const ids = new Set(fahrzeugIds(neu.konvoi));
 		livePositions.update((alt) => {
-			// Was der Kanal inzwischen brachte, ist jünger als die Antwort.
+			// Was der Kanal inzwischen brachte, ist jünger als die Antwort. Nennt sie ein Fahrzeug
+			// nicht, bleibt sein letzter Stand — sonst endete auch seine Funkstille, ungemeldet.
 			const m = new Map((neu.positionen ?? []).map((p): [string, VehiclePosition] => [p.vehicle_id, p]));
 			for (const [id, p] of alt) {
 				if (!ids.has(id)) continue;
 				const vomServer = m.get(id);
-				if (!neu.positionen || id === myVehicleId || (vomServer && Date.parse(p.recorded_at ?? '') > Date.parse(vomServer.recorded_at ?? ''))) m.set(id, p);
+				if (!neu.positionen || !vomServer || id === myVehicleId || Date.parse(p.recorded_at ?? '') > Date.parse(vomServer.recorded_at ?? '')) m.set(id, p);
 			}
 			return m;
 		});
