@@ -21,6 +21,8 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.35] – 2026-12-28
+
 ### Hinzugefügt
 
 - **Abgeschlossene Meldungen werden nach zwölf Monaten gelöscht**, samt Bildschirmfoto. Gezählt wird ab der letzten
@@ -1941,7 +1943,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.34...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.35...HEAD
+[2026.12.35]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.34...v2026.12.35
 [2026.12.34]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.33...v2026.12.34
 [2026.12.33]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.32...v2026.12.33
 [2026.12.32]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.31...v2026.12.32
