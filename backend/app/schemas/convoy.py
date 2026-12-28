@@ -231,6 +231,8 @@ class ConvoyResponse(BaseModel):
     geteilt_at: datetime | None = None
     # Die Gruppe ist wieder im Stamm aufgegangen und bleibt nur noch zum Nachsehen.
     zusammengefuehrt_at: datetime | None = None
+    # Ob „Marschfolge wie vor der Teilung“ geht: Gruppen von vor dem Update kennen sie nicht.
+    marschfolge_bekannt: bool = False
 
     model_config = {"from_attributes": True}
 

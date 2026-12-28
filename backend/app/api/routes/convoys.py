@@ -144,7 +144,8 @@ def _serialize_convoy(convoy: Convoy, *, fahrt_vorhanden: bool = False) -> dict:
         "fahrt_vorhanden": fahrt_vorhanden,
         # Eine Gruppe, deren Stamm gelöscht wurde, ist keine mehr.
         "geteilt_at": convoy.geteilt_at if convoy.parent_convoy_id else None,
-        "zusammengefuehrt_at": convoy.zusammengefuehrt_at,
+        "zusammengefuehrt_at": convoy.zusammengefuehrt_at if convoy.parent_convoy_id else None,
+        "marschfolge_bekannt": bool(convoy.marschfolge_vorher),
         # Ganze Zeile statt Feldauswahl: `ConvoyVehicleItem` hat für jedes Feld
         # einen Vorgabewert, also fällt ein hier vergessenes nicht auf — die
         # Antwort enthält es dann als `null`, und das Eingetragene sieht beim
@@ -257,7 +258,7 @@ async def update_convoy(
         _auto_aktivieren_pruefen(
             update_data.get("status", convoy.status), update_data.get("start_time", convoy.start_time)
         )
-    if convoy.zusammengefuehrt_at is not None and update_data.get("status", "completed") != "completed":
+    if convoy.parent_convoy_id and convoy.zusammengefuehrt_at and update_data.get("status", "completed") != "completed":
         raise HTTPException(status_code=409, detail=ZUSAMMENGEFUEHRT)
     fahrt_vorher = convoy.fahrt_aufzeichnen
     status_vorher = convoy.status
@@ -369,6 +370,15 @@ async def delete_convoy(
     if stamm_id is None:
         raise HTTPException(status_code=404, detail="Convoy not found")
     await _stamm_loeschbar(db, convoy_id)
+    if stamm_id != convoy_id and convoy.zusammengefuehrt_at is not None and await db.scalar(
+        select(PublicTrackerConvoy.convoy_id).where(PublicTrackerConvoy.convoy_id == stamm_id).limit(1)
+    ):
+        # Mit ihr ginge, wo ihre Fahrzeuge waren (``GruppenFahrt``): Ihr Abstecher stünde
+        # dann in der Strecke des Stamms.
+        raise HTTPException(
+            409, "Diese Gruppe gehört zur Strecke des ursprünglichen Konvois auf der Aktionsseite. "
+            "Sie lässt sich erst löschen, wenn er dort nicht mehr steht.",
+        )
     await db.delete(convoy)
     await db.commit()
     await audit.record(
@@ -420,7 +430,9 @@ async def add_vehicle_to_convoy(
     # auch wenn gerade jemand teilt oder es nebenan hinzufügt.
     if await gruppen.sperren(db, convoy_id) is None:
         raise HTTPException(status_code=404, detail="Convoy not found")
-    if await db.scalar(select(Convoy.zusammengefuehrt_at).where(Convoy.id == convoy_id)):
+    if await db.scalar(select(Convoy.zusammengefuehrt_at).where(
+        Convoy.id == convoy_id, Convoy.parent_convoy_id.is_not(None)
+    )):
         raise HTTPException(status_code=409, detail=ZUSAMMENGEFUEHRT)
     existing_result = await db.execute(
         select(ConvoyVehicle).where(ConvoyVehicle.convoy_id == convoy_id)

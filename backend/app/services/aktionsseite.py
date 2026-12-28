@@ -44,6 +44,7 @@ import uuid
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
+from typing import NamedTuple
 
 from geoalchemy2.shape import to_shape
 from shapely.geometry import LineString, Point
@@ -1629,10 +1630,11 @@ def ohne_abstecher_der_gruppe(
 
 
 async def _kandidaten_mit_rueckkehr(
-    db: AsyncSession, familie: gruppen_fahrten.Familie, convoy_id: uuid.UUID, stich: datetime, jetzt: datetime
+    db: AsyncSession, familie: gruppen_fahrten.Familie, convoy_id: uuid.UUID, stich: datetime,
+    ab: datetime | None, jetzt: datetime,
 ) -> list[Kandidat]:
+    """In der Reihenfolge von ``Familie.rollen``."""
     rollen = familie.rollen(convoy_id, stich)
-    ab = await verlauf_ab(db, convoy_id, stich)
     je = await _spuren(db, familie, [r.mitglied.id for r in rollen], ab, jetzt)
     kandidaten = []
     for r in rollen:
@@ -1666,7 +1668,8 @@ async def _kandidaten(
     db: AsyncSession, convoy_id: uuid.UUID, stich: datetime, jetzt: datetime
 ) -> list[Kandidat]:
     if (familie := await gruppen_fahrten.laden(db, convoy_id)) is not None:
-        return await _kandidaten_mit_rueckkehr(db, familie, convoy_id, stich, jetzt)
+        ab = await verlauf_ab(db, convoy_id, stich)
+        return await _kandidaten_mit_rueckkehr(db, familie, convoy_id, stich, ab, jetzt)
     fahrzeuge = (
         await db.execute(
             select(ConvoyVehicle, UMGEZOGEN)
@@ -1796,10 +1799,40 @@ def zeiten_fuer_sichtbarkeit(p: PublicTrackerPost) -> tuple[datetime, ...]:
     return (p.taken_at,)
 
 
+class Rueckkehr(NamedTuple):
+    stamm_id: uuid.UUID
+    wann: datetime
+
+
+async def rueckkehrer(db: AsyncSession, tracker_id: uuid.UUID) -> dict[uuid.UUID, Rueckkehr]:
+    """Die zusammengeführten Gruppen dieser Seite, deren Stamm auch auf ihr steht."""
+    auf_seite = select(PublicTrackerConvoy.convoy_id).where(PublicTrackerConvoy.tracker_id == tracker_id)
+    return {
+        z.id: Rueckkehr(z.parent_convoy_id, z.zusammengefuehrt_at)
+        for z in await db.execute(
+            select(Convoy.id, Convoy.parent_convoy_id, Convoy.zusammengefuehrt_at).where(
+                Convoy.id.in_(auf_seite), Convoy.parent_convoy_id.in_(auf_seite),
+                Convoy.zusammengefuehrt_at.is_not(None),
+            )
+        )
+    }
+
+
+def eintrag_des_beitrags(p: PublicTrackerPost, zurueck: dict[uuid.UUID, Rueckkehr]) -> uuid.UUID:
+    """Bei welchem Konvoi ein Beitrag steht. Foto-Link, Gruppe und Nummer einer
+    zusammengeführten Gruppe gelten weiter; was danach entstand, zeigt der Stamm.
+
+    Beim Zeigen entschieden, nicht beim Anlegen: So gelten Tagesgrenzen und Alben weiter
+    je Zugang, und ein geänderter Ort oder „Rückgängig“ wirkt auch auf alte Beiträge."""
+    r = zurueck.get(p.convoy_id)
+    return r.stamm_id if r is not None and p.taken_at >= r.wann else p.convoy_id
+
+
 async def _beitraege(
     db: AsyncSession,
     tracker_id: uuid.UUID,
     convoy_id: uuid.UUID,
+    zurueck: dict[uuid.UUID, Rueckkehr],
     kandidaten: list[Kandidat],
     stich: datetime,
     ziel: tuple[float, float] | None,
@@ -1817,13 +1850,14 @@ async def _beitraege(
         select(PublicTrackerPost)
         .where(
             PublicTrackerPost.tracker_id == tracker_id,
-            PublicTrackerPost.convoy_id == convoy_id,
+            PublicTrackerPost.convoy_id.in_([convoy_id, *(g for g, r in zurueck.items() if r.stamm_id == convoy_id)]),
             PublicTrackerPost.status == "freigegeben",
             PublicTrackerPost.taken_at <= stich,
         )
         .options(selectinload(PublicTrackerPost.photos), selectinload(PublicTrackerPost.video))
         .order_by(PublicTrackerPost.taken_at.desc())
     )).scalars().all()
+    posts = [p for p in posts if eintrag_des_beitrags(p, zurueck) == convoy_id]
     if not posts or lg is None:
         return []
     raus = []
@@ -2121,6 +2155,7 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | N
 
         return await aktionsseite_bilanz.nutzlast(db, tracker, jetzt)
     stich = stichzeit(jetzt, tracker.delay_minutes)
+    zurueck = await rueckkehrer(db, tracker.id)
     konvois = []
     for nr, tc in enumerate(tracker.convoys, start=1):
         an = await ansicht(db, tracker, tc, stich, jetzt)
@@ -2135,7 +2170,7 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | N
                 stand, kandidaten, await ueberfahrt_lauf.laden(db, tc.convoy_id), stich, r.strecke
             )
         beitraege = await _beitraege(
-            db, tracker.id, tc.convoy_id, kandidaten, stich, r.ziel, lg=lg_beitraege, **an.wie(jetzt),
+            db, tracker.id, tc.convoy_id, zurueck, kandidaten, stich, r.ziel, lg=lg_beitraege, **an.wie(jetzt),
         )
         konvois.append(
             {

@@ -124,9 +124,28 @@ class Strecke:
 async def strecke(
     db: AsyncSession, seite: PublicTracker, post: PublicTrackerPost, jetzt: datetime
 ) -> Strecke:
-    """Die öffentliche Linie dieses Konvois und was darauf wählbar ist."""
+    """Die öffentliche Linie dieses Konvois und was darauf wählbar ist.
+
+    Kam eine Gruppe zurück, gehört beides zu ihren Fotos: ihr Weg und danach der des Stamms."""
+    zurueck = await aktionsseite.rueckkehrer(db, seite.id)
+    eintrag = aktionsseite.eintrag_des_beitrags(post, zurueck)
+    if post.convoy_id in zurueck and not (_in_bilanz(seite, post)):
+        rueckkehr = zurueck[post.convoy_id]
+        gruppe = await _strecke_von(db, seite, post, post.convoy_id, jetzt)
+        stamm = await _strecke_von(db, seite, post, rueckkehr.stamm_id, jetzt)
+        danach = [s for s in stamm.stellen if s.t is not None and s.t >= rueckkehr.wann]
+        return Strecke(
+            [*gruppe.weg, *([s.lon, s.lat] for s in danach)], [*gruppe.stellen, *danach],
+            (gruppe if eintrag == post.convoy_id else stamm).aktuell,
+        )
+    return await _strecke_von(db, seite, post, eintrag, jetzt)
+
+
+async def _strecke_von(
+    db: AsyncSession, seite: PublicTracker, post: PublicTrackerPost, convoy_id: uuid.UUID, jetzt: datetime
+) -> Strecke:
     tc = (await db.execute(select(PublicTrackerConvoy).where(
-        PublicTrackerConvoy.tracker_id == seite.id, PublicTrackerConvoy.convoy_id == post.convoy_id,
+        PublicTrackerConvoy.tracker_id == seite.id, PublicTrackerConvoy.convoy_id == convoy_id,
     ))).scalar_one()
     if _in_bilanz(seite, post) and tc.bilanz is not None:
         weg, pos = _weg(tc.bilanz["trail"], tc.bilanz["holes"]), aktionsseite_bilanz.ort(seite, tc, post)

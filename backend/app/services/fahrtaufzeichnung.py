@@ -37,6 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.convoy import Convoy
 from app.models.fahrtaufzeichnung import FahrtPlan, FahrtPunkt
 from app.models.route import Route
+from app.models.zusammenfuehrung import GruppenFahrt, Zusammenfuehrung
 from app.models.vehicle import Vehicle
 from app.models.waypoint import Waypoint
 from app.services import geometry as geo_svc
@@ -355,6 +356,8 @@ class FahrtDaten:
     aufzeichnen: bool
     plaene: list[FahrtPlan]
     spuren: list[FahrzeugSpur]
+    # Wann ein Fahrzeug in einer Gruppe fuhr und jetzt wieder hier ist: von, bis, Name der Gruppe.
+    in_gruppe: dict[uuid.UUID, list[tuple[datetime, datetime, str]]] = field(default_factory=dict)
 
 
 async def daten_laden(db: AsyncSession, convoy_id: uuid.UUID) -> FahrtDaten:
@@ -389,4 +392,12 @@ async def daten_laden(db: AsyncSession, convoy_id: uuid.UUID) -> FahrtDaten:
         if spur is None:
             spur = spuren[schluessel] = FahrzeugSpur(vid, name, farbe)
         spur.punkte.append(SpurPunkt(t, lat, lon, quelle))
-    return FahrtDaten(bool(schalter), plaene, list(spuren.values()))
+    in_gruppe: dict[uuid.UUID, list[tuple[datetime, datetime, str]]] = {}
+    for vid, von, bis, name in await db.execute(
+        select(GruppenFahrt.vehicle_id, GruppenFahrt.von, GruppenFahrt.bis, Convoy.name)
+        .join(Zusammenfuehrung, Zusammenfuehrung.id == GruppenFahrt.zusammenfuehrung_id)
+        .join(Convoy, Convoy.id == GruppenFahrt.gruppe_id)
+        .where(Zusammenfuehrung.stamm_id == convoy_id, GruppenFahrt.vehicle_id.is_not(None))
+    ):
+        in_gruppe.setdefault(vid, []).append((von, bis, name))
+    return FahrtDaten(bool(schalter), plaene, list(spuren.values()), in_gruppe)

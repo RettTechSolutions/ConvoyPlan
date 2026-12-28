@@ -286,3 +286,31 @@ async def test_zusammenfuehren_und_verschieben_zugleich(client, stamm):  # noqa:
     )
     assert a.status_code == 200 and b.status_code in (200, 409), (a.text, b.text)
     assert len(await _marsch(stamm.convoy_id)) == 3
+
+
+async def test_verschieben_in_die_zusammengefuehrte_gruppe(client, stamm):  # noqa: F811
+    gruppe = await _gruppe(client, stamm)
+    await _zurueck(client, stamm, gruppe)
+    r = await _verschieben(client, stamm, stamm.convoy_id, stamm.schluss, gruppe)
+    assert r.status_code == 409
+
+
+async def test_gruppe_loeschen_erst_ohne_aktionsseite(client, stamm):  # noqa: F811
+    """Mit ihr ginge, wo ihre Fahrzeuge waren: Ihr Abstecher stünde dann in der Strecke des Stamms."""
+    seite = await seite_anlegen(client, stamm)
+    gruppe = await _gruppe(client, stamm)
+    await _zurueck(client, stamm, gruppe)
+    r = await client.delete(f"/api/convoys/{gruppe}", headers=h(stamm.admin))
+    assert r.status_code == 409 and "Aktionsseite" in r.json()["detail"]
+    r = await client.delete(f"/api/org/aktionsseiten/{seite['id']}", headers=h(stamm.admin))
+    assert r.status_code == 204, r.text
+    assert (await client.delete(f"/api/convoys/{gruppe}", headers=h(stamm.admin))).status_code == 204
+
+
+async def test_ohne_stamm_ist_sie_ein_gewoehnlicher_konvoi(client, stamm):  # noqa: F811
+    gruppe = await _gruppe(client, stamm)
+    await _zurueck(client, stamm, gruppe)
+    await _setzen(Convoy, Convoy.id == gruppe, parent_convoy_id=None)
+    r = await client.put(f"/api/convoys/{gruppe}", json={"status": "active"}, headers=h(stamm.planer))
+    assert r.status_code == 200 and r.json()["zusammengefuehrt_at"] is None
+    await _setzen(Convoy, Convoy.id == gruppe, parent_convoy_id=stamm.convoy_id)

@@ -17,7 +17,7 @@ import math
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from shapely.geometry import LineString, Point, box, shape
@@ -29,7 +29,7 @@ from app.config import settings
 from app.models.convoy import Convoy, ConvoyVehicle
 from app.models.fahrtaufzeichnung import FahrtPunkt
 from app.models.public_tracker import PublicTracker, PublicTrackerConvoy, PublicTrackerPost, VehiclePositionTrail
-from app.services import aktionsseite, geofabrik, gruppen
+from app.services import aktionsseite, geofabrik, gruppen, gruppen_fahrten
 from app.services import kartengebiet as kg
 from app.services.aktionsseite import Kandidat, Punkt, strecke_km
 from app.services.positionsverlauf import abstand_m
@@ -96,10 +96,12 @@ def gesamt(konvois: list[dict]) -> dict:
     """Die Summen über alle Konvois.
 
     Kilometer mal Fahrzeugzahl, nicht die Summe der Aufzeichnungen: Es sendet
-    nicht jeder Lkw. Die Seite schreibt deshalb „rund“ davor."""
+    nicht jeder Lkw. Die Seite schreibt deshalb „rund“ davor. Wer aus einer Gruppe
+    zurückkam, steht in zwei Konvois; ``lkw`` und ``lkw_anteil`` zählen ihn einmal
+    (``_anteile``). Fassungen von davor haben beides nicht."""
     return {
-        "km": sum(k["km"] * k["fahrzeuge"] for k in konvois),
-        "fahrzeuge": sum(k["fahrzeuge"] for k in konvois),
+        "km": round(sum(k["km"] * k.get("lkw_anteil", k["fahrzeuge"]) for k in konvois)),
+        "fahrzeuge": sum(k.get("lkw", k["fahrzeuge"]) for k in konvois),
         "konvois": len(konvois),
         "laender": list(dict.fromkeys(land for k in konvois for land in k["laender"])),
     }
@@ -160,6 +162,8 @@ async def _fahrt(
     # Dieselbe Grenze für beide Quellen: Hof und Probefahrt vor dem Aktivieren
     # gehen nie hinaus.
     ab = await aktionsseite.verlauf_ab(db, wie or convoy_id, jetzt, fenster=None)
+    if (familie := await gruppen_fahrten.laden(db, convoy_id)) is not None:
+        return await _fahrt_mit_rueckkehr(db, familie, convoy_id, ab, jetzt)
     plan = (await db.execute(
         select(
             ConvoyVehicle.vehicle_id, ConvoyVehicle.sonderfunktion, ConvoyVehicle.position,
@@ -233,6 +237,90 @@ async def _fahrt(
     return await asyncio.to_thread(bauen)
 
 
+async def _fahrt_mit_rueckkehr(
+    db: AsyncSession, familie: gruppen_fahrten.Familie, convoy_id: uuid.UUID,
+    ab: datetime | None, jetzt: datetime,
+) -> _Fahrt:
+    """Wie ``_fahrt`` für eine Familie, in der Fahrzeuge zurückkamen: mit den Fahrzeugen,
+    die dabei waren, und ohne im Stamm, was sie in der Gruppe fuhren."""
+    ende = await _laeuft_bis(db, convoy_id, jetzt)
+    rollen = familie.rollen(convoy_id, ende)
+    kandidaten = await aktionsseite._kandidaten_mit_rueckkehr(db, familie, convoy_id, ende, ab, jetzt)
+    if convoy_id != familie.stamm_id:
+        # Die Gruppe endet mit dem Zusammenführen; die Halte kommen weiter vom ganzen Verlauf.
+        kandidaten = [replace(k, punkte=[p for p in k.punkte if p.t <= ende]) for k in kandidaten]
+    aufgezeichnet: dict[uuid.UUID, list[Punkt]] = {}
+    if ab is not None:
+        for v, t, lat, lon in await db.execute(gruppen_fahrten.spuren(
+            FahrtPunkt, [convoy_id], [r.mitglied.id for r in rollen], ab, jetzt
+        )):
+            aufgezeichnet.setdefault(v, []).append(Punkt(t, lat, lon))
+
+    def bauen() -> _Fahrt:
+        spuren, km = {}, {}
+        for r, k in zip(rollen, kandidaten):
+            fahrt = aufgezeichnet.get(r.mitglied.id, [])
+            if convoy_id == familie.stamm_id and r.mitglied.fahrten:
+                # Davor fuhr es womöglich schon abseits, ehe jemand teilte.
+                fahrt = [p for p in fahrt if p.t >= r.mitglied.fahrten[-1].bis]
+            davor = [p for p in fahrt if not k.punkte or p.t < k.punkte[0].t]
+            danach = [p for p in fahrt if k.punkte and p.t > k.punkte[-1].t]
+            spuren[r.mitglied.id] = (davor + k.punkte + danach, fahrt)
+            km[r.mitglied.id] = max(strecke_km(davor + k.punkte + danach), strecke_km(fahrt))
+        # Wer im Stamm blieb, geht vor: Seine Strecke ist ganz.
+        geblieben = {r.mitglied.id: km[r.mitglied.id] for r in rollen if not r.mitglied.fahrten}
+        if convoy_id != familie.stamm_id or not any(geblieben.values()):
+            geblieben = km
+        wer = _waehlen(geblieben, [r.mitglied.id for r in rollen if r.spitze and r.mitglied.id in geblieben])
+        strecke, fahrt = spuren.get(wer, ([], []))
+        i = next((i for i, r in enumerate(rollen) if r.mitglied.id == wer), None)
+        anfaenge = [k.punkte[0].t for k in kandidaten if k.punkte]
+        if i is not None:
+            verlaengert = strecke_km(strecke) > strecke_km(kandidaten[i].punkte)
+            kandidaten[i] = replace(kandidaten[i], punkte=strecke, nur_fuellen=False)
+        return _Fahrt(
+            strecke=strecke, km=kilometer(strecke, fahrt),
+            quelle="keine" if not strecke
+            else "fahrt" if verlaengert or strecke_km(fahrt) > strecke_km(strecke)
+            else "verlauf",
+            kandidaten=kandidaten, wer=None if i is None else kandidaten[i],
+            verlauf_ab=min(anfaenge, default=None),
+        )
+
+    return await asyncio.to_thread(bauen)
+
+
+async def _laeuft_bis(db: AsyncSession, convoy_id: uuid.UUID, jetzt: datetime) -> datetime:
+    return aktionsseite._eingefroren(
+        jetzt, await db.scalar(select(Convoy.zusammengefuehrt_at).where(Convoy.id == convoy_id))
+    )
+
+
+async def _anteile(
+    db: AsyncSession, tracker: PublicTracker, convoy_id: uuid.UUID, strecke: list[Punkt], jetzt: datetime
+) -> dict:
+    """``lkw``: wie viele erst hier zählen. ``lkw_anteil``: mit wie vielen Lkw die Kilometer
+    zu nehmen sind — wer zurückkam, bringt nur noch mit, was er seitdem fuhr."""
+    familie = await gruppen_fahrten.laden(db, convoy_id)
+    if familie is None:
+        n = await _fahrzeugzahl(db, convoy_id)
+        return {"lkw": n, "lkw_anteil": float(n)}
+    gezeigt = {c.convoy_id for c in tracker.convoys} - {convoy_id}
+    gesamt_km = strecke_km(strecke)
+    lkw, anteil = 0, 0.0
+    for r in familie.rollen(convoy_id, await _laeuft_bis(db, convoy_id, jetzt)):
+        ende = max((f.bis for f in r.mitglied.fahrten if f.gruppe_id == convoy_id), default=None)
+        davor = [
+            f.bis for f in r.mitglied.fahrten
+            if f.gruppe_id in gezeigt and (ende is None or f.bis < ende)
+        ]
+        if not davor:
+            lkw, anteil = lkw + 1, anteil + 1
+        elif gesamt_km:
+            anteil += strecke_km([p for p in strecke if p.t >= max(davor)]) / gesamt_km
+    return {"lkw": lkw, "lkw_anteil": round(anteil, 4)}
+
+
 async def _herkunft(
     db: AsyncSession, convoy_id: uuid.UUID, r: aktionsseite.Rahmen, jetzt: datetime
 ) -> aktionsseite.Herkunft | None:
@@ -243,7 +331,8 @@ async def _herkunft(
     if r.herkunft is None:
         return None
     andere = [
-        k for i in await gruppen.familie(db, convoy_id) if i != convoy_id
+        # Halte zählen, wo die Fahrzeuge wirklich waren.
+        replace(k, punkte=k.echt or k.punkte) for i in await gruppen.familie(db, convoy_id) if i != convoy_id
         for k in (await _fahrt(db, i, jetzt, wie=convoy_id)).kandidaten
     ]
     return replace(
@@ -253,6 +342,8 @@ async def _herkunft(
 
 
 async def _fahrzeugzahl(db: AsyncSession, convoy_id: uuid.UUID) -> int:
+    if (familie := await gruppen_fahrten.laden(db, convoy_id)) is not None:
+        return len(familie.rollen(convoy_id, datetime.max.replace(tzinfo=timezone.utc)))
     return (await db.execute(
         select(func.count()).select_from(ConvoyVehicle).where(ConvoyVehicle.convoy_id == convoy_id)
     )).scalar_one()
@@ -332,6 +423,8 @@ async def vorschlag(db: AsyncSession, tracker: PublicTracker, jetzt: datetime) -
             zeile |= {
                 "km": c.bilanz["km"], "km_quelle": "gespeichert",
                 "fahrzeuge": c.bilanz["fahrzeuge"], "laender": c.bilanz["laender"],
+                "lkw": c.bilanz.get("lkw", c.bilanz["fahrzeuge"]),
+                "lkw_anteil": c.bilanz.get("lkw_anteil", c.bilanz["fahrzeuge"]),
             }
         else:
             f = fahrten[c.convoy_id]
@@ -339,6 +432,7 @@ async def vorschlag(db: AsyncSession, tracker: PublicTracker, jetzt: datetime) -
                 "km": f.km, "km_quelle": f.quelle,
                 "fahrzeuge": await _fahrzeugzahl(db, c.convoy_id),
                 "laender": await asyncio.to_thread(laender, f.strecke, umrisse),
+                **await _anteile(db, tracker, c.convoy_id, f.strecke, jetzt),
             }
         konvois.append(zeile)
 
@@ -346,14 +440,16 @@ async def vorschlag(db: AsyncSession, tracker: PublicTracker, jetzt: datetime) -
     gespeichert = tracker.bilanz or {}
     je_konvoi: dict[uuid.UUID, int] = {}
     beitraege = []
+    zurueck = await aktionsseite.rueckkehrer(db, tracker.id)
     for p in await _beitraege(db, tracker, jetzt):
-        je_konvoi[p.convoy_id] = je_konvoi.get(p.convoy_id, 0) + 1
+        convoy_id = aktionsseite.eintrag_des_beitrags(p, zurueck)
+        je_konvoi[convoy_id] = je_konvoi.get(convoy_id, 0) + 1
         beitraege.append({
-            "id": p.public_id, "convoy_id": p.convoy_id, "at": p.taken_at, "text": p.text_public,
+            "id": p.public_id, "convoy_id": convoy_id, "at": p.taken_at, "text": p.text_public,
             "bild_id": p.photos[0].id if p.photos else None,
             # Vorschlag vor der ersten Freigabe: was die Live-Seite auch zeigte.
             "in_bilanz": p.in_bilanz if frei
-            else je_konvoi[p.convoy_id] <= aktionsseite.BEITRAEGE_JE_KONVOI,
+            else je_konvoi[convoy_id] <= aktionsseite.BEITRAEGE_JE_KONVOI,
         })
     erster = min((f.verlauf_ab for f in fahrten.values() if f.verlauf_ab), default=None)
     return {
@@ -390,8 +486,12 @@ async def freigeben(
         raise UngueltigeEingabe("Ein Beitrag ist nicht mehr freigegeben. Bitte neu laden.")
 
     stich = aktionsseite.stichzeit(jetzt, tracker.delay_minutes)
+    zurueck = await aktionsseite.rueckkehrer(db, tracker.id)
     for c in tracker.convoys:
-        gewaehlt = [p for p in waehlbar if p.convoy_id == c.convoy_id and p.public_id in beitraege]
+        gewaehlt = [
+            p for p in waehlbar
+            if aktionsseite.eintrag_des_beitrags(p, zurueck) == c.convoy_id and p.public_id in beitraege
+        ]
         if len(gewaehlt) > aktionsseite.BEITRAEGE_JE_KONVOI:
             raise UngueltigeEingabe(
                 f"Höchstens {aktionsseite.BEITRAEGE_JE_KONVOI} Beiträge je Konvoi."
@@ -417,7 +517,7 @@ async def freigeben(
                 )
                 fassung = {
                     "fahrzeuge": await _fahrzeugzahl(db, c.convoy_id), "trail": stand["trail"],
-                    "holes": stand["holes"],
+                    "holes": stand["holes"], **await _anteile(db, tracker, c.convoy_id, f.strecke, jetzt),
                 }
             for p in ohne_ort:
                 p.bilanz_position = await asyncio.to_thread(
@@ -475,6 +575,7 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime) ->
     dabei = [c for c in tracker.convoys if c.bilanz is not None]
     je_konvoi = {c.convoy_id: c for c in dabei}
     posts: dict[uuid.UUID, list[dict]] = {}
+    zurueck = await aktionsseite.rueckkehrer(db, tracker.id)
     for p in (await db.execute(
         select(PublicTrackerPost)
         .where(
@@ -487,8 +588,9 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime) ->
         .order_by(PublicTrackerPost.taken_at.desc())
     )).scalars():
         if p.photos or p.link_url:
-            posts.setdefault(p.convoy_id, []).append(
-                aktionsseite.beitrag_oeffentlich(p, ort(tracker, je_konvoi.get(p.convoy_id), p))
+            convoy_id = aktionsseite.eintrag_des_beitrags(p, zurueck)
+            posts.setdefault(convoy_id, []).append(
+                aktionsseite.beitrag_oeffentlich(p, ort(tracker, je_konvoi.get(convoy_id), p))
             )
     konvois = []
     for nr, c in enumerate(dabei, start=1):
