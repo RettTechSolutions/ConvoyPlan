@@ -142,6 +142,10 @@ zusieht, bleibt, wo er ist.
 - Umgezogene Fahrzeuge vertreten den Stamm nicht mehr, füllen aber bis zum Teilen seine Funklöcher.
 - Verzögerung, Vergröberung und Positivliste bleiben, wie sie sind. Kein neues Feld im Vertrag.
 - Fotos, Telegram-Gruppe, WhatsApp-, Foto- und Presse-Zugänge bleiben beim Stamm. Die Gruppe kann eigene bekommen.
+  Bekannte Grenze: Ein Foto, das ein Fahrer der Gruppe über einen Zugang des Stamms schickt, liegt beim Stamm und folgt
+  dessen Schutzbereich. Es kann erscheinen, während die Gruppe noch am fotografierten Ort rastet; das prüft die Presse.
+- Zeigt die Seite Ziele genau (`destination_exact`), bekommt die Gruppe keinen eigenen Zielpunkt, sondern einen Hinweis: Das
+  Ziel aus dem Dialog ist oft das Lager und ginge sonst metergenau hinaus.
 - Hat die Seite eine freigegebene Bilanz, kann keine Gruppe dazukommen und kein Fahrzeug eines ihrer Konvois umziehen
   (409): erst die Bilanz zurücknehmen. Sonst zählte ein Lkw doppelt.
 

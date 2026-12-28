@@ -126,6 +126,10 @@ Teilt ein Planer, muss ein Admin die Gruppe danach in der Aktionsseite ergänzen
 - Fährt eine Gruppe weiter, während die andere noch am gemeinsamen Halt steht, zeigt ihre Linie dort nur die geplante
   Strecke. Ihre Fotos von diesem Halt erscheinen, sobald auch die andere weg ist, spätestens nach 24 Stunden.
 - Fotos, Telegram-Gruppe, WhatsApp-, Foto- und Presse-Link bleiben beim ursprünglichen Konvoi. Die Gruppe kann eigene bekommen.
+- Schickt ein Fahrer der Gruppe Fotos weiter über den Zugang des ursprünglichen Konvois, erscheinen sie bei diesem. Die Presse
+  sollte vor dem Freigeben prüfen, ob sie verraten, wo die Gruppe gerade rastet.
+- Zeigt die Seite Ziele genau, steht das Ziel der neuen Gruppe trotzdem nur ungefähr da, bis ein Admin ihr auf der
+  Aktionsseite einen eigenen Zielpunkt setzt.
 - Ist die Bilanz der Seite schon freigegeben, musst du sie zuerst zurücknehmen.
 
 ## Fotos von unterwegs (Telegram)

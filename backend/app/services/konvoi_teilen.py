@@ -43,6 +43,11 @@ AUF_DER_ROUTE_M = 2_000.0
 
 SPITZE = "spitzenführer"
 
+ZIEL_UNGEFAEHR = (
+    "Das Ziel der neuen Gruppe steht auf der Aktionsseite nur ungefähr. "
+    "Soll es genau erscheinen, setze dort einen eigenen Zielpunkt."
+)
+
 # Was die Gruppe nicht vom Stamm übernimmt. Eine Ausschlussliste, damit eine neue
 # Spalte von selbst mitkommt.
 NICHT_UEBERNOMMEN = frozenset({
@@ -280,17 +285,17 @@ async def _bilanz_pruefen(db: AsyncSession, *convoy_ids: uuid.UUID, aendern: boo
     )).all()
     for titel, freigegeben in seiten:
         if freigegeben is not None:
-            raise Abgelehnt(409, _bilanz_grund(titel))
+            raise Abgelehnt(409, bilanz_grund(titel))
 
 
-def _bilanz_grund(titel: str) -> str:
+def bilanz_grund(titel: str) -> str:
     return f"Die Bilanz der Aktionsseite „{titel}“ ist freigegeben – bitte erst die Bilanz zurücknehmen."
 
 
 def seite_gesperrt(seite: PublicTracker) -> str | None:
     """Warum auf diese Seite keine neue Gruppe kann; ``seite.convoys`` ist geladen."""
     if seite.bilanz_freigegeben_at is not None:
-        return _bilanz_grund(seite.title)
+        return bilanz_grund(seite.title)
     if len(seite.convoys) >= MAX_KONVOIS:
         return f"Auf der Aktionsseite „{seite.title}“ stehen schon zehn Konvois – mehr gehen nicht."
     return None
@@ -407,14 +412,20 @@ async def teilen(
     await _umziehen(db, stamm.id, gruppe.id, [z.vehicle_id for z in gehen], wann)
     await _nummerieren(db, stamm.id, bleiben)
     await _nummerieren(db, gruppe.id, gehen)
+    hinweise = _ohne_spitze(stamm.name, alle, bleiben)
     for seite, e in auf_seiten:
+        # Ein eigener Zielpunkt ginge mit ``destination_exact`` metergenau hinaus, und der aus
+        # dem Dialog ist oft das Lager. Leer gilt derselbe Punkt aus der Planung, vergröbert.
+        punkt = (None, None) if seite.destination_exact else ziel
+        if seite.destination_exact and ZIEL_UNGEFAEHR not in hinweise:
+            hinweise.append(ZIEL_UNGEFAEHR)
         seite.convoys.append(PublicTrackerConvoy(
             convoy_id=gruppe.id, display_name=e.display_name, destination_label=e.destination_label,
-            destination_lat=ziel[0], destination_lon=ziel[1], color=e.color,
+            destination_lat=punkt[0], destination_lon=punkt[1], color=e.color,
             position=max(c.position for c in seite.convoys) + 1,
         ))
     await db.flush()
-    return Ergebnis(gruppe.id, _ohne_spitze(stamm.name, alle, bleiben), [t for t, _ in auf_seiten])
+    return Ergebnis(gruppe.id, hinweise, [t for t, _ in auf_seiten])
 
 
 # ── Verschieben ───────────────────────────────────────────────────────────

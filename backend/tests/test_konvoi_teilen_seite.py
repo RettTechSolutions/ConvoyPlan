@@ -4,18 +4,25 @@ Geteilt und veröffentlicht wird in einem Schritt oder gar nicht. Wer eine Seite
 bearbeiten darf, kann es auch auf diesem Weg nicht.
 """
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import func, select, update
+from sqlalchemy.orm import selectinload
 
 from app.api.routes import aktionsseite as routen
 from app.database import AsyncSessionLocal
 from app.models.audit_log import AuditLog
 from app.models.convoy import Convoy
 from app.models.organization import Organization
-from app.models.public_tracker import PublicTracker, PublicTrackerChat, PublicTrackerConvoy, PublicTrackerPost
-from app.services import org_module
+from app.models.public_tracker import (
+    PublicTracker,
+    PublicTrackerChat,
+    PublicTrackerConvoy,
+    PublicTrackerPost,
+    VehiclePositionTrail,
+)
+from app.services import aktionsseite, org_module
 from tests.aktionsseite_fixtures import aktion, client, h, reset_db_engine, seite_anlegen  # noqa: F401
 from tests.test_fahrtaufzeichnung_api import rollen  # noqa: F401
 from tests.test_konvoi_teilen import ZIEL, _koerper, stamm  # noqa: F401
@@ -115,6 +122,59 @@ async def test_admin_teilt_und_veroeffentlicht(client, stamm):  # noqa: F811
         "convoys": [{k: v for k, v in c.items() if k != "convoy_name"} for c in zeile["convoys"]]}
     r = await client.put(f"/api/org/aktionsseiten/{seite['id']}", json=koerper, headers=h(stamm.admin))
     assert r.status_code == 200, r.text
+
+
+async def test_genaues_ziel_nur_wenn_jemand_es_setzt(client, stamm):  # noqa: F811
+    """Das Ziel aus dem Dialog ist oft das Lager. Mit „Ziel genau zeigen“ ginge es sonst
+    metergenau hinaus, vor der Ankunft und danach."""
+    ziel = {"lat": 48.51234, "lon": 13.01234}
+    seite = await seite_anlegen(client, stamm, show_destination=True, destination_exact=True)
+    r = await client.post(
+        f"/api/convoys/{stamm.convoy_id}/teilen", headers=h(stamm.admin),
+        json={**_koerper(stamm.schluss, ziel=ziel), "aktionsseiten": [eintrag(seite)]})
+    assert r.status_code == 201, r.text
+    assert any("nur ungefähr" in x for x in r.json()["hinweise"])
+    gruppe = uuid.UUID(r.json()["konvoi"]["id"])
+    _, neu = await konvois_der_seite(seite)
+    assert (neu.destination_lat, neu.destination_lon) == (None, None)
+
+    grob = dict(zip(("lat", "lon"), aktionsseite.vergroebern(ziel["lat"], ziel["lon"])))
+    jetzt = datetime.now(timezone.utc)
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(Convoy).where(Convoy.id == gruppe).values(aktiv_seit=jetzt - timedelta(hours=9)))
+        db.add_all(VehiclePositionTrail(
+            convoy_id=gruppe, vehicle_id=stamm.schluss, recorded_at=jetzt - timedelta(minutes=t),
+            lat=ziel["lat"], lon=ziel["lon"],
+        ) for t in range(125, 400, 5))
+        await db.commit()
+        t = (await db.execute(
+            select(PublicTracker).where(PublicTracker.id == uuid.UUID(seite["id"]))
+            .options(selectinload(PublicTracker.convoys)))).scalar_one()
+        g = (await aktionsseite.nutzlast(db, t, jetzt))["convoys"][1]
+    assert g["status"] == "angekommen"
+    assert g["destination_point"] == grob == {k: g["position"][k] for k in grob}
+
+
+async def test_mit_freigegebener_bilanz_kommt_keine_gruppe_dazu(client, stamm):  # noqa: F811
+    """Ihre Lkw zählten in den Zahlen des Stamms schon mit. Andere Konvois gehen weiter."""
+    seite = await seite_anlegen(client, stamm)
+    gruppe = (await teilen(client, stamm)).json()["konvoi"]["id"]
+    await setzen(PublicTracker, PublicTracker.id == uuid.UUID(seite["id"]),
+                 bilanz_freigegeben_at=datetime.now(timezone.utc))
+    async with AsyncSessionLocal() as db:
+        fremder = Convoy(name="Anderer", owner_id=stamm.users[0], organization_id=stamm.org_id)
+        db.add(fremder)
+        await db.commit()
+
+    async def speichern(*konvois):
+        return await client.put(f"/api/org/aktionsseiten/{seite['id']}", headers=h(stamm.admin), json={
+            "title": "T", "theme": "neutral", "delay_minutes": 120,
+            "convoys": [{"convoy_id": str(k), "display_name": "X"} for k in konvois]})
+
+    r = await speichern(stamm.convoy_id, gruppe)
+    assert r.status_code == 409 and "Bilanz" in r.json()["detail"]
+    assert len(await konvois_der_seite(seite)) == 1
+    assert (await speichern(stamm.convoy_id, fremder.id)).status_code == 200
 
 
 async def test_mehrere_seiten_zugleich(client, stamm):  # noqa: F811
