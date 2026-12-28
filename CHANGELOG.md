@@ -21,6 +21,11 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Aktionsseite: „Ziel genau zeigen".** Der Zielort lag auf der öffentlichen Karte immer in der Mitte eines Feldes von
+  rund 11 km. Auf Wunsch steht er jetzt genau am eigenen Zielpunkt. Standard ist aus, das Ziel aus der Planung bleibt grob.
+
 ### Behoben
 
 - **Aktionsseite: „Angekommen" gilt jetzt am geplanten Ziel.** Ohne eigenen Zielpunkt zählte bisher nur der letzte

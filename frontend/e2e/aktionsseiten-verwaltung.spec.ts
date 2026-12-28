@@ -96,6 +96,29 @@ test('der Zielpunkt kommt aus der Ortssuche, nicht aus der Planung', async ({ pa
 	expect(gesendet?.convoys[0].destination_label).toBe('Shkodër');
 });
 
+test('das Ziel genau zeigen: aus, bis man es will, und nur zusammen mit dem Punkt', async ({ page }) => {
+	await page.goto(HUELLE);
+	await page.getByRole('button', { name: '+ Neue Aktionsseite' }).click();
+	const form = page.getByRole('form', { name: 'Aktionsseite' });
+	await form.getByLabel('Titel', { exact: true }).fill('Albanien');
+	const punkt = form.getByLabel(/Zielort als Punkt/);
+	const genau = form.getByLabel(/Ziel genau zeigen/);
+	await expect(genau).toHaveCount(0);
+	await punkt.check();
+	await expect(genau).not.toBeChecked();
+	await expect(form).toContainText('nicht für Lager oder Privatadressen');
+	await genau.check();
+
+	// Ohne Punkt auf der Karte gibt es auch nichts genau zu zeigen.
+	await punkt.uncheck();
+	await expect(genau).toHaveCount(0);
+	await punkt.check();
+	await form.getByRole('button', { name: 'Anlegen' }).click();
+	const gesendet = await page.evaluate(() => window.__aktionAngelegt);
+	expect(gesendet?.show_destination).toBe(true);
+	expect(gesendet?.destination_exact).toBe(true);
+});
+
 test('unter einer Stunde Verzögerung gibt es nicht zur Auswahl', async ({ page }) => {
 	await page.goto(HUELLE);
 	await page.getByRole('button', { name: '+ Neue Aktionsseite' }).click();

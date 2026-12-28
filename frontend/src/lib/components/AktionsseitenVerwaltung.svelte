@@ -54,6 +54,7 @@
 		theme: AktionsseitenThema;
 		delay_minutes: number;
 		show_destination: boolean;
+		destination_exact: boolean;
 		show_sender: boolean;
 		welcome_note: string;
 		presse_karten_privat: boolean;
@@ -117,6 +118,7 @@
 			theme: 'neutral',
 			delay_minutes: 120,
 			show_destination: false,
+			destination_exact: false,
 			show_sender: true,
 			welcome_note: '',
 			presse_karten_privat: false,
@@ -147,6 +149,7 @@
 			theme: s.theme,
 			delay_minutes: s.delay_minutes,
 			show_destination: s.show_destination,
+			destination_exact: s.destination_exact ?? false,
 			show_sender: s.show_sender,
 			welcome_note: s.welcome_note ?? '',
 			presse_karten_privat: s.presse_karten_privat,
@@ -178,6 +181,7 @@
 			theme: f.theme,
 			delay_minutes: f.delay_minutes,
 			show_destination: f.show_destination,
+			destination_exact: f.show_destination && f.destination_exact,
 			show_sender: f.show_sender,
 			welcome_note: leer(f.welcome_note),
 			presse_karten_privat: f.presse_karten_privat,
@@ -400,6 +404,16 @@
 			<input type="checkbox" bind:checked={formular.show_destination} />
 			<span>Zielort als Punkt auf der Karte zeigen (vergröbert) — sonst nur als Text</span>
 		</label>
+		{#if formular.show_destination}
+			<label class="haken">
+				<input type="checkbox" bind:checked={formular.destination_exact} />
+				<span
+					>Ziel genau zeigen — nur für öffentlich bekannte Orte, nicht für Lager oder
+					Privatadressen: Der Punkt steht schon vor der Ankunft im Netz. Gilt nur für Konvois mit
+					eigenem Zielpunkt, das Ziel aus der Planung bleibt grob</span
+				>
+			</label>
+		{/if}
 		<label class="haken">
 			<input type="checkbox" bind:checked={formular.show_sender} />
 			<span

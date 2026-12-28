@@ -136,3 +136,35 @@ def test_foto_vom_hof_liegt_wo_der_konvoi_zu_sehen_war():
     assert (foto["lat"], foto["lon"]) == (vorher["lat"], vorher["lon"])
     danach = a.beitrag_position(k, ende - timedelta(minutes=10), ende, HOF, jetzt=ende, **wie)
     assert (danach["lat"], danach["lon"]) == a.vergroebern(*HOF)
+
+
+# ── Ziel genau zeigen ──────────────────────────────────────────────────────
+
+PLATZ = (42.08752, 19.50779)
+
+
+@pytest.mark.parametrize(
+    ("felder", "eigener", "erwartet"),
+    [
+        ({"show_destination": True}, True, "grob"),  # Standard
+        ({"show_destination": True, "destination_exact": True}, True, "genau"),
+        # Das Ziel der Planung ist oft das Lager: nie genau.
+        ({"show_destination": True, "destination_exact": True}, False, "grob"),
+        ({"show_destination": False, "destination_exact": True}, True, None),
+    ],
+)
+async def test_ziel_genau_nur_auf_wunsch_und_nur_der_eigene_punkt(
+    aktion, client, felder, eigener, erwartet  # noqa: F811
+):
+    await _planen(aktion, ziel=PLATZ)
+    konvoi = {"convoy_id": str(aktion.convoy_id), "display_name": "Konvoi Albanien"}
+    if eigener:
+        konvoi["destination_point"] = {"lat": PLATZ[0], "lon": PLATZ[1]}
+    seite = await seite_anlegen(client, aktion, convoys=[konvoi], **felder)
+    # Ohne Punkt auf der Karte bleibt der Haken nicht heimlich gesetzt.
+    assert seite["destination_exact"] is (felder["show_destination"] and "destination_exact" in felder)
+    r = await client.get(f"/api/public/aktion/{seite['slug']}", headers=h(seite["fetch_token"]))
+    punkt = {"grob": a.vergroebern(*PLATZ), "genau": PLATZ, None: None}[erwartet]
+    assert r.json()["convoys"][0]["destination_point"] == (
+        punkt and {"lat": punkt[0], "lon": punkt[1]}
+    )

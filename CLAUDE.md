@@ -1530,7 +1530,9 @@ Filter beim Empfänger ließe sich mit den Entwicklertools aushebeln:
   (`public_tracker_convoys.destination_lat/lon`, Migration `0069`), sonst
   `convoys.end_point`, sonst der letzte Wegpunkt (`_ziel`). Er gilt auch für
   „angekommen" (`_am_ziel`; liegt er am Start der Route, erst nachdem der Konvoi
-  weg war) und geht nur mit `show_destination` und vergröbert hinaus. Test:
+  weg war) und geht nur mit `show_destination` und vergröbert hinaus — genau nur mit `destination_exact`
+  (Migration `0106`) und nur ein eigener Zielpunkt, nie `end_point`
+  (`ziel_oeffentlich`, auch für die Bilanz). Test:
   `tests/test_aktionsseite_ziel.py`.
 - **Positivliste**: die Pydantic-Modelle in `api/routes/aktionsseite.py`,
   jedes mit `extra="forbid"`. Sie sind zugleich der Vertrag mit dem

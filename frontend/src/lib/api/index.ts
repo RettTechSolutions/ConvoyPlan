@@ -2417,6 +2417,7 @@ export interface Aktionsseite {
     theme: AktionsseitenThema;
     delay_minutes: number;
     show_destination: boolean;
+    destination_exact?: boolean;
     show_sender: boolean;
     /** Zusatz unter Begrüßung und angehefteter Anleitung in Telegram — nur intern. */
     welcome_note: string | null;
@@ -2445,6 +2446,7 @@ export interface AktionsseiteDaten {
     theme: AktionsseitenThema;
     delay_minutes: number;
     show_destination: boolean;
+    destination_exact?: boolean;
     show_sender: boolean;
     welcome_note: string | null;
     /** Wartende Fotos aus Foto-Link und WhatsApp der Presse privat in Telegram zeigen. */

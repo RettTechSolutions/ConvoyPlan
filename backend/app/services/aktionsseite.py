@@ -1310,6 +1310,21 @@ async def rahmen(db: AsyncSession, tracker: PublicTracker, tc: PublicTrackerConv
     )
 
 
+def ziel_oeffentlich(
+    tracker: PublicTracker, tc: PublicTrackerConvoy, ziel: tuple[float, float] | None
+) -> dict | None:
+    """Der Zielpunkt, wie er hinausgeht: gar nicht, vergröbert oder genau.
+
+    Genau nur, wenn jemand ihn eigens für diese Seite gesetzt hat: Das Ziel aus
+    der Planung ist oft das Lager, und der Haken gilt für alle Konvois der Seite."""
+    if not tracker.show_destination or ziel is None:
+        return None
+    if tracker.destination_exact and tc.destination_lat is not None and tc.destination_lon is not None:
+        return {"lat": round(tc.destination_lat, 5), "lon": round(tc.destination_lon, 5)}
+    lat, lon = vergroebern(*ziel)
+    return {"lat": lat, "lon": lon}
+
+
 async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | None = None) -> dict:
     """Die öffentliche Antwort einer Aktionsseite."""
     jetzt = jetzt or datetime.now(timezone.utc)
@@ -1335,10 +1350,6 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | N
             db, tracker.id, tc.convoy_id, kandidaten, stich, ziel,
             jetzt=jetzt, route=strecke_, schluessel=schluessel,
         )
-        ziel_punkt = None
-        if tracker.show_destination and ziel is not None:
-            zlat, zlon = vergroebern(*ziel)
-            ziel_punkt = {"lat": zlat, "lon": zlon}
         konvois.append(
             {
                 # Laufende Nummer statt Datenbank-Kennung: die verrät nichts
@@ -1346,7 +1357,7 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | N
                 "key": str(nr),
                 "name": tc.display_name,
                 "destination": tc.destination_label,
-                "destination_point": ziel_punkt,
+                "destination_point": ziel_oeffentlich(tracker, tc, ziel),
                 "color": tc.color,
                 "total_km": round(r.distance_m / 1000, 1) if r.distance_m else None,
                 # Eingeplant, nicht gerade unterwegs: Die Zahl ändert sich mit

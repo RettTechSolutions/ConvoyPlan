@@ -441,10 +441,9 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime) ->
     for nr, c in enumerate(dabei, start=1):
         ziel = None
         if tracker.show_destination:
-            ort = (await aktionsseite.rahmen(db, tracker, c)).ziel
-            if ort is not None:
-                lat, lon = aktionsseite.vergroebern(*ort)
-                ziel = {"lat": lat, "lon": lon}
+            ziel = aktionsseite.ziel_oeffentlich(
+                tracker, c, (await aktionsseite.rahmen(db, tracker, c)).ziel
+            )
         konvois.append({
             "key": str(nr),
             "name": c.display_name,

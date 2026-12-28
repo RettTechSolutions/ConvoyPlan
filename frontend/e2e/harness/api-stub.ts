@@ -230,6 +230,7 @@ export interface AktionsseiteDaten {
 	theme: AktionsseitenThema;
 	delay_minutes: number;
 	show_destination: boolean;
+	destination_exact?: boolean;
 	show_sender: boolean;
 	welcome_note: string | null;
 	presse_karten_privat: boolean;

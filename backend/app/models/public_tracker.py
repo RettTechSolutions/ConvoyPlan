@@ -52,6 +52,11 @@ class PublicTracker(Base):
     delay_minutes: Mapped[int] = mapped_column(Integer)
     # Zielort als Punkt zeigen (vergröbert) — sonst nur der Text.
     show_destination: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Den Punkt genau statt vergröbert — nur einen eigens gesetzten, nie das Ziel
+    # aus der Planung (``aktionsseite.ziel_oeffentlich``).
+    destination_exact: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
     # Absender auf der Karte des Bots („von Jonas“). Aus: Name wird nicht gespeichert.
     show_sender: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # Wartende Fotos aus Foto-Link und WhatsApp der Presse privat in Telegram
