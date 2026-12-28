@@ -80,6 +80,19 @@ async def fahrt(stamm, client):  # noqa: F811
     return stamm
 
 
+async def umziehen(f, minuten, von, fahrzeug, nach):
+    async with AsyncSessionLocal() as db:
+        await konvoi_teilen.verschieben(db, von, fahrzeug, nach)
+        await db.execute(update(ConvoyVehicle).where(
+            ConvoyVehicle.convoy_id == nach, ConvoyVehicle.vehicle_id == fahrzeug
+        ).values(umgezogen_at=m(minuten)))
+        await db.commit()
+
+
+def orte(konvois) -> set:
+    return {(k["position"]["lat"], k["position"]["lon"]) for k in konvois}
+
+
 async def nutz(f, minuten) -> list[dict]:
     """Die Konvois der Seite; die Tabelle im Speicher ist dabei immer leer."""
     gruppen.leeren()
@@ -296,7 +309,7 @@ def test_umgezogene_fuellen_loecher_bis_zum_teilen_und_vertreten_nie():
     eigenes = a.Kandidat(False, 1, punkte(0, 30) + punkte(60, 120) + punkte(150, 200))
     weg_ = a.Kandidat(True, 0, punkte(0, 230), umgezogen=m(100))
     route = a.strecke([(10.0, 48.0), (14.0, 48.0)])
-    herkunft = a.Herkunft(route, None, None, None, None, [weg_])
+    herkunft = a.Herkunft([a.Zweig(None, route)], None, [weg_])
     lg = a.lage([eigenes], m(199), None, jetzt=m(230), route=route, herkunft=herkunft)
     zeiten = {p.t for p in lg.punkte}
     assert m(45) in zeiten and m(135) not in zeiten
@@ -325,6 +338,152 @@ async def test_fahrt_vom_28_dezember(fahrt):
     for kv in (s, g):
         assert abstand_m(kv["trail"][0][1], kv["trail"][0][0], *START) < 100
     assert g["position"]["lat"] > 48.1
+
+
+# ── Ein Halt, ein Ort: gleich, wer ihn zeigt ──────────────────────────────
+
+
+def alle_drei(f, ort, bis):
+    """Alle drei bis ``ort`` und dort; die Spitze zuletzt, der Dritte in der Mitte."""
+    n = round(abstand_m(*START, *ort) / 1000)
+    return [p for i, v in enumerate((f.schluss, f.dritter, f.spitze)) for p in (
+        weg(v, 7 + 2 * i, START, ort) + halt(v, 8 + 2 * i + n, bis, ort))]
+
+
+async def test_zurueck_waehrend_des_halts(fahrt):
+    ort = (48.05, 12.0)
+    await verlauf(fahrt, alle_drei(fahrt, ort, 400))
+    [vorher] = await nutz(fahrt, 400)
+    gruppe = await teilen(fahrt, 300, fahrt.schluss, fahrt.dritter)
+    assert orte(await nutz(fahrt, 400)) == orte([vorher])
+    await umziehen(fahrt, 350, gruppe, fahrt.schluss, fahrt.convoy_id)
+    s, g = await nutz(fahrt, 400)
+    assert orte([s, g]) == orte([vorher]) and s["gap"] == g["gap"] == vorher["gap"]
+
+
+async def test_halt_nach_dem_teilen_und_dann_zurueck(fahrt):
+    """Der Halt begann nach dem Teilen; danach wechselt ein Fahrzeug den Konvoi."""
+    ort = (48.05, 12.0)
+    punkte = alle_drei(fahrt, ort, 400)
+    await verlauf(fahrt, punkte)
+    gruppe = await teilen(fahrt, 100, fahrt.schluss, fahrt.dritter)
+    vorher = await nutz(fahrt, 400)
+    assert len(orte(vorher)) == 1
+    await umziehen(fahrt, 350, gruppe, fahrt.schluss, fahrt.convoy_id)
+    assert orte(await nutz(fahrt, 400)) == orte(vorher)
+    await umziehen(fahrt, 360, fahrt.convoy_id, fahrt.schluss, gruppe)
+    assert orte(await nutz(fahrt, 400)) == orte(vorher)
+
+
+async def test_weiter_in_eine_zweite_gruppe(fahrt):
+    ort = (48.05, 12.0)
+    await verlauf(fahrt, alle_drei(fahrt, ort, 400))
+    [vorher] = await nutz(fahrt, 400)
+    ost = await teilen(fahrt, 300, fahrt.schluss)
+    sued = await teilen(fahrt, 310, fahrt.dritter, route=[(10, 48), (12, 47.9), (13, 47.5)])
+    assert orte(await nutz(fahrt, 400)) == orte([vorher])
+    await umziehen(fahrt, 350, ost, fahrt.schluss, sued)
+    await _sql(update(ConvoyVehicle).where(ConvoyVehicle.vehicle_id == fahrt.dritter).values(position=5))
+    konvois = await nutz(fahrt, 400)
+    assert [k["status"] for k in konvois] == ["pause", "vor_abfahrt", "pause"]
+    assert orte([konvois[0], konvois[2]]) == orte([vorher])
+
+
+async def test_spaeter_dazugekommener_vertritt(fahrt):
+    ort = (48.05, 12.0)
+    await verlauf(fahrt, alle_drei(fahrt, ort, 400))
+    gruppe = await teilen(fahrt, 100, fahrt.schluss)
+    vorher = await nutz(fahrt, 400)
+    assert len(orte(vorher)) == 1
+    await umziehen(fahrt, 390, fahrt.convoy_id, fahrt.dritter, gruppe)
+    await _sql(
+        update(ConvoyVehicle).where(ConvoyVehicle.vehicle_id == fahrt.dritter).values(position=0),
+        update(ConvoyVehicle).where(ConvoyVehicle.vehicle_id == fahrt.schluss).values(position=1),
+    )
+    assert orte(await nutz(fahrt, 400)) == orte(vorher)
+
+
+@pytest.mark.parametrize("wann", [100, 300])
+async def test_halt_kurz_vor_dem_abzweig_von_beiden_gesehen(fahrt, wann):
+    """Der Halt ist gemeinsam, die Routen trennen sich gleich danach; geteilt wird
+    davor oder währenddessen."""
+    ort = (48.0, 11.98)
+    await verlauf(fahrt, alle_drei(fahrt, ort, 400))
+    [vorher] = await nutz(fahrt, 400)
+    await teilen(fahrt, wann, fahrt.schluss, route=[(10, 48), (12, 48), (13, 48.8)])
+    assert orte(await nutz(fahrt, 400)) == orte([vorher])
+
+
+async def test_halt_nach_dem_abzweig_wird_beim_zweiten_umzug_kein_anderer(fahrt):
+    """Nachträglich geteilt, die Gruppe hat eine eigene Route genau durch den Halt."""
+    ort = (48.4, 12.5)
+    n = round(abstand_m(*START, *ort) / 1000)
+    for v, ab in ((fahrt.schluss, 10), (fahrt.dritter, 12)):
+        await verlauf(fahrt, weg(v, ab, START, ort) + halt(v, ab + n + 1, 400, ort))
+    [vorher] = await nutz(fahrt, 400)
+    gruppe = await teilen(fahrt, 390, fahrt.schluss, fahrt.dritter, route=[(10, 48), (12.5, 48.4), (13, 48.5)])
+    _, g = await nutz(fahrt, 400)
+    assert orte([g]) == orte([vorher]) and g["gap"] == vorher["gap"]
+    await umziehen(fahrt, 395, gruppe, fahrt.dritter, fahrt.convoy_id)
+    assert orte(await nutz(fahrt, 400)) == orte([vorher])
+
+
+async def test_gruppe_ohne_route_nimmt_die_des_stamms(fahrt):
+    """Die Mitte der Rasterzelle enthielte den Halt."""
+    n = round(abstand_m(*START, *HALT) / 1000)
+    await verlauf(fahrt, weg(fahrt.schluss, 10, START, HALT) + halt(fahrt.schluss, 11 + n, 400, HALT))
+    [vorher] = await nutz(fahrt, 400)
+    await teilen(fahrt, 30, fahrt.schluss, route=None)
+    _, g = await nutz(fahrt, 400)
+    assert g["status"] == "pause" and orte([g]) == orte([vorher])
+    assert (g["trail"], g["gap"]) == (vorher["trail"], vorher["gap"])
+
+
+async def test_gruppe_nicht_auf_der_seite_haelt_nichts_zurueck(fahrt):
+    """Ein Planer teilt am Rastplatz. Von der Gruppe zeigt niemand etwas, also darf der
+    Stamm aussehen wie ungeteilt, auch wenn ihr Verlauf am Halt aufhört."""
+    await verlauf(fahrt, anfahrt(fahrt) + weg(fahrt.spitze, 301, HALT, (48.0, 13.5)))
+    await beitrag(fahrt.seite, fahrt.convoy_id, m(200))
+    [vorher] = await nutz(fahrt, 520)
+    assert vorher["status"] == "unterwegs" and len(vorher["posts"]) == 1
+    await teilen(fahrt, 290, fahrt.schluss, auf_seite=False)
+    [s] = await nutz(fahrt, 520)
+    assert s == {**vorher, "vehicles": 2}
+
+
+async def test_foto_ohne_eigenen_halt_wartet_auf_den_verwandten(fahrt):
+    """Der Stamm hielt nur kurz an, die Gruppe steht noch: Das Foto läge genau dort."""
+    n = round(abstand_m(*START, *HALT) / 1000)
+    await verlauf(
+        fahrt, weg(fahrt.schluss, 8, START, HALT) + halt(fahrt.schluss, 10 + n, 700, HALT)
+        + weg(fahrt.spitze, 10, START, HALT) + weg(fahrt.spitze, 20 + n, HALT, (48.0, 14.0)))
+    await beitrag(fahrt.seite, fahrt.convoy_id, m(15 + n))
+    await beitrag(fahrt.seite, fahrt.convoy_id, m(80 + n))
+    await teilen(fahrt, 12 + n, fahrt.schluss)
+    s, g = await nutz(fahrt, 220 + n)
+    assert (s["status"], g["status"]) == ("unterwegs", "pause")
+    # Weit hinter dem Halt ist ein Foto nur ein Foto.
+    assert [p["at"] for p in s["posts"]] == [m(80 + n)]
+
+
+async def test_am_oeffentlichen_ziel_des_stamms_ist_nichts_besetzt(fahrt):
+    """Er ist da und bleibt; dass er da ist, steht ohnehin auf der Seite."""
+    await _sql(
+        update(Convoy).where(Convoy.id == fahrt.convoy_id).values(end_point=geo.point_to_wkt(*HALT)),
+        update(PublicTracker).where(PublicTracker.id == uuid.UUID(fahrt.seite["id"])).values(show_destination=True))
+    await verlauf(fahrt, anfahrt(fahrt))
+    gruppe = await teilen(fahrt, 290, fahrt.schluss)
+    await nachtragen(fahrt.convoy_id, halt(fahrt.spitze, 305, 700, HALT))
+    await nachtragen(gruppe, weg(fahrt.schluss, 301, HALT_SCHLUSS, (48.5, 13.0)))
+    await beitrag(fahrt.seite, gruppe, m(200))
+    s, g = await nutz(fahrt, 520)
+    assert (s["status"], g["status"], g["holes"], len(g["posts"])) == ("angekommen", "unterwegs", [], 1)
+
+
+def test_zwei_abseits_der_route_vertreten_trotzdem():
+    route = a.strecke([(10.0, 48.0), (14.0, 48.0)])
+    zwei = [a.Kandidat(i == 0, i, [a.Punkt(m(0), 49.0, 11.0), a.Punkt(m(1), 49.0, 11.0)]) for i in range(2)]
+    assert a.vertreter(zwei, route) is zwei[0]
 
 
 # ── Bilanz ────────────────────────────────────────────────────────────────
@@ -357,6 +516,27 @@ async def test_bilanz_jeder_lkw_einmal(fahrt):
     s, g = n["convoys"]
     assert s["posts"][0]["position"] == g["posts"][0]["position"] == vorher["posts"][0]["position"]
     assert g["posts"][0]["id"] == foto_g
+
+
+async def test_bilanz_kennt_keinen_besetzten_halt(fahrt):
+    """Die Gruppe endete am Rastplatz; die Fahrt ist vorbei, also fehlt dem Stamm nichts."""
+    await verlauf(fahrt, anfahrt(fahrt) + weg(fahrt.spitze, 301, HALT, (48.0, 14.0)))
+    await beitrag(fahrt.seite, fahrt.convoy_id, m(200))
+    gruppe = await teilen(fahrt, 290, fahrt.schluss)
+    s, _ = await nutz(fahrt, 640)
+    assert s["posts"] == []
+    await _sql(update(Convoy).where(Convoy.id.in_([fahrt.convoy_id, gruppe])).values(status="completed"))
+    async with AsyncSessionLocal() as db:
+        t = await _seite(db, fahrt)
+        v = await aktionsseite_bilanz.vorschlag(db, t, m(640))
+        await aktionsseite_bilanz.freigeben(
+            db, t, dank=None, zahlen=[], tage=1,
+            konvois={z["convoy_id"]: {"km": z["km"], "laender": []} for z in v["konvois"]},
+            beitraege={b["id"] for b in v["beitraege"]}, user_id=fahrt.users[0], jetzt=m(640),
+        )
+        await db.commit()
+        s, _ = (await a.nutzlast(db, await _seite(db, fahrt), m(641)))["convoys"]
+    assert s["holes"] == [] and len(s["posts"]) == 1
 
 
 # ── Aufwand ───────────────────────────────────────────────────────────────

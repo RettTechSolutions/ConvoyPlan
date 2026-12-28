@@ -237,7 +237,8 @@ async def _herkunft(
     db: AsyncSession, convoy_id: uuid.UUID, r: aktionsseite.Rahmen, jetzt: datetime
 ) -> aktionsseite.Herkunft | None:
     """Wie auf der Live-Seite, aber mit den Verläufen aus ``_fahrt``: Mit anderen
-    fänden Stamm und Gruppe für einen gemeinsamen Halt nicht denselben Beginn."""
+    fänden Stamm und Gruppe für einen gemeinsamen Halt nicht denselben Beginn. Ohne
+    ``auf_seite``: Die Fahrt ist vorbei, kein Halt ist mehr besetzt."""
     if r.herkunft is None:
         return None
     andere = [
