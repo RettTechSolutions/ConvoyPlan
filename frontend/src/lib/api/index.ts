@@ -2418,7 +2418,7 @@ export interface AktionsseiteKonvoi {
     convoy_id: string;
     display_name: string;
     destination_label: string | null;
-    /** Eigener Zielpunkt; ohne ihn gilt der letzte Wegpunkt des Konvois. */
+    /** Eigener Zielpunkt; ohne ihn gilt das Ziel aus der Planung, sonst der letzte Wegpunkt. */
     destination_point: { lat: number; lon: number } | null;
     color: string | null;
 }
@@ -2432,6 +2432,7 @@ export interface Aktionsseite {
     theme: AktionsseitenThema;
     delay_minutes: number;
     show_destination: boolean;
+    destination_exact?: boolean;
     show_sender: boolean;
     /** Zusatz unter Begrüßung und angehefteter Anleitung in Telegram — nur intern. */
     welcome_note: string | null;
@@ -2460,6 +2461,7 @@ export interface AktionsseiteDaten {
     theme: AktionsseitenThema;
     delay_minutes: number;
     show_destination: boolean;
+    destination_exact?: boolean;
     show_sender: boolean;
     welcome_note: string | null;
     /** Wartende Fotos aus Foto-Link und WhatsApp der Presse privat in Telegram zeigen. */

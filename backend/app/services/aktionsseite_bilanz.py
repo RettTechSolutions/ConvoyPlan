@@ -378,7 +378,7 @@ async def freigeben(
             # Einmal für alle Fotos: Die Seite ist hier gesperrt, und bei einer
             # langen Aufzeichnung kostet das eine Sekunde.
             lg = await asyncio.to_thread(
-                lambda: aktionsseite.lage(f.kandidaten, stich, r.ziel, fuer=f.wer, **wie)
+                lambda: aktionsseite.lage(f.kandidaten, stich, r.ziel, fuer=f.wer, stern=r.stern, start=r.start, **wie)
             ) if f.wer else None
             if not fassung:
                 stand = await asyncio.to_thread(
@@ -441,10 +441,9 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime) ->
     for nr, c in enumerate(dabei, start=1):
         ziel = None
         if tracker.show_destination:
-            ort = (await aktionsseite.rahmen(db, tracker, c)).ziel
-            if ort is not None:
-                lat, lon = aktionsseite.vergroebern(*ort)
-                ziel = {"lat": lat, "lon": lon}
+            ziel = aktionsseite.ziel_oeffentlich(
+                tracker, c, (await aktionsseite.rahmen(db, tracker, c)).ziel
+            )
         konvois.append({
             "key": str(nr),
             "name": c.display_name,

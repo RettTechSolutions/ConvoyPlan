@@ -64,8 +64,8 @@ test('Anlegen zeigt das Token einmal, mit dem Eintrag für den EventTracker', as
 	await expect(page.locator('body')).not.toContainText('tok_Zr8Qm2Lw5Xc9Vb3Nh7Kp');
 });
 
-test('der Zielpunkt kommt aus der Ortssuche, nicht vom letzten Wegpunkt', async ({ page }) => {
-	// Der letzte Wegpunkt ist oft nur die Fähre. Gesucht wird über dieselbe
+test('der Zielpunkt kommt aus der Ortssuche, nicht aus der Planung', async ({ page }) => {
+	// Geplant ist oft nur bis zur Fähre. Gesucht wird über dieselbe
 	// Ortssuche wie in der Planung; was gewählt ist, geht als Punkt mit.
 	await page.route('**/api/geocode/search**', (r) =>
 		r.fulfill({
@@ -83,7 +83,7 @@ test('der Zielpunkt kommt aus der Ortssuche, nicht vom letzten Wegpunkt', async 
 	await form.getByLabel('Öffentlicher Name').fill('Konvoi Albanien');
 
 	const ziel = form.getByTestId('zielpunkt');
-	await expect(ziel).toContainText('Ohne: der letzte Wegpunkt');
+	await expect(ziel).toContainText('Ohne: das Ziel aus der Planung, sonst der letzte Wegpunkt');
 	await ziel.getByRole('combobox').fill('Shkod');
 	await page.getByRole('option', { name: /Shkodër/ }).click();
 	await expect(ziel).toContainText('42.0683, 19.5126');
@@ -94,6 +94,57 @@ test('der Zielpunkt kommt aus der Ortssuche, nicht vom letzten Wegpunkt', async 
 	const gesendet = await page.evaluate(() => window.__aktionAngelegt);
 	expect(gesendet?.convoys[0].destination_point).toEqual({ lat: 42.0683, lon: 19.5126 });
 	expect(gesendet?.convoys[0].destination_label).toBe('Shkodër');
+});
+
+test('das Ziel genau zeigen: aus, bis man es will, und nur zusammen mit dem Punkt', async ({ page }) => {
+	await page.goto(HUELLE);
+	await page.getByRole('button', { name: '+ Neue Aktionsseite' }).click();
+	const form = page.getByRole('form', { name: 'Aktionsseite' });
+	await form.getByLabel('Titel', { exact: true }).fill('Albanien');
+	const punkt = form.getByLabel(/Zielort als Punkt/);
+	const genau = form.getByLabel(/Ziel genau zeigen/);
+	await expect(genau).toHaveCount(0);
+	await punkt.check();
+	await expect(genau).not.toBeChecked();
+	await expect(form).toContainText('nicht für Lager oder Privatadressen');
+	await genau.check();
+
+	// Ohne Punkt auf der Karte gibt es auch nichts genau zu zeigen.
+	await punkt.uncheck();
+	await expect(genau).toHaveCount(0);
+	await punkt.check();
+	await form.getByRole('button', { name: 'Anlegen' }).click();
+	const gesendet = await page.evaluate(() => window.__aktionAngelegt);
+	expect(gesendet?.show_destination).toBe(true);
+	expect(gesendet?.destination_exact).toBe(true);
+});
+
+test('Hin- und Rückfahrt in einem Konvoi: der Hinweis, dass die Ankunft erst daheim zählt', async ({ page }) => {
+	await page.route('**/api/geocode/search**', (r) =>
+		r.fulfill({ json: { provider: 'photon', results: [{ lat: 45.7983, lon: 24.1256, primary: 'Sibiu', secondary: 'Rumänien' }] } })
+	);
+	await page.goto(HUELLE);
+	await page.getByRole('button', { name: '+ Neue Aktionsseite' }).click();
+	const form = page.getByRole('form', { name: 'Aktionsseite' });
+	const warnung = form.getByTestId('rundfahrt-hinweis');
+
+	// Ziel woanders: kein Hinweis.
+	await form.getByLabel('KV 3 / Los B Ladeliste').check();
+	await expect(form.getByTestId('zielpunkt')).toBeVisible();
+	await expect(warnung).toHaveCount(0);
+	await form.getByLabel('KV 3 / Los B Ladeliste').uncheck();
+
+	await form.getByLabel('KV 1 Sibiu').check();
+	await expect(warnung).toContainText('„Angekommen“ steht deshalb erst nach der Rückkehr da');
+	// Der Startort als Zielort: nur, wenn er überhaupt auf die Karte kommt.
+	await expect(warnung).not.toContainText('auf der Karte');
+	await form.getByLabel(/Zielort als Punkt/).check();
+	await expect(warnung).toContainText('auf der Karte');
+
+	// Mit eigenem Zielpunkt ist es entschieden.
+	await form.getByTestId('zielpunkt').getByRole('combobox').fill('Sibiu');
+	await page.getByRole('option', { name: /Sibiu/ }).click();
+	await expect(warnung).toHaveCount(0);
 });
 
 test('unter einer Stunde Verzögerung gibt es nicht zur Auswahl', async ({ page }) => {

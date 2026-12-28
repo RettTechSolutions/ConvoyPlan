@@ -357,7 +357,7 @@ class KonvoiEintrag(BaseModel):
     convoy_id: uuid.UUID
     display_name: str = Field(min_length=1, max_length=100)
     destination_label: str | None = Field(default=None, max_length=100)
-    # Ohne Angabe gilt der letzte Wegpunkt des Konvois.
+    # Ohne Angabe gilt das Ziel aus der Planung, sonst der letzte Wegpunkt.
     destination_point: Zielpunkt | None = None
     color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
 
@@ -373,6 +373,8 @@ class AktionsseiteDaten(BaseModel):
         le=aktionsseite.MAX_VERZOEGERUNG_MIN,
     )
     show_destination: bool = False
+    # Nur mit ``show_destination`` und nur für einen eigenen Zielpunkt.
+    destination_exact: bool = False
     show_sender: bool = True
     presse_karten_privat: bool = False
     # Zusatz zur Begrüßung und zur angehefteten Anleitung in Telegram (nur intern).
@@ -415,6 +417,7 @@ class AktionsseiteZeile(BaseModel):
     theme: str
     delay_minutes: int
     show_destination: bool
+    destination_exact: bool
     show_sender: bool
     presse_karten_privat: bool
     welcome_note: str | None
@@ -467,6 +470,7 @@ async def _zeile(db: AsyncSession, request: Request, t: PublicTracker) -> dict:
         "theme": t.theme,
         "delay_minutes": t.delay_minutes,
         "show_destination": t.show_destination,
+        "destination_exact": t.destination_exact,
         "show_sender": t.show_sender,
         "presse_karten_privat": t.presse_karten_privat,
         "welcome_note": t.welcome_note,
@@ -534,6 +538,7 @@ def _felder_setzen(t: PublicTracker, d: AktionsseiteDaten) -> None:
     t.theme = d.theme
     t.delay_minutes = d.delay_minutes
     t.show_destination = d.show_destination
+    t.destination_exact = d.destination_exact and d.show_destination
     t.show_sender = d.show_sender
     if not d.presse_karten_privat:
         t.presse_karten_seit = None

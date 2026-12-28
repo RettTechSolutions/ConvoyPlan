@@ -52,6 +52,11 @@ class PublicTracker(Base):
     delay_minutes: Mapped[int] = mapped_column(Integer)
     # Zielort als Punkt zeigen (vergröbert) — sonst nur der Text.
     show_destination: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Den Punkt genau statt vergröbert — nur einen eigens gesetzten, nie das Ziel
+    # aus der Planung (``aktionsseite.ziel_genau``).
+    destination_exact: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
     # Absender auf der Karte des Bots („von Jonas“). Aus: Name wird nicht gespeichert.
     show_sender: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # Wartende Fotos aus Foto-Link und WhatsApp der Presse privat in Telegram
@@ -112,8 +117,8 @@ class PublicTrackerConvoy(Base):
     # „Konvoi Bosnien" — der Konvoiname geht nie hinaus.
     display_name: Mapped[str] = mapped_column(String(100))
     destination_label: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    # Eigener Zielpunkt. Ohne ihn gilt der letzte Wegpunkt — der ist oft nur
-    # die Fähre oder die Grenze, nicht das Ziel (Migration 0069).
+    # Eigener Zielpunkt. Ohne ihn gilt das Ziel aus der Planung, sonst der letzte
+    # Wegpunkt — beides ist manchmal nur die Fähre oder die Grenze (Migration 0069).
     destination_lat: Mapped[float | None] = mapped_column(Float, nullable=True)
     destination_lon: Mapped[float | None] = mapped_column(Float, nullable=True)
     color: Mapped[str | None] = mapped_column(String(9), nullable=True)

@@ -230,6 +230,7 @@ export interface AktionsseiteDaten {
 	theme: AktionsseitenThema;
 	delay_minutes: number;
 	show_destination: boolean;
+	destination_exact?: boolean;
 	show_sender: boolean;
 	welcome_note: string | null;
 	presse_karten_privat: boolean;
@@ -266,8 +267,15 @@ export interface AktionsseiteVorschau {
 
 /** Interne Namen, wie sie in der Planung stehen. */
 export const KONVOIS = [
-	{ id: 'c-bih', name: 'KV 3 / Los B Ladeliste' },
-	{ id: 'c-rou', name: 'KV 1 Sibiu' },
+	{
+		id: 'c-bih', name: 'KV 3 / Los B Ladeliste',
+		start_point: { lat: 48.5, lon: 12.0 }, end_point: { lat: 44.5384, lon: 18.6671 },
+	},
+	// Rundfahrt: das geplante Ziel ist der Hof, an dem es losgeht.
+	{
+		id: 'c-rou', name: 'KV 1 Sibiu',
+		start_point: { lat: 48.5, lon: 12.0 }, end_point: { lat: 48.505, lon: 12.01 },
+	},
 ];
 
 /** Das Token, das die Verwaltung genau einmal zeigt. */

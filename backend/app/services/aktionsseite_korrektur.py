@@ -138,7 +138,7 @@ async def strecke(
 
     def rechnen() -> Strecke:
         wie = {"jetzt": jetzt, "route": r.strecke, "schluessel": r.schluessel}
-        lg = aktionsseite.lage(kandidaten, stich, r.ziel, **wie)
+        lg = aktionsseite.lage(kandidaten, stich, r.ziel, stern=r.stern, start=r.start, **wie)
         if lg is None:
             return Strecke([], [], None)
 

@@ -23,10 +23,21 @@ ursprünglichen SemVer-Nummern.
 
 ### Hinzugefügt
 
+- **Aktionsseite: „Ziel genau zeigen".** Der Zielort lag auf der öffentlichen Karte immer in der Mitte eines Feldes von
+  rund 11 km. Auf Wunsch steht er jetzt genau am eigenen Zielpunkt. Nach der Ankunft
+  stehen dann auch Konvoi und Fotos dort. Standard ist aus, das Ziel aus der Planung bleibt grob.
 - **Fähre und Autozug auch im Fahrer-Link und Lese-Link.** Fahrzeuge an Bord stehen dort jetzt wie in der Tracking-Ansicht
   geschätzt auf der Fährlinie, mit Ankunft und ohne falsche „Funkstille". Meldet sich eines 15 Minuten nach der
   Ankunft noch nicht, erscheint „Überfahrt überfällig". Dasselbe zeigt der Reiter „Karte" der Begleit-App;
   ihre Fahrzeugliste braucht dafür eine neue App-Fassung.
+
+### Behoben
+
+- **Aktionsseite: „Angekommen" gilt jetzt am geplanten Ziel.** Ohne eigenen Zielpunkt zählte bisher nur der letzte
+  Wegpunkt: An einem Tankhalt stand „Angekommen", am echten Ziel „Macht Pause". Jetzt gilt das 🏁 Ziel aus der Planung,
+  und nur ohne eines der letzte Wegpunkt. Bei einer Rundfahrt steht „Angekommen" erst nach der Rückkehr, nicht schon bei
+  der Abfahrt. Soll dort die Ankunft beim Empfänger zählen, braucht der Konvoi einen eigenen Zielpunkt; das Formular
+  weist darauf hin.
 
 ## [2026.12.31] – 2026-12-28
 

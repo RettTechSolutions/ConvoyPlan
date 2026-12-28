@@ -14,6 +14,7 @@
 	 */
 	import { klappbar } from '$lib/klappbar/klappbar';
 	import { onMount } from 'svelte';
+	import { haversine } from '$lib/tracking/eta';
 	import LocationSearch from '$lib/components/LocationSearch.svelte';
 	import TelegramBotKarte from '$lib/components/TelegramBotKarte.svelte';
 	import WhatsAppKarte from '$lib/components/WhatsAppKarte.svelte';
@@ -41,7 +42,7 @@
 		gewaehlt: boolean;
 		display_name: string;
 		destination_label: string;
-		/** Ohne eigenen Punkt gilt der letzte Wegpunkt — oft nur die Fähre. */
+		/** Ohne eigenen Punkt gilt das Ziel aus der Planung, sonst der letzte Wegpunkt. */
 		destination_point: { lat: number; lon: number } | null;
 		color: string;
 	}
@@ -54,6 +55,7 @@
 		theme: AktionsseitenThema;
 		delay_minutes: number;
 		show_destination: boolean;
+		destination_exact: boolean;
 		show_sender: boolean;
 		welcome_note: string;
 		presse_karten_privat: boolean;
@@ -65,7 +67,9 @@
 	}
 
 	let seiten = $state<Aktionsseite[]>([]);
-	let konvois = $state<{ id: string; name: string }[]>([]);
+	/** `rundfahrt`: Das geplante Ziel liegt am Start, wie `_weg_ab` in `services/aktionsseite.py`. */
+	const ANKUNFT_RADIUS_M = 3000;
+	let konvois = $state<{ id: string; name: string; rundfahrt: boolean }[]>([]);
 	let laden = $state(true);
 	let fehler = $state('');
 	let erfolg = $state('');
@@ -84,7 +88,12 @@
 		try {
 			const [s, k] = await Promise.all([aktionsseitenApi.list(), convoysApi.list()]);
 			seiten = s;
-			konvois = k.map((c) => ({ id: c.id, name: c.name }));
+			konvois = k.map((c) => ({
+				id: c.id,
+				name: c.name,
+				rundfahrt:
+					!!c.start_point && !!c.end_point && haversine(c.start_point, c.end_point) <= ANKUNFT_RADIUS_M
+			}));
 		} catch (e) {
 			fehler = e instanceof Error ? e.message : 'Laden fehlgeschlagen';
 		} finally {
@@ -117,6 +126,7 @@
 			theme: 'neutral',
 			delay_minutes: 120,
 			show_destination: false,
+			destination_exact: false,
 			show_sender: true,
 			welcome_note: '',
 			presse_karten_privat: false,
@@ -147,6 +157,7 @@
 			theme: s.theme,
 			delay_minutes: s.delay_minutes,
 			show_destination: s.show_destination,
+			destination_exact: s.destination_exact ?? false,
 			show_sender: s.show_sender,
 			welcome_note: s.welcome_note ?? '',
 			presse_karten_privat: s.presse_karten_privat,
@@ -178,6 +189,7 @@
 			theme: f.theme,
 			delay_minutes: f.delay_minutes,
 			show_destination: f.show_destination,
+			destination_exact: f.show_destination && f.destination_exact,
 			show_sender: f.show_sender,
 			welcome_note: leer(f.welcome_note),
 			presse_karten_privat: f.presse_karten_privat,
@@ -400,6 +412,16 @@
 			<input type="checkbox" bind:checked={formular.show_destination} />
 			<span>Zielort als Punkt auf der Karte zeigen (vergröbert) — sonst nur als Text</span>
 		</label>
+		{#if formular.show_destination}
+			<label class="haken">
+				<input type="checkbox" bind:checked={formular.destination_exact} />
+				<span
+					>Ziel genau zeigen — nur für öffentlich bekannte Orte, nicht für Lager oder
+					Privatadressen: Der Punkt steht schon vor der Ankunft im Netz. Gilt nur für Konvois mit
+					eigenem Zielpunkt, das Ziel aus der Planung bleibt grob. Nach der Ankunft steht der Konvoi an diesem Punkt</span
+				>
+			</label>
+		{/if}
 		<label class="haken">
 			<input type="checkbox" bind:checked={formular.show_sender} />
 			<span
@@ -491,7 +513,14 @@
 											if (!w.destination_label.trim()) w.destination_label = label.split(',')[0].trim();
 										}}
 									/>
-									<span class="hint">Ohne: der letzte Wegpunkt des Konvois.</span>
+									<span class="hint">Ohne: das Ziel aus der Planung, sonst der letzte Wegpunkt.</span>
+									{#if k.rundfahrt}
+										<p class="warnung" data-testid="rundfahrt-hinweis">
+											Das geplante Ziel liegt am Startort. „Angekommen“ steht deshalb erst nach der Rückkehr
+											da{#if formular.show_destination}, und auf der Karte erscheint der Startort als Ziel{/if}.
+											Soll die Ankunft beim Empfänger zählen, hier dessen Ort setzen.
+										</p>
+									{/if}
 								{/if}
 							</div>
 							<label class="farbe">

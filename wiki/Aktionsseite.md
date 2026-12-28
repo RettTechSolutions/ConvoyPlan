@@ -55,11 +55,24 @@ Dazu fünf Regeln, die der Server durchsetzt — nicht die Seite im Browser:
 2. Verzögerung, Gestaltung (*Neutral* oder *Weihnachten*), optional „Sichtbar bis".
 3. Konvois ankreuzen und **öffentlich benennen** — „Konvoi Bosnien" statt des
    internen Namens. Ziel und Farbe sind optional.
-   **Zielpunkt auf der Karte:** Ohne Angabe gilt der letzte Wegpunkt des
-   Konvois. Der ist oft nicht das Ziel — wer bis zur Fähre in Bari plant,
-   fährt nach Albanien weiter. Dann den Zielort über die Ortssuche setzen; er
-   zählt auch für „angekommen". Auf der Karte erscheint er nur mit dem Haken
-   „Zielort als Punkt auf der Karte zeigen", und auch dann grob.
+   **Zielpunkt auf der Karte:** Ohne Angabe gilt das 🏁 Ziel aus der
+   Konvoi-Planung, und fehlt auch das, der letzte Wegpunkt. Wer nur bis zur
+   Fähre in Bari plant, fährt aber nach Albanien weiter: dann den Zielort über
+   die Ortssuche setzen. Am Ziel (3 km Umkreis) zeigt die Seite „angekommen"
+   statt „Pause"; liegt das Ziel am Startort, erst nach der Rückkehr.
+   Planst du Hin- und Rückfahrt in einem Konvoi und soll die Ankunft beim Empfänger
+   zählen, setze dessen Ort als Zielpunkt; das Formular weist darauf hin.
+   Auf der Karte erscheint er nur mit dem Haken
+   „Zielort als Punkt auf der Karte zeigen", und auch dann grob: in der Mitte
+   eines Feldes von rund 11 km, also bis zu 8 km daneben.
+   **Ziel genau zeigen** setzt ihn genau dorthin, wo der Zielpunkt liegt. Nur für
+   öffentlich bekannte Orte nehmen (Rathausplatz), nicht für Lager oder
+   Privatadressen: Der Punkt steht schon vor der Ankunft im Netz. Das Ziel aus
+   der Planung bleibt immer grob, genau wird nur ein eigener Zielpunkt. Nach
+   der Ankunft stehen auch der Konvoi und die Fotos vom Ziel an diesem Punkt,
+   nicht dort, wo die Lkw tatsächlich parken. Fotos in einer freigegebenen
+   Bilanz behalten ihren Ort, wenn der Haken später wechselt; neu gesetzt wird
+   er mit Zurücknehmen und erneutem Freigeben.
 4. Anlegen. Danach steht das **Abruf-Token genau einmal** da, zusammen mit dem
    fertigen Eintrag für den EventTracker. Übernehmen, bevor die Seite verlassen
    wird — gespeichert ist nur ein Hash. Der Eintrag enthält auch die Adresse
