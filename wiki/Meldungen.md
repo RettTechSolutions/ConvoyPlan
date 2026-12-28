@@ -14,6 +14,7 @@ etwas stößt, das nicht stimmt, soll es dort aufschreiben können, wo es passie
 |---|---|
 | Planungsansicht | unten links in der Seitenleiste, neben *Hilfe* — **🐞 Melden** |
 | Org-Admin | oben rechts neben *← Plan* — **🐞 Melden** |
+| Begleit-App (iOS, Android) | Einstellungen → **Fehler oder Wunsch melden** |
 
 **Was der Dialog fragt**
 
@@ -78,6 +79,17 @@ Antworten auf diese Mail werden nicht gelesen. Wer das Kästchen abwählt, bekom
 nichts. Auf einer selbst gehosteten Instanz ohne Weiterleitung an den Hersteller
 gibt es das Kästchen nicht — dort mailt niemand —, ebenso wenig in einer
 Demo-Sitzung, deren Konto keine echte Adresse hat.
+
+**Aus der Begleit-App**
+
+Die App meldet an die Instanz, mit der sie arbeitet. Ein Konto braucht es dafür
+nicht, ein gültiger Tracking-Link genügt. Kennt die App mehrere Instanzen, lässt
+sich eine auswählen. Mitgeschickt werden App-Fassung, Gerätemodell,
+Betriebssystem und Bildschirmgröße; Standort, Tracking-ID und Konvoi nicht. Die
+Organisation ergänzt die Instanz aus dem Link. Statusmails gibt es, wenn Sie im
+Formular eine E-Mail-Adresse angeben. Meldet die App ersatzweise über Ihr Konto,
+gelten dessen Name und Adresse. In den Einzelheiten der Meldung steht als Rolle `fahrer-link`
+oder `lese-link`. Auch hier gelten zehn Versuche je Stunde und Adresse.
 
 ---
 

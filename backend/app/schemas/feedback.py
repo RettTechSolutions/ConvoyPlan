@@ -6,6 +6,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.feedback import KINDS, PRIORITIES, SEVERITIES, STATUSES
+from app.services.melder_benachrichtigung import einzelne_adresse
 
 
 def _aus(wert: str, erlaubt: tuple[str, ...], feld: str) -> str:
@@ -59,6 +60,29 @@ class FeedbackCreate(BaseModel):
         if not gekuerzt:
             raise ValueError("darf nicht leer sein")
         return gekuerzt
+
+
+class FeedbackUeberLink(FeedbackCreate):
+    """Dasselbe aus der Begleit-App, gemeldet über einen Freigabelink.
+
+    Hinter dem Link steht kein Konto. Wer hören will, was aus seiner Meldung
+    wird, gibt deshalb selbst eine Adresse an.
+    """
+
+    # Von der App vergeben: Geht die Quittung verloren, schickt sie dieselbe
+    # Meldung noch einmal, und die darf nicht doppelt dastehen.
+    id: uuid.UUID | None = None
+    email: str | None = Field(default=None, max_length=255)
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v: str | None) -> str | None:
+        adresse = (v or "").strip()
+        if not adresse:
+            return None
+        if not einzelne_adresse(adresse):
+            raise ValueError("muss genau eine E-Mail-Adresse sein")
+        return adresse
 
 
 class FeedbackUpdate(BaseModel):

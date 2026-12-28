@@ -1471,6 +1471,8 @@ Bedingung `geteilt_at` hält einen Fahrer-Link aus fremden Unterkonvois heraus. 
 - **Belegung, Quittungen, Tracker-Vorrang und „GPS zurückgesetzt“ laufen unter dem Stamm** (`gruppen.stamm`, synchron, im
   Speicher). Deshalb zieht beim Teilen davon nichts um; nur die WebSocket wechselt den Raum (`tracking_manager.umziehen`, Frame
   `gruppe`). `broadcast` geht an eine Gruppe, `broadcast_familie` an alle.
+  Am angemeldeten Kanal gehen `gruppe` und `gruppen_geaendert` nur an Verbindungen mit `gruppen=1`: Ein vor dem Update
+  geöffneter Tab schickt schon `client`, liest Unbekanntes aber als Position ohne Koordinaten, und seine Karte bricht.
 - **Ein Link wird über seinen Slug getrennt** (`link_trennen`), nicht über den Raum: In dem der Gruppe hängen auch andere.
 - **Verlauf und Fahrtaufzeichnung werden kopiert** und bleiben im Stamm: Er braucht sie für Funklöcher und gemeinsame Halte.
 - **Aktionsseite: ein Halt, ein Parkplatz.** Wo ein Halt steht, hängt nur an ihm und der Familie (`Herkunft.route_fuer`,
@@ -2751,6 +2753,14 @@ Router). Die Herkunft einer Meldung kommt aus der Sitzung, nie aus dem Körper;
 `get_current_person` zurück, weil der Dialog auch außerhalb einer Organisation
 aufgeht. `/api/feedback` steht in `_EXEMPT_PREFIXES` des Lizenzwächters — der
 Demo-Modus ist der Zustand, in dem am ehesten jemand melden will.
+
+**Die Begleit-App meldet ohne Konto** über `POST /api/track/{slug}/feedback`
+(`link_router`, dieselbe Ablage `_annehmen`). Ausweis ist der Freigabelink, die
+Organisation kommt aus ihm; der Slug steht nirgends in der Meldung, er ist ein
+Zugangsmittel und die Meldung geht an den Hersteller weiter. Die App vergibt `id`
+und schickt sie bei einem neuen Versuch wieder mit (200 statt 201). Sie erkennt eine
+zu alte Instanz am FastAPI-Standardsatz „Not Found": Der 404 für einen unbekannten
+Link muss deshalb anders lauten.
 
 Zwei Einschätzungen, die getrennt bleiben: `severity` gehört dem Melder und wird
 nicht angefasst, `priority` dem Betreiber. In einem Feld verlöre man die erste
