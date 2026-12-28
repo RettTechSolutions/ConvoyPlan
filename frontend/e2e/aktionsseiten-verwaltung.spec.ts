@@ -119,6 +119,28 @@ test('das Ziel genau zeigen: aus, bis man es will, und nur zusammen mit dem Punk
 	expect(gesendet?.destination_exact).toBe(true);
 });
 
+test('eine Koordinate als Zielpunkt wird nicht zum öffentlichen Zielnamen', async ({ page }) => {
+	// Der Name eines Treffers füllt das leere Zielfeld, und das steht auf der
+	// öffentlichen Seite. „42.08748" ist kein Ort.
+	await page.route('**/api/geocode/search**', (r) =>
+		r.fulfill({
+			json: {
+				provider: 'koordinate',
+				results: [{ lat: 42.08748, lon: 19.50783, primary: '42.08748, 19.50783', secondary: 'Koordinate' }],
+			},
+		}),
+	);
+	await page.goto(HUELLE);
+	await page.getByRole('button', { name: '+ Neue Aktionsseite' }).click();
+	const form = page.getByRole('form', { name: 'Aktionsseite' });
+	await form.getByLabel('KV 3 / Los B Ladeliste').check();
+	const ziel = form.getByTestId('zielpunkt');
+	await ziel.getByRole('combobox').fill('42.08748, 19.50783');
+	await page.getByRole('option', { name: /42\.08748, 19\.50783/ }).click();
+	await expect(ziel).toContainText('42.0875, 19.5078');
+	await expect(form.getByLabel('Ziel optional')).toHaveValue('');
+});
+
 test('Hin- und Rückfahrt in einem Konvoi: der Hinweis, dass die Ankunft erst daheim zählt', async ({ page }) => {
 	await page.route('**/api/geocode/search**', (r) =>
 		r.fulfill({ json: { provider: 'photon', results: [{ lat: 45.7983, lon: 24.1256, primary: 'Sibiu', secondary: 'Rumänien' }] } })

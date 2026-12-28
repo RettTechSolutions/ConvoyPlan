@@ -11,6 +11,7 @@ gesetzt, wird deshalb der HERE-Traffic-Key (ENV oder Admin-Panel) mitbenutzt —
 der Key muss also nur an einer Stelle hinterlegt werden.
 """
 import logging
+import re
 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -53,6 +54,83 @@ def _compose(primary: str, postcode: str | None, place: str | None,
             seen.add(part)
             parts.append(part)
     return {"primary": primary, "secondary": ", ".join(parts)}
+
+
+# ── Koordinaten ──────────────────────────────────────────────────────
+#
+# Eine eingegebene Koordinate ist schon der gesuchte Punkt. Als Text an den
+# Anbieter geschickt, findet der irgendetwas Ähnliches an ganz anderer Stelle.
+
+_WERT = (
+    r"(?P<grad{n}>[+-]?\d{{1,3}}(?:[.,]\d+)?)\s*(?P<zeichen{n}>°)?"
+    r"(?:\s*(?P<min{n}>\d{{1,2}}(?:[.,]\d+)?)\s*['′’])?"
+    r"(?:\s*(?P<sek{n}>\d{{1,2}}(?:[.,]\d+)?)\s*(?:[\"″”]|''))?"
+)
+_TRENNER = r"(?:\s*[,;]\s*|\s+)"
+_HIMMEL = r"(?P<h{n}>[NSEOW])"
+
+
+def _muster(teil: str, trenner: str = _TRENNER) -> re.Pattern[str]:
+    return re.compile(teil.format(n=1) + trenner + teil.format(n=2), re.IGNORECASE)
+
+
+_KOORDINATEN = (
+    _muster(_WERT),
+    _muster(_WERT + r"\s*" + _HIMMEL, r"\s*[,;]?\s*"),
+    _muster(_HIMMEL + r"\s*" + _WERT, r"\s*[,;]?\s*"),
+)
+
+
+def _dezimal(m: re.Match[str], n: int) -> float | None:
+    def zahl(name: str) -> float:
+        return float((m[f"{name}{n}"] or "0").replace(",", "."))
+
+    # Ohne Nachkommastellen und ohne Gradzeichen sind es zwei Zahlen (Hausnummern).
+    if not m[f"zeichen{n}"] and not re.search(r"[.,]", m[f"grad{n}"]):
+        return None
+    minuten, sekunden = zahl("min"), zahl("sek")
+    if minuten >= 60 or sekunden >= 60:
+        return None
+    grad = zahl("grad")
+    wert = abs(grad) + minuten / 60 + sekunden / 3600
+    return -wert if m[f"grad{n}"].startswith("-") else wert
+
+
+def koordinate_lesen(text: str) -> tuple[float, float] | None:
+    """``(lat, lon)``, wenn *text* als Ganzes eine Koordinate ist, sonst ``None``.
+
+    Dezimalgrad (Punkt oder Komma) und Grad/Minuten/Sekunden, wie Karten-Apps sie
+    kopieren. Ohne Himmelsrichtung gilt Breite vor Länge; mit ihr müssen beide
+    Werte eine tragen, dann ist die Reihenfolge frei."""
+    text = (text or "").strip().strip("()").strip()
+    m = next((t for t in (p.fullmatch(text) for p in _KOORDINATEN) if t), None)
+    if m is None:
+        return None
+    a, b = _dezimal(m, 1), _dezimal(m, 2)
+    if a is None or b is None:
+        return None
+    if "h1" in m.re.groupindex:
+        ha, hb = m["h1"].upper(), m["h2"].upper()
+        a, b = (-a if ha in "SW" else a), (-b if hb in "SW" else b)
+        if (ha in "NS") == (hb in "NS"):
+            return None
+        if hb in "NS":
+            a, b = b, a
+    if abs(a) > 90 or abs(b) > 180:
+        return None
+    return round(a, 6), round(b, 6)
+
+
+def koordinaten_treffer(text: str) -> dict | None:
+    """Fertige Antwort von :func:`search` für eine Koordinate, sonst ``None``."""
+    punkt = koordinate_lesen(text)
+    if punkt is None:
+        return None
+    lat, lon = punkt
+    return {
+        "provider": "koordinate",
+        "results": [{"lat": lat, "lon": lon, "primary": f"{lat}, {lon}", "secondary": "Koordinate"}],
+    }
 
 
 # ── HERE Autosuggest ─────────────────────────────────────────────────
@@ -219,6 +297,8 @@ async def search(query: str, here_key: str, limit: int = 6) -> dict:
     q = (query or "").strip()
     if len(q) < MIN_QUERY_LEN:
         return {"provider": None, "results": []}
+    if treffer := koordinaten_treffer(q):
+        return treffer
 
     limit = max(1, min(limit, 10))
     async with httpx.AsyncClient(timeout=_TIMEOUT, headers=_HEADERS) as client:

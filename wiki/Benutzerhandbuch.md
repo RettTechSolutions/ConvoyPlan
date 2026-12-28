@@ -130,7 +130,7 @@ Zum Bearbeiten öffnet ✏️ denselben Dialog. Alle Felder und die Werte der Vo
 
 1. Den Konvoi öffnen und zur **Kartenansicht** wechseln.
 2. Auf der Karte Klicken um Wegpunkte zu setzen, oder über die Seitenleiste manuell hinzufügen.
-   - Alternativ zum Kartenklick lässt sich jeder Punkt über die **Adresssuche** setzen: Start, Ziel und jeder Wegpunkt haben ein eigenes Suchfeld, das schon während des Tippens Vorschläge liefert.
+   - Alternativ zum Kartenklick lässt sich jeder Punkt über die **Adresssuche** setzen: Start, Ziel und jeder Wegpunkt haben ein eigenes Suchfeld, das schon während des Tippens Vorschläge liefert. Auch **Koordinaten** gehen dort, so wie Karten-Apps sie kopieren: `42.08748, 19.50783` oder `42°05'14.9"N 19°30'28.2"E` (Breite zuerst).
 3. Für jeden Wegpunkt kann festgelegt werden:
    - **Typ:** Start, Stopp, Kontrollpunkt, Tankhalt, Technischer Halt
    - **Haltezeit** in Minuten oder feste **Abfahrtszeit**

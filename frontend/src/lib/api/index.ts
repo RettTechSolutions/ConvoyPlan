@@ -961,7 +961,8 @@ export interface GeocodeResult {
 	secondary: string;
 }
 export interface GeocodeResponse {
-	provider: 'here' | 'photon' | null;
+	/** `koordinate`: die Eingabe war selbst ein Punkt, kein Anbieter gefragt. */
+	provider: 'here' | 'photon' | 'koordinate' | null;
 	results: GeocodeResult[];
 	/** Treffer außerhalb des Kartengebiets der Organisation, herausgefiltert. */
 	ausgeblendet?: number;

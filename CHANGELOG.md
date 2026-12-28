@@ -30,6 +30,9 @@ ursprünglichen SemVer-Nummern.
 - **Aktionsseite: „Ziel genau zeigen" gilt auch für eine freigegebene Bilanz.** Wer den Haken nach der Freigabe
   herausnahm, bekam nur den Zielpunkt wieder grob; Fotos vom Ziel zeigten weiter den genauen Ort. Jetzt folgen sie
   dem Haken, auch in schon freigegebenen Bilanzen.
+- **Koordinaten in der Adresssuche.** Wer `42.08748, 19.50783` eingab, bekam „liegen nur außerhalb des
+  Kartengebiets", auch wenn das Land freigeschaltet war. Die Suche nimmt jetzt genau diesen Punkt,
+  auch in Grad, Minuten und Sekunden, und fragt dafür keinen Anbieter.
 
 ## [2026.12.32] – 2026-12-28
 

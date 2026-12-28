@@ -3018,7 +3018,9 @@ den ISO-Codes); freischaltbar ist, was zu ≥ 15 % in der Region liegt.
   außerhalb heraus (`kartengebiet.treffer_filtern`), beim Anbieter wird dafür das
   Doppelte angefragt (bis 10), und `ausgeblendet`/`kartengebiet` gehen mit hinaus —
   `LocationSearch.svelte` nennt sie, statt „keine Treffer" zu zeigen. Nicht
-  bestimmbar: ungefiltert.
+  bestimmbar: ungefiltert. Eine eingegebene Koordinate ist selbst der Treffer (`geocoding.koordinate_lesen`,
+  `provider: koordinate`), ohne Anbieter und HERE-Budget, aber mit Gebietsfilter; ihr `label` ist leer, sonst stünde
+  sie als öffentlicher Zielname auf der Aktionsseite. Test: `tests/test_koordinaten_in_der_suche.py`.
 - **Leitstellen** (`GET /api/org/leitstellen/` und `/geojson`): zusätzlich zu
   `anpassung.sichtbar` `kartengebiet.leitstellen_filter` — eigene und solche ohne Gebiet
   immer, globale ab `LEITSTELLE_MIN_ANTEIL` (20 %) ihrer Fläche im Gebiet (eine bloße
