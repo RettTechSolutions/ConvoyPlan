@@ -15,6 +15,7 @@ from app.models.fahrtaufzeichnung import FahrtPunkt
 from app.models.public_tracker import PublicTrackerConvoy
 from app.models.vehicle import Vehicle
 from app.models.waypoint import Waypoint
+from app.models.zusammenfuehrung import GruppenFahrt
 from app.schemas.convoy import (
     MARSCHBEFEHL_FELDER,
     AddVehicleRequest,
@@ -28,6 +29,7 @@ from app.schemas.convoy import (
 from app.schemas.waypoint import WaypointCreate, WaypointReorderItem, WaypointResponse, WaypointUpdate
 from app.services import audit, auto_aktivierung, fahrtaufzeichnung, gruppen, halte_vorschlag, linksabbieger, zeitplan
 from app.services import geometry as geo_svc
+from app.services import konvoi_zusammenfuehren
 from app.services.ortungsgeraet import LAUFEND
 from app.services.tracking import tracking_manager
 
@@ -81,7 +83,13 @@ async def _fahrt_vorhanden(db: AsyncSession, convoy_ids: list[uuid.UUID]) -> set
 async def _serialize_convoys(db: AsyncSession, convoys) -> list[dict]:
     convoys = list(convoys)
     vorhanden = await _fahrt_vorhanden(db, [c.id for c in convoys])
-    return [_serialize_convoy(c, fahrt_vorhanden=c.id in vorhanden) for c in convoys]
+    bis = await konvoi_zusammenfuehren.ruecknehmbar_bis(
+        db, [c.id for c in convoys if c.parent_convoy_id and c.geteilt_at]
+    )
+    return [
+        {**_serialize_convoy(c, fahrt_vorhanden=c.id in vorhanden), "ruecknehmbar_bis": bis.get(c.id)}
+        for c in convoys
+    ]
 
 
 async def _serialize_one(db: AsyncSession, convoy: Convoy) -> dict:
@@ -370,8 +378,10 @@ async def delete_convoy(
     if stamm_id is None:
         raise HTTPException(status_code=404, detail="Convoy not found")
     await _stamm_loeschbar(db, convoy_id)
-    if stamm_id != convoy_id and convoy.zusammengefuehrt_at is not None and await db.scalar(
-        select(PublicTrackerConvoy.convoy_id).where(PublicTrackerConvoy.convoy_id == stamm_id).limit(1)
+    if stamm_id != convoy_id and await db.scalar(
+        select(PublicTrackerConvoy.convoy_id)
+        .where(PublicTrackerConvoy.convoy_id == stamm_id, exists().where(GruppenFahrt.gruppe_id == convoy_id))
+        .limit(1)
     ):
         # Mit ihr ginge, wo ihre Fahrzeuge waren (``GruppenFahrt``): Ihr Abstecher stünde
         # dann in der Strecke des Stamms.

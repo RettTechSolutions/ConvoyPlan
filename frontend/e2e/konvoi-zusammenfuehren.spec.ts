@@ -17,6 +17,7 @@ const ROUTE = {
 	distance_m: 120000, duration_s: 7200, fuel_analysis: null,
 	geojson: { type: 'LineString', coordinates: [[9.93, 49.79], [11, 50.5], [13.7, 51.05]] },
 };
+const inEinerStunde = () => new Date(Date.now() + 3_600_000).toISOString();
 const HINWEIS = '„MTW“ ist nicht mehr Spitzenführer: Der Konvoi hat schon einen.';
 
 const knopf = (page: Page) => page.getByRole('button', { name: 'Gruppen zusammenführen' });
@@ -28,7 +29,7 @@ const wahl = (page: Page) => page.locator('.convoy-selector select');
 async function oeffnen(page: Page, extra: Record<string, Antwort> = {}, g = gruppe()) {
 	let zurueck = false;
 	const danach = () => stamm({ convoy_vehicles: [imVerband(HLF, 0), imVerband(MTW, 1), imVerband(ELW, 2)] });
-	const leer = () => gruppe({ status: 'completed', convoy_vehicles: [], zusammengefuehrt_at: new Date().toISOString() });
+	const leer = () => gruppe({ status: 'completed', convoy_vehicles: [], zusammengefuehrt_at: new Date().toISOString(), ruecknehmbar_bis: inEinerStunde() });
 	const s = () => (zurueck ? danach() : stamm());
 	return planung(page, {
 		'GET /api/convoys/': () => [s(), zurueck ? leer() : g],
@@ -132,15 +133,21 @@ test('nach einer Stunde kein Rückgängig, und aktivieren lässt sie sich nicht'
 	await expect(page.getByRole('button', { name: 'Konvoi wieder aktivieren' })).toHaveCount(0);
 });
 
-test.describe('das letzte Fahrzeug der Gruppe verschieben', () => {
-	const eins = gruppe({ convoy_vehicles: [imVerband(MTW, 0)] });
+test('auch ein Teil lässt sich eine Stunde lang zurücknehmen', async ({ page }) => {
+	await oeffnen(page, {}, gruppe({ convoy_vehicles: [imVerband(MTW, 0)], ruecknehmbar_bis: inEinerStunde() }));
+	await expect(page.getByRole('button', { name: `Rückgängig: „${NAME}“` })).toBeVisible();
+	await expect(knopf(page)).toBeVisible();
+});
+
+test.describe('ein Fahrzeug der Gruppe in den Konvoi verschieben', () => {
 	async function bisDialog(page: Page) {
-		const aufrufe = await oeffnen(page, { [`POST /api/convoys/${GRUPPE}/vehicles/v-mtw/verschieben`]: { hinweise: [] } }, eins);
+		const aufrufe = await oeffnen(page, { [`POST /api/convoys/${GRUPPE}/vehicles/v-mtw/verschieben`]: { hinweise: [] } });
 		await wahl(page).selectOption(GRUPPE);
 		await tab(page, 'Fahrzeuge').click();
 		await page.getByRole('button', { name: 'MTW in andere Gruppe verschieben' }).click();
 		await page.getByRole('dialog', { name: 'In andere Gruppe verschieben' }).getByRole('button', { name: KONVOI.name, exact: true }).click();
-		await expect(dialog(page)).toContainText('letzte Fahrzeug');
+		await expect(dialog(page)).toContainText('Kommt „MTW“ von der Fahrt');
+		await expect(dialog(page).getByRole('checkbox', { name: /ELW/ })).not.toBeChecked();
 		expect(an(aufrufe, '/verschieben')).toEqual([]);
 		return aufrufe;
 	}
@@ -148,7 +155,7 @@ test.describe('das letzte Fahrzeug der Gruppe verschieben', () => {
 	test('fragt nach und führt zusammen', async ({ page }) => {
 		const aufrufe = await bisDialog(page);
 		await ab(page);
-		await expect.poll(() => an(aufrufe, '/zusammenfuehren')).toHaveLength(1);
+		await expect.poll(() => an(aufrufe, '/zusammenfuehren').map((a) => (a.koerper as { vehicle_ids: string[] }).vehicle_ids)).toEqual([['v-mtw']]);
 		expect(an(aufrufe, '/verschieben')).toEqual([]);
 	});
 

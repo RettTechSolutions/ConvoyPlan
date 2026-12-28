@@ -1068,8 +1068,8 @@
 	);
 
 	// ── Gruppen zusammenführen ────────────────────────────────────────
-	/** `letztes`: Aufgegangen, weil jemand das letzte Fahrzeug der Gruppe verschieben wollte. */
-	let fuehrtZusammen = $state<{ letztes?: { id: string; name: string } } | null>(null);
+	/** `fahrzeug`: Aufgegangen, weil jemand es in den Stamm verschieben wollte. */
+	let fuehrtZusammen = $state<{ fahrzeug?: { id: string; name: string } } | null>(null);
 	let nimmtZurueck = $state(false);
 	/** Damit „wieder trennen" verschwindet, wenn seine Stunde um ist. */
 	let uhr = $state(Date.now());
@@ -2926,7 +2926,7 @@
 	<ZusammenfuehrenDialog
 		stamm={stammKonvoi}
 		gruppen={offeneGruppen}
-		letztes={fuehrtZusammen.letztes}
+		fahrzeug={fuehrtZusammen.fahrzeug}
 		onZusammengefuehrt={nachZusammenfuehren}
 		onVerschoben={(h) => { fuehrtZusammen = null; void nachVerschieben(h); }}
 		onClose={() => (fuehrtZusammen = null)}
@@ -2938,8 +2938,7 @@
 		konvoiId={selected.id}
 		fahrzeug={verschiebt}
 		ziele={andereGruppen}
-		letztes={istGruppe(selected) && selected.convoy_vehicles.length === 1}
-		onZusammenfuehren={() => { fuehrtZusammen = { letztes: verschiebt! }; verschiebt = null; }}
+		onZusammenfuehren={() => { fuehrtZusammen = { fahrzeug: verschiebt! }; verschiebt = null; }}
 		onVerschoben={nachVerschieben}
 		onClose={() => (verschiebt = null)}
 	/>

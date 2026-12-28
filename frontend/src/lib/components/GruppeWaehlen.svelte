@@ -8,14 +8,12 @@
 		konvoiId,
 		fahrzeug,
 		ziele,
-		letztes = false,
 		onVerschoben,
 		onZusammenfuehren,
 		onClose,
 	}: {
 		konvoiId: string;
-		/** Danach stünde die Gruppe leer: Zurück in den Stamm heißt dann meist zusammenführen. */
-		letztes?: boolean;
+		/** Zurück in den Stamm: Dort entscheidet sich, ob es ein Zusammenführen oder ein Versehen ist. */
 		onZusammenfuehren: () => void;
 		fahrzeug: { id: string; name: string };
 		ziele: Convoy[];
@@ -28,7 +26,7 @@
 
 	async function verschieben(ziel: Convoy) {
 		if (laeuft) return;
-		if (letztes && !istGruppe(ziel)) return onZusammenfuehren();
+		if (!istGruppe(ziel)) return onZusammenfuehren();
 		laeuft = true;
 		fehler = '';
 		try {

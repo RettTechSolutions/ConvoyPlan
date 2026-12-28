@@ -20,7 +20,12 @@ from tests.test_aktionsseite_zusammenfuehren import (  # noqa: F401
     WANN,
     danach,
     nahe,
+    heim,
     reise,
+    weg,
+    zusammen,
+    ABZWEIG,
+    nachtragen,
 )
 from tests.test_fahrtaufzeichnung_api import rollen  # noqa: F401
 from tests.test_konvoi_teilen import stamm  # noqa: F401
@@ -75,6 +80,19 @@ async def test_gruppe_nicht_auf_der_seite(reise):
     await abschliessen(reise)
     v, n = await freigeben(reise)
     assert v["konvois"][0]["lkw"] == n["bilanz"]["vehicles"] == 3
+
+
+async def test_wer_frueher_zurueckkam_zaehlt_nicht_die_ganze_gruppe(reise):
+    """Die Spitze kam bei 560 zurück, der Dritte fuhr allein noch 450 km weiter."""
+    await zusammen(reise, WANN, reise.gruppe, vehicle_ids=[reise.spitze])
+    await nachtragen(reise.convoy_id, heim(reise.spitze) + heim(reise.schluss, 1))
+    await nachtragen(reise.gruppe, weg(reise.dritter, 610, ABZWEIG, (44.0, 12.0)))
+    await abschliessen(reise)
+    v, n = await freigeben(reise)
+    s, g = v["konvois"]
+    assert (s["lkw"], g["lkw"]) == (1, 2)
+    # Der Schließende 450, der Dritte 700, die Spitze 260 in der Gruppe und 150 heim.
+    assert abs(n["bilanz"]["km_together"] - (s["km"] + g["km"] + 260 + 149)) < 30
 
 
 async def test_bilanz_von_vor_dem_update(reise):

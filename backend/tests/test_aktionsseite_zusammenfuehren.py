@@ -18,7 +18,7 @@ from app.services import aktionsseite_korrektur, konvoi_zusammenfuehren
 from app.services import geometry as geo
 from app.services.positionsverlauf import abstand_m
 from tests.aktionsseite_bilanz_fixtures import beitrag
-from tests.aktionsseite_fixtures import aktion, client, reset_db_engine, seite_anlegen  # noqa: F401
+from tests.aktionsseite_fixtures import aktion, client, h, reset_db_engine, seite_anlegen  # noqa: F401
 from tests.test_aktionsseite_teilung import (  # noqa: F401
     START,
     _seite,
@@ -260,7 +260,52 @@ async def test_zweite_teilung_auf_dem_rueckweg(reise):
     assert [k["vehicles"] for k in (s, g, z)] == [2, 2, 1]
     assert (g["merged"], z["status"]) == (True, "unterwegs")
     assert nahe(g["trail"], NORDEN) < 1000
-    assert all(lat < 48.01 for _, lat in s["trail"] + z["trail"][:-1]) or z["trail"][-1][1] < 48.0
+    assert all(lat < 48.01 for _, lat in s["trail"])
+    # Der Dritte fuhr wirklich über den Norden; seine neue Gruppe zeigt, wo er war.
+    assert nahe(z["trail"], NORDEN) < 1000 and z["trail"][-1][1] < 48.0
+
+
+@pytest.mark.parametrize("still", [True, False])
+async def test_spaet_geteilt_und_die_anderen_schweigen(fahrt, still):  # noqa: F811
+    """Abgebogen bei 160, geteilt erst bei 440; der Schließende sendet seit der Ankunft im Osten nicht mehr."""
+    f = fahrt
+    await _sql(update(Convoy).where(Convoy.id == f.convoy_id).values(end_point=geo.point_to_wkt(*OSTEN)))
+    await neue_route(f, START, ABZWEIG, OSTEN)
+    nord = nach_norden(f.spitze) + nach_norden(f.dritter, 1)
+    ost = [p for p in nach_osten(f.schluss) if not still or p[1] <= m(300) or p[1] >= m(570)]
+    await verlauf(f, gemeinsam(f) + [p for p in nord + ost if p[1] <= m(439)])
+    f.gruppe = await teilen(f, 440, f.spitze, f.dritter, ziel=NORDEN, route=ROUTE_NORD)
+    await nachtragen(f.gruppe, [p for p in nord if m(439) < p[1] < m(WANN)])
+    await nachtragen(f.convoy_id, [p for p in ost if m(439) < p[1] < m(WANN)])
+    await zusammen(f, WANN, f.gruppe, ziel="start")
+    await neue_route(f, START, ABZWEIG, OSTEN, ABZWEIG, START)
+    await nachtragen(f.convoy_id, [
+        p for p in nord + ost + heim(f.spitze) + heim(f.dritter, 1) + heim(f.schluss, 2) if p[1] >= m(WANN)
+    ])
+    for minute in (820, 1000):
+        s, g = await nutz(f, minute)
+        assert nahe(s["trail"], OSTEN) < 1000 and nahe(s["trail"], START) < 1000
+        assert all(lat < 48.01 for _, lat in s["trail"])
+        assert nahe(g["trail"], NORDEN) < 1000
+
+
+async def test_der_liegengebliebene_sendet_nicht(reise):
+    """Dann vertreten die Zurückgekehrten die Gruppe: Ihre Linie verschwindet nicht."""
+    await _sql(delete(VehiclePositionTrail).where(VehiclePositionTrail.vehicle_id == reise.dritter))
+    await zusammen(reise, WANN, reise.gruppe, vehicle_ids=[reise.spitze])
+    await nachtragen(reise.convoy_id, heim(reise.spitze) + heim(reise.schluss, 1))
+    _, g = await nutz(reise, 800)
+    assert g["status"] == "pause" and g["position"] and nahe(g["trail"], NORDEN) < 1000
+    assert g["trail"][-1][1] > 48.05
+    await zusammen(reise, 900, reise.gruppe)
+    _, g = await nutz(reise, 1100)
+    assert g["merged"] and nahe(g["trail"], NORDEN) < 1000
+
+
+async def test_loeschen_nach_teilweiser_rueckkehr(reise, client):  # noqa: F811
+    await zusammen(reise, WANN, reise.gruppe, vehicle_ids=[reise.spitze])
+    r = await client.delete(f"/api/convoys/{reise.gruppe}", headers=h(reise.admin))
+    assert r.status_code == 409 and "Aktionsseite" in r.json()["detail"]
 
 
 async def test_ohne_andere_im_stamm_bleibt_es_ein_loch(reise):

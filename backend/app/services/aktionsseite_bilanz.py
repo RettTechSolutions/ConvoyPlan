@@ -309,15 +309,21 @@ async def _anteile(
     gesamt_km = strecke_km(strecke)
     lkw, anteil = 0, 0.0
     for r in familie.rollen(convoy_id, await _laeuft_bis(db, convoy_id, jetzt)):
-        ende = max((f.bis for f in r.mitglied.fahrten if f.gruppe_id == convoy_id), default=None)
+        ende = None if r.mitglied.konvoi == convoy_id else max(
+            (f.bis for f in r.mitglied.fahrten if f.gruppe_id == convoy_id), default=None
+        )
         davor = [
             f.bis for f in r.mitglied.fahrten
             if f.gruppe_id in gezeigt and (ende is None or f.bis < ende)
         ]
-        if not davor:
-            lkw, anteil = lkw + 1, anteil + 1
+        lkw += not davor
+        if not davor and ende is None:
+            anteil += 1
         elif gesamt_km:
-            anteil += strecke_km([p for p in strecke if p.t >= max(davor)]) / gesamt_km
+            # Nur, was es hier mitfuhr: seit der letzten Gruppe, bis es selbst zurückkam.
+            anteil += strecke_km([
+                p for p in strecke if (not davor or p.t >= max(davor)) and (ende is None or p.t < ende)
+            ]) / gesamt_km
     return {"lkw": lkw, "lkw_anteil": round(anteil, 4)}
 
 

@@ -17,11 +17,8 @@ export function familie<T extends Glied>(liste: readonly T[], konvoiId: string):
 	return [...liste.filter((k) => k.id === stamm), ...liste.filter((k) => istGruppe(k) && k.parent_convoy_id === stamm)];
 }
 
-const RUECKGAENGIG_MS = 60 * 60_000;
-
-/** Wie lange der Server ein Zusammenführen noch zurücknimmt (`RUECKGAENGIG_BIS`). */
-export const ruecknehmbar = (k: Pick<Convoy, 'zusammengefuehrt_at'>, jetzt: number) =>
-	!!k.zusammengefuehrt_at && jetzt - Date.parse(k.zusammengefuehrt_at) < RUECKGAENGIG_MS;
+export const ruecknehmbar = (k: Pick<Convoy, 'ruecknehmbar_bis'>, jetzt: number) =>
+	!!k.ruecknehmbar_bis && jetzt < Date.parse(k.ruecknehmbar_bis);
 
 /** Die Konvoiliste, jeder Unterkonvoi direkt unter seinem Stamm; sonst bleibt die Reihenfolge. */
 export function eingerueckt<T extends Glied>(liste: readonly T[]): { konvoi: T; tiefe: number }[] {

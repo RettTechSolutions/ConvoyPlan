@@ -168,6 +168,8 @@ export interface Convoy {
 	geteilt_at?: string | null;
 	/** Alle Fahrzeuge der Gruppe sind zurück im Stamm; sie bleibt mit ihrer Strecke stehen. */
 	zusammengefuehrt_at?: string | null;
+	/** Bis dahin geht „Rückgängig“, auch wenn erst ein Teil der Fahrzeuge zurück ist. */
+	ruecknehmbar_bis?: string | null;
 	/** Ob „Marschfolge wie vor der Teilung“ geht. */
 	marschfolge_bekannt?: boolean;
 	start_time: string | null; speed_urban_kmh: number; speed_rural_kmh: number;

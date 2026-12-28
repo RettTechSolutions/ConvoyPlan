@@ -314,3 +314,45 @@ async def test_ohne_stamm_ist_sie_ein_gewoehnlicher_konvoi(client, stamm):  # no
     r = await client.put(f"/api/convoys/{gruppe}", json={"status": "active"}, headers=h(stamm.planer))
     assert r.status_code == 200 and r.json()["zusammengefuehrt_at"] is None
     await _setzen(Convoy, Convoy.id == gruppe, parent_convoy_id=stamm.convoy_id)
+
+
+async def test_rueckgaengig_nach_der_routenberechnung(client, stamm):  # noqa: F811
+    """Sie nummeriert die Wegpunkte neu und ordnet Vorschläge ein. Beides ist keine Änderung von Hand."""
+    wps = await _zeilen(Waypoint, stamm.convoy_id, Waypoint.order_index)
+    await client.delete(f"/api/convoys/{stamm.convoy_id}/waypoints/{wps[1].id}", headers=h(stamm.planer))
+    await _setzen(Waypoint, Waypoint.id == wps[0].id, order_index=9, pending_placement=True)
+    gruppe = await _gruppe(client, stamm)
+    vorher = await _planung(stamm.convoy_id, gruppe)
+    assert (await _zurueck(client, stamm, gruppe, ziel="start")).status_code == 200
+    nachher = await _zeilen(Waypoint, stamm.convoy_id, Waypoint.order_index)
+    assert not any(w.pending_placement for w in nachher)
+    for i, w in enumerate(nachher):
+        await _setzen(Waypoint, Waypoint.id == w.id, order_index=i)
+    r = await _rueckgaengig(client, stamm, gruppe)
+    assert r.status_code == 200, r.text
+    assert await _planung(stamm.convoy_id, gruppe) == vorher
+
+
+async def test_rueckgaengig_nach_neuer_startzeit(client, stamm):  # noqa: F811
+    gruppe = await _gruppe(client, stamm)
+    await _zurueck(client, stamm, gruppe)
+    await _setzen(Convoy, Convoy.id == stamm.convoy_id, start_time=datetime(2026, 12, 31, 5))
+    assert (await _rueckgaengig(client, stamm, gruppe)).status_code == 409
+
+
+async def test_ruecknehmbar_steht_in_der_antwort(client, stamm):  # noqa: F811
+    """Auch bei einem Teil: Ziel und Wegpunkte des Stamms haben sich ja geändert."""
+    gruppe = await _gruppe(client, stamm, stamm.schluss, stamm.dritter)
+
+    async def bis():
+        liste = (await client.get("/api/convoys/", headers=h(stamm.planer))).json()
+        return {k["id"]: k["ruecknehmbar_bis"] for k in liste}
+
+    assert (await bis())[str(gruppe)] is None
+    await _zurueck(client, stamm, gruppe, vehicle_ids=[str(stamm.dritter)])
+    werte = await bis()
+    assert datetime.fromisoformat(werte[str(gruppe)]) > datetime.now(timezone.utc) + timedelta(minutes=58)
+    assert werte[str(stamm.convoy_id)] is None
+    await _setzen(Zusammenfuehrung, Zusammenfuehrung.gruppe_id == gruppe,
+                  wann=datetime.now(timezone.utc) - timedelta(minutes=61))
+    assert (await bis())[str(gruppe)] is None

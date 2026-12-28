@@ -263,7 +263,9 @@ def vertreter(kandidaten: list[Kandidat], route: "Strecke | None" = None) -> Kan
     keines, das abgehängt ist: Meldet sich die Spitze weit hinter den anderen
     zurück, führe der Konvoi auf der Seite sonst rückwärts. Und keines, das
     abgebogen ist, während andere zum Ziel fuhren."""
-    mit_daten = _nicht_abgebogen([k for k in kandidaten if k.punkte and not k.nur_fuellen], route)
+    mit_daten = [k for k in kandidaten if k.punkte and not k.nur_fuellen]
+    # Sendete keines der Gebliebenen je, verschwände sonst die Linie der Gruppe.
+    mit_daten = _nicht_abgebogen(mit_daten or [k for k in kandidaten if k.punkte], route)
     mit_daten = _nicht_abgehaengt(mit_daten, route)
     if not mit_daten:
         return None
@@ -1611,6 +1613,11 @@ def ohne_abstecher_der_gruppe(
             if j != i and j not in ohne and all(b <= von or zurueck <= a for a, b in abwesend[j])
         }
         v = vertreter(list(da.values()))
+        if v is None:
+            # Schwiegen sie, solange er fort war, gilt ihr Weg bis dahin: Seiner davor kann
+            # schon der Abstecher sein, geteilt wird oft erst lange nach dem Abzweig.
+            da = {j: replace(k, punkte=[p for p in kandidaten[j].punkte if p.t < zurueck]) for j, k in da.items()}
+            v = vertreter(list(da.values()))
         if v is None:
             return [p for p in eigene if p.t < von or p.t >= zurueck]
         wieder = _wieder_dabei(eigene, [kandidaten[j].punkte for j in da], zurueck)

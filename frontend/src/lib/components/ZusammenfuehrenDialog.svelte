@@ -8,7 +8,7 @@
 	let {
 		stamm,
 		gruppen,
-		letztes,
+		fahrzeug,
 		onZusammengefuehrt,
 		onVerschoben,
 		onClose,
@@ -16,8 +16,8 @@
 		stamm: Convoy;
 		/** Gruppen mit Fahrzeugen, mindestens eine. */
 		gruppen: Convoy[];
-		/** Dieses Fahrzeug sollte nur verschoben werden und ist das letzte seiner Gruppe. */
-		letztes?: { id: string; name: string };
+		/** Dieses Fahrzeug sollte verschoben werden; nur es ist vorausgewählt. */
+		fahrzeug?: { id: string; name: string };
 		onZusammengefuehrt: (stamm: Convoy, hinweise: string[]) => void;
 		onVerschoben: (hinweise: string[]) => void;
 		onClose: () => void;
@@ -31,7 +31,8 @@
 	let gruppeId = $state(wahl[0].id);
 	const gruppe = $derived(wahl.find((g) => g.id === gruppeId)!);
 	const fahrzeuge = $derived([...gruppe.convoy_vehicles].sort((a, b) => a.position - b.position).map((cv) => cv.vehicle));
-	let zurueck = $state(wahl[0].convoy_vehicles.map((cv) => cv.vehicle.id));
+	// svelte-ignore state_referenced_locally
+	let zurueck = $state(fahrzeug ? [fahrzeug.id] : wahl[0].convoy_vehicles.map((cv) => cv.vehicle.id));
 	let treffpunkt = $state<Ort | null>(null);
 	let ziel = $state<'start' | 'bleibt' | 'anderes'>(konvoi.start_point ? 'start' : 'bleibt');
 	let anderes = $state<Ort | null>(null);
@@ -72,7 +73,7 @@
 	});
 
 	const nurVerschieben = () => senden(async () => {
-		onVerschoben((await convoysApi.fahrzeugVerschieben(gruppe.id, letztes!.id, konvoi.id)).hinweise);
+		onVerschoben((await convoysApi.fahrzeugVerschieben(gruppe.id, fahrzeug!.id, konvoi.id)).hinweise);
 	});
 </script>
 
@@ -86,9 +87,9 @@
 		</header>
 		<form novalidate onsubmit={(e) => { e.preventDefault(); void zusammenfuehren(); }}>
 			<div class="kt-rumpf">
-				{#if letztes}
-					<p class="kt-fehlt">„{letztes.name}“ ist das letzte Fahrzeug dieser Gruppe. Kommt sie damit zurück, oder war die
-						Teilung ein Versehen? Dann verschiebe es nur und lösche die leere Gruppe.</p>
+				{#if fahrzeug}
+					<p class="kt-fehlt">Kommt „{fahrzeug.name}“ von der Fahrt der Gruppe zurück? Dann zusammenführen, so bleibt ihre
+						Strecke stehen. War die Zuordnung ein Versehen, reicht <em>Nur verschieben</em>.</p>
 				{/if}
 				{#if wahl.length > 1}
 					<label class="kt-feld">Gruppe
@@ -153,7 +154,7 @@
 			<footer class="kt-fuss">
 				{#if fehler}<p class="kt-fehler" role="alert">{fehler}</p>{/if}
 				<button type="button" onclick={onClose} disabled={laeuft}>Abbrechen</button>
-				{#if letztes}<button type="button" onclick={nurVerschieben} disabled={laeuft}>Nur verschieben</button>{/if}
+				{#if fahrzeug}<button type="button" onclick={nurVerschieben} disabled={laeuft}>Nur verschieben</button>{/if}
 				<button type="submit" class="kt-haupt" disabled={!bereit || laeuft} aria-busy={laeuft}>Zusammenführen</button>
 			</footer>
 		</form>

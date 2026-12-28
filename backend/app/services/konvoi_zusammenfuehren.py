@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from sqlalchemy import delete, exists, select, update
+from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.convoy import Convoy, ConvoyVehicle
@@ -24,7 +24,7 @@ from app.models.vehicle import Vehicle
 from app.models.waypoint import Waypoint
 from app.models.zusammenfuehrung import GruppenFahrt, Zusammenfuehrung
 from app.services import geometry as geo_svc
-from app.services import gruppen, konvoi_teilen
+from app.services import gruppen, konvoi_teilen, waypoint_order
 from app.services.aktionsseite import _ziel
 from app.services.konvoi_teilen import SPITZE, Abgelehnt
 from app.services.org_export import zeile
@@ -98,9 +98,10 @@ async def _stand(db: AsyncSession, stamm_id: uuid.UUID, gruppe_id: uuid.UUID) ->
     """Der Planungsstand als Hash. Ohne alles, was die Routenberechnung selbst schreibt."""
     stamm = await _frisch(db, stamm_id)
     daten = [
+        stamm.start_time and stamm.start_time.isoformat(),
         geo_svc.wkb_to_point(stamm.start_point), geo_svc.wkb_to_point(stamm.end_point),
         [
-            [str(w.id), w.name, w.type, geo_svc.waypoint_coords(w), w.order_index,
+            [str(w.id), w.name, w.type, geo_svc.waypoint_coords(w),
              w.abfahrt_fest and w.abfahrt_fest.isoformat(), None if w.abfahrt_fest else w.hold_duration_min]
             for w in await _wegpunkte(db, stamm_id)
         ],
@@ -115,9 +116,14 @@ async def _seiten(db: AsyncSession, *convoy_ids: uuid.UUID) -> list[str]:
     ))))
 
 
+def _lage(w: Waypoint) -> tuple[float, float] | None:
+    c = geo_svc.waypoint_coords(w)
+    return None if c["lat"] is None else (c["lat"], c["lon"])
+
+
 async def _strecke_verlaengern(
     db: AsyncSession, stamm: Convoy, treffpunkt: tuple[str, float, float] | None,
-    ziel: Literal["start"] | tuple[float, float] | None,
+    ziel: Literal["start"] | tuple[float, float] | None, route: Route | None,
 ) -> bool:
     """Altes Ziel und Treffpunkt ans Ende der Wegpunkte. Ob sich das Ziel geändert hat."""
     alt, neu = geo_svc.wkb_to_point(stamm.end_point), None
@@ -135,7 +141,15 @@ async def _strecke_verlaengern(
         dazu.append((ALTES_ZIEL, alt["lat"], alt["lon"], stamm.ziel_zufahrt_ausnahme))
     if treffpunkt:
         dazu.append((*treffpunkt, False))
-    nr = max((w.order_index for w in await _wegpunkte(db, stamm.id)), default=-1) + 1
+    # Vorgeschlagene Halte bekommen ihren Platz wie in der Berechnung danach: Sonst sähe
+    # „Rückgängig“ deren Einordnen als Änderung von Hand.
+    linie = (route is not None and geo_svc.linestring_to_geojson(route.geometry)) or {}
+    wegpunkte = waypoint_order.visiting_order(
+        await _wegpunkte(db, stamm.id), _lage, linie.get("coordinates", [])
+    )
+    for i, w in enumerate(wegpunkte):
+        w.order_index, w.pending_placement = i, False
+    nr = len(wegpunkte)
     for i, (name, lat, lon, ausnahme) in enumerate(dazu):
         db.add(Waypoint(
             convoy_id=stamm.id, name=name[:100], location=geo_svc.point_to_wkt(lat, lon),
@@ -222,7 +236,7 @@ async def zusammenfuehren(
             von=seit[z.vehicle_id] or gruppe.geteilt_at, bis=wann, reihenfolge=z.position,
             spitze=z.sonderfunktion == SPITZE, fahrzeug_name=namen[z.vehicle_id],
         ))
-    neues_ziel = await _strecke_verlaengern(db, stamm, treffpunkt, ziel)
+    neues_ziel = await _strecke_verlaengern(db, stamm, treffpunkt, ziel, route)
     await db.flush()
 
     ergebnis = Ergebnis(stamm.id, seiten=await _seiten(db, stamm.id, gruppe.id))
@@ -284,6 +298,17 @@ async def zusammenfuehren(
     return ergebnis
 
 
+async def ruecknehmbar_bis(db: AsyncSession, gruppen_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, datetime]:
+    """Bis wann „Rückgängig“ geht, je Gruppe — auch, wenn erst ein Teil zurück ist."""
+    zeilen = await db.execute(
+        select(Zusammenfuehrung.gruppe_id, func.max(Zusammenfuehrung.wann))
+        .where(Zusammenfuehrung.gruppe_id.in_(gruppen_ids),
+               Zusammenfuehrung.wann > datetime.now(timezone.utc) - RUECKGAENGIG_BIS)
+        .group_by(Zusammenfuehrung.gruppe_id)
+    )
+    return {gruppe: wann + RUECKGAENGIG_BIS for gruppe, wann in zeilen}
+
+
 async def rueckgaengig(db: AsyncSession, gruppe_id: uuid.UUID) -> Ergebnis:
     """Die letzte Zusammenführung der Gruppe zurücknehmen: Planungsstand wie davor,
     Positionen, Status und Gefahrenes bleiben."""
@@ -302,7 +327,7 @@ async def rueckgaengig(db: AsyncSession, gruppe_id: uuid.UUID) -> Ergebnis:
     await konvoi_teilen._zuordnungen(db, stamm.id, gruppe.id)
     if await _stand(db, stamm.id, gruppe.id) != eintrag.nachher:
         raise Abgelehnt(
-            409, "Route, Wegpunkte oder Marschfolge wurden inzwischen geändert – Rückgängig geht nicht mehr."
+            409, "Startzeit, Ziel, Wegpunkte oder Marschfolge wurden inzwischen geändert – Rückgängig geht nicht mehr."
         )
 
     vorher = eintrag.vorher
@@ -331,7 +356,7 @@ async def rueckgaengig(db: AsyncSession, gruppe_id: uuid.UUID) -> Ergebnis:
             await db.delete(w)
             continue
         # Nur was die Berechnung schrieb; alles andere ist laut Hash unverändert.
-        for feld in ("planned_arrival", "planned_departure", "hold_duration_min"):
+        for feld in ("planned_arrival", "planned_departure", "hold_duration_min", "order_index", "pending_placement"):
             setattr(w, feld, alte[w.id][feld])
     await db.execute(
         delete(Route).where(Route.convoy_id == stamm.id).execution_options(synchronize_session="fetch")

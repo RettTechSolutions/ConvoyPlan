@@ -258,7 +258,8 @@ async def test_delete_convoy_records_audit(monkeypatch):
         convoy_id=uuid.uuid4(),
         request=_request(),
         ctx=(user, org, "delete"),
-        db=AsyncMock(),
+        # Auf keiner Aktionsseite: Sonst wäre das Löschen einer Gruppe gesperrt.
+        db=AsyncMock(scalar=AsyncMock(return_value=None)),
     )
 
     _, kwargs = next(c for c in calls if c[0] == audit.CONVOY_DELETED)
