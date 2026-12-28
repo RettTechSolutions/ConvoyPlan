@@ -22,6 +22,8 @@
 	import { statusColor } from '$lib/tracking/status';
 	import { routeCoords } from '$lib/tracking/eta';
 	import { Fortschritt, laenge, naechsterWegpunktM, restLinie, wegpunktStaende } from '$lib/tracking/restroute';
+	import { mitSchaetzung } from '$lib/tracking/ueberfahrt';
+	import { linkUeberfahrten } from '$lib/tracking/link-ueberfahrten.svelte';
 	import { createLiveSocket, CLOSE_UNAUTHORIZED, type LiveSocket } from '$lib/tracking/socket';
 
 	const slug = $derived(page.params.slug!);
@@ -73,6 +75,15 @@
 		try { return sessionStorage.getItem(`track_token_${slug}`) ?? undefined; } catch { return undefined; }
 	}
 
+	// Fähre und Autozug: An Bord kommt kein GPS an, die Lage ist dann nach Fahrplan
+	// geschätzt. Nur für die Marker; die Restroute rechnet weiter mit echten Positionen.
+	const ueberfahrt = linkUeberfahrten(() => slug, gespeichertesToken);
+	let uhr = $state(Date.now());
+	let uhrTakt: ReturnType<typeof setInterval> | null = null;
+	const anzeigePositionen = $derived(
+		mitSchaetzung(livePositions, ueberfahrt.stand.fahrzeuge, ueberfahrt.stand.ueberfahrten, uhr)
+	);
+
 	function alsPosition(p: TrackPosition): VehiclePosition {
 		return {
 			vehicle_id: p.vehicle_id, lat: p.lat, lon: p.lon,
@@ -93,6 +104,7 @@
 			data = result;
 			livePositions = new Map(result.positions.map((p) => [p.vehicle_id, alsPosition(p)]));
 			liveStatuses = new Map();
+			ueberfahrt.starten(result.hat_ueberfahrt);
 			verbinden();
 		} catch (e) {
 			hinweis = (e as Error).message || 'Tracking-Link nicht erreichbar.';
@@ -111,6 +123,7 @@
 			},
 			onState: () => {},
 			onFatal: (code) => {
+				ueberfahrt.stoppen();
 				data = null;
 				hinweis = code === CLOSE_UNAUTHORIZED
 					? 'Die Sitzung ist abgelaufen. Öffne den Link in der App neu.'
@@ -160,8 +173,15 @@
 		menueOeffnen(x, y, [{ titel: koordinatenText(lat, lon) }, ...ortEintraege(lat, lon)]);
 	}
 
-	onMount(() => { void laden(); });
-	onDestroy(() => live?.close());
+	onMount(() => {
+		void laden();
+		uhrTakt = setInterval(() => (uhr = Date.now()), 5_000);
+	});
+	onDestroy(() => {
+		live?.close();
+		if (typeof document !== 'undefined') ueberfahrt.stoppen();
+		if (uhrTakt) clearInterval(uhrTakt);
+	});
 </script>
 
 <svelte:head>
@@ -176,7 +196,7 @@
 			waypoints={data.waypoints as unknown as Waypoint[]}
 			routeGeojson={data.geojson}
 			{routeAnzeige}
-			{livePositions}
+			livePositions={anzeigePositionen}
 			{vehicleNames}
 			{vehicleColors}
 			followVehicleId={folgen}
@@ -187,7 +207,7 @@
 			{#if data.geojson}
 				<button class="knopf" aria-label="Ganze Route" onclick={zeigeRoute}>🗺️ Route</button>
 			{/if}
-			{#if livePositions.size > 0}
+			{#if anzeigePositionen.size > 0}
 				<button class="knopf" aria-label="Ganzer Konvoi" onclick={zeigeKonvoi}>🚐 Konvoi</button>
 			{/if}
 			{#if meinFahrzeug}

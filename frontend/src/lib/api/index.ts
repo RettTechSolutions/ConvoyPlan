@@ -337,6 +337,15 @@ export interface UeberfahrtZeile {
 	ab_quelle: 'eingetragen' | 'zeitplan' | null;
 }
 
+/** Was Fahrer- und Lese-Link davon bekommen (`GET /api/track/{slug}/ueberfahrten`). */
+export type UeberfahrtImLink = Pick<UeberfahrtZeile,
+	'nr' | 'km' | 'laenge_km' | 'von_m' | 'bis_m' | 'linie' | 'art' | 'name' | 'schiff' | 'ab' | 'an'>;
+
+export interface UeberfahrtLinkAntwort {
+	ueberfahrten: UeberfahrtImLink[];
+	fahrzeuge: FahrzeugAnBord[];
+}
+
 export interface UeberfahrtAngaben {
 	nr: number;
 	art: 'faehre' | 'autozug';
@@ -1060,6 +1069,8 @@ export interface TrackPayload {
 	vehicles: TrackVehicle[]; positions: TrackPosition[];
 	/** Zeichnet der Konvoi die Fahrt auf? Fehlt bei älteren Servern. */
 	fahrt_aufzeichnen?: boolean;
+	/** Führt die Route über Fähre oder Autozug? Fehlt bei älteren Servern. */
+	hat_ueberfahrt?: boolean;
 }
 export interface TrackGate {
 	requires_password: true;
@@ -1087,6 +1098,8 @@ async function trackRequest<T>(path: string, init: RequestInit = {}, sessionToke
 export const trackApi = {
 	get: (slug: string, sessionToken?: string) =>
 		trackRequest<TrackPayload | TrackGate>(`/api/track/${slug}`, {}, sessionToken),
+	ueberfahrten: (slug: string, sessionToken?: string, signal?: AbortSignal) =>
+		trackRequest<UeberfahrtLinkAntwort>(`/api/track/${slug}/ueberfahrten`, { signal }, sessionToken),
 	auth: (slug: string, password: string) =>
 		trackRequest<{ token: string }>(`/api/track/${slug}/auth`, {
 			method: 'POST',

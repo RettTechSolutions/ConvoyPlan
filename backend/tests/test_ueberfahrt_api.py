@@ -10,8 +10,10 @@ from sqlalchemy import delete, select
 from app.database import AsyncSessionLocal
 from app.models.convoy import Convoy, ConvoyVehicle
 from app.models.route import Route
+from app.models.share_link import ConvoyShareLink
 from app.models.vehicle_position import VehiclePosition
 from app.models.waypoint import Waypoint
+from app.services import share_links
 from app.services import ueberfahrt as svc
 from tests.aktionsseite_fixtures import aktion, client, h, reset_db_engine  # noqa: F401
 from tests.test_ueberfahrt import COORDS, _faehre
@@ -159,3 +161,55 @@ async def test_unbekannte_ueberfahrt_und_rechte(see, client):  # noqa: F811
         assert (await client.put(url, json=body, headers=h(see.fahrer))).status_code == 403
     async with AsyncSessionLocal() as db:
         assert (await db.get(ConvoyVehicle, (see.convoy_id, see.spitze))).ueberfahrt is None
+
+
+async def _link(a, scope="driver", **felder) -> str:
+    slug = f"u{uuid.uuid4().hex[:7]}"
+    async with AsyncSessionLocal() as db:
+        db.add(ConvoyShareLink(convoy_id=a.convoy_id, slug=slug, scope=scope, created_by_id=a.users[0], **felder))
+        await db.commit()
+    return slug
+
+
+@pytest.mark.parametrize("scope", ["driver", "track"])
+async def test_fahrer_und_lese_link_sehen_wer_an_bord_ist(see, client, scope):  # noqa: F811
+    jetzt = datetime.now(timezone.utc)
+    await _position(see, see.spitze, jetzt - 3 * H, 1.0)
+    await _eintragen(client, see, name="Bari–Durrës", schiff="Rigel", mmsi="247000001",
+                     ab=ortszeit(jetzt - 2 * H), an=ortszeit(jetzt + 6 * H))
+    slug = await _link(see, scope)
+    assert (await client.get(f"/api/track/{slug}")).json()["hat_ueberfahrt"] is True
+    r = await client.get(f"/api/track/{slug}/ueberfahrten")
+    assert r.status_code == 200, r.text
+    # Feld für Feld: Was hier dazukommt, liest jeder mit dem Link.
+    assert set(r.json()) == {"ueberfahrten", "fahrzeuge"}
+    [ue] = r.json()["ueberfahrten"]
+    assert set(ue) == {"nr", "km", "laenge_km", "von_m", "bis_m", "linie", "art", "name", "schiff", "ab", "an"}
+    # Dieselbe Antwort wie in der Tracking-Ansicht.
+    assert r.json()["fahrzeuge"] == (await client.get(_url(see), headers=h(see.admin))).json()["fahrzeuge"]
+    assert [f["vehicle_id"] for f in r.json()["fahrzeuge"]] == [str(see.spitze)]
+    # Die Abfrage alle 30 s ist kein Zugriff: gezählt ist nur das Öffnen.
+    async with AsyncSessionLocal() as db:
+        link = await db.scalar(select(ConvoyShareLink).where(ConvoyShareLink.slug == slug))
+        assert link.access_count == 1
+
+
+async def test_link_ohne_faehre(see, client):  # noqa: F811
+    async with AsyncSessionLocal() as db:
+        (await db.scalar(select(Route).where(Route.convoy_id == see.convoy_id))).faehren = None
+        await db.commit()
+    slug = await _link(see)
+    assert (await client.get(f"/api/track/{slug}")).json()["hat_ueberfahrt"] is False
+    assert (await client.get(f"/api/track/{slug}/ueberfahrten")).json() == {"ueberfahrten": [], "fahrzeuge": []}
+
+
+async def test_link_mit_passwort_oder_widerrufen(see, client):  # noqa: F811
+    slug = await _link(see, password_hash=share_links.hash_password("geheim"))
+    url = f"/api/track/{slug}/ueberfahrten"
+    assert (await client.get(url)).status_code == 401
+    fremd = share_links.issue_session_token("anderer1")
+    assert (await client.get(url, headers={"X-Track-Token": fremd})).status_code == 401
+    token = share_links.issue_session_token(slug)
+    assert (await client.get(url, headers={"X-Track-Token": token})).status_code == 200
+    widerrufen = await _link(see, revoked=True)
+    assert (await client.get(f"/api/track/{widerrufen}/ueberfahrten")).status_code == 404
