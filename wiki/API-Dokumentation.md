@@ -563,6 +563,7 @@ Mit `auto_aktivieren` (Anlegen, Aktualisieren, MCP `konvoi_aktualisieren`) aktiv
 | `GET/POST/DELETE` | `/api/convoys/{convoy_id}/share-links` | Widerrufbare Freigabelinks pro Konvoi |
 | `GET` | `/api/convoys/share/{token}` | Öffentliche Routenansicht (kein Login) |
 | `GET/POST` | `/api/track/{slug}` | Öffentliche Tracking-App: Status abrufen / Position senden |
+| `GET` | `/api/track/{slug}/gruppe?fahrzeug={id}` | Geteilter Konvoi, nur Fahrer-Link: Gruppe des Fahrzeugs und deren Positionen |
 | `WS` | `/api/ws/track/{slug}` | WebSocket der Tracking-App |
 
 **Fahrhinweise:** `GET /api/track/{slug}` liefert neben Route und Kanalwechseln

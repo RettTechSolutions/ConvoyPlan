@@ -85,6 +85,7 @@ Ein Fahrer-Link führt nach dem Teilen in mehrere Gruppen. Senden und Belegen ge
   geteilt). Fahrzeuge einer anderen Gruppe sind nur zur Auswahl da: Status `planned`, ohne Alarm, Stärke, Betriebsstoff und Position.
 - Mit `?fahrzeug=<id>` kommen Name, Route, Wegpunkte und Positionen der Gruppe dieses Fahrzeugs, oben `gruppe: {id, name}`.
   `/ueberfahrten` nimmt denselben Parameter; `/baken` nennt alle.
+- `GET /api/track/{slug}/gruppe?fahrzeug=<id>` → `{gruppe: {id, name} | null, positions}` für laufende Abfragen (App-Karte), zählt nicht als Zugriff; `positions` nur, wenn das Fahrzeug nicht im Konvoi des Links fährt.
 - `{"type": "gruppe", "vehicle_id", "gruppe": {"id", "name"}}`: Die Verbindung hört ab jetzt diese Gruppe. Danach kommen
   `belegungen` und `fahrt_aufzeichnung` wie nach dem Aufbau. Neu laden mit `?fahrzeug=`, GPS weiterlaufen lassen.
 - `{"type": "gruppen_geaendert"}`: Es wurde geteilt oder verschoben. Neu laden.

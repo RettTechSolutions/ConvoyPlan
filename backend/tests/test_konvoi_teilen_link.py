@@ -8,6 +8,7 @@ import uuid
 from datetime import datetime, timezone
 
 import pytest
+from sqlalchemy import select
 
 from app.api.routes.track import _build_payload
 from app.database import AsyncSessionLocal
@@ -149,3 +150,77 @@ async def test_baken_nennen_alle(client, geteilt):  # noqa: F811
         await _einloesen(client, r.json()["code"], hardware_id=f"hw-{fahrzeug.hex[:12]}")
     r = await client.get(f"/api/track/{a.driver}/baken")
     assert {b["vehicle_id"] for b in r.json()["baken"]} == {str(a.spitze), str(a.schluss)}
+
+
+# ── /gruppe: was die Karte der App abfragt ────────────────────────────────
+
+LEER = {"gruppe": None, "positions": []}
+
+
+async def _gruppe(client, slug, fahrzeug=None, **kopf):  # noqa: F811
+    r = await _holen(client, slug, fahrzeug, "/gruppe", **kopf)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_gruppe_nennt_nur_name_und_positionen(client, gemeldet):  # noqa: F811
+    a = gemeldet
+    d = await _gruppe(client, a.driver, a.schluss)
+    voll = (await _holen(client, a.driver, a.schluss)).json()
+    # Dieselben Werte wie in der vollen Antwort, und kein Feld mehr.
+    assert d == {"gruppe": voll["gruppe"], "positions": voll["positions"]}
+    assert [p["vehicle_id"] for p in d["positions"]] == [str(a.schluss)]
+
+
+async def test_gruppe_im_konvoi_des_links_ohne_positionen(client, gemeldet):  # noqa: F811
+    a = gemeldet
+    west = {"id": str(a.convoy_id), "name": (await _konvoi(a.convoy_id)).name}
+    assert await _gruppe(client, a.driver, a.spitze) == {"gruppe": west, "positions": []}
+
+
+@pytest.mark.parametrize("fahrzeug", [None, "ein-tippfehler", uuid.uuid4()])
+async def test_gruppe_ohne_bekanntes_fahrzeug(client, gemeldet, fahrzeug):  # noqa: F811
+    assert await _gruppe(client, gemeldet.driver, fahrzeug) == LEER
+
+
+async def test_gruppe_am_lese_link_leer(client, gemeldet):  # noqa: F811
+    for fahrzeug in (gemeldet.spitze, gemeldet.schluss):
+        assert await _gruppe(client, gemeldet.track, fahrzeug) == LEER
+
+
+async def test_gruppe_braucht_das_passwort(client, gemeldet):  # noqa: F811
+    a = gemeldet
+    await _setzen(ConvoyShareLink, ConvoyShareLink.slug == a.driver, password_hash=share_links.hash_password("x"))
+    assert (await _holen(client, a.driver, a.schluss, "/gruppe")).status_code == 401
+    fremd = {"X-Track-Token": share_links.issue_session_token(a.track)}
+    assert (await _holen(client, a.driver, a.schluss, "/gruppe", **fremd)).status_code == 401
+    eigen = {"X-Track-Token": share_links.issue_session_token(a.driver)}
+    assert (await _gruppe(client, a.driver, a.schluss, **eigen))["gruppe"]["id"] == str(a.gruppe)
+
+
+async def test_gruppe_zaehlt_nicht_als_zugriff(client, gemeldet):  # noqa: F811
+    async def zugriffe():
+        async with AsyncSessionLocal() as db:
+            link = await db.scalar(select(ConvoyShareLink).where(ConvoyShareLink.slug == gemeldet.driver))
+            return link.access_count, link.last_accessed_at
+
+    vorher = await zugriffe()
+    await _gruppe(client, gemeldet.driver, gemeldet.schluss)
+    assert await zugriffe() == vorher
+
+
+async def test_gruppe_gewoehnlicher_unterkonvoi_ist_keine(client, verband):  # noqa: F811
+    a = verband
+    assert await _gruppe(client, a.driver, a.schluss) == LEER
+    r = await client.post(f"/api/convoys/{a.convoy_id}/sub-convoys", json={"name": "Unter"}, headers=h(a.planer))
+    unter = uuid.UUID(r.json()["id"])
+    await _setzen(ConvoyVehicle, ConvoyVehicle.vehicle_id == a.dritter, convoy_id=unter)
+    async with AsyncSessionLocal() as db:
+        db.add(VehiclePosition(convoy_id=unter, vehicle_id=a.dritter, lat=48.0, lon=11.0, recorded_at=ALARM))
+        await db.commit()
+    assert await _gruppe(client, a.driver, a.dritter) == LEER
+    assert await _gruppe(client, a.driver, a.spitze) == LEER
+
+
+async def test_gruppe_unbekannter_link(client):  # noqa: F811
+    assert (await _holen(client, "gibtsnicht", uuid.uuid4(), "/gruppe")).status_code == 404

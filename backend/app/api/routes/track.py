@@ -28,6 +28,7 @@ from app.schemas.share_link import (
     TrackAuthResponse,
     TrackGate,
     TrackGruppe,
+    TrackGruppeStand,
     TrackHaltVermerk,
     TrackPosition,
     TrackPublic,
@@ -64,6 +65,15 @@ async def _load_link(slug: str, db: AsyncSession) -> ConvoyShareLink:
     link = result.scalar_one_or_none()
     if not link or link.revoked:
         raise HTTPException(status_code=404, detail="Tracking-Link nicht gefunden")
+    return link
+
+
+async def _load_link_offen(slug: str, db: AsyncSession, token: str | None) -> ConvoyShareLink:
+    """Wie :func:`_load_link`, bei einem geschützten Link nur mit gültigem Token (sonst 401)."""
+    link = await _load_link(slug, db)
+    if link.password_hash is not None:
+        if (share_links_svc.decode_session_token(token) if token else None) != slug:
+            raise HTTPException(status_code=401, detail="Dieser Link ist passwortgeschützt")
     return link
 
 
@@ -134,18 +144,39 @@ async def _gruppen(
     ]
 
 
-async def _gezeigter_konvoi(db: AsyncSession, link: ConvoyShareLink, fahrzeug: str | None) -> uuid.UUID:
-    """Die Gruppe, in der ``fahrzeug`` fährt, sonst der Konvoi des Links.
+async def _konvoi_am_link(db: AsyncSession, link: ConvoyShareLink, fahrzeug: str | None) -> uuid.UUID | None:
+    """In welchem Konvoi der Familie ``fahrzeug`` fährt; ``None``: unbekannt oder kein Fahrer-Link.
 
-    Nur am Fahrer-Link; ein Lese-Link zeigt immer seinen Konvoi. Unbekanntes ist kein Fehler:
-    Das Fahrzeug kann ausgeplant sein, und die Seite soll trotzdem laden."""
+    Unbekanntes ist kein Fehler: Das Fahrzeug kann ausgeplant sein, und die Seite soll
+    trotzdem laden."""
     if link.scope != "driver" or fahrzeug is None:
-        return link.convoy_id
+        return None
     try:
         vehicle_id = uuid.UUID(fahrzeug)
     except ValueError:
-        return link.convoy_id
-    return await gruppen.konvoi_des_fahrzeugs(db, link.convoy_id, vehicle_id) or link.convoy_id
+        return None
+    return await gruppen.konvoi_des_fahrzeugs(db, link.convoy_id, vehicle_id)
+
+
+async def _gezeigter_konvoi(db: AsyncSession, link: ConvoyShareLink, fahrzeug: str | None) -> uuid.UUID:
+    """Die Gruppe, in der ``fahrzeug`` fährt, sonst der Konvoi des Links (Lese-Link: immer)."""
+    return await _konvoi_am_link(db, link, fahrzeug) or link.convoy_id
+
+
+async def _positionen(db: AsyncSession, convoy_id: uuid.UUID) -> list[TrackPosition]:
+    positions = await db.scalars(select(VehiclePosition).where(VehiclePosition.convoy_id == convoy_id))
+    return [
+        TrackPosition(
+            vehicle_id=p.vehicle_id,
+            lat=p.lat,
+            lon=p.lon,
+            speed_kmh=p.speed_kmh,
+            heading=p.heading,
+            recorded_at=p.recorded_at,
+            quelle=p.quelle,
+        )
+        for p in positions
+    ]
 
 
 async def _build_payload(convoy_id: uuid.UUID, db: AsyncSession, scope: str = "track") -> TrackPublic:
@@ -163,11 +194,6 @@ async def _build_payload(convoy_id: uuid.UUID, db: AsyncSession, scope: str = "t
 
     route_result = await db.execute(select(Route).where(Route.convoy_id == convoy_id))
     route = route_result.scalar_one_or_none()
-
-    pos_result = await db.execute(
-        select(VehiclePosition).where(VehiclePosition.convoy_id == convoy_id)
-    )
-    positions = pos_result.scalars().all()
 
     geojson = geo_svc.linestring_to_geojson(route.geometry) if route else None
     # Vermerk „zugleich Technischer Halt" wie in Planung und Marschbefehl — Beiwerk,
@@ -199,18 +225,7 @@ async def _build_payload(convoy_id: uuid.UUID, db: AsyncSession, scope: str = "t
         for k, g in [(convoy, gruppe), *andere]
         for cv in sorted(k.convoy_vehicles, key=lambda c: c.position)
     ]
-    track_positions = [
-        TrackPosition(
-            vehicle_id=p.vehicle_id,
-            lat=p.lat,
-            lon=p.lon,
-            speed_kmh=p.speed_kmh,
-            heading=p.heading,
-            recorded_at=p.recorded_at,
-            quelle=p.quelle,
-        )
-        for p in positions
-    ]
+    track_positions = await _positionen(db, convoy_id)
 
     # Aus derselben Linie, die ausgeliefert wird — nur dann passen die Meter
     # zu dem, was der Empfänger daraus misst.
@@ -276,16 +291,39 @@ async def track_ueberfahrten(
 
     Wird alle 30 s abgefragt und zählt deshalb nicht als Zugriff. Nur lesend; MMSI und
     was die Führung von Hand eingetragen hat, bleiben in der Tracking-Ansicht."""
-    link = await _load_link(slug, db)
-    if link.password_hash is not None:
-        token_slug = share_links_svc.decode_session_token(x_track_token) if x_track_token else None
-        if token_slug != slug:
-            raise HTTPException(status_code=401, detail="Dieser Link ist passwortgeschützt")
+    link = await _load_link_offen(slug, db, x_track_token)
     convoy = await db.get(Convoy, await _gezeigter_konvoi(db, link, fahrzeug))
     if convoy is None:
         raise HTTPException(status_code=404, detail="Marschverband nicht gefunden")
     antwort = await ueberfahrt_lauf.antwort(db, convoy)
     return UeberfahrtLinkAntwort(ueberfahrten=antwort.ueberfahrten, fahrzeuge=antwort.fahrzeuge)
+
+
+@router.get("/{slug}/gruppe", response_model=TrackGruppeStand)
+async def track_gruppe(
+    slug: str,
+    fahrzeug: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    x_track_token: str | None = Header(default=None, alias="X-Track-Token"),
+):
+    """In welcher Gruppe des geteilten Konvois das Fahrzeug fährt, und deren Positionen.
+
+    Für die Karte der Begleit-App: Ihr Kanal zieht nicht mit um, weil sie kein Fahrzeug
+    belegt, und für jede Abfrage die ganze Antwort zu laden kostete Volumen. Positionen
+    deshalb nur aus einer **anderen** Gruppe; die des Links kommen über den Kanal. Wird
+    laufend abgefragt und zählt nicht als Zugriff."""
+    link = await _load_link_offen(slug, db, x_track_token)
+    ziel = await _konvoi_am_link(db, link, fahrzeug)
+    # Fährt es woanders als im Konvoi des Links, ist geteilt; sonst sagt es die Familie.
+    if ziel is None or (ziel == link.convoy_id and len(await gruppen.familie(db, ziel)) < 2):
+        return TrackGruppeStand(gruppe=None, positions=[])
+    name = await db.scalar(select(Convoy.name).where(Convoy.id == ziel))
+    if name is None:  # eben gelöscht
+        return TrackGruppeStand(gruppe=None, positions=[])
+    return TrackGruppeStand(
+        gruppe=TrackGruppe(id=ziel, name=name),
+        positions=[] if ziel == link.convoy_id else await _positionen(db, ziel),
+    )
 
 
 @router.post(

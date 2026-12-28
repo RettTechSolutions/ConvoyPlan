@@ -180,6 +180,13 @@ class TrackPublic(BaseModel):
     gruppe: TrackGruppe | None = None
 
 
+class TrackGruppeStand(BaseModel):
+    """``GET /api/track/{slug}/gruppe``: Was hier dazukommt, liest jeder mit dem Fahrer-Link."""
+
+    gruppe: TrackGruppe | None
+    positions: list[TrackPosition]
+
+
 class TrackGate(BaseModel):
     requires_password: bool
     convoy_name: str
