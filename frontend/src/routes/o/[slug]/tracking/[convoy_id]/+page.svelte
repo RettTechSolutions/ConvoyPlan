@@ -14,7 +14,7 @@
 		alarmQuittungen,
 		acknowledgeAllAlerts, beiNeuemAlarm, alarmeVorbelegen, vehicleStaerken, vehicleBetriebsstoff, fremdBelegt, fremdVoll, belegungAbgelehnt,
 		positionAbgelehnt, trackerUebersteuert, fahrtAufzeichnung,
-		fahrzeugWaehlen, beiGruppen, kanalFolgt, type VehicleStatusInfo,
+		fahrzeugWaehlen, beiGruppen, kanalFolgt, meldungsStand, meldungZaehlen, type VehicleStatusInfo,
 	} from '$lib/stores/tracking';
 	import FahrtHinweis from '$lib/fahrt/FahrtHinweis.svelte';
 	import { planFeatureCollection, zuFeatureCollection } from '$lib/fahrt/ebene';
@@ -29,7 +29,7 @@
 	import { betriebsstoffAus, mitStammdaten, type Betriebsstoff, type BetriebsstoffFelder } from '$lib/tracking/betriebsstoff';
 	import StaerkeForm from '$lib/components/StaerkeForm.svelte';
 	import { orgStore } from '$lib/stores/org';
-	import { familie } from '$lib/konvoi/gruppen';
+	import { familie, istGruppe } from '$lib/konvoi/gruppen';
 	import {
 		formatStaerke, istAus, sollAus, verbandsStaerke, type Staerke, type StaerkeFelder,
 	} from '$lib/tracking/staerke';
@@ -333,6 +333,7 @@
 		// Optimistisch wie beim Status — die Liste soll sofort stimmen.
 		const vorher = $vehicleStaerken.get(vehicleId) ?? null;
 		vehicleStaerken.update((m) => { m.set(vehicleId, werte); return new Map(m); });
+		meldungZaehlen();
 		try {
 			await trackingApi.updateVehicleStaerke(convoyId, vehicleId, werte);
 			staerkeOffenFuer = null;
@@ -346,6 +347,8 @@
 			});
 			error = 'Stärke konnte nicht gemeldet werden';
 			return false;
+		} finally {
+			meldungZaehlen();
 		}
 	}
 
@@ -356,6 +359,7 @@
 	async function meldeBetriebsstoff(vehicleId: string, lage: Betriebsstoff): Promise<boolean> {
 		const vorher = $vehicleBetriebsstoff.get(vehicleId) ?? null;
 		vehicleBetriebsstoff.update((m) => { m.set(vehicleId, lage); return new Map(m); });
+		meldungZaehlen();
 		try {
 			await trackingApi.updateVehicleBetriebsstoff(convoyId, vehicleId, {
 				verbrauch: lage.verbrauch, tank: lage.tank, fuellstand: lage.fuellstand,
@@ -369,6 +373,8 @@
 			});
 			error = 'Betriebsstoff konnte nicht gemeldet werden';
 			return false;
+		} finally {
+			meldungZaehlen();
 		}
 	}
 
@@ -416,7 +422,14 @@
 	}
 
 	// Die Wahl belegt das Fahrzeug für dieses Gerät (`$lib/tracking/belegung`).
-	$effect(() => { fahrzeugWaehlen(myVehicleId); });
+	// Ohne Fahrzeug gilt der gezeigte Konvoi, auch wenn gerade ein Umzug lief.
+	$effect(() => {
+		const meins = myVehicleId;
+		untrack(() => {
+			if (!meins) kanalFolgt(convoyId);
+			fahrzeugWaehlen(meins);
+		});
+	});
 
 	// Ein anderes Gerät war schneller: Wahl zurücknehmen, Senden beenden.
 	$effect(() => {
@@ -505,6 +518,7 @@
 		const lauf = ++ladeLauf; // inzwischen ein anderer Konvoi gezeigt? Dann gilt nichts davon
 		loading = true;
 		error = '';
+		const vorher = meldungsStand();
 		const [convoyResult, routeResult, positionsResult] = await Promise.allSettled([
 			withTimeout(convoysApi.get(convoyId)),
 			withTimeout(convoysApi.getRoute(convoyId)).then(r => { if (lauf === ladeLauf) route = r ?? null; }),
@@ -527,6 +541,8 @@
 			cv.vehicle.id, { status: cv.vehicle_status, level: cv.status_level, note: cv.status_note },
 		])));
 		alarmeAusKonvoi(convoy);
+		// Kam währenddessen eine Meldung, ist die Antwort womöglich älter als sie.
+		if (vorher !== meldungsStand()) nachladenPlanen(100);
 		restoreSession();
 
 		// Route und Positionen sind Beiwerk: ohne sie fehlt die Linie bzw. der
@@ -556,9 +572,13 @@
 
 	let ladeLauf = 0;
 	let gruppenLauf = 0;
+	let listeGeladen = false;
 	/** In welche Gruppe das eigene Fahrzeug zog, solange ihr Stand noch nicht geladen ist. */
 	let ziehtNach: string | null = null;
+	/** Fahrzeug der gemerkten Sitzung, das hier nicht mehr steht — weiter geht es in seiner Gruppe. */
+	let fortsetzen: string | null = null;
 	let nachladeTimer: ReturnType<typeof setTimeout> | null = null;
+	const FAHRZEUG_WEG = 'Dein Fahrzeug steht nicht mehr in diesem Konvoi.';
 
 	/** Holt die Liste. `true`, wenn die Ansicht damit schon neu geladen ist oder umzieht. */
 	async function gruppenLaden(): Promise<boolean> {
@@ -566,21 +586,52 @@
 		let liste: Convoy[];
 		try { liste = await withTimeout(convoysApi.list(), TRACKER_FRIST_MS); } catch { return false; }
 		if (lauf !== gruppenLauf || !Array.isArray(liste)) return false;
-		gruppen = familie(liste, convoyId);
-		const hier = gruppen.find((k) => k.id === convoyId);
-		if (!hier || !convoy) return false;
+		listeGeladen = true;
+		const stammId = gruppen.find((k) => !istGruppe(k))?.id;
+		const meins = myVehicleId || fortsetzen;
+		const hier = liste.find((k) => k.id === convoyId);
+		const verwandte = familie(liste, hier ? convoyId : (stammId ?? convoyId));
 		// Der Frame `gruppe` kann im Funkloch verloren gehen; die Liste sagt dasselbe.
-		if (myVehicleId && !fahrzeugIds(hier).includes(myVehicleId)) {
-			const ziel = gruppen.find((k) => fahrzeugIds(k).includes(myVehicleId));
-			if (ziel) { void mitziehen(ziel.id); return true; }
+		const ziel = meins && !(hier && fahrzeugIds(hier).includes(meins))
+			? verwandte.find((k) => fahrzeugIds(k).includes(meins)) : undefined;
+		if (!hier && !ziel && stammId && stammId !== convoyId && verwandte.length) {
+			gruppeGeloescht(stammId);
+			return true;
 		}
+		gruppen = verwandte;
+		if (ziel) { void mitziehen(ziel.id); return true; }
+		if (fortsetzen) {
+			fortsetzen = null;
+			try { localStorage.removeItem(SESSION_KEY); } catch { /* ignore */ }
+		}
+		if (!hier || !convoy) return false;
 		if (fahrzeugIds(hier).sort().join() === fahrzeugIds(convoy).sort().join()) return false;
-		void standLaden();
+		void standLaden(!!myVehicleId && !fahrzeugIds(hier).includes(myVehicleId));
 		return true;
 	}
 
-	/** Alle drei Teile eines Konvois; `null`, wenn er selbst nicht kam. */
-	async function standHolen(id: string) {
+	/** Die gezeigte Gruppe gibt es nicht mehr: zurück zum Stamm. Ihre Fahrzeuge stehen nirgends. */
+	function gruppeGeloescht(stammId: string) {
+		const meins = !!myVehicleId;
+		stopTransmitting(false);
+		konvoiWechseln(stammId);
+		error = meins ? FAHRZEUG_WEG : 'Diese Gruppe gibt es nicht mehr.';
+		void goto(`/o/${page.params.slug}/tracking/${stammId}`, { replaceState: true });
+	}
+
+	/**
+	 * Alle drei Teile eines Konvois; `null`, wenn er selbst nicht kam. Kam währenddessen eine
+	 * Meldung, ist die Antwort womöglich älter als sie: noch einmal.
+	 */
+	async function standHolen(id: string, lauf: number) {
+		for (;;) {
+			const vorher = meldungsStand();
+			const neu = await standAbrufen(id);
+			if (!neu || lauf !== ladeLauf || vorher === meldungsStand()) return neu;
+			await new Promise((weiter) => setTimeout(weiter, 100));
+		}
+	}
+	async function standAbrufen(id: string) {
 		const [c, r, p] = await Promise.allSettled([
 			withTimeout(convoysApi.get(id)), withTimeout(convoysApi.getRoute(id)), withTimeout(trackingApi.getPositions(id)),
 		]);
@@ -609,17 +660,25 @@
 		vehicleStatuses.set(new Map(neu.konvoi.convoy_vehicles.map((cv): [string, VehicleStatusInfo] => [
 			cv.vehicle.id, { status: cv.vehicle_status, level: cv.status_level, note: cv.status_note },
 		])));
+		vehicleStaerken.set(new Map());
+		vehicleBetriebsstoff.set(new Map());
 		alarmeAusKonvoi(neu.konvoi);
 	}
 
 	/** Den gezeigten Konvoi neu holen, ohne Kanal, GPS, Belegung oder Meldungsliste anzufassen. */
-	async function standLaden() {
+	async function standLaden(fahrzeugWeg = false) {
 		const lauf = ++ladeLauf;
-		const neu = await standHolen(convoyId);
+		const neu = await standHolen(convoyId, lauf);
 		if (lauf !== ladeLauf) return;
 		loading = false;
-		// Fehlt das eigene Fahrzeug, zieht es gerade um: `gruppe` oder die Liste sagt, wohin.
-		if (!neu || (myVehicleId && !fahrzeugIds(neu.konvoi).includes(myVehicleId))) return;
+		if (!neu) return;
+		if (myVehicleId && !fahrzeugIds(neu.konvoi).includes(myVehicleId)) {
+			// Es zieht gerade um: `gruppe` oder die Liste sagt, wohin. Oder es steht nirgends mehr.
+			if (!fahrzeugWeg) return;
+			stopTransmitting(false);
+			myVehicleId = '';
+			error = FAHRZEUG_WEG;
+		}
 		standUebernehmen(neu);
 		restoreSession();
 	}
@@ -630,26 +689,41 @@
 		ziehtNach = id;
 		gruppenLauf++;
 		const lauf = ++ladeLauf;
-		kanalFolgt(id);
-		const neu = await standHolen(id);
+		// Mit Fahrzeug zog der Kanal schon um. Beim Fortsetzen erst, wenn die Ansicht folgt.
+		if (myVehicleId) kanalFolgt(id);
+		const neu = await standHolen(id, lauf);
 		if (lauf !== ladeLauf) { if (ziehtNach === id) ziehtNach = null; return; }
 		ziehtNach = null;
 		loading = false;
+		if (!myVehicleId && !fortsetzen) return; // inzwischen abgegeben: Die Ansicht bleibt
 		// Im Funkloch bleibt der alte Stand stehen, bis der neue da ist.
 		if (!neu) {
+			error = UMZUG_OFFEN;
 			if (nachladeTimer) clearTimeout(nachladeTimer);
-			if (myVehicleId) nachladeTimer = setTimeout(() => { nachladeTimer = null; void mitziehen(id); }, 5_000);
+			nachladeTimer = setTimeout(() => {
+				nachladeTimer = null;
+				if (myVehicleId || fortsetzen) void mitziehen(id);
+			}, 5_000);
 			return;
 		}
+		if (error === UMZUG_OFFEN) error = '';
 		try { localStorage.removeItem(SESSION_KEY); } catch { /* ignore */ }
+		kanalFolgt(id);
 		anzeigeZuruecksetzen();
 		convoyId = id;
 		standUebernehmen(neu);
 		if (neu.route === undefined) error = 'Nicht geladen: Route.';
+		if (fortsetzen && !myVehicleId) {
+			// Mit dem Belegen zieht der Server den Kanal nach.
+			myVehicleId = fortsetzen;
+			startTransmitting();
+		}
+		fortsetzen = null;
 		void goto(`/o/${page.params.slug}/tracking/${id}`, { replaceState: true });
 		void trackerLaden();
 		void gruppenLaden();
 	}
+	const UMZUG_OFFEN = 'Dein Fahrzeug fährt jetzt in einer anderen Gruppe. Sie ließ sich nicht laden, ein neuer Versuch folgt.';
 
 	/** `gruppe` und `gruppen_geaendert` kommen kurz nacheinander: einmal laden. */
 	function nachladenPlanen(ms = 400) {
@@ -716,6 +790,7 @@
 		sessionRestored = true;
 		if (nachladeTimer) { clearTimeout(nachladeTimer); nachladeTimer = null; }
 		ziehtNach = null;
+		fortsetzen = null;
 		warVerbunden = warWeg = false;
 		anzeigeZuruecksetzen();
 		convoyId = id;
@@ -921,7 +996,7 @@
 		trackerTimer = setInterval(() => {
 			void trackerLaden();
 			void ueberfahrtLaden();
-			if (gruppen.length > 1 && !ziehtNach) void gruppenLaden();
+			if ((gruppen.length > 1 || !listeGeladen) && !ziehtNach) void gruppenLaden();
 		}, TRACKER_ABFRAGE_MS);
 		meldungsTakt = setInterval(() => (meldungsUhr = trackerJetzt = Date.now()), 5_000);
 		requestWakeLock();
@@ -978,24 +1053,19 @@
 			sessionRestored = true;
 			const saved = JSON.parse(savedSessionRaw) as { vehicleId: string };
 			const known = (convoy?.convoy_vehicles ?? []).some((cv) => cv.vehicle.id === saved.vehicleId);
-			if (!known) { void inGruppeFortsetzen(saved.vehicleId); return; }
+			if (!known) {
+				// Womöglich fährt es inzwischen in einer Gruppe; das sagt die Liste. Bis dahin
+				// bleibt die Sitzung gemerkt.
+				fortsetzen = saved.vehicleId;
+				localStorage.setItem(SESSION_KEY, savedSessionRaw);
+				void gruppenLaden();
+				return;
+			}
 			myVehicleId = saved.vehicleId;
 			startTransmitting();
 		} catch {
 			localStorage.removeItem(SESSION_KEY);
 		}
-	}
-
-	/** Beim Neuladen steht das Fahrzeug nicht mehr hier — womöglich fährt es inzwischen in einer Gruppe. */
-	async function inGruppeFortsetzen(vehicleId: string) {
-		const start = convoyId;
-		if (!gruppen.length) await gruppenLaden();
-		const ziel = gruppen.find((k) => k.id !== start && fahrzeugIds(k).includes(vehicleId));
-		if (!ziel || convoyId !== start || myVehicleId) return;
-		await mitziehen(ziel.id);
-		if (convoyId !== ziel.id || myVehicleId) return;
-		myVehicleId = vehicleId;
-		startTransmitting();
 	}
 
 	// Persist the active assignment while transmitting; clear it once stopped.
@@ -1148,9 +1218,14 @@
 		vehicleStatuses.update((m) => { m.set(vehicleId, { status, level, note }); return new Map(m); });
 		pendingStatus = null;
 		pendingNote = '';
+		meldungZaehlen();
 		try {
 			await trackingApi.updateVehicleStatus(convoyId, vehicleId, status, level, note);
-		} catch { error = 'Status konnte nicht aktualisiert werden'; }
+		} catch {
+			error = 'Status konnte nicht aktualisiert werden';
+		} finally {
+			meldungZaehlen();
+		}
 	}
 
 	// A plain-status button (Geplant / Unterwegs / Angekommen) for my vehicle.
@@ -1237,7 +1312,7 @@
 		})));
 	}
 
-	// Nach einem Neuverbinden (Funkloch) den Konvoi neu holen — nur die Alarme.
+	// Nach einem Neuverbinden (Funkloch) den Konvoi neu holen.
 	let warVerbunden = false;
 	let warWeg = false;
 	$effect(() => {
@@ -1245,16 +1320,8 @@
 		untrack(() => {
 			if (st === 'open' || st === 'stale') {
 				if (warVerbunden && warWeg) {
-					void gruppenLaden();
-					const fuer = convoyId;
-					convoysApi.get(fuer).then((c) => {
-						if (fuer !== convoyId) return;
-						// Status aus dem Funkloch übernehmen, dann die Alarme samt Quittung.
-						vehicleStatuses.set(new Map((c?.convoy_vehicles ?? []).map((cv): [string, VehicleStatusInfo] => [
-							cv.vehicle.id, { status: cv.vehicle_status, level: cv.status_level, note: cv.status_note },
-						])));
-						alarmeAusKonvoi(c);
-					}, () => { /* beim nächsten Mal */ });
+					// Status, Quittungen und eine Teilung aus dem Funkloch — ohne Signal.
+					nachladenPlanen(0);
 				}
 				warVerbunden = true;
 				warWeg = false;

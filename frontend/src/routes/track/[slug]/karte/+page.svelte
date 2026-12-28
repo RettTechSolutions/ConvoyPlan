@@ -22,6 +22,7 @@
 	import { statusColor } from '$lib/tracking/status';
 	import { routeCoords } from '$lib/tracking/eta';
 	import { Fortschritt, laenge, naechsterWegpunktM, restLinie, wegpunktStaende } from '$lib/tracking/restroute';
+	import { LinkGruppe } from '$lib/tracking/link-gruppe';
 	import { mitSchaetzung } from '$lib/tracking/ueberfahrt';
 	import { linkUeberfahrten } from '$lib/tracking/link-ueberfahrten.svelte';
 	import { createLiveSocket, CLOSE_UNAUTHORIZED, type LiveSocket } from '$lib/tracking/socket';
@@ -118,8 +119,9 @@
 
 	// Wird der Konvoi geteilt, zieht nur die Verbindung der App um: Diese hier hat keine
 	// Kennung, sendet nichts und bleibt deshalb im Raum des Stamms, ohne vom Teilen zu
-	// erfahren. Den Stand für das eigene Fahrzeug fragt sie darum selbst nach — in der
-	// Gruppe öfter, weil ihre Positionen dann nur so ankommen.
+	// erfahren. Die Gruppe des eigenen Fahrzeugs fragt sie darum selbst nach, in einer
+	// Gruppe öfter: Deren Positionen kommen nur so an. Den ganzen Stand lädt sie erst, wenn
+	// sich die Gruppe ändert — jeder solche Abruf zählt als Zugriff auf den Link.
 	const NACHLADEN_MS = 30_000;
 	const NACHLADEN_IN_GRUPPE_MS = 10_000;
 	let nachladeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -132,17 +134,24 @@
 		nachladeTimer = null;
 		try {
 			if (data && document.visibilityState !== 'hidden') {
-				const neu = await trackApi.get(slug, gespeichertesToken(), eigenesFahrzeug);
-				if (!isTrackGate(neu) && data) standUebernehmen(neu);
+				const { gruppe, positions } = await trackApi.gruppe(slug, gespeichertesToken(), eigenesFahrzeug);
+				// Eine Position von nebenan: Das Fahrzeug wechselte in die eigene Gruppe.
+				if ((gruppe?.id ?? null) !== (data.gruppe?.id ?? null) || positions.some((p) => fremde.has(p.vehicle_id))) {
+					const neu = await trackApi.get(slug, gespeichertesToken(), eigenesFahrzeug);
+					if (!isTrackGate(neu) && data) {
+						standUebernehmen(neu, await linkGruppe.gewechselt(data, neu, () => trackApi.gruppe(slug, gespeichertesToken())));
+					}
+				} else if (positions.length) {
+					livePositions = new Map(positions.map((p) => [p.vehicle_id, alsPosition(p)]));
+				}
 			}
 		} catch { /* beim nächsten Mal */ }
 		if (!nachladeTimer) nachladenPlanen(data?.gruppe ? NACHLADEN_IN_GRUPPE_MS : NACHLADEN_MS);
 	}
-	function standUebernehmen(neu: TrackPayload) {
-		const alt = data!;
-		// Nie geteilt: Der Kanal hat alles schon gebracht, die Karte bleibt, wie sie ist.
-		if (!alt.gruppe && !neu.gruppe && alt.name === neu.name) return;
-		const gewechselt = alt.gruppe ? alt.gruppe.id !== neu.gruppe?.id : alt.name !== neu.name;
+	const linkGruppe = new LinkGruppe();
+	function standUebernehmen(neu: TrackPayload, gewechselt: boolean) {
+		const alt = data;
+		if (!alt) return;
 		const positionen = new Map(neu.positions.map((p) => [p.vehicle_id, alsPosition(p)]));
 		if (!gewechselt) {
 			for (const [id, p] of livePositions) {

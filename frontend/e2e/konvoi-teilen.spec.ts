@@ -73,6 +73,9 @@ test('teilt den Konvoi', async ({ page }) => {
 	await expect(wahl).toHaveValue(GRUPPE);
 	await expect(wahl.locator('option')).toHaveText([/^\s*Verlegung Nord\s*$/, /↳ Verlegung Nord – Ost/]);
 	await expect(page.getByTestId('gruppen-hinweise')).toContainText('keinen Spitzenführer');
+	// Der Hinweis gehört zu diesem Teilen, nicht zum nächsten Konvoi, den jemand ansieht.
+	await wahl.selectOption(CONVOY);
+	await expect(page.getByTestId('gruppen-hinweise')).toHaveCount(0);
 	await expect(dialog(page)).toHaveCount(0);
 });
 
@@ -240,6 +243,21 @@ test.describe('Aktionsseite', () => {
 		await expect(dialog(page)).toContainText('Die Bilanz ist freigegeben.');
 		await expect(haken(page)).toBeDisabled();
 		await expect(haken(page)).not.toBeChecked();
+	});
+
+	test('solange die Aktionsseiten laden, steht da, warum „Teilen" noch gesperrt ist', async ({ page }) => {
+		await mitSeiten(page, [SEITE]);
+		let los = () => {};
+		const halten = new Promise<void>((r) => (los = r));
+		await page.route('**/teilen/seiten', async (route) => { await halten; await route.fallback(); });
+		await knopf(page).click();
+		await ausfuellen(page);
+		await expect(dialog(page)).toContainText('Aktionsseiten werden geladen');
+		await expect(dialog(page).getByRole('button', { name: 'Teilen' })).toBeDisabled();
+		los();
+		await expect(haken(page)).toBeChecked();
+		await expect(dialog(page)).not.toContainText('Aktionsseiten werden geladen');
+		await expect(dialog(page).getByRole('button', { name: 'Teilen' })).toBeEnabled();
 	});
 
 	test('der Planer sieht den Hinweis statt des Blocks, und niemand fragt die Seiten ab', async ({ page }) => {
