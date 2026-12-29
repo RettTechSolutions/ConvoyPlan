@@ -1626,6 +1626,11 @@ Filter beim Empfänger ließe sich mit den Entwicklertools aushebeln:
   (`Lage.am_stern`), endet die Linie 4 km vor dem **Zielpunkt** statt 10 km vor dem Halt,
   und `gap` (`zum_stern`) führt gerade hin — nie die Route entlang, die endet oft am Lager. Test:
   `tests/test_aktionsseite_ziel.py`.
+- **Eine Ankunft bleibt** (`returning`, `_war_am_ziel`): 20 min am Stück im Umkreis des Ziels (der ganze Umkreis, nicht ein
+  Halt), danach weg: `returning` ist wahr, `status` sagt weiter `unterwegs`/`pause` für einen alten EventTracker. Ein neues
+  Ziel zählt neu, eine zusammengeführte Gruppe hat es nie. Solange er im Schutzbereich des Ziels ist, bleibt er „angekommen“
+  (`Lage.verlassen`), sonst spränge er auf einen Parkplatz neben den Übergabefotos; Fotos von danach warten
+  (`beitrag_sichtbar`), und eine Fähre geht vor. Test: `tests/test_aktionsseite_rueckweg.py`.
 - **Positivliste**: die Pydantic-Modelle in `api/routes/aktionsseite.py`,
   jedes mit `extra="forbid"`. Sie sind zugleich der Vertrag mit dem
   EventTracker; `tests/test_aktionsseite_felder.py` schreibt sie aus. Kein

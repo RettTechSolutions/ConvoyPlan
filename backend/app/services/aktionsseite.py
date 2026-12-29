@@ -990,6 +990,10 @@ class Lage:
     # Wo diese anderen gerade stehen.
     fremd: list[Haltung] = field(default_factory=list)
     am_stern: bool = False  # hält am genau gezeigten Ziel, die Linie führt hin
+    war_da: bool = False  # stand schon am Ziel (``_war_am_ziel``), auch wenn er inzwischen weg ist
+    # Nur wenn er das Ziel verlassen hat, aber noch in dessen Schutzbereich ist: der letzte
+    # Punkt dort. ``angekommen`` gilt so lange weiter.
+    verlassen: datetime | None = None
 
 
 def _weg_ab(
@@ -1027,6 +1031,41 @@ def _am_ziel(
         return True
     fern = [abstand_m(p.lat, p.lon, *ziel) > weg_ab for p in bisher]
     return any(x and y for x, y in zip(fern, fern[1:]))
+
+
+def _war_am_ziel(
+    punkte: list[Punkt], stich: datetime, ziel: tuple[float, float] | None, weg_ab: float | None
+) -> bool:
+    """Ob der Konvoi bis zur Stichzeit ``STEHEN_AB`` am Stück am Ziel war.
+
+    Der ganze Umkreis zählt, nicht ein einzelner Halt: Beim Verteilen fahren die Lkw
+    von Stelle zu Stelle. Wer nur durchfährt, war nicht da. Ein einzelner Punkt außerhalb
+    ist ein Ausreißer. Rundfahrt wie bei ``_am_ziel``."""
+    if ziel is None:
+        return False
+    weit = [abstand_m(p.lat, p.lon, *ziel) for p in punkte]
+    war_weg = weg_ab is None
+    seit = None
+    for i, (p, d) in enumerate(zip(punkte, weit)):
+        war_weg = war_weg or (i > 0 and min(d, weit[i - 1]) > weg_ab)
+        if d <= ANKUNFT_RADIUS_M:
+            seit = seit or (p.t if war_weg else None)
+        elif i == 0 or i + 1 == len(weit) or weit[i + 1] > ANKUNFT_RADIUS_M:
+            seit = None
+        bis_ = punkte[i + 1].t if i + 1 < len(punkte) else stich
+        if seit is not None and bis_ - seit >= STEHEN_AB:
+            return True
+    return False
+
+
+def _verlassen(alle: list[Punkt], halt: Halt, stich: datetime, ziel: tuple[float, float]) -> datetime:
+    """Der letzte Punkt am Ziel, ehe er nach diesem Halt dort wegfuhr."""
+    da = alle[halt.anfang].t
+    for p in alle[halt.anfang:]:
+        if p.t > stich or abstand_m(p.lat, p.lon, *ziel) > ANKUNFT_RADIUS_M:
+            break
+        da = p.t
+    return da
 
 
 def _gemeinsam_gefahren(v: Kandidat, andere: list[Kandidat], stich: datetime) -> list[list[Punkt]]:
@@ -1143,12 +1182,22 @@ def lage(
             h = Halt(len(punkte) - 1, len(punkte) - 1, letzter.lat, letzter.lon)
             hg = Haltung(h, _stand(alle, h, jetzt), letzter.t, None)
 
+    # Vom Ziel weg, aber noch in dessen Schutzbereich: Es gilt weiter der Halt dort. Als
+    # Pause spränge er auf einen Parkplatz, neben den Fotos, die am Ziel liegen. Auf der
+    # Anfahrt (Halt nach der Stichzeit) ist er noch nicht da.
+    verlassen = None
+    if not angekommen and hg is not None and alle[hg.halt.anfang].t <= stich and _am_ziel(
+        hg.halt.lat, hg.halt.lon, alle[: hg.halt.anfang + 1], ziel, weg_ab
+    ):
+        angekommen, verlassen = True, _verlassen(alle, hg.halt, stich, ziel)
+
     besetzt, fremd = (
         _noch_besetzt(alle_h, alle, herkunft, staende, stich, jetzt, schluessel) if herkunft else ([], [])
     )
     dazu = {
         "haltungen": alle_h, "stern": stern, "weg_ab": weg_ab, "herkunft": herkunft, "fueller": fueller,
-        "besetzt": besetzt, "fremd": fremd,
+        "besetzt": besetzt, "fremd": fremd, "verlassen": verlassen,
+        "war_da": angekommen or _war_am_ziel(punkte, stich, ziel, weg_ab),
     }
     if hg is None:
         return Lage(punkte, alle, angekommen, linie_bis=len(punkte), **dazu)
@@ -1212,8 +1261,12 @@ def konvoi(
     davon allein der Parkplatz dieses Halts, nie eine Position in Fahrt."""
     lg = lg or lage(kandidaten, stich, ziel, jetzt=jetzt, route=route, schluessel=schluessel)
     if lg is None:
-        return {"status": "vor_abfahrt", "position": None, "trail": [], "holes": [], "gap": [], "driven_km": 0.0}
+        return {"status": "vor_abfahrt", "position": None, "trail": [], "holes": [], "gap": [], "returning": False,
+                "driven_km": 0.0}
     letzter = lg.punkte[-1]
+    # War am Ziel und ist wieder weg. ``status`` bleibt, was es ist, für einen
+    # EventTracker, der das Feld nicht kennt.
+    zurueck = lg.war_da and not lg.angekommen
     gezeigt = [p for p in lg.punkte[: lg.linie_bis] if not any(h.von <= p.t < h.bis for h in lg.besetzt)]
     trail, nach = linie_mit_loechern(gezeigt)
     ende = jetzt or stich
@@ -1238,6 +1291,7 @@ def konvoi(
             "trail": trail,
             "holes": loecher(trail, nach, route, spuren),
             "gap": [],
+            "returning": zurueck,
             "driven_km": strecke_km(lg.punkte),
         }
     loch = loecher(trail, nach, route, spuren)
@@ -1274,6 +1328,7 @@ def konvoi(
         "trail": trail,
         "holes": loch,
         "gap": gap,
+        "returning": zurueck,
         # Ganze Kilometer, passend zum Parkplatz — der genaue Stand verriete
         # mit der Gesamtlänge der Route die Stelle des Halts.
         "driven_km": float(max(round(gefahren), 0)),
@@ -1294,7 +1349,7 @@ def auf_der_faehre(
     Fahrplan war (``services/ueberfahrt.py``) — gerechnet nur mit Punkten bis zur
     Stichzeit. ``status`` bleibt ``pause`` für einen EventTracker, der ``ferry``
     nicht kennt. Fotos vom Hafen hält ``beitrag_sichtbar`` weiter zurück."""
-    if stand["status"] != "pause" or not ueberfahrten:
+    if not ueberfahrten:
         return stand
     kurz = [replace(k, punkte=bis(k.punkte, stich)) for k in kandidaten]
     v = vertreter(kurz, route)
@@ -1310,6 +1365,9 @@ def auf_der_faehre(
     trail = stand["trail"]
     return {
         **stand,
+        # „Angekommen“ noch aus dem Schutzbereich des Ziels: An Bord ist er wieder weg.
+        "status": "pause",
+        "returning": stand["returning"] or stand["status"] == "angekommen",
         "position": {"lat": lat, "lon": lon, "coarse": True, "at": stich},
         "gap": _routenstueck(trail[-1], [lon, lat], route, math.inf) if trail else [],
         "ferry": ue.art,
@@ -1449,7 +1507,7 @@ def beitrag_sichtbar(
        das Foto entstand: Das Foto vom Autohof erscheint erst, wenn er auf
        der Seite wieder fährt. Ausnahme ist das Ziel, wenn er angekommen ist —
        die Übergabe ist das Foto, auf das alle warten, und der Ort steht
-       vergröbert ohnehin da.
+       vergröbert ohnehin da. Fährt er wieder, gilt sie nur für Fotos bis dahin.
     4. Hält er gerade irgendwo, nur was die Linie schon zeigt. Sonst stünde
        ein Foto hinter dem Ende der Linie und verriete, wie weit er ist.
     5. Nicht, solange am selben Halt noch eine andere Gruppe des geteilten
@@ -1463,7 +1521,7 @@ def beitrag_sichtbar(
     im_halt = halt_bei(lg, t)
     if im_halt is not None and (im_halt.bis is None or stich < im_halt.bis):
         # Nach dem Zusammenführen gilt ein neues Ziel, die Übergabe am alten bleibt eine.
-        da = lg.angekommen or (
+        da = lg.angekommen and (lg.verlassen is None or t <= lg.verlassen) or (
             lg.halt is not None and lg.platz.altes_ziel is not None
             and abstand_m(lg.punkte[-1].lat, lg.punkte[-1].lon, *lg.platz.altes_ziel) <= ANKUNFT_RADIUS_M
         )
@@ -2220,8 +2278,8 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | N
         stand = konvoi(kandidaten, an.stich, r.ziel, lg=lg, **an.wie(jetzt))
         if r.zusammengefuehrt is not None:
             # Ein EventTracker, der ``merged`` nicht kennt, zeigt die Pause.
-            stand = {**stand, "status": "pause"} if stand["position"] else stand
-        elif stand["status"] == "pause":
+            stand = {**stand, "status": "pause", "returning": False} if stand["position"] else stand
+        elif stand["status"] == "pause" or (lg is not None and lg.verlassen is not None):
             stand = auf_der_faehre(
                 stand, kandidaten, await ueberfahrt_lauf.laden(db, tc.convoy_id), stich, r.strecke
             )

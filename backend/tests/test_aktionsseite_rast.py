@@ -622,7 +622,7 @@ def test_der_konvoi_faehrt_nicht_rueckwaerts_wenn_die_spitze_zurueckkommt():
 
 def test_ohne_jede_position_vor_abfahrt():
     stand = a.konvoi([a.Kandidat(True, 0, [])], T0, None)
-    assert stand == {"status": "vor_abfahrt", "position": None, "trail": [], "holes": [], "gap": [], "driven_km": 0.0}
+    assert stand == {"status": "vor_abfahrt", "position": None, "trail": [], "holes": [], "gap": [], "returning": False, "driven_km": 0.0}
 
 
 def test_am_ziel_angekommen():
