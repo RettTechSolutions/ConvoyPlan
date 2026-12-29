@@ -21,6 +21,12 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Teilungen schon vor der Abfahrt planen.** „Hier teilen“ an einem Wegpunkt legt Gruppe, Fahrzeuge, Ziel und Treffpunkt fest. Der
+  Konvoi und jede Gruppe bekommen ihre Strecke, und der Zeitplan rechnet das Warten am Treffpunkt ein. Marschbefehl, Word-Vorlage,
+  Roadbook und GPX nennen beides. Unterwegs fragt ConvoyPlan am Teilungs- und am Treffpunkt nach und teilt mit einem Klick.
+
 ### Behoben
 
 - **Fähren für Verbände über 3,5 t.** Wo Pkw- und Lkw-Spuren am Anleger getrennt eingetragen sind (Kamenari–Lepetane in der Bucht
