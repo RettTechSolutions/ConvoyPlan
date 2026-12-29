@@ -111,14 +111,15 @@ bei diesem Konvoi. Das hilft, wenn ein Konvoi geteilt wurde und ein Foto der Gru
   Bildschirmfotos davon. Läuft die Seite nicht mehr, endet die Karte dort, wo die Seite endet.
 - **Auf der Seite** erscheint der Beitrag an der neuen Stelle erst, wenn sie dort angekommen
   ist. Legt ihr einen schon sichtbaren weiter nach vorn, verschwindet er bis dahin.
-- **An und kurz vor oder nach einer Rast** liegt der Beitrag auf der Seite weiter versetzt,
-  wie der Konvoi selbst.
+- **Er liegt dann genau dort, wo die Nadel stand**, auch kurz vor oder nach einer Rast und in
+  einem Funkloch. Nur direkt **auf einem Halt** bleibt er versetzt, wie der Konvoi selbst;
+  ebenso rund um das Ziel, solange die Linie der Seite davor endet.
 - **Uhrzeit und Reihenfolge ändern sich mit**: Es gilt die Zeit, zu der der Konvoi dort war.
 - **Früher erscheint dadurch nichts.** Ein Foto von der jetzigen Rast wartet weiter bis zur
   Weiterfahrt, auch wenn ihr es an eine andere Stelle oder zu einem anderen Konvoi legt.
 - Ist die [Bilanz](Aktionsseite) freigegeben, verschiebt ihr den Beitrag auf ihrer Karte,
   und die Uhrzeit bleibt. Nimmt die Organisation die Bilanz zurück, gilt wieder die Stelle
-  zur Uhrzeit des Beitrags; er bleibt aber bei dem Konvoi, zu dem ihr ihn gelegt habt.
+  von davor; er bleibt aber bei dem Konvoi, zu dem ihr ihn gelegt habt.
 
 ### Einzelne Bilder löschen
 

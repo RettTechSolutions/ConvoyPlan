@@ -164,7 +164,8 @@ Die Presse gibt sie dort frei; erst dann erscheinen sie auf der Aktionsseite —
   gespeichert.
 - **Fotos von einem Halt** (Rastplatz, Autohof, Übernachtung) erscheinen erst,
   wenn der Konvoi auf der Seite wieder fährt, und dann an seinem versetzten
-  Punkt. Ein Foto zeigt den Ort auch ohne Koordinate — Ortsschild, Rastplatz,
+  Punkt. Mit „Ort ändern“ kann die Presse sie genau auf die schon gezeigte
+  Strecke legen. Ein Foto zeigt den Ort auch ohne Koordinate — Ortsschild, Rastplatz,
   Kirchturm. Am Ziel kommen die Übergabefotos, sobald er angekommen ist.
 - **Nichts über die Absender.** Auf der Seite steht der Konvoi und die Uhrzeit,
   nicht wer das Foto geschickt hat. Hinaus geht nur der Text, den die Presse

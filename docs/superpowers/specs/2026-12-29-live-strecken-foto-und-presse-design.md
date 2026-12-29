@@ -16,10 +16,12 @@ Stand: 29. Dezember 2026. Entscheidung des Auftraggebers.
   zwei Kilometer weg ist, eine Wahl von Hand gilt für die nächste gezeichnete Linie.
 - **Presse und Org-Admin** („Ort ändern“): die echte Strecke bis jetzt, Halte am echten Ort. Läuft die Seite nicht mehr,
   nur bis zu ihrer Stichzeit: Der Link gilt danach noch Tage.
-- **Doppelt befahren**: Es gilt die Fahrt, bei der die Seite den Beitrag auch dort zeigt. Im Schutzbereich eines Halts
-  läge er sonst bis zu 30 km neben der Nadel.
-- **An der Veröffentlichung ändert sich nichts**: `taken_at` und `created_at` müssen sichtbar sein, an Halten gilt der
-  Parkplatz. Wer einen sichtbaren Beitrag weiter nach vorn legt, nimmt ihn bis dahin von der Seite.
+- **Doppelt befahren**: Es gilt die Fahrt, bei der die Seite den Beitrag schon dort zeigt.
+- **Frei auf der Strecke** (Nachtrag, Migration `0112`): Wählbar ist die ganze gezeichnete Linie, auch in Funklöchern, und
+  die Stelle steht am Beitrag. Vorher lag er im Schutzbereich eines Halts bis zu 30 km neben der Nadel. Genau hinaus geht
+  sie erst, wenn die öffentliche Linie dort schon ist, sie verrät also nichts Neues. Der Halt selbst bleibt versetzt.
+- **An der Veröffentlichung ändert sich nichts**: `taken_at` und `created_at` müssen sichtbar sein, am Halt selbst gilt
+  der Parkplatz. Wer einen sichtbaren Beitrag weiter nach vorn legt, nimmt ihn bis dahin von der Seite.
 
 ## Was das kostet
 

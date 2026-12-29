@@ -526,6 +526,9 @@ async def freigeben(
                     "holes": stand["holes"], **await _anteile(db, tracker, c.convoy_id, f.strecke, jetzt),
                 }
             for p in ohne_ort:
+                if lg and (gewaehlt := aktionsseite.gewaehlter_ort(p, lg)):
+                    p.bilanz_position = gewaehlt
+                    continue
                 p.bilanz_position = await asyncio.to_thread(
                     lambda t: aktionsseite.beitrag_position(f.kandidaten, t, stich, r.ziel, lg=lg, **wie),
                     p.taken_at,

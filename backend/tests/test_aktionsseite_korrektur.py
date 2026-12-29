@@ -31,8 +31,11 @@ from app.services import aktionsseite_telegram as tg
 from tests.aktionsseite_fixtures import (  # noqa: F401 — Fixtures, per Import aktiviert
     aktion,
     client,
+    fahrt,
     h,
     reset_db_engine,
+    seite_anlegen,
+    verlauf,
 )
 from tests.test_aktionsseite_foto_link_schutz import (  # noqa: F401 — Fixtures und Helfer
     JE_MIN,
@@ -130,6 +133,11 @@ def test_die_fahrt_ohne_halt_in_der_naehe_geht_vor():
     jetzt = T0 + timedelta(hours=9)
     assert ko.waehlen(_wege([hin, zurueck]), 48.5, 12.1, jetzt)[1] is hin
     assert ko.waehlen(_wege([zurueck]), 48.5, 12.1, jetzt)[1] is zurueck
+
+
+def test_auf_derselben_fahrt_gilt_die_stelle_unter_der_nadel():
+    links, rechts = ko.Stelle(48.5, 12.1, T0), ko.Stelle(48.5, 12.103, T0 + timedelta(minutes=1))
+    assert ko.waehlen(_wege([links, rechts]), 48.5, 12.103, T0)[1] is rechts
 
 
 def test_auf_gemeinsamer_strecke_bleibt_der_konvoi():
@@ -236,6 +244,57 @@ async def test_verlassener_halt_ist_waehlbar_und_bleibt_versetzt(aktion, am_halt
     vorher = post.taken_at
     post, _ = await _setzen(sid, post_id, platz.lat, platz.lon, spaeter)
     assert post.taken_at == vorher
+
+
+@pytest.mark.parametrize("minute", [585, 605])
+async def test_neben_einem_verlassenen_halt_liegt_er_genau_unter_der_nadel(aktion, am_halt, minute):
+    """Gemeldet: Rund um einen Halt sprang die Nadel weit weg, die Linie lief aber durch."""
+    sid, _, abfahrt = am_halt
+    spaeter = abfahrt + _min(230)
+    lon = LON0 + minute * JE_MIN
+    post_id = await _beitrag(aktion, sid, abfahrt - _min(500))
+    await _setzen(sid, post_id, LAT, lon, spaeter)
+    [post] = await _posts(sid, spaeter)
+    assert (post["position"]["lon"], post["coarse"]) == (pytest.approx(lon, abs=0.004), False)
+    assert (await _strecke(sid, post_id, spaeter)).aktuell.lon == post["position"]["lon"]
+
+
+@pytest.mark.parametrize("minute", range(0, 190, 15))
+async def test_am_jetzigen_halt_steht_nichts_genauer_als_die_linie(aktion, am_halt, minute):
+    sid, jetzt, abfahrt = am_halt
+    post_id = await _beitrag(aktion, sid, jetzt - _min(600))
+    await _setzen(sid, post_id, LAT, LON0 + 594 * JE_MIN, jetzt)
+    wann = jetzt + _min(minute)
+    konvoi = await _konvoi(sid, wann)
+    for post in konvoi["posts"]:
+        assert post["coarse"] or post["position"]["lon"] <= max(p[0] for p in konvoi["trail"]) + 1e-4
+
+
+async def test_im_funkloch_ist_die_ganze_linie_waehlbar(aktion, client):
+    """Gemeldet: Auf der ergänzten Linie rastete die Nadel erst an deren Ende ein."""
+    sid = uuid.UUID((await seite_anlegen(client, aktion))["id"])
+    jetzt = datetime.now(timezone.utc)
+    await verlauf(aktion, [
+        p for i, p in enumerate(fahrt(aktion.spitze, jetzt + _min(60), 420, LAT, LON0)) if not 100 < i < 160
+    ])
+    post_id = await _beitrag(aktion, sid, jetzt - _min(340))
+    mitte = LON0 + 130 * JE_MIN
+    await _setzen(sid, post_id, LAT, mitte, jetzt)
+    [post] = await _posts(sid, jetzt)
+    assert post["position"]["lon"] == pytest.approx(mitte, abs=0.005) and not post["coarse"]
+    # Nicht vor dem Ende der Linie: erst, wenn sie über das Loch hinaus ist.
+    assert post["at"] == pytest.approx(jetzt + _min(60 - 420 + 160), abs=_min(2))
+
+
+async def test_die_stelle_faellt_mit_dem_konvoi_auf_dessen_weg_sie_liegt(aktion, in_fahrt):
+    _, sid, jetzt = in_fahrt
+    post_id = await _beitrag(aktion, sid, jetzt - _min(300))
+    vorher = (await _posts(sid, jetzt))[0]["position"]
+    async with AsyncSessionLocal() as db:
+        p = await db.get(PublicTrackerPost, post_id)
+        p.ort_position = {"lat": 40.0, "lon": 20.0, "bei": str(uuid.uuid4())}
+        await db.commit()
+    assert (await _posts(sid, jetzt))[0]["position"] == vorher
 
 
 async def test_in_der_bilanz_zaehlt_die_gespeicherte_linie(aktion, in_fahrt):

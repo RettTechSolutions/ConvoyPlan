@@ -34,6 +34,9 @@ ursprünglichen SemVer-Nummern.
 
 ### Behoben
 
+- **„Ort ändern“ legt Fotos frei auf die Strecke.** In der Nähe von Halten und in Funklöchern sprang die Nadel kilometerweit weg.
+  Jetzt ist die ganze Linie wählbar, und das Foto liegt auf der Aktionsseite genau dort. Nur direkt auf einem Halt bleibt es
+  versetzt. Schon verschobene Fotos bei Bedarf noch einmal setzen.
 - **Fähren für Verbände über 3,5 t.** Wo Pkw- und Lkw-Spuren am Anleger getrennt eingetragen sind (Kamenari–Lepetane in der Bucht
   von Kotor), kam ein Lkw-Verband nicht auf die Fähre, und die Route führte außen herum. Bestehende Routen neu berechnen.
 
