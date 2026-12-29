@@ -594,12 +594,18 @@
 		const stammId = gruppen.find((k) => !istGruppe(k))?.id;
 		const meins = myVehicleId || fortsetzen;
 		const hier = liste.find((k) => k.id === convoyId);
-		const verwandte = familie(liste, hier ? convoyId : (stammId ?? convoyId));
+		// Teilung zurückgenommen: Die Gruppe gibt es noch, aber nur geplant und ohne Fahrzeuge.
+		const zurueckgenommen = !!hier?.teilung_geplant && !!convoy?.geteilt_at && !!hier.parent_convoy_id;
+		const verwandte = familie(liste, zurueckgenommen ? hier.parent_convoy_id! : hier ? convoyId : (stammId ?? convoyId));
 		// Der Frame `gruppe` kann im Funkloch verloren gehen; die Liste sagt dasselbe.
 		const ziel = meins && !(hier && fahrzeugIds(hier).includes(meins))
 			? verwandte.find((k) => fahrzeugIds(k).includes(meins)) : undefined;
 		if (!hier && !ziel && stammId && stammId !== convoyId && verwandte.length) {
 			gruppeGeloescht(stammId);
+			return true;
+		}
+		if (zurueckgenommen && !ziel) {
+			gruppeGeloescht(hier.parent_convoy_id!, 'Die Teilung wurde zurückgenommen.');
 			return true;
 		}
 		gruppen = verwandte;
@@ -616,11 +622,11 @@
 	}
 
 	/** Die gezeigte Gruppe gibt es nicht mehr: zurück zum Stamm. Ihre Fahrzeuge stehen nirgends. */
-	function gruppeGeloescht(stammId: string) {
+	function gruppeGeloescht(stammId: string, grund = 'Diese Gruppe gibt es nicht mehr.') {
 		const meins = !!myVehicleId;
 		stopTransmitting(false);
 		konvoiWechseln(stammId);
-		error = meins ? FAHRZEUG_WEG : 'Diese Gruppe gibt es nicht mehr.';
+		error = meins ? FAHRZEUG_WEG : grund;
 		void goto(`/o/${page.params.slug}/tracking/${stammId}`, { replaceState: true });
 	}
 
@@ -1505,6 +1511,8 @@
 					try { await convoysApi.calculateRoute(stamm.id); } catch { /* die Planung zeigt den Grund */ }
 					nachladenPlanen();
 				}}
+				onZurueck={() => nachladenPlanen()}
+				onVonSelbst={() => nachladenPlanen()}
 			/>
 			<div class="position-block">
 				<KonvoiStatusSchalter {convoy} darf={darfKonvoiStatus} onchange={konvoiStandSetzen} />

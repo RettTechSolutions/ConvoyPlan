@@ -11,6 +11,8 @@ vorbereiteten Gruppe sperrte nur sie. Committet wird hier nichts.
 """
 
 import copy
+import hashlib
+import json
 import logging
 import uuid
 from collections.abc import Collection, Sequence
@@ -20,23 +22,33 @@ from typing import Any
 
 from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString
-from sqlalchemy import delete, inspect, select
+from sqlalchemy import delete, exists, inspect, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased, selectinload
+from sqlalchemy.orm import aliased, defer, selectinload
 
 from app.models.convoy import Convoy, ConvoyVehicle
+from app.models.fahrtaufzeichnung import FahrtPlan, FahrtPunkt
 from app.models.geplante_teilung import GeplanteTeilung
-from app.models.public_tracker import PublicTrackerConvoy
+from app.models.public_tracker import PublicTrackerConvoy, PublicTrackerPost, VehiclePositionTrail
 from app.models.route import Route
+from app.models.share_link import ConvoyShareLink
 from app.models.vehicle import Vehicle
+from app.models.vehicle_position import VehiclePosition
 from app.models.waypoint import Waypoint
+from app.models.zusammenfuehrung import Zusammenfuehrung
 from app.services import geometry as geo_svc
 from app.services import fahrtaufzeichnung, gruppen, konvoi_teilen, routen_verbund, schedule, waypoint_order, zeitplan
 from app.services.fuel import haversine_m
 from app.services.konvoi_teilen import Abgelehnt
+from app.services.konvoi_zusammenfuehren import RUECKGAENGIG_BIS, _json, _marsch
+from app.services.konvoi_zusammenfuehren import Ergebnis as Zurueck
 from app.services.ortungsgeraet import LAUFEND
+from app.services.wiederherstellung import zeile_zurueck
 
 logger = logging.getLogger(__name__)
+
+# Der Stand vor der Teilung enthält eine ganze Route; gelesen wird er nur in ``rueckgaengig``.
+OHNE_VORHER = defer(GeplanteTeilung.vorher)
 
 Punkt = tuple[str, float, float]  # Name, lat, lon
 
@@ -93,7 +105,7 @@ async def plaene(db: AsyncSession, stamm_id: uuid.UUID) -> list[GeplanteTeilung]
         select(GeplanteTeilung).join(Waypoint, Waypoint.id == GeplanteTeilung.wegpunkt_id)
         .where(GeplanteTeilung.stamm_id == stamm_id)
         .order_by(Waypoint.order_index, GeplanteTeilung.id)
-        .execution_options(populate_existing=True)
+        .options(OHNE_VORHER).execution_options(populate_existing=True)
     ))
 
 
@@ -456,29 +468,36 @@ async def fahrzeug_entfernt(db: AsyncSession, stamm_id: uuid.UUID, vehicle_id: u
 
 
 async def erreichte(db: AsyncSession, org_id: uuid.UUID) -> list[dict[str, Any]]:
-    """Was die Führung am Punkt bestätigen soll, in allen laufenden Konvois der Organisation."""
+    """Was die Führung am Punkt bestätigen soll, in allen laufenden Konvois der Organisation, und
+    was die Automatik dort getan hat, solange es sich zurücknehmen lässt."""
     stamm = aliased(Convoy)
     zeilen = (await db.execute(
-        select(GeplanteTeilung, Convoy.name, stamm.name)
+        select(GeplanteTeilung, Convoy.name, Convoy.status, stamm.name)
         .join(Convoy, Convoy.id == GeplanteTeilung.gruppe_id).join(stamm, stamm.id == GeplanteTeilung.stamm_id)
-        .where(
-            stamm.organization_id == org_id, stamm.status.in_(LAUFEND), Convoy.status != "completed",
-            GeplanteTeilung.zusammengefuehrt_at.is_(None),
-            GeplanteTeilung.treffpunkt_erreicht_at.is_not(None)
-            | (GeplanteTeilung.teilung_erreicht_at.is_not(None) & GeplanteTeilung.geteilt_at.is_(None)),
-        )
+        .where(stamm.organization_id == org_id, stamm.status.in_(LAUFEND)).options(OHNE_VORHER)
     )).all()
+    jetzt = datetime.now(timezone.utc)
     aus = []
-    for p, gruppe, stammname in zeilen:
-        art = "teilung" if p.geteilt_at is None else "treffpunkt"
-        ort_id = p.wegpunkt_id if art == "teilung" else p.treffpunkt_id
-        if ort_id is None:
-            continue
-        aus.append({
-            "id": p.id, "art": art, "stamm_id": p.stamm_id, "stamm": stammname, "gruppe_id": p.gruppe_id,
-            "gruppe": gruppe, "ort": await db.scalar(select(Waypoint.name).where(Waypoint.id == ort_id)),
-            "seit": p.teilung_erreicht_at if art == "teilung" else p.treffpunkt_erreicht_at,
-        })
+    for p, gruppe, status, stammname in zeilen:
+        moeglich: list[tuple[str, datetime | None]] = []
+        if p.zusammengefuehrt_at is not None:
+            if p.automatisch == "treffpunkt" and jetzt - p.zusammengefuehrt_at <= RUECKGAENGIG_BIS:
+                moeglich.append(("zusammengefuehrt", p.zusammengefuehrt_at))
+        elif p.geteilt_at is None:
+            moeglich.append(("teilung", p.teilung_erreicht_at))
+        elif status != "completed":
+            if p.automatisch == "teilung" and ruecknehmbar_bis(p):
+                moeglich.append(("geteilt", p.geteilt_at))
+            moeglich.append(("treffpunkt", p.treffpunkt_erreicht_at))
+        for art, seit in moeglich:
+            ort_id = p.wegpunkt_id if art in ("teilung", "geteilt") else p.treffpunkt_id
+            if seit is None or ort_id is None:
+                continue
+            aus.append({
+                "id": p.id, "art": art, "stamm_id": p.stamm_id, "stamm": stammname, "gruppe_id": p.gruppe_id,
+                "gruppe": gruppe, "ort": await db.scalar(select(Waypoint.name).where(Waypoint.id == ort_id)),
+                "seit": seit,
+            })
     return aus
 
 
@@ -488,7 +507,7 @@ async def erreichte(db: AsyncSession, org_id: uuid.UUID) -> list[dict[str, Any]]
 async def ausfuehren(
     db: AsyncSession, convoy_id: uuid.UUID, plan_id: uuid.UUID, *,
     vehicle_ids: Sequence[uuid.UUID] | None = None,
-    aktionsseiten: Sequence[konvoi_teilen.SeitenEintrag] = (),
+    aktionsseiten: Sequence[konvoi_teilen.SeitenEintrag] = (), automatisch: bool = False,
 ) -> konvoi_teilen.Ergebnis:
     """Die geplante Gruppe fährt los, mit den vorgemerkten oder den gewählten Fahrzeugen.
 
@@ -523,6 +542,12 @@ async def ausfuehren(
         db, stamm, set(gewaehlt), [s for s in aktionsseiten if s.tracker_id not in schon]
     )
     wann = datetime.now(timezone.utc)  # erst nach allen Sperren, wie in ``konvoi_teilen.teilen``
+    vorher = {
+        "marsch": await _marsch(db, stamm.id, gruppe.id), "wegpunkte": [_json(w) for w in eigene],
+        "start": geo_svc.wkb_to_point(gruppe.start_point),
+        "start_time": gruppe.start_time and gruppe.start_time.isoformat(),
+        "ueberfahrten": gruppe.ueberfahrten, "fahrzeuge": plan.fahrzeuge, "route_veraltet": plan.route_veraltet,
+    }
     gruppe.marschfolge_vorher = aufbruch.marschfolge
     ergebnis = await konvoi_teilen.losfahren(db, stamm, gruppe.id, aufbruch, wann)
     neue_ids: dict[str, str] = {}
@@ -540,6 +565,7 @@ async def ausfuehren(
         select(Route).where(Route.convoy_id.in_([stamm.id, gruppe.id])).execution_options(populate_existing=True)
     )}
     vorn, hinten = routen.get(stamm.id), routen.get(gruppe.id)
+    vorher["route"] = hinten and _json(hinten)
     if hinten is not None and (
         plan.route_veraltet or vorn is None or not _verbinden(vorn, hinten, punkte, bis, neue_ids)
     ):
@@ -559,7 +585,110 @@ async def ausfuehren(
             await fahrtaufzeichnung.umgeplant(db, gruppe)
     except Exception:  # noqa: BLE001
         logger.exception("Fahrtaufzeichnung: Plan-Fassung für Gruppe %s fehlgeschlagen", gruppe.id)
+    plan.automatisch = "teilung" if automatisch else None
+    plan.vorher, plan.nachher = vorher, await _stand(db, stamm.id, gruppe.id)
+    await db.flush()
     return ergebnis
+
+
+async def _stand(db: AsyncSession, stamm_id: uuid.UUID, gruppe_id: uuid.UUID) -> str:
+    """Was „Rückgängig“ verwürfe, als Hash: die Marschfolgen und was an der Gruppe geplant ist.
+
+    Der Stamm darf sich ändern, er bleibt ja, wie er ist."""
+    await db.flush()
+    daten = [
+        await _marsch(db, stamm_id, gruppe_id),
+        geo_svc.wkb_to_point((gruppe := await _konvoi(db, gruppe_id)).end_point),
+        gruppe.ueberfahrten,
+        [
+            [str(w.id), w.name, w.type, _lage(w), w.abfahrt_fest and w.abfahrt_fest.isoformat(),
+             None if w.abfahrt_fest else w.hold_duration_min]
+            for w in await _wegpunkte(db, gruppe_id)
+        ],
+    ]
+    return hashlib.sha256(json.dumps(daten, sort_keys=True).encode()).hexdigest()
+
+
+def ruecknehmbar_bis(p: GeplanteTeilung) -> datetime | None:
+    """Bis wann sich diese Teilung zurücknehmen lässt."""
+    if p.geteilt_at is None or p.zusammengefuehrt_at is not None or p.nachher is None:
+        return None
+    bis: datetime = p.geteilt_at + RUECKGAENGIG_BIS
+    return bis if bis > datetime.now(timezone.utc) else None
+
+
+async def rueckgaengig(db: AsyncSession, convoy_id: uuid.UUID, plan_id: uuid.UUID) -> Zurueck:
+    """Die Gruppe ist wieder nur vorbereitet, ihre Fahrzeuge fahren, als hätten sie den Stamm nie verlassen."""
+    stamm = await _stamm(db, convoy_id)
+    plan = await _plan(db, stamm.id, plan_id)
+    gruppe = await _konvoi(db, plan.gruppe_id)
+    if plan.geteilt_at is None:
+        raise Abgelehnt(409, f"„{gruppe.name}“ ist nicht geteilt.")
+    if await db.scalar(select(exists().where(Zusammenfuehrung.gruppe_id == gruppe.id))):
+        raise Abgelehnt(409, f"Von „{gruppe.name}“ sind schon Fahrzeuge zurück – Rückgängig geht nicht mehr.")
+    if gruppe.status == "completed":
+        raise Abgelehnt(409, f"„{gruppe.name}“ ist abgeschlossen – Rückgängig geht nicht mehr.")
+    if datetime.now(timezone.utc) - plan.geteilt_at > RUECKGAENGIG_BIS or plan.vorher is None:
+        raise Abgelehnt(409, "Rückgängig geht nur eine Stunde lang und nur, solange noch niemand zurück war. Führe die Gruppe stattdessen wieder zusammen.")
+    # Sperrt die Seiten; erst danach nach Fotos fragen, sonst kommt eines dazwischen.
+    await konvoi_teilen._bilanz_pruefen(db, stamm.id, gruppe.id)
+    if await db.scalar(select(exists().where(
+        (PublicTrackerPost.convoy_id == gruppe.id) | (PublicTrackerPost.gezeigt_bei == gruppe.id)
+    ))):
+        raise Abgelehnt(409, f"Zu „{gruppe.name}“ gibt es schon Fotos für die Aktionsseite – Rückgängig geht nicht mehr.")
+    zeilen = await konvoi_teilen._zuordnungen(db, stamm.id, gruppe.id)
+    if await _stand(db, stamm.id, gruppe.id) != plan.nachher:
+        raise Abgelehnt(409, (
+            "Marschfolge, Ziel, Wegpunkte oder Überfahrten wurden inzwischen geändert – Rückgängig geht nicht mehr. "
+            "War es eine weitere Teilung, nimm zuerst diese zurück."
+        ))
+
+    vorher = plan.vorher
+    await konvoi_teilen._umziehen(
+        db, gruppe.id, stamm.id, [z.vehicle_id for z in zeilen if z.convoy_id == gruppe.id], datetime.now(timezone.utc)
+    )
+    for _, fahrzeug, position, funktion, umgezogen in vorher["marsch"]:
+        await db.execute(
+            update(ConvoyVehicle)
+            .where(ConvoyVehicle.convoy_id == stamm.id, ConvoyVehicle.vehicle_id == uuid.UUID(fahrzeug))
+            .values(position=position, sonderfunktion=funktion,
+                    umgezogen_at=umgezogen and datetime.fromisoformat(umgezogen))
+            .execution_options(synchronize_session=False)
+        )
+    # Kopien; der Stamm hat alles. Sonst zeigte die Gruppe nach der nächsten Teilung diese Fahrt mit.
+    for tabelle in (VehiclePosition, VehiclePositionTrail, FahrtPunkt, FahrtPlan, Route):
+        await db.execute(
+            delete(tabelle).where(tabelle.convoy_id == gruppe.id).execution_options(synchronize_session="fetch")
+        )
+    alte = {uuid.UUID(str(w["id"])): zeile_zurueck(Waypoint, w) for w in vorher["wegpunkte"]}
+    for w in await _wegpunkte(db, gruppe.id):
+        if w.id not in alte:
+            await db.delete(w)
+            continue
+        for feld in ("planned_arrival", "planned_departure", "hold_duration_min", "wartezeit_min", "order_index"):
+            setattr(w, feld, alte[w.id][feld])
+    if vorher["route"]:
+        db.add(Route(**zeile_zurueck(Route, vorher["route"])))
+
+    gruppe.status, gruppe.geteilt_at, gruppe.aktiv_seit, gruppe.marschfolge_vorher = "planning", None, None, None
+    gruppe.start_point = geo_svc.point_to_wkt(**vorher["start"]) if vorher["start"] else None
+    gruppe.start_time = vorher["start_time"] and datetime.fromisoformat(vorher["start_time"])
+    gruppe.ueberfahrten = vorher["ueberfahrten"]
+    links = (await db.execute(
+        update(ConvoyShareLink)
+        .where(ConvoyShareLink.convoy_id == gruppe.id, ConvoyShareLink.scope == "driver",
+               ConvoyShareLink.revoked.is_(False))
+        .values(revoked=True).returning(ConvoyShareLink.slug).execution_options(synchronize_session=False)
+    )).scalars().all()
+    plan.geteilt_at = plan.gruppe_weg_at = plan.treffpunkt_erreicht_at = plan.treffpunkt_alle_seit = None
+    plan.vorher = plan.nachher = plan.automatisch = plan.abzweig = None
+    plan.fahrzeuge, plan.route_veraltet, plan.auto_teilung_aus = vorher["fahrzeuge"], vorher["route_veraltet"], True
+    # Start, Ende und Zeiten nach dem Stamm von jetzt.
+    await abgleichen(db, stamm.id)
+    hinweise = [
+        f"Die eigenen Fahrer-Links von „{gruppe.name}“ sind gesperrt. Es gilt der Link von „{stamm.name}“."
+    ] if links else []
+    return Zurueck(stamm.id, hinweise, list(links))
 
 
 def _verbinden(vorn: Route, hinten: Route, punkte: list[Waypoint], bis: int, neue_ids: dict[str, str]) -> bool:

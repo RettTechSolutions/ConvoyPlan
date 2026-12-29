@@ -476,7 +476,23 @@ Danach gilt:
 **Unterwegs:** War ein Fahrzeug des laufenden Konvois am Teilungspunkt (500 m), fragen Planung und Tracking-Ansicht Admins und
 Planer, ob jetzt geteilt werden soll. Im Dialog lassen sich andere Fahrzeuge wählen als geplant. **Später** fragt auf diesem Gerät nach 15 Minuten
 wieder. Am Treffpunkt (1 km) kommt dieselbe Frage zum Zusammenführen, sobald Konvoi und Gruppe dort sind. Von Hand geht beides
-jederzeit: **Jetzt teilen** am Wegpunkt, **Gruppen zusammenführen** im Reiter **Plan**. Von selbst teilt ConvoyPlan nicht.
+jederzeit: **Jetzt teilen** am Wegpunkt, **Gruppen zusammenführen** im Reiter **Plan**.
+
+**Automatisch teilen und zusammenführen** schaltest du im Dialog der Teilung oder über der Wegpunktliste ein. Es gilt für den ganzen
+Konvoi und ist aus, solange du nichts einstellst. Damit nichts aus Versehen geschieht, gilt es strenger als die Nachfrage:
+
+- **Geteilt** wird, wenn ein vorgemerktes Fahrzeug über 2 km auf dem Weg der Gruppe und zugleich über 2 km neben der Route des Konvois
+  ist, zwei Positionen hintereinander. Vorher muss jemand am Teilungspunkt gewesen sein. Es gehen alle vorgemerkten Fahrzeuge, auch wenn eines gerade nichts sendet.
+- **Zusammengeführt** wird, wenn **alle** Fahrzeuge der Gruppe und mindestens eines des Konvois fünf Minuten lang höchstens 1 km vom
+  Treffpunkt entfernt sind, alle mit Positionen der letzten zehn Minuten. Schweigt eines oder ist es zurückgeblieben, bleibt es bei
+  der Nachfrage, und du wählst im Dialog, wer zurückkommt.
+- Es braucht einen laufenden Konvoi und berechnete Strecken. Bei freigegebener Bilanz geschieht nichts.
+- Danach steht in Planung und Tracking-Ansicht, was geschah, mit **Rückgängig**. Derselbe Punkt löst danach nicht noch einmal aus.
+
+**Eine Teilung zurücknehmen** geht eine Stunde lang, auch nach einer Teilung von Hand: **Rückgängig** im Hinweis oder an der Teilung
+in der Wegpunktliste. Die Gruppe ist dann wieder geplant, ihre Fahrzeuge stehen im Konvoi wie zuvor. Es geht nicht mehr, wenn die Gruppe abgeschlossen
+oder die Gruppe oder die Marschfolge inzwischen geändert ist, schon Fahrzeuge zurück sind oder es Fotos zur Gruppe auf der Aktionsseite gibt.
+Bei mehreren Teilungen nimmst du die jüngste zuerst zurück.
 
 Auf einer Aktionsseite erscheint eine geplante Gruppe erst nach der Teilung und mit der Verzögerung der Seite, auch wenn ihr
 Eintrag schon angelegt ist.

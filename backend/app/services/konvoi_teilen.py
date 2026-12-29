@@ -53,7 +53,7 @@ ZIEL_UNGEFAEHR = (
 NICHT_UEBERNOMMEN = frozenset({
     "id", "name", "end_point", "ziel_zufahrt_ausnahme", "share_token", "created_at",
     "parent_convoy_id", "geteilt_at", "zusammengefuehrt_at", "marschfolge_vorher",
-    "auto_aktivieren",
+    "auto_aktivieren", "auto_teilen",
 })
 
 

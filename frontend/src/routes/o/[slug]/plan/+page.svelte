@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import RastplatzVorschlaege from '$lib/route/RastplatzVorschlaege.svelte';
 	import AppLogo from '$lib/components/AppLogo.svelte';
@@ -1169,6 +1169,43 @@
 		}
 	}
 
+	async function teilungZurueck(t: Teilung) {
+		if (nimmtZurueck || !confirm(`Teilung „${t.name}" zurücknehmen? Die Fahrzeuge stehen wieder im Konvoi, die Gruppe ist wieder nur geplant.`)) return;
+		nimmtZurueck = true;
+		try {
+			const antwort = await convoysApi.teilungRueckgaengig(t.stamm_id, t.id);
+			await zumStamm(antwort.konvoi, antwort.hinweise);
+		} catch (e) {
+			error = e instanceof Error && e.message ? e.message : 'Rückgängig ging nicht';
+		} finally {
+			nimmtZurueck = false;
+		}
+	}
+
+	/** Der Server hat geteilt oder zusammengeführt. Nur die Familie des gewählten Konvois lädt sich neu. */
+	async function nachAutomatik(staemme: string[]) {
+		await loadData();
+		const id = selected?.id;
+		if (!id || !staemme.includes(selected!.parent_convoy_id ?? id)) return;
+		try {
+			await refreshConvoy();
+			await loadStoredRoute(id);
+		} catch { /* der nächste Klick lädt neu */ }
+	}
+
+	async function autoTeilenSetzen(schalter: HTMLInputElement) {
+		const k = selected;
+		if (!k) return;
+		const an = schalter.checked;
+		try {
+			const neu = await convoysApi.update(k.id, { auto_teilen: an });
+			konvoiFelderSetzen(k.id, { auto_teilen: neu.auto_teilen });
+		} catch (e) {
+			schalter.checked = !an;
+			error = e instanceof Error && e.message ? e.message : 'Einstellung konnte nicht gespeichert werden';
+		}
+	}
+
 	async function nachGeplantTeilen(gruppe: Convoy, hinweise: string[]) {
 		teiltGeplant = null;
 		await loadData();
@@ -1664,8 +1701,12 @@
 		showBefehlModal = true;
 	}
 
+	let befehlVon: string | undefined;
 	$effect(() => {
 		if (selected) {
+			// Ein Nachladen im Hintergrund überschreibt nicht, was gerade jemand eintippt.
+			if (selected.id === befehlVon && untrack(() => showBefehlModal)) return;
+			befehlVon = selected.id;
 			befehlForm = {
 				marschform: selected.marschform ?? '',
 				ablaufpunkt: selected.ablaufpunkt ?? '',
@@ -1831,10 +1872,12 @@
 		/>
 
 		<TeilungHinweis
-			an={darfKonvoiStatus && convoyList.some((k) => k.teilung_geplant || (istGruppe(k) && k.status !== 'completed'))}
+			an={darfKonvoiStatus && convoyList.some((k) => k.teilung_geplant || (istGruppe(k) && (k.status !== 'completed' || ruecknehmbar(k, uhr))))}
 			istAdmin={$orgStore?.user_role === 'admin'}
 			onGeteilt={nachGeplantTeilen}
 			onZusammengefuehrt={nachZusammenfuehren}
+			onZurueck={zumStamm}
+			onVonSelbst={nachAutomatik}
 		/>
 
 		{#if error}
@@ -2415,6 +2458,13 @@
 								+ Karte
 							</button>
 						</div>
+						{#if amStamm.some((t) => !t.zusammengefuehrt_at)}
+							<label class="auto-teilen">
+								<input type="checkbox" checked={!!selected.auto_teilen} disabled={!darfTeilungPlanen}
+									onchange={(e) => autoTeilenSetzen(e.currentTarget)} />
+								Automatisch teilen und zusammenführen
+							</label>
+						{/if}
 						{@render endpunktZeile(true, selected.start_point)}
 						{#if !selected.waypoints.length}
 							<p class="hint">Noch keine Wegpunkte.</p>
@@ -2801,6 +2851,8 @@
 				<button class="btn-small" onclick={() => (plantTeilung = { wegpunkt: selected!.waypoints.find((w) => w.id === t.wegpunkt_id)!, teilung: t })}>Ändern</button>
 				<button class="btn-small" onclick={() => (teiltGeplant = t)}>Jetzt teilen</button>
 				<button class="btn-small danger" onclick={() => teilungEntfernen(t)}>Teilung entfernen</button>
+			{:else if darfTeilungPlanen && t.ruecknehmbar_bis && uhr < Date.parse(t.ruecknehmbar_bis)}
+				<button class="btn-small" disabled={nimmtZurueck} onclick={() => teilungZurueck(t)}>↩ Rückgängig</button>
 			{/if}
 		</div>
 	</div>
@@ -3157,6 +3209,7 @@
 	.teilung p { margin: 0 0 .2rem; overflow-wrap: anywhere; }
 	.teilung ul { margin: 0 0 .2rem; padding-left: 1rem; }
 	.teilung .warnung { color: var(--hinweis-gelb); }
+	.auto-teilen { display: flex; align-items: center; gap: .5rem; min-height: 44px; font-size: var(--text-sm); color: var(--text-2); cursor: pointer; }
 	.teilung-knoepfe { display: flex; flex-wrap: wrap; gap: .3rem; }
 	.teilen-knopf { margin: .1rem 0 .4rem; }
 	.veh-rechts { display: flex; align-items: center; gap: .5rem; flex-shrink: 0; }

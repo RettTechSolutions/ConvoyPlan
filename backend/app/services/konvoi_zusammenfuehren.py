@@ -164,8 +164,11 @@ async def _strecke_verlaengern(
 
 async def _plan_setzen(db: AsyncSession, gruppe_id: uuid.UUID, wann: datetime | None) -> None:
     """Die geplante Teilung dieser Gruppe, falls es eine gibt, ist erledigt oder wieder offen."""
+    werte = {"zusammengefuehrt_at": wann, "automatisch": None}
+    if wann is None:
+        werte |= {"auto_treffpunkt_aus": True, "treffpunkt_alle_seit": None}
     await db.execute(
-        update(GeplanteTeilung).where(GeplanteTeilung.gruppe_id == gruppe_id).values(zusammengefuehrt_at=wann)
+        update(GeplanteTeilung).where(GeplanteTeilung.gruppe_id == gruppe_id).values(**werte)
         .execution_options(synchronize_session=False)
     )
 
@@ -272,6 +275,11 @@ async def zusammenfuehren(
                 "Die Marschfolge vor der Teilung ist nicht bekannt – die Fahrzeuge stehen hinten."
             )
     await konvoi_teilen._nummerieren(db, stamm.id, folge)
+    # Von hier aus lässt sich die Teilung selbst nicht mehr zurücknehmen.
+    await db.execute(
+        update(GeplanteTeilung).where(GeplanteTeilung.gruppe_id == gruppe.id).values(vorher=None, nachher=None)
+        .execution_options(synchronize_session=False)
+    )
 
     if rest:
         await konvoi_teilen._nummerieren(db, gruppe.id, rest)

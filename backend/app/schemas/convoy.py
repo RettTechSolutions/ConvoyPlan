@@ -132,6 +132,7 @@ class ConvoyUpdate(BaseModel):
     unterschrift_dienststellung: str | None = None
     fahrt_aufzeichnen: bool | None = None
     auto_aktivieren: bool | None = None
+    auto_teilen: bool | None = None
     # Sondergenehmigung für die Zufahrt zu Start/Ziel (services/zufahrt.py).
     start_zufahrt_ausnahme: bool | None = None
     ziel_zufahrt_ausnahme: bool | None = None
@@ -222,6 +223,8 @@ class ConvoyResponse(BaseModel):
     unterschrift_dienststellung: str | None = None
     fahrt_aufzeichnen: bool = False
     auto_aktivieren: bool = False
+    # Geplante Teilungen am Punkt von selbst ausführen (services/teilung_punkte.py).
+    auto_teilen: bool = False
     start_zufahrt_ausnahme: bool = False
     ziel_zufahrt_ausnahme: bool = False
     gemiedene_kreuzungen: list[KreuzungPunkt] = []
