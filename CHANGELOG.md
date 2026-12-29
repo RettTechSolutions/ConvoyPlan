@@ -21,6 +21,8 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.37] – 2026-12-29
+
 ### Hinzugefügt
 
 - **Teilungen schon vor der Abfahrt planen.** „Hier teilen“ an einem Wegpunkt legt Gruppe, Fahrzeuge, Ziel und Treffpunkt fest. Der
@@ -1979,7 +1981,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.36...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.37...HEAD
+[2026.12.37]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.36...v2026.12.37
 [2026.12.36]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.35...v2026.12.36
 [2026.12.35]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.34...v2026.12.35
 [2026.12.34]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.33...v2026.12.34
