@@ -604,6 +604,9 @@ class PublicTrackerPost(Base):
     # Die Presse hat ihn auf den Weg eines anderen Konvois der Seite gelegt.
     # ``convoy_id`` bleibt der Zugang, über den er kam.
     gezeigt_bei: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    # Die von der Presse gewählte Stelle ``{lat, lon, bei}``; ``bei`` ist das
+    # ``gezeigt_bei`` von damals. Lesen nur über ``aktionsseite.gewaehlter_ort``.
+    ort_position: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     # Die eine Nachricht des Bots je Beitrag, die er bei jedem Wechsel bearbeitet.
     card_message_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     # Telegram und WhatsApp: ``message.date`` — nicht EXIF, das stellt jedes

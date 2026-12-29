@@ -1692,7 +1692,10 @@ anderen werden geleert. **Ort ändern und Bilder löschen** (`services/aktionsse
 Verschieben setzt `taken_at` (bei freigegebener Bilanz `bilanz_position`) auf eine Stelle der **echten Strecke bis
 jetzt** (Entscheidung des Auftraggebers, Spec `2026-12-29-live-strecken-foto-und-presse-design.md`; der Presse-Link ortet
 damit die Konvois, nach dem Ende der Seite nur bis zu ihrer Stichzeit). Unter gleich nahen Fahrten gilt die mit
-`Stelle.genau`, sonst zeigte die Seite den Beitrag am Parkplatz eines nahen Halts. Mit
+`Stelle.genau` (Linie dort schon gezeichnet). Die Stelle steht am Beitrag (`ort_position`, Migration `0112`, gelesen nur über
+`aktionsseite.gewaehlter_ort`) und gilt auch neben Halten und im Funkloch, aber erst, wenn die öffentliche Linie dort ist
+(`auf_der_linie`), und nur mit demselben `gezeigt_bei`; ein gewählter **Halt** hat keine, er bleibt am Parkplatz. Wählbar ist
+die ganze gezeichnete Linie: Lücken füllt `_dazwischen`, mit der Zeit des Punkts **danach**. Mit
 `ort_quelle = 'presse'` zählt in **jedem** Kanal auch `created_at` (`aktionsseite.zeiten_fuer_sichtbarkeit`, die eine
 Stelle dafür), sonst erschiene ein Foto vom jetzigen Halt nach dem Verschieben sofort. Zur Wahl stehen die Wege **aller**
 Konvois der Seite (`strecken`): Ein Foto-Link gilt nach dem Teilen weiter, ein Foto der Gruppe kommt also über den Link des

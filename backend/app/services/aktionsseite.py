@@ -1401,6 +1401,23 @@ def beitrag_position(
     return wo and {"lat": wo[0], "lon": wo[1], "coarse": False}
 
 
+def auf_der_linie(lg: Lage, t: datetime) -> bool:
+    """Ob die Linie schon über den Punkt zu ``t`` hinaus gezeichnet ist."""
+    return lg.linie_bis > 0 and t <= lg.punkte[lg.linie_bis - 1].t
+
+
+def gewaehlter_ort(p: PublicTrackerPost, lg: Lage) -> dict | None:
+    """Die von der Presse gewählte Stelle, auch nahe einem Halt: Sie liegt auf der
+    Straße, und genau hinaus geht sie erst, wenn die Linie dort schon steht. Sonst
+    None, dann gilt ``beitrag_position``. Ein gewählter Halt hat keine Stelle.
+
+    Fiel der Konvoi, auf dessen Weg sie liegt, von der Seite, gilt sie nicht mehr."""
+    o = p.ort_position
+    if not o or o["bei"] != (str(p.gezeigt_bei) if p.gezeigt_bei else None) or not auf_der_linie(lg, p.taken_at):
+        return None
+    return {"lat": o["lat"], "lon": o["lon"], "coarse": False}
+
+
 def _bei_verwandten(lg: Lage, t: datetime, stich: datetime) -> bool:
     """Ob ``t`` an einem Halt liegt, an dem andere der Familie noch stehen, ohne dass es
     für den Vertreter einer war — er hielt dort zu kurz. Das Foto läge genau dort."""
@@ -1899,7 +1916,7 @@ async def _beitraege(
             for t in zeiten_fuer_sichtbarkeit(p)
         ):
             continue
-        pos = beitrag_position(
+        pos = gewaehlter_ort(p, lg) or beitrag_position(
             kandidaten, p.taken_at, stich, ziel, jetzt=jetzt, route=route,
             schluessel=schluessel, lg=lg,
         )
