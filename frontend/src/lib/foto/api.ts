@@ -30,6 +30,8 @@ export interface FotoStrecke {
 	weg: [number, number][];
 	/** Wo der Konvoi zur angefragten Zeit war. */
 	hier: [number, number] | null;
+	/** Die übrigen Konvois der Seite, etwa Gruppen. Fehlt bei einem älteren Server. */
+	andere?: { name: string; color: string | null; weg: [number, number][] }[];
 }
 
 export interface FotoBeitrag {

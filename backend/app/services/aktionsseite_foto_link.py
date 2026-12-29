@@ -43,7 +43,7 @@ from app.models.public_tracker import (
 from app.services import aktionsseite, aktionsseite_bild, aktionsseite_video, org_module
 from app.services import aktionsseite_beitrag as beitrag
 from app.services import aktionsseite_freigabe as freigabe
-from app.services.aktionsseite_foto_ort import FotoZeitFehler, ort_bestimmen, weg_und_stelle
+from app.services.aktionsseite_foto_ort import FotoZeitFehler, anderer_weg, ort_bestimmen, weg_und_stelle
 from app.services.aktionsseite_freigabe import Pruefer
 
 logger = logging.getLogger(__name__)
@@ -406,59 +406,90 @@ def _koordinate(gps: tuple[float, float] | None) -> tuple[float, float] | None:
     return gps
 
 
+async def _andere_konvois(db: AsyncSession, link: PublicTrackerFotoLink) -> list[PublicTrackerConvoy]:
+    """Die übrigen Konvois der Seite, etwa die Gruppen eines geteilten."""
+    return list(await db.scalars(
+        select(PublicTrackerConvoy)
+        .where(PublicTrackerConvoy.tracker_id == link.tracker_id, PublicTrackerConvoy.convoy_id != link.convoy_id)
+        .order_by(PublicTrackerConvoy.position)
+    ))
+
+
 async def ort(
     db: AsyncSession,
-    convoy_id: uuid.UUID,
+    link: PublicTrackerFotoLink,
     alter_s: float | None,
     gps: tuple[float, float] | None,
     jetzt: datetime,
     *,
     zeit_von_hand: bool = False,
     ort_von_hand: bool = False,
-) -> tuple[datetime, str]:
-    """Platz auf der Strecke und woher er kommt; wirft ``Abgelehnt`` bei einer
+) -> tuple[datetime, str, uuid.UUID | None]:
+    """Platz auf der Strecke, woher er kommt und der andere Konvoi, wenn das GPS auf
+    dessen Weg liegt; wirft ``Abgelehnt`` bei einer
     unmöglichen Uhrzeit."""
     alter_s, gps = _alter(alter_s), _koordinate(gps)
     if alter_s is None and gps is None:
-        return jetzt, "eingang"
+        return jetzt, "eingang", None
     # Der Verlauf **eines** Fahrzeugs, desselben, das die Karte zeigt: Gemischte
     # Punkte sprängen zwischen Spitze und Schluss hin und her.
-    zeilen = await aktionsseite.verlauf_des_vertreters(db, convoy_id, jetzt)
-    aktiv_seit = await db.scalar(select(Convoy.aktiv_seit).where(Convoy.id == convoy_id))
+    zeilen = await aktionsseite.verlauf_des_vertreters(db, link.convoy_id, jetzt)
+    aktiv_seit = await db.scalar(select(Convoy.aktiv_seit).where(Convoy.id == link.convoy_id))
+    andere = [
+        (tc.convoy_id, await aktionsseite.verlauf_des_vertreters(db, tc.convoy_id, jetzt))
+        for tc in (await _andere_konvois(db, link) if gps is not None else [])
+    ]
 
     def rechnen():
-        return ort_bestimmen(
-            [aktionsseite.Punkt(*z) for z in zeilen], jetzt,
-            alter_s=alter_s, gps=gps, aktiv_seit=aktiv_seit,
-        )
+        def bestimmen(punkte):
+            return ort_bestimmen(punkte, jetzt, alter_s=alter_s, gps=gps, aktiv_seit=aktiv_seit)
+
+        eigener = [aktionsseite.Punkt(*z) for z in zeilen]
+        ergebnis = bestimmen(eigener)
+        if andere:
+            wege = [[aktionsseite.Punkt(*z) for z in w] for _, w in andere]
+            i = anderer_weg(eigener, wege, gps, von_hand=ort_von_hand)
+            if i is not None and (dort := bestimmen(wege[i]))[1] == "gps":
+                return *dort, andere[i][0]
+        return *ergebnis, None
 
     try:
         # Zwei Wochen Verlauf sind bis zu 20 000 Punkte; in der Event-Loop
         # stünde derweil das Live-Tracking.
-        taken_at, quelle = await asyncio.to_thread(rechnen)
+        taken_at, quelle, gezeigt_bei = await asyncio.to_thread(rechnen)
     except FotoZeitFehler as e:
         raise Abgelehnt("zeit", str(e)) from e
     # Von Hand heißt nur, was den Platz auch bestimmt hat: Die gesetzte Uhrzeit
     # neben dem GPS des Fotos wählt bloß zwischen Vorbeifahrten.
     if (quelle == "gps" and ort_von_hand) or (quelle == "aufnahme" and zeit_von_hand):
         quelle = "hand"
-    return taken_at, quelle
+    return taken_at, quelle, gezeigt_bei
 
 
 async def strecke(
-    db: AsyncSession, convoy_id: uuid.UUID, alter_s: float | None, jetzt: datetime
-) -> tuple[list[tuple[float, float]], tuple[float, float] | None]:
+    db: AsyncSession, link: PublicTrackerFotoLink, alter_s: float | None, jetzt: datetime
+) -> tuple[
+    list[tuple[float, float]], tuple[float, float] | None,
+    list[tuple[PublicTrackerConvoy, list[tuple[float, float]]]],
+]:
     """Die **echte** Strecke bis jetzt, ohne Verzögerung und ohne Schutz für Halte
     (Entscheidung des Auftraggebers, Spec 2026-12-27): Fotos entstehen, bevor die
     öffentliche Strecke dort ankommt. Der Foto-Link zeigt damit, wo der Konvoi ist.
+    Dazu die Wege der übrigen Konvois der Seite, die schon unterwegs sind.
 
     Dasselbe Fahrzeug wie in ``ort``, sonst läge die Stelle neben der Linie."""
-    zeilen = await aktionsseite.verlauf_des_vertreters(db, convoy_id, jetzt)
+    zeilen = await aktionsseite.verlauf_des_vertreters(db, link.convoy_id, jetzt)
+    andere = [
+        (tc, await aktionsseite.verlauf_des_vertreters(db, tc.convoy_id, jetzt))
+        for tc in await _andere_konvois(db, link)
+    ]
 
     def rechnen():
-        punkte = [aktionsseite.Punkt(*z) for z in zeilen]
-        # Ohne Uhrzeit gilt der Moment des Abschickens, also ungefähr jetzt.
-        return weg_und_stelle(punkte, jetzt, alter_s or 0)
+        def weg(zeilen):
+            # Ohne Uhrzeit gilt der Moment des Abschickens, also ungefähr jetzt.
+            return weg_und_stelle([aktionsseite.Punkt(*z) for z in zeilen], jetzt, alter_s or 0)
+
+        return *weg(zeilen), [(tc, weg(z)[0]) for tc, z in andere if z]
 
     return await asyncio.to_thread(rechnen)
 
@@ -506,8 +537,8 @@ async def annehmen(
         raise Abgelehnt("bild", f"Bitte 1 bis {BILDER_JE_BEITRAG} Bilder auf einmal schicken.")
     kennung = hash_von(geraet)
     await grenzen(db, link, seite, kennung, len(bilder), jetzt)
-    taken_at, ort_quelle = await ort(
-        db, link.convoy_id, alter_s, gps, jetzt,
+    taken_at, ort_quelle, gezeigt_bei = await ort(
+        db, link, alter_s, gps, jetzt,
         zeit_von_hand=zeit_von_hand, ort_von_hand=ort_von_hand,
     )
     # Verbindung zurückgeben: Die Bilder dauern Sekunden, und wer viele zugleich
@@ -518,7 +549,7 @@ async def annehmen(
     try:
         return await anlegen_unter_sperre(
             db, link, seite, kennung, upload_id, fertig, jetzt,
-            taken_at=taken_at, ort_quelle=ort_quelle, text_=text_von(text), name=name,
+            taken_at=taken_at, ort_quelle=ort_quelle, gezeigt_bei=gezeigt_bei, text_=text_von(text), name=name,
             ohne_telegram=ohne_telegram,
         )
     except Abgelehnt:
@@ -539,6 +570,7 @@ async def anlegen_unter_sperre(
     *,
     taken_at: datetime,
     ort_quelle: str,
+    gezeigt_bei: uuid.UUID | None,
     text_: str | None,
     name: str | None,
     ohne_telegram: bool,
@@ -575,6 +607,16 @@ async def anlegen_unter_sperre(
                 foto_link_id=link_id, foto_geraet=geraet, upload_id=upload_id,
                 ort_quelle=ort_quelle, created_at=jetzt, ohne_telegram=ohne_telegram,
             )
+            # Seit ``ort`` kann er von der Seite gefallen sein; nach dem Zusammenführen
+            # steht der Beitrag womöglich ohnehin dort.
+            if (
+                gezeigt_bei is not None
+                and await db.get(PublicTrackerConvoy, (gesperrt.tracker_id, gezeigt_bei)) is not None
+                and aktionsseite.eintrag_des_beitrags(
+                    post, await aktionsseite.rueckkehrer(db, gesperrt.tracker_id)
+                ) != gezeigt_bei
+            ):
+                post.gezeigt_bei = gezeigt_bei
             db.add(post)
             for bild in bilder:
                 await beitrag.bild_anhaengen(db, post, bild)

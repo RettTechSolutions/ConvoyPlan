@@ -356,6 +356,14 @@ class FotoSeite(BaseModel):
     videos: bool
 
 
+class FotoWeg(BaseModel):
+    """Ein anderer Konvoi der Seite, mit seinem öffentlichen Namen."""
+
+    name: str
+    color: str | None
+    weg: list[tuple[float, float]]
+
+
 class FotoStrecke(BaseModel):
     """Koordinaten als Länge, Breite wie im GeoJSON."""
 
@@ -363,6 +371,7 @@ class FotoStrecke(BaseModel):
     weg: list[tuple[float, float]]
     # Wo der Konvoi beim angefragten Alter war.
     hier: tuple[float, float] | None
+    andere: list[FotoWeg]
 
 
 class FotoAngenommen(BaseModel):
@@ -471,8 +480,15 @@ async def foto_strecke(
         request, link, geraet, was="strecke",
         je_geraet=STRECKEN_JE_GERAET, je_adresse=STRECKEN_JE_ADRESSE,
     )
-    weg, hier = await foto.strecke(db, link.convoy_id, alter_s, jetzt)
-    return {"weg": [(lon, lat) for lat, lon in weg], "hier": hier and (hier[1], hier[0])}
+    weg, hier, andere = await foto.strecke(db, link, alter_s, jetzt)
+
+    def lon_lat(weg):
+        return [(lon, lat) for lat, lon in weg]
+
+    return {
+        "weg": lon_lat(weg), "hier": hier and (hier[1], hier[0]),
+        "andere": [{"name": tc.display_name, "color": tc.color, "weg": lon_lat(w)} for tc, w in andere],
+    }
 
 
 class _Leser(MultiPartParser):

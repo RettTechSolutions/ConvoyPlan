@@ -89,7 +89,11 @@ lohnt es sich aber: Sonst liegen sie dort, wo ihr beim Abschicken wart.
 **Die blaue Linie ist eure gefahrene Strecke bis jetzt.** Beschriftet ist darauf der Ort
 aus dem Foto oder, wenn das Foto keinen hat, die Stelle, an der der Konvoi zu dieser
 Uhrzeit war. Dort beginnt die Karte. Passt es schon, ändert **Übernehmen** nichts. Liegt
-der Ort weiter als etwa zwei Kilometer von der Strecke entfernt, zählt die Uhrzeit.
+der Ort weiter als etwa zwei Kilometer von jeder Strecke entfernt, zählt die Uhrzeit.
+
+**Auch die Wege der anderen Konvois der Seite sind zu sehen**, etwa einer Gruppe nach dem
+Teilen; am Ende jedes Wegs steht der Name. Setzt ihr die Nadel auf so einen Weg, steht das
+Foto später bei diesem Konvoi.
 
 **Gebt den QR-Code nicht weiter.** Wer ihn hat, sieht auf dieser Karte, wo ihr gerade
 seid. Auf der öffentlichen Seite erscheint eure Strecke weiterhin erst später.
@@ -175,7 +179,7 @@ Telegram-Bot oder WhatsApp braucht ihr dafür nicht.
    **Link kopieren**, dann **Fertig**.
 3. Den Ausdruck in die Fahrzeuge hängen, **innen und von außen nicht lesbar**: Wer den
    QR-Code hat, sieht beim Wählen des Orts die gefahrene Strecke bis jetzt, also auch, wo
-   der Konvoi gerade steht. Der Ausdruck nennt den öffentlichen Namen des Konvois,
+   der Konvoi gerade steht, und ebenso die anderen Konvois der Seite. Der Ausdruck nennt den öffentlichen Namen des Konvois,
    den Titel der Seite und eine kurze Anleitung.
 
 Ein Link reicht für alle Fahrer eines Konvois. Mit mehreren könnt ihr einen sperren,

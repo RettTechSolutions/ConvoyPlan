@@ -101,6 +101,9 @@
 	<p class="hint">
 		Die Presse gibt Beiträge im Browser frei, ohne Konto. Je Empfänger ein eigener Link, damit sich einzelne sperren lassen.
 	</p>
+	<p class="hint">
+		<strong>Wer den Link hat, sieht, wo die Konvois gerade sind:</strong> „Ort ändern“ zeigt die gefahrenen Strecken bis jetzt.
+	</p>
 
 	{#if neu}
 		<div class="neu" data-testid="presse-link-neu">

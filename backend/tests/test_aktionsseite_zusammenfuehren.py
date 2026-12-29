@@ -213,12 +213,13 @@ async def test_foto_vom_treffpunkt_kommt_nach_der_abfahrt(reise):
     assert (await nutz(reise, WANN + 130))[1]["posts"] == []
     s, g = await nutz(reise, 800)
     assert [p["id"] for p in g["posts"]] == [foto]
-    # Dieselbe Rechnung wie auf der Karte, auf der die Presse den Ort richtet.
+    # Auf der Seite versetzt; die Presse sieht beim Richten den Treffpunkt selbst.
     async with AsyncSessionLocal() as db:
         seite = await _seite(db, reise)
         p = await db.scalar(select(PublicTrackerPost).where(PublicTrackerPost.public_id == foto))
         st = (await aktionsseite_korrektur.strecken(db, seite, p, m(800)))[0]
-    assert {"lat": st.aktuell.lat, "lon": st.aktuell.lon} == g["posts"][0]["position"]
+    assert (st.convoy_id, st.aktuell.lat, st.aktuell.lon) == (reise.gruppe, *ABZWEIG)
+    assert g["posts"][0]["position"]["lon"] != ABZWEIG[1]
 
 
 async def test_nur_einer_kommt_zurueck(reise):

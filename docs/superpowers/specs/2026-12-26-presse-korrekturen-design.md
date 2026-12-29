@@ -1,5 +1,7 @@
 # Presse: Ort ändern und einzelne Bilder löschen
 
+> „Wählbar ist nur, was die Seite schon zeigt“ gilt nicht mehr: `2026-12-29-live-strecken-foto-und-presse-design.md`.
+
 Stand: 26. Dezember 2026, freigegeben im Gespräch. Klein genug, dass Entwurf und Plan hier zusammen stehen.
 
 ## Warum

@@ -231,7 +231,7 @@ async def test_strecke_reicht_bis_jetzt(client, aktion, token):
     r = await _strecke(client, token)
     assert r.status_code == 200, r.text
     j = r.json()
-    assert set(j) == {"weg", "hier"}
+    assert set(j) == {"weg", "hier", "andere"} and j["andere"] == []
     assert j["weg"][0] == [12.1, 48.5] and j["weg"][-1] == pytest.approx([12.69, 48.5])
     # Ohne Alter: der Moment des Abschickens.
     assert j["hier"] == pytest.approx([12.69, 48.5])
@@ -245,7 +245,7 @@ async def test_strecke_reicht_bis_jetzt(client, aktion, token):
 
 
 async def test_strecke_ohne_positionen_ist_leer(client, token):
-    assert (await _strecke(client, token)).json() == {"weg": [], "hier": None}
+    assert (await _strecke(client, token)).json() == {"weg": [], "hier": None, "andere": []}
 
 
 async def test_strecke_beginnt_mit_der_abfahrt(client, aktion, token):

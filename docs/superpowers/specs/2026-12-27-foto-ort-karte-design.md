@@ -1,5 +1,7 @@
 # Foto-Link: Ort wählen mit Nadel und Strecke
 
+> Überholt für die Presse und erweitert um die übrigen Konvois: `2026-12-29-live-strecken-foto-und-presse-design.md`.
+
 Stand: 27. Dezember 2026, freigegeben im Gespräch. Klein genug, dass Entwurf und Plan hier zusammen stehen.
 
 ## Warum

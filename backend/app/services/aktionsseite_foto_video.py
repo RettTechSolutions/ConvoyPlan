@@ -199,14 +199,14 @@ async def umwandeln_lassen(
     """Startet den Auftrag für ein vollständiges Video; wirft ``Abgelehnt``, was
     schon vorher feststeht. Der Ort steht danach fest, die Koordinate ist weg."""
     await grenzen(db, link, seite, s.kennung, 1, jetzt, "video")
-    taken_at, ort_quelle = await ort(
-        db, link.convoy_id, alter_s, gps, jetzt,
+    taken_at, ort_quelle, gezeigt_bei = await ort(
+        db, link, alter_s, gps, jetzt,
         zeit_von_hand=zeit_von_hand, ort_von_hand=ort_von_hand,
     )
     if s in _auftraege:  # Eine zweite Nachfrage war während des Wartens schneller.
         return
     task = asyncio.create_task(_ausfuehren(
-        s, taken_at=taken_at, ort_quelle=ort_quelle, text_=text_von(text), name=name,
+        s, taken_at=taken_at, ort_quelle=ort_quelle, gezeigt_bei=gezeigt_bei, text_=text_von(text), name=name,
         ohne_telegram=ohne_telegram,
     ))
     _auftraege[s] = task

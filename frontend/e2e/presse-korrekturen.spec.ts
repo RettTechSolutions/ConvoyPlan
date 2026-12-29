@@ -4,7 +4,7 @@ import { uebergaengeAbwarten, zuSchwach } from './kontrast';
 
 // Die Presse richtet Beiträge nachträglich (Entwurf 2026-12-26). Zusagen:
 //
-// - Der Ort rastet auf der öffentlichen Strecke ein, abseits davon geht nichts.
+// - Der Ort rastet auf der Strecke ein, abseits davon geht nichts.
 // - Ohne Änderung wird nichts geschickt.
 // - Ein Bild löscht nur, wer nachgefragt wurde, und nie das letzte.
 //
@@ -61,7 +61,7 @@ test.describe('Presse am Telefon', () => {
 		const { gesendet, karte } = await oeffnen(page);
 		await karteOeffnen(page);
 		const d = ortDialog(page);
-		await expect(d).toContainText('nur, was schon öffentlich ist');
+		await expect(d).toContainText('erscheint er dort erst, wenn sie so weit ist');
 		await expect(d.getByRole('button', { name: 'Mein Standort' })).toHaveCount(0);
 		await expect(d.locator('.maplibregl-marker')).toHaveText(['Bisher']);
 		// Noch nichts gewählt: Es gibt nichts zu übernehmen.
@@ -98,6 +98,7 @@ test.describe('Presse am Telefon', () => {
 		await karteOeffnen(page);
 		const d = ortDialog(page);
 		await expect(d).toContainText('auch auf der eines anderen Konvois');
+		await expect(d.locator('.maplibregl-marker')).toHaveText(['Gruppe Ost', 'Bisher']);
 		// Ganz unten im Bild liegt nur das Ende der Gruppe: Beide Wege sind eingepasst.
 		const k = (await d.locator('canvas').boundingBox())!;
 		await page.touchscreen.tap(k.x + k.width / 2, k.y + k.height - 60);
@@ -109,7 +110,7 @@ test.describe('Presse am Telefon', () => {
 		await expect(karte).toHaveCount(1);
 	});
 
-	test('Abbrechen schickt nichts; ohne öffentliche Strecke geht keine Karte auf', async ({ page }) => {
+	test('Abbrechen schickt nichts; ohne Strecke geht keine Karte auf', async ({ page }) => {
 		let leer = false;
 		const { gesendet } = await oeffnen(page, {
 			[`GET ${API}/beitraege/eins/strecke`]: () =>
@@ -121,7 +122,7 @@ test.describe('Presse am Telefon', () => {
 		await expect(ortDialog(page)).toHaveCount(0);
 		leer = true;
 		await page.getByRole('button', { name: 'Ort ändern' }).tap();
-		await expect(page.getByText('noch keine Strecke öffentlich')).toBeVisible();
+		await expect(page.getByText('Vom Konvoi gibt es noch keine Strecke')).toBeVisible();
 		await expect(ortDialog(page)).toHaveCount(0);
 		expect(gesendet).toEqual([]);
 	});

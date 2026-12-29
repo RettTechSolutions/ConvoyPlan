@@ -1,6 +1,6 @@
 """Presse: Ort ändern und einzelne Bilder löschen.
 
-Zusagen: Die Karte dazu zeigt nur, was schon öffentlich ist. Verschieben holt
+Zusagen: Die Karte dazu zeigt die Strecke bis jetzt. Verschieben holt
 nichts früher auf die Seite. Nach dem Löschen eines Bildes gilt in Telegram
 nichts mehr als gesehen.
 Spec: docs/superpowers/specs/2026-12-26-presse-korrekturen-design.md.
@@ -123,6 +123,15 @@ def test_hin_und_zurueck_gewinnt_die_zeitlich_naechste():
     assert ko.waehlen(eigene, 48.5, 12.1, T0 + timedelta(hours=2))[1] is hin
 
 
+def test_die_fahrt_ohne_halt_in_der_naehe_geht_vor():
+    """Sonst läge der Beitrag auf der Seite bis zu 30 km neben der Nadel."""
+    hin = ko.Stelle(48.5, 12.1, T0)
+    zurueck = ko.Stelle(48.5, 12.1, T0 + timedelta(hours=9), genau=False)
+    jetzt = T0 + timedelta(hours=9)
+    assert ko.waehlen(_wege([hin, zurueck]), 48.5, 12.1, jetzt)[1] is hin
+    assert ko.waehlen(_wege([zurueck]), 48.5, 12.1, jetzt)[1] is zurueck
+
+
 def test_auf_gemeinsamer_strecke_bleibt_der_konvoi():
     hier, dort = ko.Stelle(48.5, 12.1, T0), ko.Stelle(48.5005, 12.1, T0 + timedelta(hours=9))
     weiter = ko.Stelle(48.5, 12.4, T0)
@@ -153,29 +162,51 @@ async def test_beitrag_liegt_danach_wo_getippt_wurde(aktion, in_fahrt):
         assert p.ort_quelle == "presse" and post["at"] == p.taken_at
 
 
-async def test_die_karte_zeigt_nur_die_oeffentliche_strecke(aktion, in_fahrt):
+async def test_die_karte_zeigt_die_strecke_bis_jetzt(aktion, in_fahrt):
+    """Weiter als die Seite: Fotos entstehen, bevor die öffentliche Strecke dort ankommt."""
     _, sid, jetzt = in_fahrt
     post_id = await _beitrag(aktion, sid, jetzt - _min(300))
     s = await _strecke(sid, post_id, jetzt)
-    konvoi = await _konvoi(sid, jetzt)
-    spitze = konvoi["position"]["lon"]
-    assert s.weg == konvoi["trail"]
-    assert max(x.lon for x in s.stellen) <= spitze and max(p[0] for p in s.weg) <= spitze
+    # Der letzte Punkt vor ``jetzt``; was danach kommt, kennt auch die Presse nicht.
+    vorne = LON0 + 359 * JE_MIN
+    assert (await _konvoi(sid, jetzt))["position"]["lon"] < vorne - 100 * JE_MIN
+    assert max(p[0] for p in s.weg) == pytest.approx(vorne, abs=2 * JE_MIN)
+    assert max(x.lon for x in s.stellen) == pytest.approx(vorne, abs=2 * JE_MIN)
     assert s.aktuell.lon == (await _posts(sid, jetzt))[0]["position"]["lon"]
+
+    # Dorthin gelegt, erscheint er erst, wenn die Seite dort ist.
+    await _setzen(sid, post_id, LAT, vorne, jetzt)
+    assert await _posts(sid, jetzt) == [] and await _posts(sid, jetzt + _min(110)) == []
+    [post] = await _posts(sid, jetzt + _min(125))
+    assert post["position"]["lon"] == pytest.approx(vorne, abs=2 * JE_MIN)
     with pytest.raises(ko.FreigabeFehler) as e:
-        await _setzen(sid, post_id, LAT, spitze + 0.5, jetzt)
+        await _setzen(sid, post_id, LAT, vorne + 0.5, jetzt)
     assert e.value.status == 409
 
 
-async def test_am_halt_verraet_die_karte_nichts(aktion, am_halt):
-    """Ein wartendes Foto vom jetzigen Halt: Weder Linie noch Stellen noch sein
-    eigener Ort führen dorthin."""
-    sid, jetzt, _ = am_halt
-    post_id = await _beitrag(aktion, sid, jetzt - _min(150), status="wartet")
+async def test_laeuft_die_seite_nicht_mehr_endet_die_karte_mit_ihr(aktion, in_fahrt):
+    """Der Presse-Link gilt nach der Aktion noch Tage, der Konvoi fährt womöglich weiter."""
+    _, sid, jetzt = in_fahrt
+    post_id = await _beitrag(aktion, sid, jetzt - _min(300))
+    spitze = (await _konvoi(sid, jetzt))["position"]["lon"]
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(PublicTracker).where(PublicTracker.id == sid).values(enabled=False))
+        await db.commit()
     s = await _strecke(sid, post_id, jetzt)
-    ende = max(p[0] for p in (await _konvoi(sid, jetzt))["trail"])
-    assert s.aktuell is None
-    assert s.stellen and max(x.lon for x in s.stellen) <= ende + 1e-4
+    assert s.stellen and max([x.lon for x in s.stellen] + [p[0] for p in s.weg]) <= spitze + 1e-4
+
+
+async def test_der_jetzige_halt_ist_waehlbar_auf_der_seite_aber_nicht_zu_sehen(aktion, am_halt):
+    sid, jetzt, abfahrt = am_halt
+    halt_lon = LON0 + 599 * JE_MIN
+    post_id = await _beitrag(aktion, sid, jetzt - _min(600))
+    [halt] = [x for x in (await _strecke(sid, post_id, jetzt)).stellen if x.von is not None]
+    assert (halt.lon, halt.bis) == (pytest.approx(halt_lon, abs=0.001), None)
+    await _setzen(sid, post_id, halt.lat, halt.lon, jetzt)
+    assert (await _strecke(sid, post_id, jetzt)).aktuell == halt
+    assert await _posts(sid, jetzt) == [] and await _posts(sid, abfahrt + _min(125)) == []
+    [post] = await _posts(sid, abfahrt + _min(165))
+    assert abs(post["position"]["lon"] - halt_lon) > 0.001
 
 
 @pytest.mark.parametrize("quelle", ["telegram", "whatsapp", "foto_link"])
@@ -196,10 +227,11 @@ async def test_verlassener_halt_ist_waehlbar_und_bleibt_versetzt(aktion, am_halt
     post_id = await _beitrag(aktion, sid, abfahrt - _min(500))
     halte = [x for x in (await _strecke(sid, post_id, spaeter)).stellen if x.von is not None]
     [platz] = halte
-    assert abs(platz.lon - halt_lon) > 0.001
+    # Die Karte zeigt den Halt selbst, die Seite dessen Parkplatz.
+    assert platz.lon == pytest.approx(halt_lon, abs=0.001)
     post, _ = await _setzen(sid, post_id, platz.lat, platz.lon, spaeter)
     [oeffentlich] = [p for p in await _posts(sid, spaeter)]
-    assert (oeffentlich["position"]["lat"], oeffentlich["position"]["lon"]) == (platz.lat, platz.lon)
+    assert abs(oeffentlich["position"]["lon"] - halt_lon) > 0.001
     # Noch einmal derselbe Halt: Die Uhrzeit bleibt.
     vorher = post.taken_at
     post, _ = await _setzen(sid, post_id, platz.lat, platz.lon, spaeter)

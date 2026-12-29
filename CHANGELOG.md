@@ -28,6 +28,9 @@ ursprünglichen SemVer-Nummern.
   Roadbook und GPX nennen beides. Unterwegs fragt ConvoyPlan am Teilungs- und am Treffpunkt nach und teilt mit einem Klick.
 - **Automatisch teilen und zusammenführen.** Als Schalter je Konvoi: geteilt wird, sobald ein vorgemerktes Fahrzeug eindeutig abgebogen
   ist, zusammengeführt, wenn alle am Treffpunkt stehen. Eine Teilung lässt sich eine Stunde lang zurücknehmen.
+- **Foto-Link und Presse sehen alle Konvois bis jetzt.** Die Karte zum Ort wählen zeigt auch Gruppen und die übrigen Konvois der
+  Aktionsseite; ein Foto von deren Weg steht dann bei ihnen. „Ort ändern“ endet nicht mehr an der öffentlichen Strecke. Der
+  Presse-Link verrät damit, wo die Konvois gerade sind: nicht weitergeben, bei Verlust sperren. Die Aktionsseite bleibt verzögert.
 
 ### Behoben
 
