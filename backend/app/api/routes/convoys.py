@@ -159,6 +159,7 @@ def _serialize_convoy(convoy: Convoy, *, fahrt_vorhanden: bool = False) -> dict:
         "unterschrift_dienststellung": convoy.unterschrift_dienststellung,
         "fahrt_aufzeichnen": convoy.fahrt_aufzeichnen,
         "auto_aktivieren": convoy.auto_aktivieren,
+        "auto_teilen": convoy.auto_teilen,
         "start_zufahrt_ausnahme": convoy.start_zufahrt_ausnahme,
         "ziel_zufahrt_ausnahme": convoy.ziel_zufahrt_ausnahme,
         "gemiedene_kreuzungen": convoy.gemiedene_kreuzungen or [],

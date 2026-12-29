@@ -379,3 +379,21 @@ test('am Teilungspunkt fragt auch die Tracking-Ansicht, aber nur für den eigene
 	await expect(page.getByTestId('teilung-hinweis')).toHaveCount(1);
 	await expect(page.getByTestId('teilung-hinweis')).toContainText('„Ost“ jetzt teilen?');
 });
+
+test('Teilung zurückgenommen, während die Gruppe offen ist: zurück zum Stamm, mit Grund', async ({ page }) => {
+	const g = await oeffnen(page, { stamm: [konvoiFahrzeug({ vehicle: LF })], gruppe: [konvoiFahrzeug({ vehicle: ELW })] });
+	await umschalter(page).getByRole('button', { name: /Gruppe Ost/ }).click();
+	await expect(name(page)).toHaveText('Gruppe Ost');
+	// Die Gruppe gibt es noch, aber nur geplant und ohne Fahrzeuge.
+	const alle = [konvoiFahrzeug({ vehicle: LF }), konvoiFahrzeug({ position: 2, vehicle: ELW })];
+	g.stand.stamm = alle;
+	g.stand.gruppe = [];
+	await page.route(/\/api\/convoys\/?$/, (r) => r.fulfill({ json: [
+		konvoi(STAMM, alle), { ...konvoi(GRUPPE, []), geteilt_at: null, status: 'planning', teilung_geplant: true },
+	] }));
+	g.senden({ type: 'gruppen_geaendert' });
+	await expect(name(page)).toHaveText('Verlegung Nord');
+	await expect(page).toHaveURL(new RegExp(`/tracking/${STAMM}$`));
+	await expect(page.getByText('Die Teilung wurde zurückgenommen.')).toBeVisible();
+	await expect(zeilen(page)).toHaveCount(2);
+});

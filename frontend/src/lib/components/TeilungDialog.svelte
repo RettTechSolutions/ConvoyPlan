@@ -37,6 +37,7 @@
 	/** '' = keiner, 'neu' = eigener Ort, sonst ein späterer Wegpunkt. */
 	let treffpunkt = $state(vorher?.treffpunkt_id ?? '');
 	let neuer = $state<Ort | null>(null);
+	let automatisch = $state(!!stamm.auto_teilen);
 	let fehler = $state('');
 	let laeuft = $state(false);
 	let namensfeld: HTMLInputElement | undefined;
@@ -53,7 +54,9 @@
 		fehler = '';
 		const daten = {
 			name: name.trim(), fahrzeuge: gehen, ziel: { name: ziel.name, lat: ziel.lat, lon: ziel.lon },
-			treffpunkt: treffpunkt === 'neu' ? neuer : treffpunkt || null,
+			treffpunkt: treffpunkt === 'neu' ? neuer : treffpunkt || null, 
+			// Nur eine Änderung schicken: Ein alter Tab stellt sonst um, was inzwischen jemand anders gewählt hat.
+			...(automatisch !== !!stamm.auto_teilen ? { auto_teilen: automatisch } : {}),
 		};
 		try {
 			onGespeichert(vorher
@@ -117,6 +120,13 @@
 				{/if}
 				{#if treffpunkt}
 					<p class="kt-hinweis">Dort wartet, wer zuerst ankommt. Der Zeitplan rechnet die Wartezeit ein.</p>
+				{/if}
+				<label class="kt-haken">
+					<input type="checkbox" bind:checked={automatisch} />
+					<span>Automatisch teilen und zusammenführen <small>gilt für den ganzen Konvoi</small></span>
+				</label>
+				{#if automatisch}
+					<p class="kt-hinweis">Geteilt wird, sobald ein vorgemerktes Fahrzeug eindeutig abgebogen ist, zusammengeführt, wenn alle fünf Minuten am Treffpunkt stehen. Beides braucht aktuelle Positionen und lässt sich eine Stunde lang zurücknehmen.</p>
 				{/if}
 			</div>
 			<footer class="kt-fuss">

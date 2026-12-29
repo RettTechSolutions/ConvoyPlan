@@ -220,6 +220,75 @@ test('am Treffpunkt: das Ziel des Konvois bleibt vorausgewählt', async ({ page 
 	]);
 });
 
+test('von selbst geteilt: der Hinweis sagt es und nimmt es zurück', async ({ page }) => {
+	const aufrufe = await oeffnen(page, { geplant: true, extra: {
+		'GET /api/convoys/teilungen/erreicht': [punkt('geteilt')],
+		[`POST /api/convoys/${CONVOY}/teilungen/${PLAN}/rueckgaengig`]: { konvoi: stamm(), hinweise: ['Fahrer-Links gesperrt.'] },
+	} });
+	const hinweis = page.getByTestId('teilung-hinweis');
+	await expect(hinweis).toContainText('Automatisch geteilt');
+	await hinweis.getByRole('button', { name: 'Rückgängig' }).click();
+	await expect.poll(() => an(aufrufe, 'POST', '/rueckgaengig').map((a) => a.pfad)).toEqual([`/api/convoys/${CONVOY}/teilungen/${PLAN}/rueckgaengig`]);
+	await expect(hinweis).toHaveCount(0);
+	await expect(page.getByTestId('gruppen-hinweise')).toContainText('Fahrer-Links');
+});
+
+test('von selbst zusammengeführt: OK blendet es aus, Rückgängig nimmt das Zusammenführen zurück', async ({ page }) => {
+	// Die letzte Gruppe ist abgeschlossen: Der Hinweis muss trotzdem erscheinen.
+	const zurueck = gruppe({
+		status: 'completed', teilung_geplant: false, geteilt_at: '2026-12-28T09:00:00Z',
+		ruecknehmbar_bis: new Date(Date.now() + 1_800_000).toISOString(),
+	});
+	const aufrufe = await oeffnen(page, { geplant: true, extra: {
+		'GET /api/convoys/': [stamm(), zurueck],
+		'GET /api/convoys/teilungen/erreicht': [punkt('zusammengefuehrt'), { ...punkt('zusammengefuehrt'), id: 't2', gruppe_id: 'g2', gruppe: 'West' }],
+		'POST /api/convoys/g2/zusammenfuehren/rueckgaengig': { konvoi: stamm(), hinweise: [] },
+	} });
+	const hinweis = (name: string) => page.getByTestId('teilung-hinweis').filter({ hasText: `„${name}“ ist seit` });
+	await hinweis('Ost').getByRole('button', { name: 'OK' }).click();
+	await expect(hinweis('Ost')).toHaveCount(0);
+	await hinweis('West').getByRole('button', { name: 'Rückgängig' }).click();
+	await expect.poll(() => an(aufrufe, 'POST', '/rueckgaengig').map((a) => a.pfad)).toEqual(['/api/convoys/g2/zusammenfuehren/rueckgaengig']);
+});
+
+test('Schalter für die Automatik und Rückgängig stehen auch in der Wegpunktliste', async ({ page }) => {
+	page.on('dialog', (d) => d.accept());
+	const aufrufe = await oeffnen(page, { geplant: true, extra: {
+		[`GET /api/convoys/${CONVOY}/teilungen`]: [teilung({
+			geteilt_at: '2026-12-28T11:00:00Z', ruecknehmbar_bis: new Date(Date.now() + 1_800_000).toISOString(),
+		})],
+		[`PUT /api/convoys/${CONVOY}`]: (r: { postDataJSON: () => object }) => stamm(r.postDataJSON()),
+		[`POST /api/convoys/${CONVOY}/teilungen/${PLAN}/rueckgaengig`]: { konvoi: stamm(), hinweise: [] },
+	} });
+	await tab(page, 'Wegpunkte').click();
+	const schalter = page.getByRole('checkbox', { name: 'Automatisch teilen und zusammenführen' });
+	await schalter.check();
+	await expect.poll(() => an(aufrufe, 'PUT', CONVOY).map((a) => a.koerper)).toEqual([{ auto_teilen: true }]);
+	await expect(schalter).toBeChecked();
+	await page.getByTestId('teilung').getByRole('button', { name: 'Rückgängig' }).click();
+	await expect.poll(() => an(aufrufe, 'POST', '/rueckgaengig')).toHaveLength(1);
+});
+
+test('teilt es sich im Hintergrund, bleibt der halb getippte Marschbefehl stehen', async ({ page }) => {
+	await page.clock.install();
+	let geschehen = false;
+	let geladen = 0;
+	await oeffnen(page, { geplant: true, extra: {
+		[`GET /api/convoys/${CONVOY}`]: () => { geladen++; return stamm(); },
+		'GET /api/convoys/teilungen/erreicht': () => (geschehen ? [punkt('geteilt')] : []),
+	} });
+	await tab(page, 'Export').click();
+	await page.getByRole('button', { name: '📋 Marschbefehl' }).click();
+	const feld = page.locator('.befehl-backdrop textarea').first();
+	await feld.fill('Hochwasser an der Save');
+	const vorher = geladen;
+	geschehen = true;
+	await page.clock.runFor(60_000);
+	await expect(page.getByTestId('teilung-hinweis')).toContainText('Automatisch geteilt');
+	await expect.poll(() => geladen).toBeGreaterThan(vorher);
+	await expect(feld).toHaveValue('Hochwasser an der Save');
+});
+
 test('ohne Gruppen fragt niemand nach Teilungen', async ({ page }) => {
 	const aufrufe = await oeffnen(page);
 	await tab(page, 'Wegpunkte').click();

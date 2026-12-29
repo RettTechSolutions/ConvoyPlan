@@ -8,13 +8,18 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, StringConstraints
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import OrgCtx, get_org_context
 from app.api.guards import ROLE_ORDER, get_convoy_access
 from app.api.routes import convoys as konvoi_routen
-from app.api.routes.konvoi_teilen import SeitenEintrag, TeilenAntwort, Zielpunkt, _konvoi, nach_teilen, seiten_erlaubt
+from app.api.routes.konvoi_teilen import (
+    SeitenEintrag, TeilenAntwort, Zielpunkt, _konvoi, _nach_zusammenfuehren, nach_teilen, seiten_erlaubt,
+)
 from app.database import get_db
+from app.models.convoy import Convoy
+from app.models.geplante_teilung import GeplanteTeilung
 from app.services import audit, geplante_teilung, konvoi_teilen
 from app.services.konvoi_teilen import Abgelehnt
 
@@ -37,6 +42,7 @@ class TeilungAnfrage(BaseModel):
     ziel: PunktMitName
     # Ein späterer Wegpunkt des Konvois, ein neuer (kommt ans Ende der Liste) oder keiner.
     treffpunkt: uuid.UUID | PunktMitName | None = None
+    auto_teilen: bool | None = None  # gilt für den ganzen Konvoi; None = unverändert
 
 
 class TeilungAnlegen(TeilungAnfrage):
@@ -73,6 +79,7 @@ class TeilungAntwort(BaseModel):
     geteilt_at: datetime | None
     treffpunkt_erreicht_at: datetime | None
     zusammengefuehrt_at: datetime | None
+    ruecknehmbar_bis: datetime | None  # die Teilung, nicht das Zusammenführen
 
 
 def _zeile(u: geplante_teilung.Uebersicht) -> dict:
@@ -85,7 +92,7 @@ def _zeile(u: geplante_teilung.Uebersicht) -> dict:
         "warten": [{"name": wer, "minuten": m} for wer, m in u.warten], "hinweise": u.hinweise,
         "route_veraltet": p.route_veraltet, "teilung_erreicht_at": p.teilung_erreicht_at,
         "geteilt_at": p.geteilt_at, "treffpunkt_erreicht_at": p.treffpunkt_erreicht_at,
-        "zusammengefuehrt_at": p.zusammengefuehrt_at,
+        "zusammengefuehrt_at": p.zusammengefuehrt_at, "ruecknehmbar_bis": geplante_teilung.ruecknehmbar_bis(p),
     }
 
 
@@ -95,7 +102,8 @@ async def _liste(db: AsyncSession, convoy_id: uuid.UUID) -> list[dict]:
 
 class ErreichterPunkt(BaseModel):
     id: uuid.UUID
-    art: Literal["teilung", "treffpunkt"]
+    # Zu bestätigen, oder von selbst geschehen (services/teilung_punkte.py).
+    art: Literal["teilung", "treffpunkt", "geteilt", "zusammengefuehrt"]
     stamm_id: uuid.UUID
     stamm: str
     gruppe_id: uuid.UUID
@@ -155,6 +163,8 @@ async def teilung_anlegen(
         plan = await geplante_teilung.anlegen(db, convoy_id, wegpunkt_id=data.wegpunkt_id, **werte)
     except Abgelehnt as e:
         raise HTTPException(e.status, e.grund) from e
+    if data.auto_teilen is not None:
+        convoy.auto_teilen = data.auto_teilen
     await db.commit()
     await _protokoll(
         db, request, ctx, audit.TEILUNG_GEPLANT, convoy, {"gruppe": data.name, "gruppe_id": str(plan.gruppe_id)}
@@ -173,6 +183,8 @@ async def teilung_aendern(
         await geplante_teilung.aendern(db, convoy_id, plan_id, **werte)
     except Abgelehnt as e:
         raise HTTPException(e.status, e.grund) from e
+    if data.auto_teilen is not None:
+        convoy.auto_teilen = data.auto_teilen
     await db.commit()
     await _protokoll(db, request, ctx, audit.TEILUNG_GEAENDERT, convoy, {"gruppe": data.name})
     return await _liste(db, convoy_id)
@@ -213,3 +225,19 @@ async def teilung_ausfuehren(
         "geplant": True, "fahrzeuge": "alle" if data.vehicle_ids is None else sorted(map(str, data.vehicle_ids)),
     })
 
+
+@router.post("/{convoy_id}/teilungen/{plan_id}/rueckgaengig", response_model=TeilenAntwort)
+async def teilung_zuruecknehmen(
+    convoy_id: uuid.UUID, plan_id: uuid.UUID, request: Request,
+    ctx: OrgCtx = Depends(get_org_context), db: AsyncSession = Depends(get_db),
+):
+    """Die Gruppe ist wieder nur geplant; die Antwort nennt den Stamm."""
+    await _konvoi(convoy_id, ctx, db)
+    try:
+        ergebnis = await geplante_teilung.rueckgaengig(db, convoy_id, plan_id)
+    except Abgelehnt as e:
+        raise HTTPException(e.status, e.grund) from e
+    gruppe = await db.scalar(
+        select(Convoy).join(GeplanteTeilung, GeplanteTeilung.gruppe_id == Convoy.id).where(GeplanteTeilung.id == plan_id)
+    )
+    return await _nach_zusammenfuehren(db, request, ctx, audit.CONVOY_TEILEN_ZURUECK, gruppe, ergebnis, {})

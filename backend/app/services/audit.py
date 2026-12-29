@@ -74,6 +74,7 @@ TEILUNG_GEPLANT = "convoy.teilung_geplant"
 TEILUNG_GEAENDERT = "convoy.teilung_geaendert"
 TEILUNG_ENTFERNT = "convoy.teilung_entfernt"
 CONVOY_FAHRZEUG_VERSCHOBEN = "convoy.fahrzeug_verschoben"
+CONVOY_TEILEN_ZURUECK = "convoy.teilen_rueckgaengig"
 CONVOY_ZUSAMMENGEFUEHRT = "convoy.zusammengefuehrt"
 CONVOY_ZUSAMMENFUEHREN_ZURUECK = "convoy.zusammenfuehren_rueckgaengig"
 # Sondergenehmigung für die Zufahrt zu einem Wegpunkt gesetzt oder entfernt

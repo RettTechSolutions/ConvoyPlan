@@ -14,6 +14,8 @@
 		istAdmin,
 		onGeteilt,
 		onZusammengefuehrt,
+		onZurueck,
+		onVonSelbst,
 	}: {
 		/** Nur wer teilen darf und überhaupt Teilungen hat, fragt nach. */
 		an: boolean;
@@ -22,9 +24,15 @@
 		istAdmin: boolean;
 		onGeteilt: (gruppe: Convoy, hinweise: string[]) => void;
 		onZusammengefuehrt: (stamm: Convoy, hinweise: string[]) => void;
+		/** Etwas von selbst Geschehenes zurückgenommen. */
+		onZurueck: (stamm: Convoy, hinweise: string[]) => void;
+		/** Der Server hat gerade geteilt oder zusammengeführt: neu laden. */
+		onVonSelbst: (staemme: string[]) => void;
 	} = $props();
 
 	const TAKT_MS = 30_000;
+	const geschehen = (p: ErreichterPunkt) => p.art === 'geteilt' || p.art === 'zusammengefuehrt';
+	const uhrzeit = (iso: string) => new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 	const schluessel = (p: ErreichterPunkt) => `convoyplan-teilung-spaeter:${p.id}:${p.art}`;
 
 	let punkte = $state<ErreichterPunkt[]>([]);
@@ -40,19 +48,44 @@
 	}
 	const offen = $derived(an ? punkte.filter((p) => (!stammId || p.stamm_id === stammId) && bis(p) <= jetzt) : []);
 
+	/** Was beim ersten Nachsehen schon geschehen war, zeigt die Seite bereits. */
+	let bekannt: Set<string> | null = null;
+
 	async function nachsehen() {
 		jetzt = Date.now();
 		if (!an) return;
 		try {
 			const liste = await convoysApi.teilungenErreicht();
 			// Ein Hinweis darf die Tracking-Ansicht nie mitreißen, auch nicht bei einem älteren Server.
-			if (Array.isArray(liste)) punkte = liste;
+			if (!Array.isArray(liste)) return;
+			const hier = liste.filter((p) => geschehen(p) && (!stammId || p.stamm_id === stammId));
+			const neu = bekannt ? hier.filter((p) => !bekannt!.has(schluessel(p))) : [];
+			if (neu.length) onVonSelbst(neu.map((p) => p.stamm_id));
+			bekannt = new Set(hier.map(schluessel));
+			punkte = liste;
 		} catch { /* der nächste Takt versucht es wieder */ }
 	}
 	function verschieben(p: ErreichterPunkt) {
-		const ende = Date.now() + SPAETER_MS;
+		// „OK“ heißt gesehen; nach einer Stunde nennt der Server es ohnehin nicht mehr.
+		const ende = Date.now() + (geschehen(p) ? 2 * 3_600_000 : SPAETER_MS);
 		spaeter = { ...spaeter, [schluessel(p)]: ende };
 		try { localStorage.setItem(schluessel(p), String(ende)); } catch { /* dann eben bis zum Neuladen */ }
+	}
+
+	async function zuruecknehmen(p: ErreichterPunkt) {
+		laedt = p.id;
+		fehler = '';
+		try {
+			const antwort = p.art === 'geteilt'
+				? await convoysApi.teilungRueckgaengig(p.stamm_id, p.id)
+				: await convoysApi.zusammenfuehrenRueckgaengig(p.gruppe_id);
+			punkte = punkte.filter((q) => q.id !== p.id);
+			onZurueck(antwort.konvoi, antwort.hinweise);
+		} catch (e) {
+			fehler = e instanceof Error && e.message ? e.message : 'Rückgängig ging nicht';
+		} finally {
+			laedt = '';
+		}
 	}
 
 	async function oeffnen(punkt: ErreichterPunkt) {
@@ -90,16 +123,25 @@
 	$effect(() => { if (an) void nachsehen(); });
 </script>
 
-{#each offen as p (p.id)}
+{#each offen as p (`${p.id}:${p.art}`)}
 	<div class="punkt" role="status" data-testid="teilung-hinweis">
 		{#if p.art === 'teilung'}
 			<p><strong>⑂ Teilungspunkt erreicht:</strong> „{p.stamm}“ war an „{p.ort}“. „{p.gruppe}“ jetzt teilen?</p>
+		{:else if p.art === 'geteilt'}
+			<p><strong>⑂ Automatisch geteilt:</strong> „{p.gruppe}“ fährt seit {uhrzeit(p.seit)} als eigene Gruppe von „{p.stamm}“.</p>
+		{:else if p.art === 'zusammengefuehrt'}
+			<p><strong>⑃ Automatisch zusammengeführt:</strong> „{p.gruppe}“ ist seit {uhrzeit(p.seit)} wieder in „{p.stamm}“.</p>
 		{:else}
 			<p><strong>⑃ Treffpunkt erreicht:</strong> „{p.gruppe}“ und „{p.stamm}“ sind an „{p.ort}“. Jetzt zusammenführen?</p>
 		{/if}
 		<div class="knoepfe">
-			<button class="ja" disabled={laedt === p.id} onclick={() => oeffnen(p)}>{p.art === 'teilung' ? 'Teilen' : 'Zusammenführen'}</button>
-			<button onclick={() => verschieben(p)}>Später</button>
+			{#if geschehen(p)}
+				<button class="ja" onclick={() => verschieben(p)}>OK</button>
+				<button disabled={laedt === p.id} onclick={() => zuruecknehmen(p)}>Rückgängig</button>
+			{:else}
+				<button class="ja" disabled={laedt === p.id} onclick={() => oeffnen(p)}>{p.art === 'teilung' ? 'Teilen' : 'Zusammenführen'}</button>
+				<button onclick={() => verschieben(p)}>Später</button>
+			{/if}
 		</div>
 	</div>
 {/each}

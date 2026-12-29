@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -41,3 +41,15 @@ class GeplanteTeilung(Base):
     gruppe_weg_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     treffpunkt_erreicht_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     zusammengefuehrt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Automatik (services/teilung_punkte.py). ``abzweig``: je Fahrzeug die Zeit der letzten Position,
+    # an der es eindeutig abgebogen war; ``treffpunkt_alle_seit``: seit wann alle dort stehen.
+    abzweig: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    treffpunkt_alle_seit: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Nach „Rückgängig“ löst derselbe Punkt nicht noch einmal von selbst aus.
+    auto_teilung_aus: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    auto_treffpunkt_aus: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # ``teilung`` oder ``treffpunkt``: Das letzte Ereignis geschah von selbst.
+    automatisch: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Stand vor der Teilung und Hash des Stands danach, für „Rückgängig“. Nach dessen Frist geleert.
+    vorher: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    nachher: Mapped[str | None] = mapped_column(String(64), nullable=True)

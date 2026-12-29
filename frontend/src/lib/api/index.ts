@@ -168,6 +168,8 @@ export interface Convoy {
 	organization_id: string | null; parent_convoy_id: string | null;
 	/** Gesetzt, wenn der Konvoi durch Teilen entstand: Er ist eine Gruppe von `parent_convoy_id`. */
 	geteilt_at?: string | null;
+	/** Geplante Teilungen am Punkt von selbst ausführen. */
+	auto_teilen?: boolean;
 	/** Geplante Gruppe: Ihre Fahrzeuge stehen bis zur Teilung im Stamm. */
 	teilung_geplant?: boolean;
 	/** Alle Fahrzeuge der Gruppe sind zurück im Stamm; sie bleibt mit ihrer Strecke stehen. */
@@ -781,6 +783,8 @@ export interface Teilung {
 	geteilt_at: string | null;
 	treffpunkt_erreicht_at: string | null;
 	zusammengefuehrt_at: string | null;
+	/** Bis wann „Rückgängig“ für die Teilung geht. */
+	ruecknehmbar_bis?: string | null;
 }
 
 export interface TeilungDaten {
@@ -789,12 +793,14 @@ export interface TeilungDaten {
 	ziel: Point & { name: string };
 	/** Ein späterer Wegpunkt, ein neuer Ort oder keiner. */
 	treffpunkt: string | (Point & { name: string }) | null;
+	/** Gilt für den ganzen Konvoi. */
+	auto_teilen?: boolean;
 }
 
-/** Ein erreichter Punkt, an dem noch niemand entschieden hat. */
+/** Ein erreichter Punkt, an dem noch niemand entschieden hat, oder was dort von selbst geschah. */
 export interface ErreichterPunkt {
 	id: string;
-	art: 'teilung' | 'treffpunkt';
+	art: 'teilung' | 'treffpunkt' | 'geteilt' | 'zusammengefuehrt';
 	stamm_id: string;
 	stamm: string;
 	gruppe_id: string;
@@ -839,6 +845,9 @@ export const convoysApi = {
 	teilungAendern: (id: string, plan: string, daten: TeilungDaten) =>
 		api.put<Teilung[]>(`/api/convoys/${id}/teilungen/${plan}`, daten),
 	teilungEntfernen: (id: string, plan: string) => api.delete(`/api/convoys/${id}/teilungen/${plan}`),
+	/** Die Gruppe ist wieder nur geplant; die Antwort nennt den Stamm. */
+	teilungRueckgaengig: (id: string, plan: string) =>
+		api.post<{ konvoi: Convoy; hinweise: string[] }>(`/api/convoys/${id}/teilungen/${plan}/rueckgaengig`, {}),
 	/** Die geplante Gruppe fährt los. */
 	teilungAusfuehren: (id: string, plan: string, daten: { vehicle_ids: string[]; aktionsseiten?: KonvoiTeilen['aktionsseiten'] }) =>
 		api.post<{ konvoi: Convoy; hinweise: string[] }>(`/api/convoys/${id}/teilungen/${plan}/teilen`, daten),
