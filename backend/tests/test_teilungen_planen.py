@@ -4,11 +4,14 @@ Die Zusagen: Die Zeiten der Gruppen und des Stamms hängen richtig zusammen (wer
 Treffpunkt ist, wartet), eine geplante Gruppe ist bis zur Teilung kein fahrender Konvoi, und
 am Punkt genügt ein Klick — ohne dass dafür neu geroutet wird.
 """
+import io
 import uuid
+import zipfile
 from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
+from fpdf import FPDF
 from sqlalchemy import func, select, update
 
 from app.api.routes import routing as routing_routes
@@ -466,3 +469,51 @@ async def test_zusammenfuehren_erledigt_den_plan(client, geplant):  # noqa: F811
     assert r.status_code == 200, r.text
     [plan] = await _liste(client, a)
     assert plan["zusammengefuehrt_at"] is None
+
+
+# ── Ausdrucke ─────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def gedruckt(monkeypatch):
+    """Was in ein PDF geschrieben wird, als Text (wie in ``test_marschbefehl_fwdv``)."""
+    texte: list[str] = []
+    for name in ("cell", "multi_cell"):
+        echt = getattr(FPDF, name)
+
+        def mitschreiben(self, w=None, h=None, text="", *args, _echt=echt, **kw):
+            texte.append(str(text))
+            return _echt(self, w, h, text, *args, **kw)
+
+        monkeypatch.setattr(FPDF, name, mitschreiben)
+    return texte
+
+
+async def test_ausdrucke_von_stamm_und_gruppe(client, geplant, gedruckt):  # noqa: F811
+    a = geplant
+
+    async def holen(konvoi, was):
+        gedruckt.clear()
+        r = await client.get(f"/api/convoys/{konvoi}/export/{was}", headers=h(a.planer))
+        assert r.status_code == 200, r.text
+        return " ".join(gedruckt) if was in ("pdf", "roadbook") else r.content
+
+    for was in ("pdf", "roadbook"):
+        text = await holen(a.convoy_id, was)
+        assert "Teilung an „WP 1“: „Ost“ fährt eigenständig weiter (Fahrzeuge: LKW 12)" in text, was
+        assert "Treffpunkt „WP 2“: „Ost“ schließt wieder auf" in text and "wartet" in text, was
+    gpx = (await holen(a.convoy_id, "gpx")).decode()
+    assert "Teilung an „WP 1“" in gpx
+    # Der eigene Ausdruck der Gruppe nennt ihre Fahrzeuge, obwohl sie noch im Stamm stehen.
+    gruppe = a.plan["gruppe_id"]
+    text = await holen(gruppe, "pdf")
+    assert "LKW 12" in text and "LKW 7" not in text
+    assert "Treffpunkt „WP 2“" in await holen(gruppe, "roadbook")
+    with zipfile.ZipFile(io.BytesIO(await holen(a.convoy_id, "docx"))) as z:
+        docx = z.read("word/document.xml").decode()
+    assert "Teilungen und Treffpunkte" in docx and "Ziel der Gruppe: Schule" in docx
+
+
+async def test_ohne_teilungen_bleibt_der_marschbefehl_wie_er_war(client, stamm, gedruckt):  # noqa: F811
+    r = await client.get(f"/api/convoys/{stamm.convoy_id}/export/pdf", headers=h(stamm.planer))
+    assert r.status_code == 200 and gedruckt and "Teilungen und Treffpunkte" not in gedruckt

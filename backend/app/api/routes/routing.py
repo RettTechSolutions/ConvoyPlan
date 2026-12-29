@@ -1,4 +1,5 @@
 import asyncio
+import functools
 import json as _json
 import logging
 import re
@@ -1254,6 +1255,17 @@ async def baustellen_pruefen(
     return route.baustellen
 
 
+def _teilungsvermerke(teilungen: list[dict], convoy: Convoy) -> dict[str, list[str]]:
+    """Je Wegpunkt, was dort geteilt oder zusammengeführt wird; an einer Gruppe ihr Treffpunkt als ``ziel``."""
+    eigene = {str(w.id) for w in convoy.waypoints}
+    aus: dict[str, list[str]] = {}
+    for t in teilungen:
+        stelle = t["wegpunkt_id"] if t["wegpunkt_id"] in eigene else "ziel" if t["art"] == "Treffpunkt" else None
+        if stelle:
+            aus.setdefault(stelle, []).append(pdf_svc.teilung_text(t))
+    return aus
+
+
 @router.get("/{convoy_id}/export/gpx")
 async def export_gpx(
     convoy_id: uuid.UUID,
@@ -1268,8 +1280,12 @@ async def export_gpx(
 
     line = geo_svc.linestring_to_geojson(route.geometry)
     coords = line["coordinates"] if line else []
+    vermerke = _teilungsvermerke(teilung_svc.ereignisse(await teilung_svc.uebersicht(db, convoy_id)), convoy)
     waypoints = [
-        {**geo_svc.waypoint_coords(w), "name": w.name, "notes": w.notes}
+        {
+            **geo_svc.waypoint_coords(w), "name": w.name,
+            "notes": "\n".join([*([w.notes] if w.notes else []), *vermerke.get(str(w.id), [])]) or w.notes,
+        }
         for w in convoy.waypoints
     ]
     gpx_content = export_svc.build_gpx(convoy.name, waypoints, coords)
@@ -1309,14 +1325,15 @@ async def export_json(
     )
 
 
-async def _marschbefehl_daten(convoy_id: uuid.UUID, current_user: User, db: AsyncSession) -> tuple:
+async def _marschbefehl_daten(convoy_id: uuid.UUID, current_user: User, db: AsyncSession) -> tuple[tuple, list[dict]]:
     """Was der Marschbefehl braucht — für das PDF und für die Word-Vorlage
-    derselbe Aufbau, damit beide nicht auseinanderlaufen."""
+    derselbe Aufbau, damit beide nicht auseinanderlaufen. Dazu die Teilungen."""
     convoy = await _load_convoy(convoy_id, current_user, db, require="read")
     route_result = await db.execute(select(Route).where(Route.convoy_id == convoy_id))
     route = route_result.scalar_one_or_none()
     line = geo_svc.linestring_to_geojson(route.geometry) if route and route.geometry is not None else None
-    zusammengelegt = _zusammengelegte_halte(convoy, route, (line or {}).get("coordinates", []))
+    marschfolge = await teilung_svc.fahrzeuge_im_ausdruck(db, convoy)
+    zusammengelegt = _zusammengelegte_halte(convoy, route, (line or {}).get("coordinates", []), marschfolge)
 
     waypoints = [
         {
@@ -1344,14 +1361,15 @@ async def _marschbefehl_daten(convoy_id: uuid.UUID, current_user: User, db: Asyn
             "sonderfunktion": cv.sonderfunktion,
             "mobile_phone": cv.mobile_phone,
         }
-        for cv in convoy.convoy_vehicles
+        for cv in marschfolge
     ]
 
     kanalwechsel = route.kanalwechsel if route else None
     durchfahrtshoehen = route.durchfahrtshoehen if route else None
     bruecken = route.bruecken if route else None
     gewichtsgrenzen = route.gewichtsgrenzen if route else None
-    return convoy, waypoints, vehicles, route, kanalwechsel, durchfahrtshoehen, bruecken, gewichtsgrenzen
+    teilungen = teilung_svc.ereignisse(await teilung_svc.uebersicht(db, convoy_id))
+    return (convoy, waypoints, vehicles, route, kanalwechsel, durchfahrtshoehen, bruecken, gewichtsgrenzen), teilungen
 
 
 @router.get("/{convoy_id}/export/pdf")
@@ -1360,13 +1378,15 @@ async def export_pdf(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    daten = await _marschbefehl_daten(convoy_id, current_user, db)
+    daten, teilungen = await _marschbefehl_daten(convoy_id, current_user, db)
     convoy = daten[0]
     # PDF generation (FPDF, font loading, many tables) is CPU-bound and
     # blocking — run it in the default thread pool so it does not stall the
     # event loop for concurrent requests.
     loop = asyncio.get_running_loop()
-    pdf_bytes = await loop.run_in_executor(None, pdf_svc.generate_marschbefehl, *daten)
+    pdf_bytes = await loop.run_in_executor(
+        None, functools.partial(pdf_svc.generate_marschbefehl, *daten, teilungen=teilungen)
+    )
     filename = f"Marschbefehl_{convoy.name.replace(' ', '_')}.pdf"
     return Response(
         content=pdf_bytes,
@@ -1383,16 +1403,15 @@ async def export_docx(
 ):
     """Marschbefehl aus der Word-Vorlage der Organisation, ohne eigene aus der
     Beispielvorlage (``services/marschbefehl_vorlage.py``)."""
-    convoy, waypoints, vehicles, route, kanalwechsel, hoehen, _bruecken, gewichte = (
-        await _marschbefehl_daten(convoy_id, current_user, db)
-    )
+    daten, teilungen = await _marschbefehl_daten(convoy_id, current_user, db)
+    convoy, waypoints, vehicles, route, kanalwechsel, hoehen, _bruecken, gewichte = daten
     org_name = None
     if convoy.organization_id is not None:
         org = await db.get(Organization, convoy.organization_id)
         org_name = org.name if org else None
     vorlage = await vorlage_routen.vorlage_fuer(db, convoy.organization_id)
     werte = vorlage_svc.kontext(
-        convoy, waypoints, vehicles, route, kanalwechsel, hoehen, gewichte, org_name=org_name,
+        convoy, waypoints, vehicles, route, kanalwechsel, hoehen, gewichte, org_name=org_name, teilungen=teilungen,
     )
     loop = asyncio.get_running_loop()
     try:
@@ -1440,12 +1459,14 @@ async def export_roadbook(
         map_jpeg = None
 
     departure, arrival = _stored_route_times(convoy, route)
+    marschfolge = await teilung_svc.fahrzeuge_im_ausdruck(db, convoy)
+    teilungen = teilung_svc.ereignisse(await teilung_svc.uebersicht(db, convoy_id))
     loop = asyncio.get_running_loop()
     pdf_bytes = await loop.run_in_executor(
         None,
         roadbook_svc.generate_roadbook,
         convoy, route, [wp for wp, _ in located], map_jpeg, departure, arrival,
-        _zusammengelegte_halte(convoy, route, coords),
+        _zusammengelegte_halte(convoy, route, coords, marschfolge), _teilungsvermerke(teilungen, convoy),
     )
     filename = f"Roadbook_{convoy.name.replace(' ', '_')}.pdf"
     return Response(

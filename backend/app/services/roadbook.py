@@ -141,14 +141,17 @@ def build_rows(
     located: list[Any],
     planned_arrival: datetime | None = None,
     zusammengelegt: dict[str, list[dict]] | None = None,
+    vermerke: dict[str, list[str]] | None = None,
 ) -> list[Row]:
     """Turn stored instructions into printable rows.
 
     ``located`` sind die Wegpunkte mit Lage, in der Reihenfolge der Liste. Ihre
     Position (ab 1) ist die Nummer im Text — dieselbe trägt ihr Marker auf der
     Karte (``map_markers()``). ``zusammengelegt`` nennt je Wegpunkt-ID die
-    fälligen Halte, die in ihm aufgehen (``fuel.halteplan``).
+    fälligen Halte, die in ihm aufgehen (``fuel.halteplan``), ``vermerke`` die
+    Teilungen und Treffpunkte dort; ``"ziel"`` steht für das Ende der Strecke.
     """
+    vermerke = vermerke or {}
     numbers = {str(wp.id): n for n, wp in enumerate(located, start=1)}
     by_id = {str(wp.id): wp for wp in located}
 
@@ -165,11 +168,13 @@ def build_rows(
             if wp is not None:
                 text = f"Wegpunkt {numbers[str(wp.id)]}: {wp.name}"
                 detail = _waypoint_detail(wp, (zusammengelegt or {}).get(str(wp.id)))
+                detail = " · ".join([detail, *vermerke.get(str(wp.id), [])])
         elif sign == SIGN_FINISH:
             kind = "finish"
             text = "Ziel erreicht"
             if (arrival := _hhmm(planned_arrival)) is not None:
                 detail = f"an {arrival}"
+            detail = " · ".join([*([detail] if detail else []), *vermerke.get("ziel", [])])
         elif ref := ins.get("street_ref"):
             # Die Straßennummer (B 27, A 8) steht auf dem Schild — der Text von
             # GraphHopper nennt oft nur den Namen.
@@ -353,6 +358,7 @@ def generate_roadbook(
     planned_departure: datetime | None = None,
     planned_arrival: datetime | None = None,
     zusammengelegt: dict[str, list[dict]] | None = None,
+    vermerke: dict[str, list[str]] | None = None,
 ) -> bytes:
     pdf = _RoadbookPDF()
     pdf.set_auto_page_break(auto=True, margin=15)
@@ -393,7 +399,9 @@ def generate_roadbook(
         )
         return bytes(pdf.output())
 
-    rows = mit_hinweisen(build_rows(instructions, located, planned_arrival, zusammengelegt), hinweis_rows(route))
+    rows = mit_hinweisen(
+        build_rows(instructions, located, planned_arrival, zusammengelegt, vermerke), hinweis_rows(route)
+    )
 
     pdf.set_font("DV", "", 9)
     heading = FontFace(emphasis="BOLD", fill_color=(220, 225, 235))

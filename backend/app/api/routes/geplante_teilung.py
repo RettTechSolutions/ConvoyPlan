@@ -4,14 +4,14 @@ Regeln und Transaktion in ``services/geplante_teilung.py``. Wie beim Teilen von 
 bewusst kein MCP-Werkzeug."""
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import OrgCtx, get_org_context
-from app.api.guards import get_convoy_access
+from app.api.guards import ROLE_ORDER, get_convoy_access
 from app.api.routes import convoys as konvoi_routen
 from app.api.routes.konvoi_teilen import SeitenEintrag, TeilenAntwort, Zielpunkt, _konvoi, nach_teilen, seiten_erlaubt
 from app.database import get_db
@@ -91,6 +91,25 @@ def _zeile(u: geplante_teilung.Uebersicht) -> dict:
 
 async def _liste(db: AsyncSession, convoy_id: uuid.UUID) -> list[dict]:
     return [_zeile(u) for u in await geplante_teilung.uebersicht(db, convoy_id)]
+
+
+class ErreichterPunkt(BaseModel):
+    id: uuid.UUID
+    art: Literal["teilung", "treffpunkt"]
+    stamm_id: uuid.UUID
+    stamm: str
+    gruppe_id: uuid.UUID
+    gruppe: str
+    ort: str
+    seit: datetime
+
+
+@router.get("/teilungen/erreicht", response_model=list[ErreichterPunkt])
+async def erreichte_punkte(ctx: OrgCtx = Depends(get_org_context), db: AsyncSession = Depends(get_db)):
+    """Teilungs- und Treffpunkte, an denen ein Konvoi angekommen ist und noch niemand entschieden hat."""
+    if ROLE_ORDER.get(ctx[2], 0) < ROLE_ORDER["planer"]:
+        raise HTTPException(status_code=403, detail="Nur Planung und Leitung teilen Konvois.")
+    return await geplante_teilung.erreichte(db, ctx[1].id)
 
 
 @router.get("/{convoy_id}/teilungen", response_model=list[TeilungAntwort])

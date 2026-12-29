@@ -21,10 +21,11 @@ from geoalchemy2.shape import from_shape
 from shapely.geometry import LineString
 from sqlalchemy import delete, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from app.models.convoy import Convoy, ConvoyVehicle
 from app.models.geplante_teilung import GeplanteTeilung
+from app.models.public_tracker import PublicTrackerConvoy
 from app.models.route import Route
 from app.models.vehicle import Vehicle
 from app.models.waypoint import Waypoint
@@ -32,6 +33,7 @@ from app.services import geometry as geo_svc
 from app.services import gruppen, konvoi_teilen, routen_verbund, schedule, waypoint_order, zeitplan
 from app.services.fuel import haversine_m
 from app.services.konvoi_teilen import Abgelehnt
+from app.services.ortungsgeraet import LAUFEND
 
 Punkt = tuple[str, float, float]  # Name, lat, lon
 
@@ -416,6 +418,33 @@ async def fahrzeug_entfernt(db: AsyncSession, stamm_id: uuid.UUID, vehicle_id: u
             p.route_veraltet = True
 
 
+async def erreichte(db: AsyncSession, org_id: uuid.UUID) -> list[dict[str, Any]]:
+    """Was die Führung am Punkt bestätigen soll, in allen laufenden Konvois der Organisation."""
+    stamm = aliased(Convoy)
+    zeilen = (await db.execute(
+        select(GeplanteTeilung, Convoy.name, stamm.name)
+        .join(Convoy, Convoy.id == GeplanteTeilung.gruppe_id).join(stamm, stamm.id == GeplanteTeilung.stamm_id)
+        .where(
+            stamm.organization_id == org_id, stamm.status.in_(LAUFEND),
+            GeplanteTeilung.zusammengefuehrt_at.is_(None),
+            GeplanteTeilung.treffpunkt_erreicht_at.is_not(None)
+            | (GeplanteTeilung.teilung_erreicht_at.is_not(None) & GeplanteTeilung.geteilt_at.is_(None)),
+        )
+    )).all()
+    aus = []
+    for p, gruppe, stammname in zeilen:
+        art = "teilung" if p.geteilt_at is None else "treffpunkt"
+        ort_id = p.wegpunkt_id if art == "teilung" else p.treffpunkt_id
+        if ort_id is None:
+            continue
+        aus.append({
+            "id": p.id, "art": art, "stamm_id": p.stamm_id, "stamm": stammname, "gruppe_id": p.gruppe_id,
+            "gruppe": gruppe, "ort": await db.scalar(select(Waypoint.name).where(Waypoint.id == ort_id)),
+            "seit": p.teilung_erreicht_at if art == "teilung" else p.treffpunkt_erreicht_at,
+        })
+    return aus
+
+
 # ── Teilen ────────────────────────────────────────────────────────────────
 
 
@@ -449,7 +478,13 @@ async def ausfuehren(
     gemeinsam = [w for w in punkte[:bis + 1] if not waypoint_order.is_pending(w)]
     eigene = await _wegpunkte(db, gruppe.id)
 
-    aufbruch = await konvoi_teilen.aufbruch_pruefen(db, stamm, set(gewaehlt), aktionsseiten)
+    # Wo die Gruppe schon steht, gilt der Eintrag des Org-Admins.
+    schon = set(await db.scalars(
+        select(PublicTrackerConvoy.tracker_id).where(PublicTrackerConvoy.convoy_id == gruppe.id)
+    ))
+    aufbruch = await konvoi_teilen.aufbruch_pruefen(
+        db, stamm, set(gewaehlt), [s for s in aktionsseiten if s.tracker_id not in schon]
+    )
     wann = datetime.now(timezone.utc)  # erst nach allen Sperren, wie in ``konvoi_teilen.teilen``
     gruppe.marschfolge_vorher = aufbruch.marschfolge
     ergebnis = await konvoi_teilen.losfahren(db, stamm, gruppe.id, aufbruch, wann)
@@ -535,7 +570,9 @@ async def uebersicht(db: AsyncSession, convoy_id: uuid.UUID) -> list[Uebersicht]
     )).tuples().all())
     aus = []
     for p in alle:
-        gruppe = await _konvoi(db, p.gruppe_id)
+        gruppe = await db.get(Convoy, p.gruppe_id)
+        # Nur diese Spalte: ``_konvoi`` verwürfe die schon geladene Marschfolge des Aufrufers.
+        await db.refresh(gruppe, ["end_point"])
         eigene = await _wegpunkte(db, gruppe.id)
         ziel_wp = next((w for w in eigene if w.id == p.ziel_wegpunkt_id), None)
         treff = punkte.get(p.treffpunkt_id) if p.treffpunkt_id else None
@@ -618,4 +655,5 @@ def ereignisse(uebersichten: Sequence[Uebersicht]) -> list[dict[str, Any]]:
                 "gruppe": u.gruppe.name, "fahrzeuge": fahrzeuge, "hinweis": "; ".join([*warten, *u.hinweise]),
                 "wegpunkt_id": str(u.treffpunkt.id),
             })
+    # Ohne Zeit (noch keine Route) ans Ende, in der Reihenfolge der Punkte.
     return sorted(zeilen, key=lambda z: (z["zeit"] is None, z["zeit"] or datetime.min))
