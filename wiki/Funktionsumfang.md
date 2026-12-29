@@ -34,7 +34,9 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | Fahrzeuge | CRUD für Einsatzfahrzeuge und Konvoirollen; Vorlagen mit Richtwerten für Pkw, Mini-Bus, 7,5 t, 16 t und 40 t ([Details](Fahrzeuge#vorlagen)) | ✅ |
 | Marschverbände | CRUD für Konvois und zugeordnete Fahrzeuge | ✅ |
 | Teilverbände | Sub-Convoys mit Parent-Konvoi | ✅ |
-| Konvoi teilen | Unterwegs oder nachträglich in Gruppen mit eigenem Ziel, der Fahrer-Link gilt weiter | ✅ |
+| Konvoi teilen | Unterwegs oder nachträglich in Gruppen mit eigenem Ziel, der Fahrer-Link gilt weiter ([Details](Konvoi-Planung#konvoi-teilen)) | ✅ |
+| Gruppen zusammenführen | Eine Gruppe in einem Schritt zurückholen, auch während der Fahrt: mit Treffpunkt, neuem Ziel und wahlweise der alten Marschfolge; eine Stunde lang rückgängig zu machen ([Details](Konvoi-Planung#gruppen-wieder-zusammenführen)) | ✅ |
+| Teilungen planen | Teilungs- und Treffpunkt vor der Abfahrt festlegen, mit Strecke und Zeitplan je Gruppe samt Wartezeit am Treffpunkt; unterwegs fragt ConvoyPlan nach oder teilt und führt zusammen auf Wunsch automatisch (je Konvoi, Standard aus) ([Details](Konvoi-Planung#teilungen-schon-vor-der-abfahrt-planen)) | ✅ |
 | Mandanten | Organisationen mit Mitgliederverwaltung | ✅ |
 | Multi-Tenancy | Org-Code-Slug, org-spezifische Login-Seite, Branding und Datenisolation pro Org | ✅ |
 | Rollen | Admin, Planer, Fahrer und Beobachter | ✅ |
@@ -69,6 +71,7 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | Restroute | Live-Karten zeigen nur die Strecke, die noch vor dem eigenen Fahrzeug (sonst vor dem Schluss des Verbands) liegt; im Fahrer-Link wahlweise nur bis zum nächsten Wegpunkt ([Details](Live-Tracking#nur-die-strecke-die-noch-vor-einem-liegt)) | ✅ |
 | Fahrtaufzeichnung | Pro Konvoi zuschaltbar: gefahrene Strecke jedes Fahrzeugs als Kartenebene neben der Route, die zur Fahrt galt, mit Abweichungen, Halten und Lücken; Export als GPX und PDF-Fahrtbericht, Löschfrist je Organisation (Vorgabe 90 Tage) ([Details](Konvoi-Planung#gefahrene-strecke-aufzeichnen)) | ✅ |
 | Kartenansicht der Begleit-App | Reiter „Karte“ in der Begleit-App, nur lesend über `/track/<slug>/karte` – belegt kein Fahrzeug und sendet nichts; Wegpunkte, Fahrzeuge und jede andere Stelle lassen sich in Apple Karten oder Google Maps öffnen ([Details](Live-Tracking#die-karte-in-der-begleit-app)) | ✅ |
+| Fähre und Autozug | Ohne GPS an Bord zeigen Tracking-Ansicht, Fahrer- und Lese-Link sowie die Karte der Begleit-App die Fahrzeuge geschätzt nach Fahrplan; keine Funkstille an Bord, Hinweis bei überfälliger Ankunft ([Details](Live-Tracking#auf-fähre-und-autozug)) | ✅ |
 | Verspätungsprognose | Der Zeitplan rechnet ab der Position des vordersten Fahrzeugs weiter, mit Haltezeiten, festen Abfahrten und Fähren, und nennt je Wegpunkt und fürs Ziel eine eigene Ankunftszeit ([Details](Live-Tracking#zeitplan-und-verspätungsprognose)) | ✅ |
 | Verbindungsüberwachung | Anwendungs-Heartbeat erkennt eine still abgerissene Mobilfunkverbindung binnen Sekunden und meldet sie im Klartext | ✅ |
 | Kartenbedienung | Frei drehbare Karte mit Norden-Rückstellung, Fahrtrichtungs-Modus und Folgen des eigenen Fahrzeugs; Richtungspfeile bleiben zur echten Fahrtrichtung ausgerichtet | ✅ |
@@ -115,7 +118,7 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | System-API-Keys | Nicht ablaufende, nur lesende API-Keys für eigenes Monitoring (Admin → API-Keys, Geltungsbereich *System*) | ✅ |
 | PRTG-Anbindung | `GET /api/admin/system/prtg` liefert die Systemkennzahlen im Kanalformat des Sensortyps „HTTP Data Advanced" | ✅ |
 | Öffentliche Statusseite | `/status` ohne Login: grobkörniger Funktionsstatus je Kernbereich, aktualisiert sich automatisch | ✅ |
-| Fehler- und Wunschmeldungen | Melde-Knopf in der Anwendung (Planung und Org-Admin) mit Bildschirmfoto — aufnehmen, einfügen oder Datei wählen; Auswertung im Adminportal unter *Meldungen* mit Kennzahlen, Filtern, Status und Priorität ([Details](Meldungen)) | ✅ |
+| Fehler- und Wunschmeldungen | Melde-Knopf in der Anwendung (Planung und Org-Admin) mit Bildschirmfoto — aufnehmen, einfügen oder Datei wählen; Auswertung im Adminportal unter *Meldungen* mit Kennzahlen, Filtern, Status und Priorität; auch aus der Begleit-App ohne Konto. Abgeschlossene Meldungen werden nach zwölf Monaten samt Bild gelöscht ([Details](Meldungen)) | ✅ |
 | KI-Schnittstelle (MCP) | Konvois, Fahrzeuge, Wegpunkte, Routen und Status über einen Model-Context-Protocol-Server für KI-Programme; standardmäßig aus, Zugriff nur nach ausdrücklicher Zustimmung eines Benutzers, gedeckelt durch dessen Rolle, ohne jede Löschmöglichkeit ([Details](MCP-Server)) | ✅ |
 
 ---
