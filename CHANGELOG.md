@@ -21,6 +21,15 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+## [2026.12.38] – 2026-12-29
+
+### Behoben
+
+- **Aktionsseite: Eine Ankunft bleibt gemerkt.** Fuhr ein Konvoi nach der Übergabe weiter, stand er wieder als „Macht Pause“ oder
+  „unterwegs“ da, mit „noch … km“ zu einem Ziel, an dem er schon war. War er mindestens 20 Minuten im Umkreis des Ziels, zeigt die
+  Seite jetzt „War in Pogradec, auf dem Rückweg“ (EventTracker ab 1.14.0). Kurz nach der Abfahrt bleibt er am Ziel, statt auf einen
+  Parkplatz weitab zu springen.
+
 ## [2026.12.37] – 2026-12-29
 
 ### Hinzugefügt
@@ -1981,7 +1990,8 @@ Das ruft den Update-Modus auf: räumt verwaiste Updater-Container auf, zieht all
 - Capacitor configuration for Android/iOS native wrapper.
 - Docker Compose setup with GraphHopper OSM pre-download.
 
-[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.37...HEAD
+[Unreleased]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.38...HEAD
+[2026.12.38]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.37...v2026.12.38
 [2026.12.37]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.36...v2026.12.37
 [2026.12.36]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.35...v2026.12.36
 [2026.12.35]: https://github.com/RettTechSolutions/ConvoyPlan/compare/v2026.12.34...v2026.12.35

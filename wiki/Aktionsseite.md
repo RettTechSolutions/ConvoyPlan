@@ -100,8 +100,8 @@ weiter, nur ohne sie:
 | Strecke bis zum gezeigten Ort während der Pause | 1.8.0 |
 | Funklöcher folgen der Straße | 1.10.0 |
 | [Bilanz nach der Rückkehr](#bilanz-nach-der-rückkehr) | 1.11.0 |
-| „Auf der Fähre" statt „Pause" als Text | noch offen |
-| „War in …, auf dem Rückweg" statt „noch … km" | noch offen |
+| „Auf der Fähre" statt „Pause" als Text | 1.12.0 |
+| „War in …, auf dem Rückweg" statt „noch … km" | 1.14.0 |
 
 Auf **Fähre und Autozug** steht der Konvoi dort, wo er nach [Fahrplan](Konvoi-Planung#fähren) war,
 verzögert wie alles andere — nicht auf einem Parkplatz vor dem Hafen. Name der Verbindung und Schiff gehen nie
