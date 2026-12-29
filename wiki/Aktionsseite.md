@@ -60,6 +60,10 @@ Dazu fünf Regeln, die der Server durchsetzt — nicht die Seite im Browser:
    Fähre in Bari plant, fährt aber nach Albanien weiter: dann den Zielort über
    die Ortssuche setzen (auch als Koordinate, z. B. `42.08748, 19.50783`). Am Ziel (3 km Umkreis) zeigt die Seite „angekommen"
    statt „Pause"; liegt das Ziel am Startort, erst nach der Rückkehr.
+   Fährt der Konvoi nach mindestens 20 Minuten am Ziel weiter, merkt sich die Seite die Ankunft: Statt „noch … km"
+   steht dort „War in Pogradec, auf dem Rückweg". Das gilt, bis er ein neues Ziel bekommt oder die Gruppe
+   zusammengeführt wird. Standen die Lkw mehr als 3 km neben dem Zielpunkt, zählt es nicht als Ankunft; dann den
+   Zielpunkt näher heransetzen, das wirkt auch nachträglich.
    Planst du Hin- und Rückfahrt in einem Konvoi und soll die Ankunft beim Empfänger
    zählen, setze dessen Ort als Zielpunkt; das Formular weist darauf hin.
    Auf der Karte erscheint er nur mit dem Haken
@@ -96,7 +100,8 @@ weiter, nur ohne sie:
 | Strecke bis zum gezeigten Ort während der Pause | 1.8.0 |
 | Funklöcher folgen der Straße | 1.10.0 |
 | [Bilanz nach der Rückkehr](#bilanz-nach-der-rückkehr) | 1.11.0 |
-| „Auf der Fähre" statt „Pause" als Text | noch offen |
+| „Auf der Fähre" statt „Pause" als Text | 1.12.0 |
+| „War in …, auf dem Rückweg" statt „noch … km" | 1.14.0 |
 
 Auf **Fähre und Autozug** steht der Konvoi dort, wo er nach [Fahrplan](Konvoi-Planung#fähren) war,
 verzögert wie alles andere — nicht auf einem Parkplatz vor dem Hafen. Name der Verbindung und Schiff gehen nie

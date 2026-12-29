@@ -154,6 +154,9 @@ class OeffentlicherKonvoi(_Streng):
     # Eine Gruppe, die wieder beim Konvoi ist (``status`` bleibt ``pause``): ``position``
     # und Linie sind die vom Moment des Zusammenführens.
     merged: bool
+    # War schon am Ziel und ist wieder weg (``status`` sagt weiter, ob er fährt oder
+    # hält): Was von ``total_km`` übrig ist, ist kein Weg zum Ziel mehr.
+    returning: bool
     driven_km: float
     total_km: float | None
     # Wie viele Fahrzeuge eingeplant sind — die Zahl, kein Fahrzeug selbst.

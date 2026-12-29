@@ -39,7 +39,7 @@ POSITIVLISTE = {
     "OeffentlicheZahl": {"wert", "bezeichnung"},
     "OeffentlicherKonvoi": {
         "key", "name", "destination", "destination_point", "color", "status",
-        "position", "trail", "holes", "gap", "ferry", "merged", "driven_km", "total_km", "vehicles", "posts",
+        "position", "trail", "holes", "gap", "ferry", "merged", "returning", "driven_km", "total_km", "vehicles", "posts",
         "countries",
     },
     "OeffentlichesLoch": {"after", "route"},
