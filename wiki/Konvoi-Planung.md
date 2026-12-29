@@ -247,7 +247,7 @@ Nach dem Update auf diese Version baut jede Installation ihren Routing-Graphen e
 
 Wiegt das schwerste Fahrzeug im Verband **mehr als 3,5 t**, meidet die Routenberechnung **Lkw-Durchfahrtsverbote** (Zeichen 253 „Verbot für Kraftfahrzeuge über 3,5 t", in OpenStreetMap `hgv=no`). Die Grenze von 3,5 t ist die des Verkehrszeichens — ein MTW mit 3,5 t ist kein Lkw. Verbote mit einer anderen Tonnage („über 7,5 t") stehen bei den [Gewichtsgrenzen](#gewichtsgrenzen).
 
-- **Lkw-Verbot**: gesperrt.
+- **Lkw-Verbot**: gesperrt. Ausnahme sind Servicestraßen (Zufahrten, Fahrspuren am Fähranleger oder an der Grenze): Sie werden stark gemieden, aber nicht gesperrt. Vor Fähren sind Pkw- und Lkw-Spuren oft getrennt eingetragen, und die Route läuft dann über die Pkw-Spur. Sie steht in der Liste als Lkw-Verbot; gefahren wird vor Ort die ausgeschilderte Lkw-Spur daneben.
 - **Lkw-Verbot, Anlieger frei / Lieferverkehr frei / Landwirtschaft frei**: nicht gesperrt, aber stark gemieden — liegt ein Wegpunkt dahinter, gäbe es sonst keine Route.
 - **Für Lkw nicht empfohlen**: leicht gemieden.
 

@@ -12,7 +12,9 @@ Zwei Encoded Values, zwei Regeln (``routing._zufahrtsregeln``):
 - **``hgv``** (Zeichen 253, OSM ``hgv``, auch ``hgv:conditional=… @ (weight>3.5)``)
   gilt nur, wenn das schwerste Fahrzeug im Verband über **3,5 t** wiegt — das
   ist die Grenze des Verkehrszeichens und die, nach der OSM ``hgv`` versteht.
-  ``no`` sperrt, ``destination``/``delivery``/``agricultural`` wird stark
+  ``no`` sperrt — außer auf Servicestraßen, dort wird nur stark gemieden: am
+  Fähranleger ist das die Pkw-Spur, und die Lkw-Spur daneben (``motorcar=no``)
+  kennt das Profil ``car`` nicht. ``destination``/``delivery``/``agricultural`` wird stark
   gemieden (wie „Anlieger frei" beim Gewicht: liegt ein Ziel dahinter, gibt es
   sonst keine Route), ``discouraged`` leicht. Ohne Fahrzeuggewicht wird nach
   ``hgv`` nicht gemieden — die Liste sagt dann ``unbekannt``.

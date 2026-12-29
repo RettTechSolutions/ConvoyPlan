@@ -20,6 +20,7 @@ Die Zusagen:
 - das Custom Model senkt kein Gewicht (Landmarks, ``test_routing_landmarks.py``).
 """
 
+import re
 import uuid
 from types import SimpleNamespace
 
@@ -166,7 +167,7 @@ async def test_ein_lkw_meidet_lkw_verbote_und_anliegerstrassen(monkeypatch):
     [anfrage] = gesendet
     assert {"hgv", "road_access"} <= set(anfrage["details"])
     regeln = _regeln(anfrage)
-    assert {"if": "hgv == NO", "multiply_by": "0"} in regeln
+    assert {"if": "hgv == NO && road_class != SERVICE", "multiply_by": "0"} in regeln
     assert {"if": routing_svc._LKW_MEIDEN, "multiply_by": "0.05"} in regeln
     assert {"if": "hgv == DISCOURAGED", "multiply_by": "0.3"} in regeln
     assert {"if": "road_access == NO", "multiply_by": "0"} in regeln
@@ -189,15 +190,28 @@ async def test_bis_dreieinhalb_tonnen_oder_ohne_gewicht_keine_lkw_regel(monkeypa
     assert {"hgv", "road_access"} <= set(gesendet[0]["details"])
 
 
+def test_die_pkw_spur_am_faehranleger_wird_gemieden_statt_gesperrt():
+    """Kamenari–Lepetane: vor der Fähre sind die Spuren getrennt gemappt, die
+    für Lkw mit ``motorcar=no``, die für Pkw mit ``hgv=no``. Das Profil ``car``
+    darf nur auf die Pkw-Spur; war auch die gesperrt, führte die Route eines
+    12-Tonners 42 km um die Bucht statt über die Fähre."""
+    regeln = routing_svc._zufahrtsregeln({"max_weight_t": 12.0})
+    assert {"if": "hgv == NO && road_class == SERVICE", "multiply_by": "0.1"} in regeln
+    # Jede andere Straße mit Lkw-Verbot bleibt gesperrt.
+    assert [r["if"] for r in regeln if r["multiply_by"] == "0" and "hgv" in r["if"]] == [
+        "hgv == NO && road_class != SERVICE"
+    ]
+
+
 def test_die_regeln_nennen_nur_werte_die_graphhopper_kennt():
     # Hgv und RoadAccess in GraphHopper 10.2 — ein unbekannter Wert ließe jede
     # Anfrage mit „Cannot compile expression" scheitern.
     hgv = {"MISSING", "YES", "DESIGNATED", "DESTINATION", "DELIVERY", "DISCOURAGED", "AGRICULTURAL", "NO"}
     road_access = {"YES", "DESTINATION", "CUSTOMERS", "DELIVERY", "FORESTRY", "AGRICULTURAL", "PRIVATE", "OTHER", "NO"}
     for r in routing_svc._zufahrtsregeln({"max_weight_t": 12.0}):
-        for teil in r["if"].split("||"):
-            name, wert = (s.strip() for s in teil.split("=="))
-            assert wert in {"hgv": hgv, "road_access": road_access}[name], r
+        for teil in re.split(r"\|\||&&", r["if"]):
+            name, wert = (s.strip() for s in re.split(r"[=!]=", teil))
+            assert wert in {"hgv": hgv, "road_access": road_access, "road_class": {"SERVICE"}}[name], r
     assert {w.upper() for w in dv.HGV_WERTE} <= hgv
     assert {w.upper() for w in dv.ZUFAHRT_WERTE} <= road_access
 
@@ -369,7 +383,7 @@ async def test_berechnung_meidet_und_speichert_die_liste(verband, monkeypatch):
         geladen = await client.get(f"/api/convoys/{verband.convoy_id}/route")
 
     assert berechnet.status_code == 200, berechnet.text
-    assert {"if": "hgv == NO", "multiply_by": "0"} in _regeln(gesendet[0])
+    assert {"if": "hgv == NO && road_class != SERVICE", "multiply_by": "0"} in _regeln(gesendet[0])
     liste = berechnet.json()["durchfahrtsverbote"]
     assert [(e["km"], e["art"], e["wert"], e["stufe"]) for e in liste] == [
         (KM[1], "lkw", "destination", "betroffen"), (KM[2], "zufahrt", "destination", "betroffen"),

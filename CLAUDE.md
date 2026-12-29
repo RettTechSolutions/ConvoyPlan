@@ -1062,7 +1062,9 @@ Beide stehen jetzt in `ENCODED_VALUES` und damit im Fingerprint (`test_entrypoin
 Fall 4d). `routing._zufahrtsregeln`: `road_access` gilt für **jeden** Verband (`NO` sperrt, alles
 außer `YES`/`OTHER` mit `_ANLIEGER_FAKTOR`), `hgv` nur, wenn `durchfahrtsverbote.ist_lkw` —
 schwerstes Fahrzeug **über 3,5 t** (Zeichen 253; ohne Gewicht keine Lkw-Regel, die Liste sagt
-`unbekannt`). `hgv == NO` sperrt, `DESTINATION`/`DELIVERY`/`AGRICULTURAL` wie „Anlieger frei",
+`unbekannt`). `hgv == NO` sperrt, außer bei `road_class == SERVICE` (`_LKW_SERVICE_FAKTOR` 0,1): Vor Fähren sind die Spuren getrennt gemappt,
+die Lkw-Spur mit `motorcar=no` (fehlt dem Profil `car`), die Pkw-Spur mit `hgv=no` — beide zu hieß 42 km um die Bucht von Kotor statt
+Kamenari–Lepetane. `zufahrt.gesperrte_abschnitte` bildet die Regel nach. `DESTINATION`/`DELIVERY`/`AGRICULTURAL` wie „Anlieger frei",
 `DISCOURAGED` 0,3. Die Werte sind die Enums `Hgv`/`RoadAccess` von GraphHopper 10.2 — ein
 unbekannter Wert ließe **jede** Anfrage scheitern (`test_die_regeln_nennen_nur_werte_die_graphhopper_kennt`;
 wer `GH_VERSION` hebt, prüft die Enums). Ohne `hgv`/`road_access` im Graphen derselbe Rückfall wie beim
