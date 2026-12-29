@@ -63,7 +63,13 @@
 			const [stamm, gruppe, plaene] = await Promise.all([
 				convoysApi.get(punkt.stamm_id), convoysApi.get(punkt.gruppe_id), convoysApi.teilungen(punkt.stamm_id),
 			]);
-			dialog = { punkt, stamm, gruppe, plan: plaene.find((t) => t.id === punkt.id) };
+			const plan = plaene.find((t) => t.id === punkt.id);
+			if (!plan) {
+				punkte = punkte.filter((p) => p.id !== punkt.id);
+				fehler = `Die Teilung „${punkt.gruppe}“ gibt es nicht mehr.`;
+				return;
+			}
+			dialog = { punkt, stamm, gruppe, plan };
 		} catch (e) {
 			fehler = e instanceof Error && e.message ? e.message : 'Der Konvoi ließ sich nicht laden';
 		} finally {

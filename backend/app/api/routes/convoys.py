@@ -363,8 +363,13 @@ def _vorbereitete_pruefen(convoy: Convoy, data: ConvoyUpdate, werte: dict, *, mi
     Ein Formular schickt unveränderte Werte mit; die stören nicht."""
     if werte.get("status", "planning") != "planning" or werte.get("auto_aktivieren"):
         raise HTTPException(409, geplante_teilung.VORBEREITET.format(convoy.name))
-    start = werte.get("start_time")
-    if start is not None and (convoy.start_time is None or zeitplan.ortszeit(start) != convoy.start_time):
+    # Formulare kennen nur Minuten, die abgeleitete Abfahrt hat Sekunden.
+    start = werte.pop("start_time", None)
+    if start is not None and (
+        convoy.start_time is None
+        or zeitplan.ortszeit(start).replace(second=0, microsecond=0)
+        != convoy.start_time.replace(second=0, microsecond=0)
+    ):
         raise HTTPException(409, "Die Abfahrt dieser Gruppe folgt aus der Abfahrt des Konvois am Teilungspunkt.")
     for punkt, bisher, name in (
         (data.start_point, convoy.start_point, "Der Teilungspunkt"),
@@ -377,7 +382,7 @@ def _vorbereitete_pruefen(convoy: Convoy, data: ConvoyUpdate, werte: dict, *, mi
 
 async def _teilungen_nachfuehren(db: AsyncSession, convoy_id: uuid.UUID) -> None:
     """Nach einer Änderung an den Wegpunkten: 409, wenn die geplanten Teilungen damit nicht mehr gehen."""
-    if grund := await geplante_teilung.alle_pruefen(db, convoy_id):
+    if grund := await geplante_teilung.alle_pruefen(db, convoy_id, nur_folge=True):
         raise HTTPException(409, grund)
     await geplante_teilung.abgleichen(db, convoy_id)
 
@@ -423,6 +428,8 @@ async def delete_convoy(
     stamm_id = await gruppen.sperren(db, convoy_id)
     if stamm_id is None:
         raise HTTPException(status_code=404, detail="Convoy not found")
+    if geplant and not await geplante_teilung.vorbereitete(db, [convoy_id]):
+        raise HTTPException(status_code=409, detail="Diese Gruppe fährt inzwischen – bitte neu laden.")
     await _stamm_loeschbar(db, convoy_id)
     await geplante_teilung.vorbereitete_loeschen(db, convoy_id)
     if stamm_id != convoy_id and await db.scalar(

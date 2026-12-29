@@ -467,7 +467,9 @@ Danach gilt:
 - Der Konvoi wird mit den Maßen **aller** Fahrzeuge berechnet, die noch zurückkommen. Auf seinem Stück ohne die Gruppe kann dadurch
   ein Umweg dabei sein; der Reiter **Route** nennt nach der Teilung das Fahrzeug, das ihn verursacht.
 - Teilungs- und Treffpunkt lassen sich nicht löschen und nicht so umsortieren, dass der Treffpunkt vor der Teilung läge. Mit
-  **Teilung entfernen** geht die Planung der Gruppe verloren, der Konvoi bleibt.
+  **Teilung entfernen** geht die Planung der Gruppe verloren, der Konvoi bleibt. Nach der Teilung bleibt der Teilungspunkt stehen.
+- Änderst du danach die Fahrzeuge so, dass die Planung nicht mehr aufgeht, steht das als Hinweis an der Teilung.
+- Ein Wiederherstellungspunkt bringt Konvoi und Gruppe zurück, aber nicht die geplante Teilung.
 - Marschbefehl, Word-Vorlage, Roadbook und GPX nennen Teilungen und Treffpunkte. Die Gruppe hat einen eigenen Ausdruck ab dem
   Teilungspunkt.
 

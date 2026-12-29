@@ -43,12 +43,14 @@
 		organizations?: Organization[];
 		/** Aus bei einem Konvoi, der nicht mehr in Planung ist. */
 		zeigeAuto?: boolean;
+		/** Aus bei einer geplanten Gruppe: Ihre Abfahrt folgt aus dem Konvoi. */
+		zeigeStart?: boolean;
 		onSubmit: () => void;
 		onClose: () => void;
 		onDelete?: () => void;
 	}
 
-	let { modus, form, organizations = [], zeigeAuto = true, onSubmit, onClose, onDelete }: Props = $props();
+	let { modus, form, organizations = [], zeigeAuto = true, zeigeStart = true, onSubmit, onClose, onDelete }: Props = $props();
 
 	const titel = modus === 'neu' ? 'Neuer Marschverband' : 'Marschverband bearbeiten';
 	const absenden = modus === 'neu' ? 'Erstellen & Punkte setzen →' : 'Speichern';
@@ -87,7 +89,7 @@
 					</label>
 				{/if}
 
-				<label>Startzeit (optional)<input type="datetime-local" bind:value={form.start_time} /></label>
+				{#if zeigeStart}<label>Startzeit (optional)<input type="datetime-local" bind:value={form.start_time} /></label>{/if}
 				{#if zeigeAuto}
 					{@const moeglich = autoMoeglich(form.start_time, Date.now())}
 					<label class="haken">

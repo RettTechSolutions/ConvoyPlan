@@ -86,7 +86,9 @@ def setzen(
         wp.planned_departure = zeile["planned_departure"]
         if wp.abfahrt_fest is not None:
             wp.hold_duration_min = round((wp.planned_departure - wp.planned_arrival).total_seconds() / 60)
-        spaeteste = (fruehestens or {}).get(wp.id) if wp.abfahrt_fest is None else None
+        if fruehestens is None:
+            continue
+        spaeteste = fruehestens.get(wp.id) if wp.abfahrt_fest is None else None
         wp.wartezeit_min = (
             round(max(0.0, (spaeteste - wp.planned_arrival).total_seconds()) / 60) if spaeteste else 0
         )
@@ -110,7 +112,7 @@ async def nachziehen(db: AsyncSession, convoy_id: uuid.UUID) -> None:
         .order_by(Waypoint.order_index, GeplanteTeilung.id)
     )).all()
     if not plaene:
-        await _ein_konvoi(db, convoy_id)
+        await _ein_konvoi(db, convoy_id, await _wartet(db, convoy_id))
         return
     stamm_id = plaene[0][0].stamm_id
     fruehestens: dict[uuid.UUID, datetime] = {}
@@ -118,13 +120,22 @@ async def nachziehen(db: AsyncSession, convoy_id: uuid.UUID) -> None:
     for plan, teilungspunkt in plaene:
         if plan.geteilt_at is None:
             await _abmarsch_der_gruppe(db, plan.gruppe_id, teilungspunkt.planned_departure)
-        an = await _ein_konvoi(db, plan.gruppe_id)
+        an = await _ein_konvoi(db, plan.gruppe_id, await _wartet(db, plan.gruppe_id))
         if plan.treffpunkt_id is not None and an is not None:
             fruehestens[plan.treffpunkt_id] = max(an, fruehestens.get(plan.treffpunkt_id, an))
             await _ein_konvoi(db, stamm_id, fruehestens)
 
 
+async def _wartet(db: AsyncSession, convoy_id: uuid.UUID) -> dict[uuid.UUID, datetime] | None:
+    """``None`` für eine geteilte Gruppe: An den gemeinsamen Punkten hat sie mit dem Stamm auf eine
+    andere gewartet, und das steht nur noch als Wartezeit an ihren Kopien. Sonst wartet niemand."""
+    return {} if await db.scalar(select(Convoy.geteilt_at).where(Convoy.id == convoy_id)) is None else None
+
+
 async def _abmarsch_der_gruppe(db: AsyncSession, gruppe_id: uuid.UUID, wann: datetime | None) -> None:
+    if wann is None:
+        # Sonst fände die nächste Startzeit keinen Tag, von dem aus feste Abfahrten mitwandern.
+        return
     gruppe = await db.get(Convoy, gruppe_id)
     if tage := tage_verschoben(gruppe.start_time, wann):
         for wp in await db.scalars(select(Waypoint).where(

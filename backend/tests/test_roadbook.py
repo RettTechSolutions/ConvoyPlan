@@ -229,7 +229,7 @@ def test_marker_tragen_dieselbe_nummer_wie_die_tabelle():
 
 
 def _konvoi():
-    return SimpleNamespace(name="Kontingent BW 3", organization="KatS Musterstadt", start_time=None,
+    return SimpleNamespace(id=uuid.uuid4(), convoy_vehicles=[], name="Kontingent BW 3", organization="KatS Musterstadt", start_time=None,
                            waypoints=[], start_point=None, end_point=None)
 
 
@@ -363,6 +363,12 @@ class _Db:
 
     async def execute(self, *a, **k):
         return _Ergebnis(self.route)
+
+    async def scalar(self, *a, **k):
+        return None  # keine geplante Teilung
+
+    async def scalars(self, *a, **k):
+        return []
 
 
 async def test_endpunkt_liefert_pdf_auch_wenn_die_karte_scheitert(monkeypatch):

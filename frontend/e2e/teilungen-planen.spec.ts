@@ -155,6 +155,19 @@ test('Die geplante Gruppe selbst: kein Teilen, kein Aktivieren, Weg zum Konvoi',
 	await expect(wahl).toHaveValue(CONVOY);
 });
 
+test('Einstellungen der geplanten Gruppe gehen ohne ihre abgeleitete Abfahrt hinaus', async ({ page }) => {
+	const aufrufe = await oeffnen(page, { geplant: true, extra: {
+		[`GET /api/convoys/${GRUPPE}`]: gruppe({ start_time: '2026-12-28T10:23:47' }),
+		[`PUT /api/convoys/${GRUPPE}`]: gruppe(),
+	} });
+	await page.locator('.convoy-selector select').selectOption(GRUPPE);
+	await page.getByRole('button', { name: '✎ Bearbeiten' }).click();
+	await expect(page.getByText('Startzeit (optional)')).toHaveCount(0);
+	await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+	await expect.poll(() => an(aufrufe, 'PUT', GRUPPE)).toHaveLength(1);
+	expect(an(aufrufe, 'PUT', GRUPPE)[0].koerper).not.toHaveProperty('start_time');
+});
+
 const punkt = (art: string) => ({
 	id: PLAN, art, stamm_id: CONVOY, stamm: KONVOI.name, gruppe_id: GRUPPE, gruppe: 'Ost', ort: 'Hafen Durrës', seit: '2026-12-28T10:00:00Z',
 });

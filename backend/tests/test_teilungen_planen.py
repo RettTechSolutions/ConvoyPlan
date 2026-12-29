@@ -7,7 +7,7 @@ am Punkt genügt ein Klick — ohne dass dafür neu geroutet wird.
 import io
 import uuid
 import zipfile
-from datetime import datetime
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -18,12 +18,13 @@ from app.api.routes import routing as routing_routes
 from app.database import AsyncSessionLocal
 from app.models.audit_log import AuditLog
 from app.models.convoy import Convoy, ConvoyVehicle
+from app.models.fahrtaufzeichnung import FahrtPlan
 from app.models.geplante_teilung import GeplanteTeilung
 from app.models.route import Route
 from app.models.vehicle import Vehicle
 from app.models.waypoint import Waypoint
 from app.services import geometry as geo
-from app.services import routen_verbund, waypoint_order
+from app.services import fahrtaufzeichnung, routen_verbund, waypoint_order
 from app.services.geplante_teilung import Abschnitt, pruefen
 from app.services.positionsverlauf import abstand_m
 from tests.aktionsseite_fixtures import aktion, client, h, reset_db_engine  # noqa: F401
@@ -469,6 +470,150 @@ async def test_zusammenfuehren_erledigt_den_plan(client, geplant):  # noqa: F811
     assert r.status_code == 200, r.text
     [plan] = await _liste(client, a)
     assert plan["zusammengefuehrt_at"] is None
+
+
+async def _faehrt(a, **werte) -> None:
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(Convoy).where(Convoy.id == a.convoy_id).values(status="active", **werte))
+        await db.commit()
+
+
+async def _teilen(client, a, plan, **kw):  # noqa: F811
+    r = await client.post(f"/api/convoys/{a.convoy_id}/teilungen/{plan['id']}/teilen", json=kw, headers=h(a.planer))
+    assert r.status_code == 200, r.text
+
+
+async def test_formular_der_gruppe_kennt_keine_sekunden(client, geplant):  # noqa: F811
+    gid = geplant.plan["gruppe_id"]
+    async with AsyncSessionLocal() as db:
+        ab = (await db.get(Convoy, uuid.UUID(gid))).start_time.replace(second=47)
+        await db.execute(update(Convoy).where(Convoy.id == uuid.UUID(gid)).values(start_time=ab))
+        await db.commit()
+    r = await client.put(f"/api/convoys/{gid}", headers=h(geplant.planer), json={
+        "speed_rural_kmh": 60, "start_time": ab.replace(second=0).isoformat(),
+    })
+    assert r.status_code == 200, r.text
+    async with AsyncSessionLocal() as db:
+        k = await db.get(Convoy, uuid.UUID(gid))
+        assert k.speed_rural_kmh == 60 and k.start_time == ab
+
+
+async def test_gruppe_behaelt_die_wartezeit_an_gemeinsamen_punkten(client, geplant):  # noqa: F811
+    """West teilt sich an dem Punkt ab, an dem der Stamm auf Ost gewartet hat."""
+    a = geplant
+    plaene = await _planen(
+        client, a, name="West", wegpunkt_id=str(a.wps[2]), fahrzeuge=[str(a.dritter)], treffpunkt=None
+    )
+    west = next(p for p in plaene if p["name"] == "West")
+    await _rechnen(client, a, west["gruppe_id"])
+    await _faehrt(a)
+    treff = await _wp(a.wps[2])
+    assert treff.wartezeit_min > 0
+    [vorher] = await _liste(client, a, west["gruppe_id"])
+    await _teilen(client, a, west)
+    await _rechnen(client, a, west["gruppe_id"])  # auch eine neue Berechnung verliert sie nicht
+    async with AsyncSessionLocal() as db:
+        kopie = await db.scalar(select(Waypoint).where(
+            Waypoint.convoy_id == uuid.UUID(west["gruppe_id"]), Waypoint.name == treff.name
+        ))
+    assert kopie.wartezeit_min == treff.wartezeit_min
+    assert abs((kopie.planned_departure - treff.planned_departure).total_seconds()) < 60
+    [nachher] = await _liste(client, a, west["gruppe_id"])
+    unterschied = datetime.fromisoformat(nachher["ankunft"]) - datetime.fromisoformat(vorher["ankunft"])
+    assert abs(unterschied.total_seconds()) < 60
+
+
+async def test_die_gruppe_bekommt_ihre_eigene_planfassung(client, geplant):  # noqa: F811
+    a, gid = geplant, uuid.UUID(geplant.plan["gruppe_id"])
+    await _faehrt(a, fahrt_aufzeichnen=True)
+    async with AsyncSessionLocal() as db:
+        assert await fahrtaufzeichnung.plan_einfrieren(db, a.convoy_id, datetime.now(timezone.utc))
+        await db.commit()
+    await _teilen(client, a, a.plan)
+    async with AsyncSessionLocal() as db:
+        fassungen = list(await db.scalars(
+            select(FahrtPlan).where(FahrtPlan.convoy_id == gid).order_by(FahrtPlan.gueltig_ab)
+        ))
+        route = await db.scalar(select(Route).where(Route.convoy_id == gid))
+        vom_stamm = await db.scalar(
+            select(func.count()).select_from(FahrtPlan).where(FahrtPlan.convoy_id == a.convoy_id)
+        )
+    assert len(fassungen) == vom_stamm + 1
+    assert fassungen[-1].distance_m == route.distance_m != fassungen[0].distance_m
+
+
+async def test_fahrzeugwechsel_blockiert_keine_wegpunkte(client, geplant):  # noqa: F811
+    """Nur noch das vorgemerkte Fahrzeug im Stamm: Hinweis, aber die Haltezeit lässt sich ändern."""
+    a = geplant
+    for v in (a.spitze, a.dritter):
+        r = await client.delete(f"/api/convoys/{a.convoy_id}/vehicles/{v}", headers=h(a.planer))
+        assert r.status_code < 300, r.text
+    r = await client.put(
+        f"/api/convoys/{a.convoy_id}/waypoints/{a.wps[0]}", headers=h(a.planer), json={"hold_duration_min": 7}
+    )
+    assert r.status_code == 200, r.text
+    [plan] = await _liste(client, a)
+    assert any("Mindestens ein Fahrzeug" in x for x in plan["hinweise"])
+
+
+async def test_teilungspunkt_bleibt_auch_nach_der_teilung(client, geplant):  # noqa: F811
+    a = geplant
+    await _faehrt(a)
+    await _teilen(client, a, a.plan)
+    r = await client.post(f"/api/convoys/{a.plan['gruppe_id']}/zusammenfuehren", headers=h(a.planer), json={})
+    assert r.status_code == 200, r.text
+    r = await client.delete(f"/api/convoys/{a.convoy_id}/waypoints/{a.wps[1]}", headers=h(a.planer))
+    assert r.status_code == 409 and "Aktionsseite" in r.json()["detail"]
+    r = await client.delete(f"/api/convoys/{a.convoy_id}/waypoints/{a.wps[2]}", headers=h(a.planer))
+    assert r.status_code < 300, r.text
+
+
+async def test_rueckgaengig_laesst_eine_neue_teilung_stehen(client, geplant):  # noqa: F811
+    a = geplant
+    await _faehrt(a)
+    await _teilen(client, a, a.plan)
+    gid = a.plan["gruppe_id"]
+    r = await client.post(f"/api/convoys/{gid}/zusammenfuehren", headers=h(a.planer), json={
+        "treffpunkt": {"name": "Parkplatz", "lat": 48.0, "lon": 11.8},
+    })
+    assert r.status_code == 200, r.text
+    neu = next(w for w in r.json()["konvoi"]["waypoints"] if w["name"] == "Parkplatz")
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(Waypoint).where(Waypoint.id == uuid.UUID(neu["id"])).values(pending_placement=False))
+        db.add(GeplanteTeilung(
+            stamm_id=a.convoy_id, gruppe_id=a.convoy_id, wegpunkt_id=uuid.UUID(neu["id"]), fahrzeuge=[],
+        ))
+        await db.commit()
+    r = await client.post(f"/api/convoys/{gid}/zusammenfuehren/rueckgaengig", headers=h(a.planer))
+    assert r.status_code == 409 and "Teilung geplant" in r.json()["detail"], r.text
+
+
+async def test_teilen_waehrend_gerechnet_wird(client, geplant, netz, monkeypatch):  # noqa: F811
+    """Die Antwort von GraphHopper kommt nach der Teilung: Sie darf die verbundene Route nicht ersetzen."""
+    a, gid = geplant, geplant.plan["gruppe_id"]
+    await _faehrt(a)
+    rechnen = routing_routes.routing_svc.calculate_route
+
+    async def langsam(*args, **kw):
+        antwort = await rechnen(*args, **kw)
+        await _teilen(client, a, a.plan)
+        return antwort
+
+    monkeypatch.setattr(routing_routes.routing_svc, "calculate_route", langsam)
+    r = await client.post(f"/api/convoys/{gid}/calculate-route", headers=h(a.planer))
+    assert r.status_code == 409 and "noch einmal berechnen" in r.json()["detail"]
+    async with AsyncSessionLocal() as db:
+        route = await db.scalar(select(Route).where(Route.convoy_id == uuid.UUID(gid)))
+        assert geo.linestring_to_geojson(route.geometry)["coordinates"][0] == (10.0, 48.0)
+
+
+async def test_ungenutzte_teilung_nach_dem_abschluss_entfernen(client, geplant):  # noqa: F811
+    a = geplant
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(Convoy).where(Convoy.id == a.convoy_id).values(status="completed"))
+        await db.commit()
+    r = await client.delete(f"/api/convoys/{a.convoy_id}/teilungen/{a.plan['id']}", headers=h(a.planer))
+    assert r.status_code == 200, r.text
 
 
 # ── Ausdrucke ─────────────────────────────────────────────────────────────

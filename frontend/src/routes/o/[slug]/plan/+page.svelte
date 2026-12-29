@@ -269,6 +269,7 @@
 		fahrt = null;
 		loadStoredRoute(c.id);
 		teilungen = [];
+		gruppenRouten = [];
 		void teilungenLaden();
 	}
 
@@ -339,7 +340,10 @@
 	async function refreshConvoy() {
 		if (!selected) return;
 		const halteVorher = halteSignatur(selected);
-		selected = withVehicleIds(await convoysApi.get(selected.id));
+		const frisch = withVehicleIds(await convoysApi.get(selected.id));
+		// Inzwischen einen anderen gewählt: Die Antwort holt den vorigen nicht zurück.
+		if (selected?.id !== frisch.id) return;
+		selected = frisch;
 		convoyList = convoyList.map(c => c.id === selected!.id ? selected! : c);
 		convoys.set(convoyList);
 		activeConvoy.set(selected);
@@ -458,8 +462,9 @@
 				name: editConvoy.name,
 				organization: editConvoy.organization || undefined,
 				organization_id: editConvoy.organization_id || undefined,
-				start_time: editConvoy.start_time || undefined,
-				...(selected.status === 'planning'
+				// Bei einer geplanten Gruppe kommt sie aus dem Konvoi, auf die Sekunde.
+				start_time: (!selected.teilung_geplant && editConvoy.start_time) || undefined,
+				...(selected.status === 'planning' && !selected.teilung_geplant
 					? { auto_aktivieren: editConvoy.auto_aktivieren && autoMoeglich(editConvoy.start_time, Date.now()) }
 					: {}),
 				speed_urban_kmh: editConvoy.speed_urban_kmh,
@@ -471,7 +476,7 @@
 			});
 			await refreshConvoy();
 			showEditConvoyForm = false;
-		} catch { error = 'Einstellungen konnten nicht gespeichert werden'; }
+		} catch (e) { error = e instanceof ApiError && e.status === 409 ? e.message : 'Einstellungen konnten nicht gespeichert werden'; }
 	}
 
 	// ── Vehicles ─────────────────────────────────────────────────────
@@ -1132,18 +1137,25 @@
 	async function gruppenRechnen(stammId: string) {
 		if (!hatTeilung(convoyList, stammId)) return;
 		const gescheitert: string[] = [];
-		const veraltet = (await convoysApi.teilungen(stammId)).filter((t) => t.route_veraltet && !t.geteilt_at);
+		let veraltet: Teilung[];
+		// Auch eine Gruppe, die schon fährt: Ihr Treffpunkt kann sich verschoben haben.
+		try { veraltet = (await convoysApi.teilungen(stammId)).filter((t) => t.route_veraltet && !t.zusammengefuehrt_at); }
+		catch {
+			if (selected?.id === stammId) error = 'Die Strecken der Gruppen konnten nicht berechnet werden – bitte „Route berechnen“ noch einmal.';
+			return;
+		}
 		for (const t of veraltet) {
 			try { await convoysApi.calculateRoute(t.gruppe_id); }
 			catch (e) { gescheitert.push(`Route von „${t.name}“: ${e instanceof Error ? e.message : 'fehlgeschlagen'}`); }
 		}
 		if (veraltet.length) {
 			// Mit den Strecken der Gruppen steht fest, wer am Treffpunkt wartet.
-			await loadData();
-			await refreshConvoy();
-			void halteNeuBewerten(stammId);
+			try {
+				await loadData();
+				if (selected?.id === stammId) { await refreshConvoy(); void halteNeuBewerten(stammId); }
+			} catch { /* die Strecken stehen, die Anzeige kommt mit dem nächsten Laden */ }
 		}
-		if (gescheitert.length) error = gescheitert.join(' ');
+		if (gescheitert.length && selected?.id === stammId) error = gescheitert.join(' ');
 	}
 
 	async function teilungEntfernen(t: Teilung) {
@@ -2781,7 +2793,8 @@
 				{/each}
 			</ul>
 		{/if}
-		{#if t.route_veraltet && !t.geteilt_at}<p class="warnung">Strecke noch nicht berechnet – „Route berechnen“ rechnet sie mit.</p>{/if}
+		{#if t.route_veraltet && !t.zusammengefuehrt_at}<p class="warnung">Strecke noch nicht berechnet – „Route berechnen“ rechnet sie mit.</p>{/if}
+		{#if !t.treffpunkt_id}{#each t.hinweise as h}<p class="warnung">⚠ {h}</p>{/each}{/if}
 		<div class="teilung-knoepfe">
 			{#if gruppe}<button class="btn-small" onclick={() => selectConvoy(gruppe)}>Öffnen</button>{/if}
 			{#if darfTeilungPlanen && !t.geteilt_at}
@@ -3130,7 +3143,8 @@
 		modus="bearbeiten"
 		form={editConvoy}
 		{organizations}
-		zeigeAuto={selected?.status === 'planning'}
+		zeigeAuto={selected?.status === 'planning' && !selected.teilung_geplant}
+		zeigeStart={!selected?.teilung_geplant}
 		onSubmit={saveConvoyEdit}
 		onClose={() => (showEditConvoyForm = false)}
 		onDelete={deleteConvoy}

@@ -363,6 +363,12 @@ async def rueckgaengig(db: AsyncSession, gruppe_id: uuid.UUID) -> Ergebnis:
     alte = {uuid.UUID(str(w["id"])): zeile_zurueck(Waypoint, w) for w in vorher["wegpunkte"]}
     for w in await _wegpunkte(db, stamm.id):
         if w.id not in alte:
+            if await db.scalar(select(GeplanteTeilung.id).where(
+                (GeplanteTeilung.wegpunkt_id == w.id) | (GeplanteTeilung.treffpunkt_id == w.id)
+            ).limit(1)):
+                raise Abgelehnt(
+                    409, f"An „{w.name}“ ist inzwischen eine Teilung geplant – bitte erst entfernen oder ändern."
+                )
             await db.delete(w)
             continue
         # Nur was die Berechnung schrieb; alles andere ist laut Hash unverändert.

@@ -798,7 +798,9 @@ async def calculate_route(
     # Fahrzeug, und ein Wechsellader im Verband mit einem MTW fuhr unter Brücken
     # durch, die nur der MTW passiert. Fahrzeuge ohne Angabe zählen nicht mit.
     # Mit geplanten Teilungen auch die, die erst am Treffpunkt wieder dazukommen.
-    fahrzeuge, rueckkehrer = await teilung_svc.fahrzeuge_fuer_route(db, convoy)
+    # Ohne Flush: Eine neue Reihenfolge hielte sonst die Wegpunkte gesperrt, solange GraphHopper rechnet.
+    with db.no_autoflush:
+        fahrzeuge, rueckkehrer = await teilung_svc.fahrzeuge_fuer_route(db, convoy)
     vehicle_params = routing_svc.verbandsgrenzen(fahrzeuge)
 
     # Kartengebiet der Organisation (services/kartengebiet.py): jeder Punkt
@@ -949,6 +951,9 @@ async def calculate_route(
     )
 
     # Persist route
+    if not await teilung_svc.berechnung_abschliessen(db, convoy):
+        await db.rollback()
+        raise HTTPException(status_code=409, detail=teilung_svc.VERALTET)
     line = LineString(coords)
     route = existing_route
     # Welche Punkte nur mit Sondergenehmigung erreicht werden — die Listen der

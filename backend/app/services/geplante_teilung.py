@@ -11,6 +11,7 @@ vorbereiteten Gruppe sperrte nur sie. Committet wird hier nichts.
 """
 
 import copy
+import logging
 import uuid
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
@@ -30,15 +31,19 @@ from app.models.route import Route
 from app.models.vehicle import Vehicle
 from app.models.waypoint import Waypoint
 from app.services import geometry as geo_svc
-from app.services import gruppen, konvoi_teilen, routen_verbund, schedule, waypoint_order, zeitplan
+from app.services import fahrtaufzeichnung, gruppen, konvoi_teilen, routen_verbund, schedule, waypoint_order, zeitplan
 from app.services.fuel import haversine_m
 from app.services.konvoi_teilen import Abgelehnt
 from app.services.ortungsgeraet import LAUFEND
+
+logger = logging.getLogger(__name__)
 
 Punkt = tuple[str, float, float]  # Name, lat, lon
 
 VORBEREITET = "„{}“ ist eine geplante Gruppe. Sie entsteht erst mit der Teilung."
 PUNKT_IN_TEILUNG = "„{}“ gehört zur geplanten Teilung „{}“. Bitte erst die Teilung entfernen oder ändern."
+PUNKT_GEBRAUCHT = "Am Wegpunkt „{}“ hängt die Teilung „{}“, auch auf der Aktionsseite. Er lässt sich nicht mehr löschen."
+VERALTET = "Die Teilung hat sich während der Berechnung geändert – bitte noch einmal berechnen."
 
 # So weit darf ein Punkt wandern, ohne dass die Route der Gruppe neu muss.
 GLEICHER_PUNKT_M = 5.0
@@ -146,6 +151,29 @@ async def fahrzeuge_fuer_route(db: AsyncSession, convoy: Convoy) -> tuple[list[V
     return eigene + zurueck, zurueck
 
 
+async def berechnung_abschliessen(db: AsyncSession, convoy: Convoy) -> bool:
+    """Nach der Antwort von GraphHopper, vor dem Schreiben: die Familie sperren (Stamm zuerst, wie
+    überall) und nachsehen, ob die Strecke noch zum Plan passt. False: Sie tut es nicht mehr."""
+    with db.no_autoflush:
+        plan = (await db.execute(
+            select(GeplanteTeilung.stamm_id, GeplanteTeilung.geteilt_at)
+            .where((GeplanteTeilung.gruppe_id == convoy.id) | (GeplanteTeilung.stamm_id == convoy.id)).limit(1)
+        )).first()
+        if plan is None:
+            return True
+        vorher = (convoy.geteilt_at, *(geo_svc.wkb_to_point(p) for p in (convoy.start_point, convoy.end_point)))
+        if await gruppen.sperren(db, plan.stamm_id) is None:
+            return False
+        jetzt = (await db.execute(
+            select(Convoy.geteilt_at, Convoy.start_point, Convoy.end_point, Convoy.start_time)
+            .where(Convoy.id == convoy.id)
+        )).first()
+        if jetzt is None:
+            return False
+        await db.refresh(convoy, ["start_time"])
+        return vorher == (jetzt.geteilt_at, geo_svc.wkb_to_point(jetzt.start_point), geo_svc.wkb_to_point(jetzt.end_point))
+
+
 async def fahrzeuge_im_ausdruck(db: AsyncSession, convoy: Convoy) -> list[ConvoyVehicle]:
     """Die Marschfolge; bei einer vorbereiteten Gruppe die vorgemerkten aus dem Stamm."""
     plan = await plan_der_gruppe(db, convoy.id)
@@ -161,7 +189,7 @@ async def fahrzeuge_im_ausdruck(db: AsyncSession, convoy: Convoy) -> list[Convoy
 # ── Schreiben ─────────────────────────────────────────────────────────────
 
 
-async def _stamm(db: AsyncSession, convoy_id: uuid.UUID) -> Convoy:
+async def _stamm(db: AsyncSession, convoy_id: uuid.UUID, *, auch_fertig: bool = False) -> Convoy:
     """Gesperrt und unter der Sperre gelesen; nur ein Konvoi, der sich teilen lässt."""
     gesperrt = await gruppen.sperren(db, convoy_id)
     k = gesperrt and (await db.scalars(
@@ -171,7 +199,7 @@ async def _stamm(db: AsyncSession, convoy_id: uuid.UUID) -> Convoy:
         raise Abgelehnt(404, "Konvoi nicht gefunden")
     if gesperrt != convoy_id or await plan_der_gruppe(db, convoy_id) is not None:
         raise Abgelehnt(409, "Eine Gruppe lässt sich nicht noch einmal teilen – bitte im ursprünglichen Konvoi planen.")
-    if k.status == "completed":
+    if k.status == "completed" and not auch_fertig:
         raise Abgelehnt(409, "Der Konvoi ist abgeschlossen und lässt sich nicht mehr teilen.")
     return k
 
@@ -190,8 +218,11 @@ async def _im_stamm(db: AsyncSession, stamm_id: uuid.UUID) -> set[uuid.UUID]:
     return set(await db.scalars(select(ConvoyVehicle.vehicle_id).where(ConvoyVehicle.convoy_id == stamm_id)))
 
 
-async def alle_pruefen(db: AsyncSession, stamm_id: uuid.UUID) -> str | None:
-    """``pruefen`` mit dem Stand der Datenbank, nach einer Änderung an Punkten oder Plan."""
+async def alle_pruefen(db: AsyncSession, stamm_id: uuid.UUID, *, nur_folge: bool = False) -> str | None:
+    """``pruefen`` mit dem Stand der Datenbank, nach einer Änderung am Plan.
+
+    *nur_folge* nach einer an den Wegpunkten: Wer wo mitfährt, kann sich ohne den Plan geändert
+    haben und darf unterwegs keine Haltezeit blockieren; das steht als Hinweis in der Übersicht."""
     await db.flush()
     offene = [p for p in await plaene(db, stamm_id) if _offen(p)]
     if not offene:
@@ -202,9 +233,12 @@ async def alle_pruefen(db: AsyncSession, stamm_id: uuid.UUID) -> str | None:
     im_stamm = await _im_stamm(db, stamm_id)
     # Schon geteilte fehlen im Stamm; für „einer muss bleiben“ zählt, wer dort noch steht.
     return pruefen(
-        [Abschnitt(namen[p.gruppe_id], p.wegpunkt_id, p.treffpunkt_id, frozenset(_ids(p))) for p in offene],
+        [
+            Abschnitt(namen[p.gruppe_id], p.wegpunkt_id, p.treffpunkt_id, frozenset(() if nur_folge else _ids(p)))
+            for p in offene
+        ],
         [w.id for w in await _wegpunkte(db, stamm_id)],
-        im_stamm | {v for p in offene if p.geteilt_at for v in _ids(p)},
+        () if nur_folge else im_stamm | {v for p in offene if p.geteilt_at for v in _ids(p)},
     )
 
 
@@ -356,7 +390,8 @@ async def entfernen(db: AsyncSession, convoy_id: uuid.UUID, plan_id: uuid.UUID) 
     """Die Teilung verwerfen, mit ihrer vorbereiteten Gruppe. Deren Name.
 
     Der Treffpunkt bleibt als Wegpunkt des Stamms stehen: Er kann vorher schon einer gewesen sein."""
-    stamm = await _stamm(db, convoy_id)
+    # Auch nach dem Abschluss: Eine Gruppe, die es nie gab, hielte sonst die Bilanz auf.
+    stamm = await _stamm(db, convoy_id, auch_fertig=True)
     plan = await _plan(db, stamm.id, plan_id)
     if plan.geteilt_at is not None:
         raise Abgelehnt(409, "Die Gruppe fährt schon. Führe sie zusammen, statt die Teilung zu entfernen.")
@@ -405,9 +440,11 @@ async def punkt_gesperrt(db: AsyncSession, waypoint_id: uuid.UUID) -> str | None
         (GeplanteTeilung.wegpunkt_id == waypoint_id) | (GeplanteTeilung.treffpunkt_id == waypoint_id)
         | (GeplanteTeilung.ziel_wegpunkt_id == waypoint_id)
     )):
-        if _offen(p):
+        # Teilungspunkt und Ziel braucht die Zeile auch danach (``aktionsseite``); mit dem
+        # Teilungspunkt fiele sie ganz weg.
+        if _offen(p) or waypoint_id != p.treffpunkt_id:
             gruppe, w = await db.get(Convoy, p.gruppe_id), await db.get(Waypoint, waypoint_id)
-            return PUNKT_IN_TEILUNG.format(w.name, gruppe.name)
+            return (PUNKT_IN_TEILUNG if p.geteilt_at is None else PUNKT_GEBRAUCHT).format(w.name, gruppe.name)
     return None
 
 
@@ -425,7 +462,7 @@ async def erreichte(db: AsyncSession, org_id: uuid.UUID) -> list[dict[str, Any]]
         select(GeplanteTeilung, Convoy.name, stamm.name)
         .join(Convoy, Convoy.id == GeplanteTeilung.gruppe_id).join(stamm, stamm.id == GeplanteTeilung.stamm_id)
         .where(
-            stamm.organization_id == org_id, stamm.status.in_(LAUFEND),
+            stamm.organization_id == org_id, stamm.status.in_(LAUFEND), Convoy.status != "completed",
             GeplanteTeilung.zusammengefuehrt_at.is_(None),
             GeplanteTeilung.treffpunkt_erreicht_at.is_not(None)
             | (GeplanteTeilung.teilung_erreicht_at.is_not(None) & GeplanteTeilung.geteilt_at.is_(None)),
@@ -515,6 +552,13 @@ async def ausfuehren(
     gruppe.geteilt_at = plan.geteilt_at = wann
     plan.fahrzeuge = [str(v) for v in gewaehlt]
     await zeitplan.nachziehen(db, stamm.id)
+    # Gerechnet wird am Punkt nicht, also entsteht die Fassung der eigenen Strecke hier. Wie dort im
+    # SAVEPOINT: Am Vergleich darf die Teilung nicht scheitern.
+    try:
+        async with db.begin_nested():
+            await fahrtaufzeichnung.umgeplant(db, gruppe)
+    except Exception:  # noqa: BLE001
+        logger.exception("Fahrtaufzeichnung: Plan-Fassung für Gruppe %s fehlgeschlagen", gruppe.id)
     return ergebnis
 
 
@@ -589,6 +633,10 @@ async def uebersicht(db: AsyncSession, convoy_id: uuid.UUID) -> list[Uebersicht]
         if treff and u.ankunft and treff.planned_arrival:
             _am_treffpunkt(u, stamm, routen.get(stamm.id), route, list(punkte.values()), eigene)
         aus.append(u)
+    # Seit dem Planen geändert: Fahrzeug ausgeplant, andere als vorgemerkt mitgenommen, umsortiert.
+    grund = None if eigener else await alle_pruefen(db, stamm.id)
+    if grund and (offen := next((u for u in aus if u.plan.geteilt_at is None), None)):
+        offen.hinweise.append(grund)
     return aus
 
 

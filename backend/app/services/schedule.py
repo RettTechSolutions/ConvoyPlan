@@ -65,7 +65,8 @@ def calculate_schedule(
     segment_durations_s: travel time in seconds between consecutive points
                          (len = len(waypoints) - 1)
     fruehestens:        je Wegpunkt-ID die späteste Ankunft einer Gruppe, die dort
-                         dazukommt; die Haltezeit zählt ab da
+                         dazukommt; die Haltezeit zählt ab da. Ohne Angabe gilt
+                         die Wartezeit, die schon am Wegpunkt steht
     """
     schedule = []
     current_time = start_time
@@ -77,8 +78,10 @@ def calculate_schedule(
         arrival = current_time
         fest = getattr(wp, "abfahrt_fest", None)
         # Zu spät für die feste Abfahrt heißt: ohne Halt weiter.
+        warten = (getattr(wp, "wartezeit_min", 0) or 0) if fruehestens is None else 0
         departure = max(arrival, fest) if fest else (
-            max(arrival, (fruehestens or {}).get(wp.id) or arrival) + timedelta(minutes=wp.hold_duration_min)
+            max(arrival, (fruehestens or {}).get(wp.id) or arrival)
+            + timedelta(minutes=wp.hold_duration_min + warten)
         )
         current_time = departure
 

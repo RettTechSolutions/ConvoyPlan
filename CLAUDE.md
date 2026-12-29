@@ -1508,7 +1508,7 @@ Tests: `tests/test_konvoi_zusammenfuehren.py`, `test_aktionsseite_zusammenfuehre
 
 **Teilungen planen** (`services/geplante_teilung.py`, Migration `0110`, Schritt 2a der Spec; die Automatik `auto_teilen` ist 2b und offen): Eine
 **vorbereitete Gruppe** ist ein Unterkonvoi **ohne** `geteilt_at` und ohne Fahrzeuge, dazu eine Zeile `geplante_teilungen`. Sie gehört nicht zur
-Familie. Sieben Dinge:
+Familie. Acht Dinge:
 
 - **Gesperrt wird der Stamm** aus dem Plan (`_stamm`); `gruppen.sperren` mit der Kennung einer vorbereiteten Gruppe sperrte nur sie.
 - **Start, Ende und Abfahrt der Gruppe sind abgeleitet** (`abgleichen`, `zeitplan.nachziehen`), an ihr gesetzt sind sie 409. Wer einen Weg baut, der
@@ -1518,6 +1518,8 @@ Familie. Sieben Dinge:
 - **Meter kommen aus den Anweisungen** (`waypoint_order.staende`), nicht aus der nächsten Stelle der Linie: Über denselben Hafen fährt man zweimal.
 - **Geroutet wird nach allen, die noch zurückkommen** (`fahrzeuge_fuer_route`); `convoy_vehicles` einer vorbereiteten Gruppe ist leer, Ausdrucke nehmen
   `fahrzeuge_im_ausdruck`.
+- **Eine geteilte Gruppe behält das Warten an ihren Kopien** (`zeitplan._wartet`): `fruehestens=None` heißt „nimm, was am Wegpunkt steht“, `{}` „niemand
+  wartet“. `calculate_route` sperrt nach GraphHopper den Stamm und verwirft eine Strecke, zu der sich die Teilung geändert hat (`berechnung_abschliessen`).
 - **Am Punkt wird nicht geroutet** (`routen_verbund.verbinden`). Eine neue Liste an `Route` gehört dort hinein, sonst fehlt sie nach der Teilung.
 - **Gemeldet wird nur** (`services/teilung_punkte.py`, 15 s; `TeilungHinweis.svelte`). Die Aktionsseite zeigt die Gruppe erst ab Stichzeit ≥ `geteilt_at`;
   ihr Ziel ist `ziel_wegpunkt_id`, nicht der Treffpunkt (`aktionsseite._ziel`).
