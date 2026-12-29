@@ -43,17 +43,19 @@ def destination_arrival(
 
 
 def _hold(wp: Any) -> timedelta:
-    """Haltezeit; bei fester Abfahrt auf die Sekunde, nicht auf Minuten gerundet."""
+    """Halten und Warten; bei fester Abfahrt auf die Sekunde, nicht auf Minuten gerundet."""
     an, ab = getattr(wp, "planned_arrival", None), getattr(wp, "planned_departure", None)
-    if getattr(wp, "abfahrt_fest", None) is not None and an and ab:
+    warten = getattr(wp, "wartezeit_min", 0) or 0
+    if (warten or getattr(wp, "abfahrt_fest", None) is not None) and an and ab:
         return ab - an
-    return timedelta(minutes=getattr(wp, "hold_duration_min", 0) or 0)
+    return timedelta(minutes=(getattr(wp, "hold_duration_min", 0) or 0) + warten)
 
 
 def calculate_schedule(
     waypoints: list[Any],
     start_time: datetime,
     segment_durations_s: list[int],
+    fruehestens: dict[Any, datetime] | None = None,
 ) -> list[dict]:
     """
     Calculate planned arrival/departure times for each waypoint.
@@ -62,6 +64,9 @@ def calculate_schedule(
     start_time:         convoy start datetime
     segment_durations_s: travel time in seconds between consecutive points
                          (len = len(waypoints) - 1)
+    fruehestens:        je Wegpunkt-ID die späteste Ankunft einer Gruppe, die dort
+                         dazukommt; die Haltezeit zählt ab da. Ohne Angabe gilt
+                         die Wartezeit, die schon am Wegpunkt steht
     """
     schedule = []
     current_time = start_time
@@ -73,7 +78,11 @@ def calculate_schedule(
         arrival = current_time
         fest = getattr(wp, "abfahrt_fest", None)
         # Zu spät für die feste Abfahrt heißt: ohne Halt weiter.
-        departure = max(arrival, fest) if fest else arrival + timedelta(minutes=wp.hold_duration_min)
+        warten = (getattr(wp, "wartezeit_min", 0) or 0) if fruehestens is None else 0
+        departure = max(arrival, fest) if fest else (
+            max(arrival, (fruehestens or {}).get(wp.id) or arrival)
+            + timedelta(minutes=wp.hold_duration_min + warten)
+        )
         current_time = departure
 
         schedule.append(

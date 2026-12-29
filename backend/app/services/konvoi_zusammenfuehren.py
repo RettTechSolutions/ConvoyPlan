@@ -17,6 +17,7 @@ from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.convoy import Convoy, ConvoyVehicle
+from app.models.geplante_teilung import GeplanteTeilung
 from app.models.public_tracker import PublicTracker, PublicTrackerConvoy
 from app.models.route import Route
 from app.models.share_link import ConvoyShareLink
@@ -161,6 +162,14 @@ async def _strecke_verlaengern(
     return neu is not None
 
 
+async def _plan_setzen(db: AsyncSession, gruppe_id: uuid.UUID, wann: datetime | None) -> None:
+    """Die geplante Teilung dieser Gruppe, falls es eine gibt, ist erledigt oder wieder offen."""
+    await db.execute(
+        update(GeplanteTeilung).where(GeplanteTeilung.gruppe_id == gruppe_id).values(zusammengefuehrt_at=wann)
+        .execution_options(synchronize_session=False)
+    )
+
+
 async def zusammenfuehren(
     db: AsyncSession,
     gruppe_id: uuid.UUID,
@@ -270,6 +279,7 @@ async def zusammenfuehren(
     else:
         gruppe.status, gruppe.abgeschlossen_at, gruppe.zusammengefuehrt_at = "completed", wann, wann
         gruppe.auto_aktivieren = False
+        await _plan_setzen(db, gruppe.id, wann)
         links = (await db.execute(
             update(ConvoyShareLink)
             .where(ConvoyShareLink.convoy_id == gruppe.id, ConvoyShareLink.scope == "driver",
@@ -353,10 +363,17 @@ async def rueckgaengig(db: AsyncSession, gruppe_id: uuid.UUID) -> Ergebnis:
     alte = {uuid.UUID(str(w["id"])): zeile_zurueck(Waypoint, w) for w in vorher["wegpunkte"]}
     for w in await _wegpunkte(db, stamm.id):
         if w.id not in alte:
+            if await db.scalar(select(GeplanteTeilung.id).where(
+                (GeplanteTeilung.wegpunkt_id == w.id) | (GeplanteTeilung.treffpunkt_id == w.id)
+            ).limit(1)):
+                raise Abgelehnt(
+                    409, f"An „{w.name}“ ist inzwischen eine Teilung geplant – bitte erst entfernen oder ändern."
+                )
             await db.delete(w)
             continue
         # Nur was die Berechnung schrieb; alles andere ist laut Hash unverändert.
-        for feld in ("planned_arrival", "planned_departure", "hold_duration_min", "order_index", "pending_placement"):
+        for feld in ("planned_arrival", "planned_departure", "hold_duration_min", "wartezeit_min", "order_index",
+                     "pending_placement"):
             setattr(w, feld, alte[w.id][feld])
     await db.execute(
         delete(Route).where(Route.convoy_id == stamm.id).execution_options(synchronize_session="fetch")
@@ -365,6 +382,7 @@ async def rueckgaengig(db: AsyncSession, gruppe_id: uuid.UUID) -> Ergebnis:
         db.add(Route(**zeile_zurueck(Route, vorher["route"])))
 
     gruppe.status, gruppe.abgeschlossen_at, gruppe.zusammengefuehrt_at = vorher["gruppe_status"], None, None
+    await _plan_setzen(db, gruppe.id, None)
     if vorher["links"]:
         await db.execute(
             update(ConvoyShareLink).where(ConvoyShareLink.id.in_([uuid.UUID(i) for i in vorher["links"]]))

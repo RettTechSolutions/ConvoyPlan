@@ -229,6 +229,8 @@ class ConvoyResponse(BaseModel):
     fahrt_vorhanden: bool = False
     # Gesetzt = durch Teilen entstandene Gruppe (services/gruppen.py).
     geteilt_at: datetime | None = None
+    # Vorbereitete Gruppe: Es gibt sie erst mit der Teilung (services/geplante_teilung.py).
+    teilung_geplant: bool = False
     # Die Gruppe ist wieder im Stamm aufgegangen und bleibt nur noch zum Nachsehen.
     zusammengefuehrt_at: datetime | None = None
     # Bis dahin lässt sich ein (auch teilweises) Zusammenführen zurücknehmen.

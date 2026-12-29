@@ -113,6 +113,13 @@ async def _konvoi(convoy_id: uuid.UUID, ctx: OrgCtx, db: AsyncSession) -> Convoy
     return convoy
 
 
+async def seiten_erlaubt(db: AsyncSession, ctx: OrgCtx) -> None:
+    """Teilen darf auch ein Planer, eine Aktionsseite ändern nur ein Admin."""
+    seiten_routen._require_admin(ctx[2])
+    if not await org_module.freigegeben(db, ctx[1].id, org_module.AKTIONSSEITEN):
+        raise HTTPException(status_code=403, detail=org_module.gesperrt_text(org_module.AKTIONSSEITEN))
+
+
 @router.post("/{convoy_id}/teilen/vorschlag", response_model=VorschlagAntwort)
 async def teilen_vorschlag(
     convoy_id: uuid.UUID,
@@ -127,9 +134,12 @@ async def teilen_vorschlag(
 
 @router.get("/{convoy_id}/teilen/seiten", response_model=list[SeiteDesStamms])
 async def teilen_seiten(
-    convoy_id: uuid.UUID, ctx: OrgCtx = Depends(get_org_context), db: AsyncSession = Depends(get_db)
+    convoy_id: uuid.UUID, gruppe: uuid.UUID | None = None,
+    ctx: OrgCtx = Depends(get_org_context), db: AsyncSession = Depends(get_db),
 ):
-    """Die Aktionsseiten, auf denen der Konvoi steht, mit seinem Eintrag dort."""
+    """Die Aktionsseiten, auf denen der Konvoi steht, mit seinem Eintrag dort.
+
+    Ohne die, auf denen die geplante *gruppe* schon einen eigenen Eintrag hat."""
     _, org, role = ctx
     seiten_routen._require_admin(role)
     await _konvoi(convoy_id, ctx, db)
@@ -138,6 +148,8 @@ async def teilen_seiten(
     jetzt = datetime.now(timezone.utc)
     zeilen = []
     for t in await konvoi_teilen.seiten(db, convoy_id, org.id):
+        if gruppe is not None and any(c.convoy_id == gruppe for c in t.convoys):
+            continue
         eintrag = next(c for c in t.convoys if c.convoy_id == convoy_id)
         zeilen.append({
             "tracker_id": t.id, "title": t.title, "aktiv": aktionsseite.ist_aktiv(t, jetzt),
@@ -145,6 +157,35 @@ async def teilen_seiten(
             "color": eintrag.color or FARBE_VORGABE, "gesperrt": konvoi_teilen.seite_gesperrt(t),
         })
     return zeilen
+
+
+async def nach_teilen(
+    db: AsyncSession, request: Request, ctx: OrgCtx, convoy: Convoy, ergebnis: konvoi_teilen.Ergebnis, detail: dict
+) -> dict:
+    """Festschreiben, Speicher nachziehen, Protokoll und Meldungen; die Antwort nennt die Gruppe."""
+    user, org, _ = ctx
+    await db.commit()
+    konvoi_teilen.nachziehen(ergebnis.konvoi_id, convoy.id)
+    gruppe = (await db.execute(
+        konvoi_routen._convoy_query_for_org(org.id)
+        .where(Convoy.id == ergebnis.konvoi_id)
+        .execution_options(populate_existing=True)
+    )).scalar_one()
+    await audit.record(
+        db, audit.CONVOY_GETEILT, request=request, actor_id=user.id, actor_email=user.email,
+        org_id=org.id, target_type="convoy", target_id=convoy.id,
+        detail={"name": convoy.name, "gruppe": gruppe.name, "gruppe_id": str(ergebnis.konvoi_id), **detail},
+    )
+    for t in ergebnis.seiten:
+        await audit.record(
+            db, seiten_routen.UPDATED, request=request, actor_id=user.id, actor_email=user.email,
+            org_id=org.id, target_type="aktionsseite", target_id=str(t.id),
+            detail={"enabled": t.enabled, "delay_minutes": t.delay_minutes, "convoys": len(t.convoys)},
+        )
+    await tracking_manager.broadcast_familie(str(convoy.id), {"type": "gruppen_geaendert"})
+    for t in ergebnis.seiten:
+        seiten_routen._vergessen(t.slug)
+    return {"konvoi": await konvoi_routen._serialize_one(db, gruppe), "hinweise": ergebnis.hinweise}
 
 
 @router.post("/{convoy_id}/teilen", response_model=TeilenAntwort, status_code=status.HTTP_201_CREATED)
@@ -155,13 +196,10 @@ async def teilen(
     ctx: OrgCtx = Depends(get_org_context),
     db: AsyncSession = Depends(get_db),
 ):
-    user, org, role = ctx
+    _, org, _ = ctx
     convoy = await _konvoi(convoy_id, ctx, db)
     if data.aktionsseiten:
-        # Teilen darf auch ein Planer, eine Aktionsseite ändern nur ein Admin.
-        seiten_routen._require_admin(role)
-        if not await org_module.freigegeben(db, org.id, org_module.AKTIONSSEITEN):
-            raise HTTPException(status_code=403, detail=org_module.gesperrt_text(org_module.AKTIONSSEITEN))
+        await seiten_erlaubt(db, ctx)
     start = geo_svc.wkb_to_point(convoy.start_point)
     # Vor der Transaktion: Das Gebiet nachzuladen kann dauern, und so lange soll
     # niemand auf den Stamm warten.
@@ -176,31 +214,9 @@ async def teilen(
         )
     except konvoi_teilen.Abgelehnt as e:
         raise HTTPException(e.status, e.grund) from e
-    await db.commit()
-    konvoi_teilen.nachziehen(ergebnis.konvoi_id, convoy_id)
-    await audit.record(
-        db, audit.CONVOY_GETEILT, request=request, actor_id=user.id, actor_email=user.email,
-        org_id=org.id, target_type="convoy", target_id=convoy_id,
-        detail={
-            "name": convoy.name, "gruppe": data.name, "gruppe_id": str(ergebnis.konvoi_id),
-            "fahrzeuge": sorted(str(v) for v in set(data.vehicle_ids)),
-        },
+    return await nach_teilen(
+        db, request, ctx, convoy, ergebnis, {"fahrzeuge": sorted(str(v) for v in set(data.vehicle_ids))}
     )
-    for t in ergebnis.seiten:
-        await audit.record(
-            db, seiten_routen.UPDATED, request=request, actor_id=user.id, actor_email=user.email,
-            org_id=org.id, target_type="aktionsseite", target_id=str(t.id),
-            detail={"enabled": t.enabled, "delay_minutes": t.delay_minutes, "convoys": len(t.convoys)},
-        )
-    await tracking_manager.broadcast_familie(str(convoy_id), {"type": "gruppen_geaendert"})
-    for t in ergebnis.seiten:
-        seiten_routen._vergessen(t.slug)
-    gruppe = (await db.execute(
-        konvoi_routen._convoy_query_for_org(org.id)
-        .where(Convoy.id == ergebnis.konvoi_id)
-        .execution_options(populate_existing=True)
-    )).scalar_one()
-    return {"konvoi": await konvoi_routen._serialize_one(db, gruppe), "hinweise": ergebnis.hinweise}
 
 
 @router.post("/{convoy_id}/vehicles/{vehicle_id}/verschieben", response_model=VerschiebenAntwort)

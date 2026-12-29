@@ -115,3 +115,33 @@ def cumulative_along_route(
         highest = distance_m
         cumulative.append(distance_m)
     return cumulative
+
+
+def staende(
+    route_coords: Sequence[Sequence[float]],
+    punkte: Sequence[tuple[Any, Coords]],
+    anweisungen: Sequence[dict] | None = None,
+) -> list[float]:
+    """Wie ``cumulative_along_route``, aber mit den Metern aus den Abbiegehinweisen.
+
+    Fährt die Route dieselbe Stelle zweimal an (Hin- und Rückweg über denselben Hafen),
+    trifft die nächste Stelle der Linie womöglich die Rückfahrt, und alles danach läge am
+    Ende. Die Berechnung kennt den Meter jedes Wegpunkts. *punkte* als (Wegpunkt, Lage);
+    wer dort fehlt, liegt nach seiner Lage zwischen seinen Nachbarn.
+    """
+    bekannt = {
+        a["waypoint_id"]: float(a["m"]) for a in anweisungen or [] if a.get("waypoint_id") and a.get("m") is not None
+    }
+    fest = [bekannt.get(str(getattr(wp, "id", None))) for wp, _ in punkte]
+    folge = [m for m in fest if m is not None]
+    if not folge or folge != sorted(folge):
+        # Umsortiert seit der Berechnung: Die Meter gelten für eine andere Folge.
+        return cumulative_along_route(route_coords, [c for _, c in punkte])
+    aus: list[float] = []
+    for i, (_, (lat, lon)) in enumerate(punkte):
+        m = fest[i]
+        if m is None:
+            m = project_onto_route(route_coords, lat, lon)
+            m = min(m, next((f for f in fest[i + 1:] if f is not None), m))
+        aus.append(max(m, aus[-1] if aus else 0.0))
+    return aus

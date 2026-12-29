@@ -245,6 +245,15 @@ LISTEN: tuple[Liste, ...] = (
         Feld("hinweis", "z. B. „PASST NICHT DURCH“, „knapp“, „Fahrzeugmaß fehlt“"),
         Feld("stand", "Wann die Meldungen abgerufen wurden, z. B. „22.12.2026 14:05“"),
     )),
+    Liste("teilungen", "Geplante Teilungen des Konvois und Treffpunkte der Gruppen", (
+        Feld("art", "„Teilung“ oder „Treffpunkt“"),
+        Feld("ort", "Name des Wegpunkts"),
+        Feld("datum", "Datum, z. B. „28.12.2026“"),
+        Feld("zeit", "Abfahrt an der Teilung, Ankunft am Treffpunkt"),
+        Feld("gruppe", "Name der Gruppe"),
+        Feld("fahrzeuge", "Ihre Fahrzeuge, durch Komma getrennt"),
+        Feld("hinweis", "Ziel der Gruppe, wer am Treffpunkt wie lange wartet, Warnungen"),
+    )),
 )
 
 GRUPPEN: tuple[tuple[str, str, tuple[Feld, ...]], ...] = (
@@ -341,6 +350,8 @@ def kontext(
     gewichtsgrenzen: list[dict] | None = None,
     org_name: str | None = None,
     jetzt: datetime | None = None,
+    *,
+    teilungen: list[dict] | None = None,
 ) -> dict:
     """Alle Felder der Vorlage, aus denselben Daten wie ``pdf.generate_marschbefehl``.
 
@@ -531,6 +542,13 @@ def kontext(
         "durchfahrtsverbote": verbote,
         "linksabbieger": _linksabbieger(route),
         "baustellen": _baustellen(route),
+        "teilungen": [
+            {
+                "art": t["art"], "ort": _text(t["ort"]), "datum": _datum(t["zeit"]), "zeit": _zeit(t["zeit"]),
+                "gruppe": _text(t["gruppe"]), "fahrzeuge": _text(t["fahrzeuge"]), "hinweis": _text(t["hinweis"]),
+            }
+            for t in teilungen or []
+        ],
     }
 
 
@@ -603,6 +621,10 @@ def beispiel_kontext() -> dict:
     return kontext(
         convoy, waypoints, vehicles, route, kanalwechsel, hoehen, gewichte,
         org_name="Feuerwehr Musterstadt", jetzt=datetime(2026, 11, 6, 18, 0),
+        teilungen=[{
+            "art": "Teilung", "ort": "AS Montabaur", "zeit": datetime(2026, 11, 7, 11, 5), "gruppe": "Gruppe Mayen",
+            "fahrzeuge": "WLF", "hinweis": "Ziel der Gruppe: Mayen",
+        }],
     )
 
 
@@ -887,6 +909,12 @@ def beispielvorlage() -> bytes:
     doc.add_heading("Durchlaufpunkte", level=2)
     tabelle([("Durchlaufpunkt", "name"), ("Geplante Durchlaufzeit", "zeit"), ("Anmerkungen", "anmerkung")],
             "durchlaufpunkte", "d")
+    steuer("{%p endif %}")
+
+    steuer("{%p if teilungen %}")
+    doc.add_heading("Teilungen und Treffpunkte", level=2)
+    tabelle([("Was", "art"), ("Ort", "ort"), ("Datum", "datum"), ("Zeit", "zeit"), ("Gruppe", "gruppe"),
+             ("Fahrzeuge", "fahrzeuge"), ("Hinweis", "hinweis")], "teilungen", "t")
     steuer("{%p endif %}")
 
     doc.add_heading("Fahrzeuge im Verband", level=2)

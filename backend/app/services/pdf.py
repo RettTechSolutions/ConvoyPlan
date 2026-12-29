@@ -399,6 +399,17 @@ def _durchfahrtsverbote(
     pdf.ln(2)
 
 
+def teilung_text(e: dict) -> str:
+    """Eine Teilung oder ein Treffpunkt als Zeile (``geplante_teilung.ereignisse``)."""
+    was = (
+        f"Teilung an „{e['ort']}“: „{e['gruppe']}“ fährt eigenständig weiter"
+        if e["art"] == "Teilung" else f"Treffpunkt „{e['ort']}“: „{e['gruppe']}“ schließt wieder auf"
+    )
+    wann = f"{e['zeit']:%d.%m. %H:%M} Uhr, " if e.get("zeit") else ""
+    wer = f" (Fahrzeuge: {e['fahrzeuge']})" if e.get("fahrzeuge") else ""
+    return f"{wann}{was}{wer}." + (f" {e['hinweis']}" if e.get("hinweis") else "")
+
+
 def _linksabbieger(pdf: _PDF, eintraege: list[dict] | None, total_w: float) -> None:
     """Linksabbiegen über Gegenverkehr auf eine Hauptstraße (services/linksabbieger.py).
 
@@ -697,6 +708,8 @@ def generate_marschbefehl(
     bruecken: dict | None = None,
     gewichtsgrenzen: list[dict] | None = None,
     jetzt: datetime | None = None,
+    *,
+    teilungen: list[dict] | None = None,
 ) -> bytes:
     """Marschbefehl nach dem Muster der FwDV 100, Anlage 4.
 
@@ -849,6 +862,11 @@ def generate_marschbefehl(
             pdf.cell(cols_dp[2][0], 6, (w.get("notes") or "")[:28], border=1, fill=fill, new_x="LMARGIN", new_y="NEXT")
             fill = not fill
         pdf.ln(3)
+
+    if teilungen:
+        _subsection(pdf, "Teilungen und Treffpunkte")
+        _stichpunkte(pdf, [teilung_text(t) for t in teilungen])
+        pdf.ln(2)
 
     if vehicles:
         _subsection(pdf, "Fahrzeuge im Verband")

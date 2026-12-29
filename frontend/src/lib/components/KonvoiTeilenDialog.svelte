@@ -5,15 +5,18 @@
 	import { onDestroy, onMount } from 'svelte';
 	import '$lib/konvoi/dialog.css';
 	import LocationSearch from '$lib/components/LocationSearch.svelte';
-	import { convoysApi, type Convoy, type TeilenSeite } from '$lib/api';
+	import { convoysApi, type Convoy, type Teilung, type TeilenSeite } from '$lib/api';
 
 	let {
 		konvoi,
+		plan,
 		istAdmin,
 		onGeteilt,
 		onClose,
 	}: {
 		konvoi: Convoy;
+		/** Eine geplante Teilung ausführen: Name, Ziel und Wegpunkte stehen schon fest. */
+		plan?: Teilung;
 		/** Nur ein Org-Admin veröffentlicht; alle anderen sehen dazu einen Hinweis. */
 		istAdmin: boolean;
 		onGeteilt: (gruppe: Convoy, hinweise: string[]) => void;
@@ -22,13 +25,13 @@
 
 	// Der Dialog gilt für den Konvoi, mit dem er aufging.
 	// svelte-ignore state_referenced_locally
-	const stamm = konvoi;
+	const [stamm, geplant] = [konvoi, plan];
 	const fahrzeuge = [...stamm.convoy_vehicles].sort((a, b) => a.position - b.position).map((cv) => cv.vehicle);
 	const wegpunkte = [...stamm.waypoints].sort((a, b) => a.order_index - b.order_index);
 
-	let name = $state('');
+	let name = $state(geplant?.name ?? '');
 	let ziel = $state<{ lat: number; lon: number; label: string } | null>(null);
-	let gehen = $state<string[]>([]);
+	let gehen = $state<string[]>(fahrzeuge.filter((f) => geplant?.fahrzeuge.includes(f.id)).map((f) => f.id));
 	let gemeinsam = $state<string[]>([]);
 	/** Von Hand gewählt: Ein Vorschlag überschreibt das nicht mehr. */
 	let vonHand = false;
@@ -50,7 +53,7 @@
 		try {
 			// Mit Frist: Während einer Fahrt darf eine hängende Abfrage das Teilen nicht aufhalten.
 			const liste = await Promise.race([
-				convoysApi.teilenSeiten(stamm.id),
+				convoysApi.teilenSeiten(stamm.id, geplant?.gruppe_id),
 				new Promise<never>((_, nein) => setTimeout(() => nein(new Error('Frist')), 8_000)),
 			]);
 			seiten = liste.map((s) => ({
@@ -63,7 +66,7 @@
 	}
 
 	/** Kurzname des neuen Ziels. Der des Stamms wäre falsch, sobald die Gruppe woandershin fährt. */
-	let zielname: string | null = null;
+	let zielname: string | null = geplant?.ziel?.name ?? null;
 	const angefasst = new Set<string>();
 	function zielSetzen(lat: number, lon: number, label: string) {
 		ziel = { lat, lon, label };
@@ -73,7 +76,7 @@
 	const gewaehlteSeiten = $derived(seiten.filter((s) => s.gewaehlt && !s.gesperrt));
 
 	const alleGehen = $derived(gehen.length === fahrzeuge.length);
-	const bereit = $derived(!!name.trim() && !!ziel && gehen.length > 0 && !alleGehen
+	const bereit = $derived((!!geplant || (!!name.trim() && !!ziel)) && gehen.length > 0 && !alleGehen
 		&& seitenStand !== 'laedt' && gewaehlteSeiten.every((s) => s.display_name.trim()));
 
 	let lauf = 0;
@@ -84,7 +87,7 @@
 	function vorschlagen() {
 		clearTimeout(timer);
 		const dieser = ++lauf;
-		if (vonHand) return;
+		if (vonHand || geplant) return;
 		if (!gehen.length || alleGehen) { gemeinsam = []; return; }
 		timer = setTimeout(async () => {
 			try {
@@ -95,22 +98,25 @@
 	}
 
 	async function teilen() {
-		if (!bereit || !ziel || laeuft) return;
+		if (!bereit || laeuft) return;
 		laeuft = true;
 		fehler = '';
 		try {
-			const antwort = await convoysApi.teilen(stamm.id, {
-				name: name.trim(),
-				ziel: { lat: ziel.lat, lon: ziel.lon },
+			const wer = {
 				vehicle_ids: fahrzeuge.filter((f) => gehen.includes(f.id)).map((f) => f.id),
-				wegpunkt_ids: wegpunkte.filter((w) => gemeinsam.includes(w.id)).map((w) => w.id),
 				...(gewaehlteSeiten.length ? {
 					aktionsseiten: gewaehlteSeiten.map((s) => ({
 						tracker_id: s.tracker_id, display_name: s.display_name.trim(),
 						destination_label: s.zielname.trim() || null, color: s.farbe,
 					})),
 				} : {}),
-			});
+			};
+			const antwort = geplant
+				? await convoysApi.teilungAusfuehren(stamm.id, geplant.id, wer)
+				: await convoysApi.teilen(stamm.id, {
+					...wer, name: name.trim(), ziel: { lat: ziel!.lat, lon: ziel!.lon },
+					wegpunkt_ids: wegpunkte.filter((w) => gemeinsam.includes(w.id)).map((w) => w.id),
+				});
 			onGeteilt(antwort.konvoi, antwort.hinweise);
 		} catch (e) {
 			fehler = e instanceof Error && e.message ? e.message : 'Teilen fehlgeschlagen';
@@ -130,6 +136,9 @@
 		</header>
 		<form novalidate onsubmit={(e) => { e.preventDefault(); void teilen(); }}>
 			<div class="kt-rumpf">
+				{#if geplant}
+					<p class="kt-text">„{geplant.name}“ fährt ab jetzt eigenständig{geplant.ziel ? ` nach ${geplant.ziel.name}` : ''}.</p>
+				{:else}
 				<label class="kt-feld">Name der neuen Gruppe
 					<input bind:value={name} bind:this={namensfeld} maxlength="100" placeholder="z. B. {stamm.name} – Ost" />
 				</label>
@@ -139,6 +148,7 @@
 					<LocationSearch placeholder="Zieladresse suchen…" onSelect={zielSetzen} />
 					{#if ziel}<small class="kt-ziel">✓ {ziel.label}</small>{/if}
 				</div>
+				{/if}
 
 				<fieldset>
 					<legend>Fahrzeuge <small>die in die neue Gruppe gehen</small></legend>
@@ -153,7 +163,7 @@
 					{#if alleGehen}<p class="kt-fehlt">Mindestens ein Fahrzeug muss bleiben.</p>{/if}
 				</fieldset>
 
-				{#if wegpunkte.length}
+				{#if wegpunkte.length && !geplant}
 					<fieldset>
 						<legend>Gemeinsame Wegpunkte <small>die auch zur Route der neuen Gruppe gehören</small></legend>
 						<div class="kt-liste">

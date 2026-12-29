@@ -54,6 +54,7 @@ from sqlalchemy.orm import aliased, selectinload
 
 from app.config import settings
 from app.models.convoy import Convoy, ConvoyVehicle
+from app.models.geplante_teilung import GeplanteTeilung
 from app.models.public_tracker import (
     PublicTracker,
     PublicTrackerConvoy,
@@ -1723,7 +1724,15 @@ def _eingefroren(stich: datetime, zusammengefuehrt: datetime | None) -> datetime
 
 
 async def _ziel(db: AsyncSession, convoy_id: uuid.UUID) -> tuple[float, float] | None:
-    """Das Ziel aus der Planung, ohne es der letzte Wegpunkt."""
+    """Das Ziel aus der Planung, ohne es der letzte Wegpunkt.
+
+    Eine geplante Gruppe endet am Treffpunkt mit dem Stamm; ihr Ziel ist ein Wegpunkt davor."""
+    eigenes = await db.scalar(
+        select(Waypoint).join(GeplanteTeilung, GeplanteTeilung.ziel_wegpunkt_id == Waypoint.id)
+        .where(GeplanteTeilung.gruppe_id == convoy_id)
+    )
+    if eigenes is not None and (c := geo_svc.waypoint_coords(eigenes))["lat"] is not None:
+        return c["lat"], c["lon"]
     geplant = geo_svc.wkb_to_point(
         (
             await db.execute(select(Convoy.end_point).where(Convoy.id == convoy_id))
@@ -2178,8 +2187,16 @@ async def nutzlast(db: AsyncSession, tracker: PublicTracker, jetzt: datetime | N
     zurueck = await rueckkehrer(db, tracker.id)
     umgelegt = await _umgelegte(db, tracker.id)
     zurueckgehalten: set[str] = set()
+    # Eine geplante Gruppe erst, wenn die Seite so weit ist wie die Teilung: Vorher
+    # verriete ihr Eintrag, was geplant ist.
+    noch_nicht = set(await db.scalars(select(GeplanteTeilung.gruppe_id).where(
+        GeplanteTeilung.gruppe_id.in_([tc.convoy_id for tc in tracker.convoys]),
+        GeplanteTeilung.geteilt_at.is_(None) | (GeplanteTeilung.geteilt_at > stich),
+    )))
     konvois = []
     for nr, tc in enumerate(tracker.convoys, start=1):
+        if tc.convoy_id in noch_nicht:
+            continue
         an = await ansicht(db, tracker, tc, stich, jetzt)
         r, kandidaten = an.r, an.kandidaten
         lg, lg_beitraege = an.lagen(stich, jetzt)

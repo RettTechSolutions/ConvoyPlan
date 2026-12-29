@@ -25,6 +25,8 @@
 	import StaerkeBadge from '$lib/components/StaerkeBadge.svelte';
 	import TrackerZustand from '$lib/components/TrackerZustand.svelte';
 	import AbmarschHinweis from '$lib/components/AbmarschHinweis.svelte';
+	import TeilungHinweis from '$lib/components/TeilungHinweis.svelte';
+	import { hatTeilung } from '$lib/konvoi/teilungen';
 	import KonvoiStatusSchalter from '$lib/components/KonvoiStatusSchalter.svelte';
 	import { betriebsstoffAus, mitStammdaten, type Betriebsstoff, type BetriebsstoffFelder } from '$lib/tracking/betriebsstoff';
 	import StaerkeForm from '$lib/components/StaerkeForm.svelte';
@@ -559,6 +561,8 @@
 	// Die Konvoiliste sagt, wer dazugehört und wo nebenan ein Alarm offen ist. Der Live-Kanal
 	// kennt nur den gezeigten Konvoi, deshalb wird sie abgefragt — nur, wenn es Gruppen gibt.
 	let gruppen = $state.raw<Convoy[]>([]);
+	/** Hat der Konvoi geplante Teilungen? Dann fragt der Hinweis nach erreichten Punkten. */
+	let mitTeilung = $state(false);
 	const fahrzeugIds = (c: Convoy) => c.convoy_vehicles.map((cv) => cv.vehicle.id);
 	const alarmOffen = (c: Convoy) => c.convoy_vehicles.some((cv) =>
 		(cv.vehicle_status === 'technical_halt' || cv.vehicle_status === 'breakdown') && !cv.alarm_quittiert_von);
@@ -599,6 +603,7 @@
 			return true;
 		}
 		gruppen = verwandte;
+		mitTeilung = hatTeilung(liste, convoyId);
 		if (ziel) { void mitziehen(ziel.id); return true; }
 		if (fortsetzen) {
 			fortsetzen = null;
@@ -1490,6 +1495,17 @@
 
 		{#if convoy}
 			<AbmarschHinweis konvois={[convoy]} darf={darfKonvoiStatus} onchange={konvoiStandSetzen} />
+			<TeilungHinweis
+				an={darfKonvoiStatus && mitTeilung}
+				stammId={convoy.parent_convoy_id ?? convoy.id}
+				istAdmin={$orgStore?.user_role === 'admin'}
+				onGeteilt={() => nachladenPlanen()}
+				onZusammengefuehrt={async (stamm) => {
+					// Ein geändertes Ziel braucht eine neue Strecke; ohne sie bleibt es beim Zusammenführen.
+					try { await convoysApi.calculateRoute(stamm.id); } catch { /* die Planung zeigt den Grund */ }
+					nachladenPlanen();
+				}}
+			/>
 			<div class="position-block">
 				<KonvoiStatusSchalter {convoy} darf={darfKonvoiStatus} onchange={konvoiStandSetzen} />
 			</div>

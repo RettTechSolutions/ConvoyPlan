@@ -350,6 +350,57 @@ def _ohne_spitze(name: str, vorher, nachher) -> list[str]:
 # ── Teilen ────────────────────────────────────────────────────────────────
 
 
+@dataclass(frozen=True)
+class Aufbruch:
+    """Wer geht, wer bleibt und auf welche Aktionsseiten die Gruppe kommt; alles gesperrt."""
+
+    gehen: list
+    bleiben: list
+    auf_seiten: list
+
+    @property
+    def marschfolge(self) -> list[str]:
+        return [str(z.vehicle_id) for z in _nach_marschfolge([*self.gehen, *self.bleiben])]
+
+
+async def aufbruch_pruefen(
+    db: AsyncSession, stamm: Convoy, gewaehlt: set[uuid.UUID], aktionsseiten: Sequence[SeitenEintrag]
+) -> Aufbruch:
+    await _bilanz_pruefen(db, stamm.id, aendern=bool(aktionsseiten))
+    auf_seiten = await _seiten_waehlen(db, stamm, aktionsseiten)
+
+    alle = _nach_marschfolge(await _zuordnungen(db, stamm.id))
+    if not gewaehlt <= {z.vehicle_id for z in alle}:
+        raise Abgelehnt(409, "Ein gewähltes Fahrzeug steht nicht mehr in diesem Konvoi – bitte neu laden.")
+    gehen = [z for z in alle if z.vehicle_id in gewaehlt]
+    bleiben = [z for z in alle if z.vehicle_id not in gewaehlt]
+    if not bleiben:
+        raise Abgelehnt(422, "Mindestens ein Fahrzeug muss im Konvoi bleiben.")
+    return Aufbruch(gehen, bleiben, auf_seiten)
+
+
+async def losfahren(
+    db: AsyncSession, stamm: Convoy, gruppe_id: uuid.UUID, a: Aufbruch, wann: datetime
+) -> Ergebnis:
+    """Die Fahrzeuge in die schon angelegte Gruppe."""
+    await _umziehen(db, stamm.id, gruppe_id, [z.vehicle_id for z in a.gehen], wann)
+    await _nummerieren(db, stamm.id, a.bleiben)
+    await _nummerieren(db, gruppe_id, a.gehen)
+    hinweise = _ohne_spitze(stamm.name, [*a.gehen, *a.bleiben], a.bleiben)
+    if any(seite.destination_exact for seite, _ in a.auf_seiten):
+        hinweise.append(ZIEL_UNGEFAEHR)
+    for seite, e in a.auf_seiten:
+        # Ohne eigenen Zielpunkt: Der ginge mit ``destination_exact`` metergenau hinaus, und das
+        # Ziel aus dem Dialog ist oft das Lager. Es gilt trotzdem, als Ziel der Planung.
+        seite.convoys.append(PublicTrackerConvoy(
+            convoy_id=gruppe_id, display_name=e.display_name, destination_label=e.destination_label,
+            color=e.color,
+            position=max(c.position for c in seite.convoys) + 1,
+        ))
+    await db.flush()
+    return Ergebnis(gruppe_id, hinweise, [t for t, _ in a.auf_seiten])
+
+
 async def teilen(
     db: AsyncSession,
     convoy_id: uuid.UUID,
@@ -379,16 +430,7 @@ async def teilen(
         raise Abgelehnt(409, "Eine Gruppe lässt sich nicht noch einmal teilen – bitte den ursprünglichen Konvoi teilen.")
     if stamm.status == "completed":
         raise Abgelehnt(409, "Der Konvoi ist abgeschlossen und lässt sich nicht mehr teilen.")
-    await _bilanz_pruefen(db, stamm.id, aendern=bool(aktionsseiten))
-    auf_seiten = await _seiten_waehlen(db, stamm, aktionsseiten)
-
-    alle = _nach_marschfolge(await _zuordnungen(db, stamm.id))
-    if not gewaehlt <= {z.vehicle_id for z in alle}:
-        raise Abgelehnt(409, "Ein gewähltes Fahrzeug steht nicht mehr in diesem Konvoi – bitte neu laden.")
-    gehen = [z for z in alle if z.vehicle_id in gewaehlt]
-    bleiben = [z for z in alle if z.vehicle_id not in gewaehlt]
-    if not bleiben:
-        raise Abgelehnt(422, "Mindestens ein Fahrzeug muss im Konvoi bleiben.")
+    aufbruch = await aufbruch_pruefen(db, stamm, gewaehlt, aktionsseiten)
     wegpunkte = [
         w for w in await _wegpunkte(db, stamm.id, await _routenpunkte(db, stamm.id)) if w.id in set(wegpunkt_ids)
     ]
@@ -401,7 +443,7 @@ async def teilen(
     gruppe = Convoy(
         id=uuid.uuid4(), name=name, end_point=geo_svc.point_to_wkt(*ziel),
         parent_convoy_id=stamm.id, geteilt_at=wann,
-        marschfolge_vorher=[str(z.vehicle_id) for z in alle],
+        marschfolge_vorher=aufbruch.marschfolge,
         **{
             a.key: copy.deepcopy(getattr(stamm, a.key))
             for a in inspect(Convoy).column_attrs if a.key not in NICHT_UEBERNOMMEN
@@ -416,22 +458,7 @@ async def teilen(
         }))
     await db.flush()
 
-    await _umziehen(db, stamm.id, gruppe.id, [z.vehicle_id for z in gehen], wann)
-    await _nummerieren(db, stamm.id, bleiben)
-    await _nummerieren(db, gruppe.id, gehen)
-    hinweise = _ohne_spitze(stamm.name, alle, bleiben)
-    if any(seite.destination_exact for seite, _ in auf_seiten):
-        hinweise.append(ZIEL_UNGEFAEHR)
-    for seite, e in auf_seiten:
-        # Ohne eigenen Zielpunkt: Der ginge mit ``destination_exact`` metergenau hinaus, und das
-        # Ziel aus dem Dialog ist oft das Lager. Es gilt trotzdem, als Ziel der Planung.
-        seite.convoys.append(PublicTrackerConvoy(
-            convoy_id=gruppe.id, display_name=e.display_name, destination_label=e.destination_label,
-            color=e.color,
-            position=max(c.position for c in seite.convoys) + 1,
-        ))
-    await db.flush()
-    return Ergebnis(gruppe.id, hinweise, [t for t, _ in auf_seiten])
+    return await losfahren(db, stamm, gruppe.id, aufbruch, wann)
 
 
 # ── Verschieben ───────────────────────────────────────────────────────────

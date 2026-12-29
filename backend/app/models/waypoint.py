@@ -26,6 +26,9 @@ class Waypoint(Base):
     # Feste Abfahrt (Ortszeit wie oben): ``hold_duration_min`` ist dann abgeleitet
     # — app/services/zeitplan.py, Migration 0099.
     abfahrt_fest: Mapped[datetime | None] = mapped_column(DateTime)
+    # Warten auf die Gruppen an einem geplanten Treffpunkt, abgeleitet. Neben der
+    # Haltezeit, sonst wüchse die eingegebene bei jedem Nachziehen (Migration 0110).
+    wartezeit_min: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # V2: Grund für technische Halte (fuel | rest | maintenance | other)
     halt_purpose: Mapped[str | None] = mapped_column(String(50))
     notes: Mapped[str | None] = mapped_column(Text)
