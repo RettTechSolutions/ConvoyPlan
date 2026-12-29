@@ -446,6 +446,39 @@ alle in einem Konvoi mit einer Route, und die Strecke der Gruppe endet dort.
 - Im Fahrtbericht des Konvois steht für die Zeit dazwischen „in Gruppe …“ statt einer Lücke ohne Erklärung; die Strecke steht im
   Bericht der Gruppe.
 
+### Teilungen schon vor der Abfahrt planen
+
+Steht vorher fest, dass ein Teil des Verbands unterwegs abbiegt und später zurückkommt, planst du beides mit:
+
+1. Im Reiter **Wegpunkte** am Wegpunkt der Teilung auf **⑂** tippen (oder im Kontextmenü **Hier teilen…**). Er muss schon einen
+   Platz auf der Strecke haben, sonst zuerst die Route berechnen.
+2. **Name**, **Fahrzeuge** und **Ziel der Gruppe** eintragen. Die Fahrzeuge lassen sich auch später ergänzen.
+3. **Treffpunkt** wählen: ein späterer Wegpunkt des Konvois, ein anderer Ort oder keiner. Ein neuer Ort kommt ans Ende der
+   Wegpunkte; zieh ihn an die richtige Stelle.
+4. **Speichern**. ConvoyPlan berechnet die Strecke des Konvois und die der Gruppe. Die Karte zeigt beide in verschiedenen Farben.
+
+Danach gilt:
+
+- Die Fahrzeuge bleiben bis zur Teilung im Konvoi, mit einem Abzeichen **⑂ Gruppe** in der Marschfolge.
+- Die Gruppe steht als **(geplant)** in der Konvoiliste. Dort planst du ihre Halte. Abfahrt, Teilungspunkt und Treffpunkt kommen
+  aus dem Konvoi und lassen sich nur dort ändern.
+- **Am Treffpunkt wartet, wer zuerst da ist.** Der Zeitplan nennt die Wartezeit und schiebt alles danach. Hat der Treffpunkt eine
+  feste Abfahrt, bleibt sie; kommt jemand später an, steht dort eine Warnung.
+- Der Konvoi wird mit den Maßen **aller** Fahrzeuge berechnet, die noch zurückkommen. Auf seinem Stück ohne die Gruppe kann dadurch
+  ein Umweg dabei sein; der Reiter **Route** nennt nach der Teilung das Fahrzeug, das ihn verursacht.
+- Teilungs- und Treffpunkt lassen sich nicht löschen und nicht so umsortieren, dass der Treffpunkt vor der Teilung läge. Mit
+  **Teilung entfernen** geht die Planung der Gruppe verloren, der Konvoi bleibt.
+- Marschbefehl, Word-Vorlage, Roadbook und GPX nennen Teilungen und Treffpunkte. Die Gruppe hat einen eigenen Ausdruck ab dem
+  Teilungspunkt.
+
+**Unterwegs:** War ein Fahrzeug des laufenden Konvois am Teilungspunkt (500 m), fragen Planung und Tracking-Ansicht Admins und
+Planer, ob jetzt geteilt werden soll. Im Dialog lassen sich andere Fahrzeuge wählen als geplant. **Später** fragt auf diesem Gerät nach 15 Minuten
+wieder. Am Treffpunkt (1 km) kommt dieselbe Frage zum Zusammenführen, sobald Konvoi und Gruppe dort sind. Von Hand geht beides
+jederzeit: **Jetzt teilen** am Wegpunkt, **Gruppen zusammenführen** im Reiter **Plan**. Von selbst teilt ConvoyPlan nicht.
+
+Auf einer Aktionsseite erscheint eine geplante Gruppe erst nach der Teilung und mit der Verzögerung der Seite, auch wenn ihr
+Eintrag schon angelegt ist.
+
 ## Nächste Schritte
 
 - [Fahrzeuge hinzufügen →](Fahrzeuge)

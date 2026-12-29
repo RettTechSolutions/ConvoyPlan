@@ -17,6 +17,9 @@
 	import ConvoyFormModal from '$lib/components/ConvoyFormModal.svelte';
 	import KonvoiTeilenDialog from '$lib/components/KonvoiTeilenDialog.svelte';
 	import ZusammenfuehrenDialog from '$lib/components/ZusammenfuehrenDialog.svelte';
+	import TeilungDialog from '$lib/components/TeilungDialog.svelte';
+	import TeilungHinweis from '$lib/components/TeilungHinweis.svelte';
+	import { GRUPPEN_FARBEN, dauer, hatTeilung, wartetText } from '$lib/konvoi/teilungen';
 	import GruppeWaehlen from '$lib/components/GruppeWaehlen.svelte';
 	import { eingerueckt, familie, istGruppe, ruecknehmbar } from '$lib/konvoi/gruppen';
 	import { get } from 'svelte/store';
@@ -29,7 +32,7 @@
 		convoysApi, vehiclesApi, orgsApi, overpassApi, trafficApi, authApi, kartengebietApi, fahrtApi,
 		type Convoy, type Vehicle, type Organization, type FahrtAntwort,
 		type FuelAnalysis, type FuelStation, type Waypoint, type RoadPreference,
-		type KanalwechselEntry, type ConvoyVehicleItem, type ZufahrtDiagnose, type ZufahrtPunkt, type DurchfahrtshoeheEntry, type RouteResult, type BrueckenPruefung, type BaustellenPruefung, type GewichtsgrenzeEntry, type DurchfahrtsverbotEntry, type LinksabbiegerEntry, type KreuzungPunkt, type FaehreEntry,
+		type KanalwechselEntry, type Teilung, type ConvoyVehicleItem, type ZufahrtDiagnose, type ZufahrtPunkt, type DurchfahrtshoeheEntry, type RouteResult, type BrueckenPruefung, type BaustellenPruefung, type GewichtsgrenzeEntry, type DurchfahrtsverbotEntry, type LinksabbiegerEntry, type KreuzungPunkt, type FaehreEntry,
 	} from '$lib/api';
 	import { MAX_JE_ROLLE, formatStaerke, gesamt, sollAus } from '$lib/tracking/staerke';
 	import { loadPlanungsUmriss } from '$lib/map/region';
@@ -79,7 +82,7 @@
 	// Route ohne Verbindung: welcher Punkt, welche Sperre (Backend `routing.diagnose`).
 	let routeDiagnose = $state<ZufahrtDiagnose | null>(null);
 	let diagnoseArbeitet = $state(false);
-	let route = $state<{ distance_m: number | null; duration_s: number | null; fuel_analysis: FuelAnalysis | null; kanalwechsel: KanalwechselEntry[]; durchfahrtshoehen: DurchfahrtshoeheEntry[] | null; bruecken: BrueckenPruefung | null; baustellen?: BaustellenPruefung | null; fahrzeughoehe_m: number | null; gewichtsgrenzen: GewichtsgrenzeEntry[] | null; durchfahrtsverbote: DurchfahrtsverbotEntry[] | null; linksabbieger?: LinksabbiegerEntry[] | null; faehren?: FaehreEntry[] | null; fahrzeuggewicht_t: number | null; achslast_t: number | null; planned_departure?: string | null; planned_arrival?: string | null } | null>(null);
+	let route = $state<{ wegen_rueckkehr?: string[]; distance_m: number | null; duration_s: number | null; fuel_analysis: FuelAnalysis | null; kanalwechsel: KanalwechselEntry[]; durchfahrtshoehen: DurchfahrtshoeheEntry[] | null; bruecken: BrueckenPruefung | null; baustellen?: BaustellenPruefung | null; fahrzeughoehe_m: number | null; gewichtsgrenzen: GewichtsgrenzeEntry[] | null; durchfahrtsverbote: DurchfahrtsverbotEntry[] | null; linksabbieger?: LinksabbiegerEntry[] | null; faehren?: FaehreEntry[] | null; fahrzeuggewicht_t: number | null; achslast_t: number | null; planned_departure?: string | null; planned_arrival?: string | null } | null>(null);
 	let fuelStations = $state<FuelStation[]>([]);
 	let showFuelStations = $state(false);
 	let fuelStationsLoading = $state(false);
@@ -265,6 +268,8 @@
 		zeigeFahrt = false;
 		fahrt = null;
 		loadStoredRoute(c.id);
+		teilungen = [];
+		void teilungenLaden();
 	}
 
 	// Load a previously calculated route from the backend so it survives
@@ -274,6 +279,8 @@
 		const h = r.routing_params?.max_height_m;
 		return typeof h === 'number' ? h : null;
 	}
+	/** Fahrzeuge, die erst am Treffpunkt wieder dazukommen und die Maße der Route bestimmen. */
+	const rueckkehrer = (r: RouteResult) => (r.routing_params?.wegen_rueckkehr as string[] | undefined) ?? [];
 	function fahrzeuggewicht(r: RouteResult): number | null {
 		const t = r.routing_params?.max_weight_t;
 		return typeof t === 'number' ? t : null;
@@ -294,6 +301,7 @@
 			if (!r || !r.geojson || get(activeConvoy)?.id !== convoyId) return;
 			routeGeojson = r.geojson;
 			route = {
+				wegen_rueckkehr: rueckkehrer(r),
 				distance_m: r.distance_m,
 				duration_s: r.duration_s,
 				fuel_analysis: r.fuel_analysis,
@@ -336,6 +344,7 @@
 		convoys.set(convoyList);
 		activeConvoy.set(selected);
 		if (route && halteSignatur(selected) !== halteVorher) void halteNeuBewerten(selected.id);
+		void teilungenLaden();
 	}
 
 	// Die empfohlenen Halte rechnet das Backend gegen die schon geplanten:
@@ -624,6 +633,7 @@
 			{ titel: wp.name },
 			{ label: 'Bearbeiten', icon: '✎', aktion: () => { zeigeImTab('wegpunkte'); startEditWp(wp); } },
 			wp.lat != null && wp.lon != null && { label: 'Auf Karte zeigen', icon: '🔍', aktion: () => { sidebarOpen = false; mapView?.zeigeOrt(wp.lat!, wp.lon!); } },
+			darfTeilungPlanen && { label: 'Hier teilen…', icon: '⑂', aktion: () => (plantTeilung = { wegpunkt: wp }) },
 			TRENNER,
 			...(i >= 0 ? reihenfolgeEintraege(liste, i, speichereWegpunktReihenfolge) : []),
 			TRENNER,
@@ -809,8 +819,8 @@
 		try {
 			await convoysApi.deleteWaypoint(selected.id, wpId);
 			await refreshConvoy();
-		} catch {
-			error = 'Wegpunkt konnte nicht gelöscht werden';
+		} catch (e) {
+			error = e instanceof Error && e.message ? e.message : 'Wegpunkt konnte nicht gelöscht werden';
 		}
 	}
 
@@ -883,13 +893,13 @@
         convoy.id,
         reordered.map((wp) => ({ id: wp.id, order_index: wp.order_index })),
       );
-    } catch {
+    } catch (e) {
       // Ohne Meldung sähe es aus, als sei die Zeile beim Loslassen nur
       // zurückgesprungen — gespeichert ist sie dann aber nicht.
       dndWaypoints = prevWaypoints;
       selected = { ...convoy, waypoints: prevWaypoints };
       activeConvoy.set(selected);
-      error = 'Reihenfolge konnte nicht gespeichert werden';
+      error = e instanceof ApiError && e.status === 409 ? e.message : 'Reihenfolge konnte nicht gespeichert werden';
     }
   }
 
@@ -961,7 +971,7 @@
 		try {
 			const r = await convoysApi.calculateRoute(selected.id);
 			routeGeojson = r.geojson;
-			route = { distance_m: r.distance_m, duration_s: r.duration_s, fuel_analysis: r.fuel_analysis, kanalwechsel: r.kanalwechsel ?? [], durchfahrtshoehen: r.durchfahrtshoehen ?? null, bruecken: null, baustellen: null, fahrzeughoehe_m: fahrzeughoehe(r), gewichtsgrenzen: r.gewichtsgrenzen ?? null, durchfahrtsverbote: r.durchfahrtsverbote ?? null, linksabbieger: r.linksabbieger ?? null, faehren: r.faehren ?? null, fahrzeuggewicht_t: fahrzeuggewicht(r), achslast_t: achslast(r), planned_departure: r.planned_departure ?? null, planned_arrival: r.planned_arrival ?? null };
+			route = { wegen_rueckkehr: rueckkehrer(r), distance_m: r.distance_m, duration_s: r.duration_s, fuel_analysis: r.fuel_analysis, kanalwechsel: r.kanalwechsel ?? [], durchfahrtshoehen: r.durchfahrtshoehen ?? null, bruecken: null, baustellen: null, fahrzeughoehe_m: fahrzeughoehe(r), gewichtsgrenzen: r.gewichtsgrenzen ?? null, durchfahrtsverbote: r.durchfahrtsverbote ?? null, linksabbieger: r.linksabbieger ?? null, faehren: r.faehren ?? null, fahrzeuggewicht_t: fahrzeuggewicht(r), achslast_t: achslast(r), planned_departure: r.planned_departure ?? null, planned_arrival: r.planned_arrival ?? null };
 			fuelStations = [];
 			showFuelStations = false;
 			activeRoute.set(r);
@@ -980,6 +990,7 @@
 			void loadFlowInBackground();
 			void sucheBruecken(selected.id);
 			void pruefeBaustellen(selected.id);
+			if (!selected.teilung_geplant && !istGruppe(selected)) void gruppenRechnen(selected.id);
 			return true;
 		} catch (e: unknown) {
 			const diagnose = e instanceof ApiError ? (e.data?.diagnose as ZufahrtDiagnose | undefined) : undefined;
@@ -1066,6 +1077,94 @@
 			? familie(convoyList, selected.id).filter((k) => k.id !== selected!.id && k.status !== 'completed')
 			: []
 	);
+
+	// ── Geplante Teilungen (services/geplante_teilung.py) ─────────────
+	/** Am Stamm alle, an einer Gruppe ihre eigene. */
+	let teilungen = $state.raw<Teilung[]>([]);
+	let gruppenRouten = $state.raw<{ id: string; geojson: Geometry }[]>([]);
+	let plantTeilung = $state<{ wegpunkt: Waypoint; teilung?: Teilung } | null>(null);
+	let teiltGeplant = $state<Teilung | null>(null);
+	const darfTeilungPlanen = $derived(
+		darfKonvoiStatus && !!selected && !istGruppe(selected) && !selected.teilung_geplant && selected.status !== 'completed',
+	);
+	const eigeneTeilung = $derived(selected?.teilung_geplant ? teilungen.find((t) => t.gruppe_id === selected!.id) : undefined);
+	const amStamm = $derived(teilungen.filter((t) => t.stamm_id === selected?.id));
+	const anWegpunkt = (id: string) => amStamm.filter((t) => t.wegpunkt_id === id);
+	const zurueckAn = (id: string) => amStamm.filter((t) => t.treffpunkt_id === id);
+	const vorgemerkt = (vehicleId: string) => amStamm.filter((t) => !t.geteilt_at && t.fahrzeuge.includes(vehicleId));
+	const gruppenGeojson = $derived<FeatureCollection | null>(gruppenRouten.length ? {
+		type: 'FeatureCollection',
+		features: gruppenRouten.map((g, i) => ({
+			type: 'Feature', geometry: g.geojson, properties: { farbe: GRUPPEN_FARBEN[i % GRUPPEN_FARBEN.length] },
+		})),
+	} : null);
+	const gruppenFarbe = (id: string) => {
+		const i = gruppenRouten.findIndex((g) => g.id === id);
+		return i < 0 ? undefined : GRUPPEN_FARBEN[i % GRUPPEN_FARBEN.length];
+	};
+
+	let teilungenLauf = 0;
+	async function teilungenLaden() {
+		const k = selected;
+		const lauf = ++teilungenLauf;
+		if (!k || !hatTeilung(convoyList, k.id)) { teilungen = []; gruppenRouten = []; return; }
+		try {
+			const liste = await convoysApi.teilungen(k.id);
+			if (lauf !== teilungenLauf || !Array.isArray(liste)) return;
+			teilungen = liste;
+			const andere = [...new Set(liste.flatMap((t) => [t.stamm_id, t.gruppe_id]))].filter((id) => id !== k.id);
+			const routen = await Promise.all(andere.map(async (id) => {
+				try { return { id, geojson: (await convoysApi.getRoute(id))?.geojson }; } catch { return { id, geojson: null }; }
+			}));
+			if (lauf === teilungenLauf) gruppenRouten = routen.filter((r): r is { id: string; geojson: Geometry } => !!r.geojson);
+		} catch { /* die Planung geht auch ohne die Anzeige */ }
+	}
+
+	/** Nach jeder Änderung: der Konvoi zuerst (er kennt den Treffpunkt), dann die Gruppen. */
+	async function nachPlanen() {
+		plantTeilung = null;
+		await loadData();
+		try { await refreshConvoy(); } catch { /* unten steht der Fehler der Berechnung */ }
+		if (selected?.start_point && selected.end_point) await calculateRoute({ reiterWechseln: false });
+	}
+
+	/** Strecken der Gruppen rechnen, deren Anfang oder Ende sich bewegt hat. */
+	async function gruppenRechnen(stammId: string) {
+		if (!hatTeilung(convoyList, stammId)) return;
+		const gescheitert: string[] = [];
+		const veraltet = (await convoysApi.teilungen(stammId)).filter((t) => t.route_veraltet && !t.geteilt_at);
+		for (const t of veraltet) {
+			try { await convoysApi.calculateRoute(t.gruppe_id); }
+			catch (e) { gescheitert.push(`Route von „${t.name}“: ${e instanceof Error ? e.message : 'fehlgeschlagen'}`); }
+		}
+		if (veraltet.length) {
+			// Mit den Strecken der Gruppen steht fest, wer am Treffpunkt wartet.
+			await loadData();
+			await refreshConvoy();
+			void halteNeuBewerten(stammId);
+		}
+		if (gescheitert.length) error = gescheitert.join(' ');
+	}
+
+	async function teilungEntfernen(t: Teilung) {
+		if (!selected || !confirm(`Teilung „${t.name}" entfernen? Die geplante Strecke der Gruppe geht verloren, der Konvoi bleibt.`)) return;
+		try {
+			await convoysApi.teilungEntfernen(t.stamm_id, t.id);
+			await loadData();
+			await refreshConvoy();
+		} catch (e) {
+			error = e instanceof Error && e.message ? e.message : 'Teilung konnte nicht entfernt werden';
+		}
+	}
+
+	async function nachGeplantTeilen(gruppe: Convoy, hinweise: string[]) {
+		teiltGeplant = null;
+		await loadData();
+		selectConvoy(convoyList.find((c) => c.id === gruppe.id) ?? gruppe);
+		gruppenHinweise = hinweise;
+		// Die Strecke setzt der Server zusammen; nur ohne geplante Route fehlt sie.
+		try { if (!(await convoysApi.getRoute(gruppe.id))) await calculateRoute(); } catch { /* der Reiter Route zeigt es */ }
+	}
 
 	// ── Gruppen zusammenführen ────────────────────────────────────────
 	/** `fahrzeug`: Aufgegangen, weil jemand es in den Stamm verschieben wollte. */
@@ -1705,7 +1804,7 @@
 				{#if convoyList.length === 0}<option value="">Kein Marschverband</option>{/if}
 				{#each eingerueckt(convoyList) as { konvoi: c, tiefe } (c.id)}
 					<option value={c.id} selected={selected?.id === c.id}>
-						{'  '.repeat(tiefe)}{c.parent_convoy_id ? '↳ ' : ''}{c.name}{c.zusammengefuehrt_at ? ' (zusammengeführt)' : ''}
+						{'  '.repeat(tiefe)}{c.parent_convoy_id ? '↳ ' : ''}{c.name}{c.zusammengefuehrt_at ? ' (zusammengeführt)' : c.teilung_geplant ? ' (geplant)' : ''}
 					</option>
 				{/each}
 			</select>
@@ -1717,6 +1816,13 @@
 			konvois={convoyList}
 			darf={darfKonvoiStatus}
 			onchange={(c) => konvoiFelderSetzen(c.id, { status: c.status, start_time: c.start_time, auto_aktivieren: c.auto_aktivieren })}
+		/>
+
+		<TeilungHinweis
+			an={darfKonvoiStatus && convoyList.some((k) => k.teilung_geplant || (istGruppe(k) && k.status !== 'completed'))}
+			istAdmin={$orgStore?.user_role === 'admin'}
+			onGeteilt={nachGeplantTeilen}
+			onZusammengefuehrt={nachZusammenfuehren}
 		/>
 
 		{#if error}
@@ -1766,6 +1872,12 @@
 							<span>Marschverband</span>
 							<button class="btn-small" onclick={openEditConvoyForm}>✎ Bearbeiten</button>
 						</div>
+						{#if eigeneTeilung}
+							<div class="teilung" data-testid="geplante-gruppe">
+								<p>Diese Gruppe entsteht erst mit der Teilung. Fahrzeuge, Teilungs- und Treffpunkt änderst du im Konvoi; Halte und Strecke hier.</p>
+								<button class="btn-small" onclick={() => { const s = convoyList.find((c) => c.id === eigeneTeilung!.stamm_id); if (s) selectConvoy(s); }}>Zum Konvoi</button>
+							</div>
+						{/if}
 						{#if darfTeilen}
 							<button class="btn-small teilen-knopf" onclick={() => (zeigeTeilen = true)}><span aria-hidden="true">⑂</span> Konvoi teilen</button>
 						{/if}
@@ -1779,7 +1891,7 @@
 							{selected.start_time ? new Date(selected.start_time).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ' Uhr' : 'Startzeit offen'}
 							· {selected.speed_urban_kmh}/{selected.speed_rural_kmh} km/h
 							· {ROUTENWAHL[selected.road_preference] ?? selected.road_preference}
-							{#if selected.parent_convoy_id}<span class="tag-pill">{istGruppe(selected) ? 'Gruppe' : 'Teilverband'}</span>{/if}
+							{#if selected.parent_convoy_id}<span class="tag-pill">{istGruppe(selected) ? 'Gruppe' : selected.teilung_geplant ? 'Geplante Gruppe' : 'Teilverband'}</span>{/if}
 							{#if selected.zusammengefuehrt_at}· zusammengeführt am {new Date(selected.zusammengefuehrt_at).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}{/if}
 						</p>
 						<details class="plan-details">
@@ -1971,6 +2083,9 @@
 								</p>
 							{:else if route.fuel_analysis && route.fuel_analysis.vehicles_with_range.length === 0 && allVehicles.length > 0}
 								<p class="hint" style="margin-top:.4rem">⚠ Keine Fahrzeuge im Verband – gehe zu <strong>Fahrzeuge</strong> und füge sie mit + hinzu, um die Reichweitenanalyse zu nutzen.</p>
+							{/if}
+							{#if route.wegen_rueckkehr?.length}
+								<p class="hint" data-testid="wegen-rueckkehr">Die Maße der Route bestimmt {route.wegen_rueckkehr.join(', ')}: Das Fahrzeug kommt am Treffpunkt wieder dazu. Bis dahin kann ein Umweg dabei sein, den der übrige Konvoi nicht bräuchte.</p>
 							{/if}
 							{#if route.fuel_analysis?.neu_verteilen}
 								{@const nv = route.fuel_analysis.neu_verteilen}
@@ -2174,6 +2289,7 @@
 												{#if cv.sonderfunktion}
 													<span class="tag sonder">{({ spitzenführer:'Spitze', schließender:'Schließ.', sanitaet:'San.', ablaufführer:'Ablauf', führungsfahrzeug:'Führung' })[cv.sonderfunktion] ?? cv.sonderfunktion}</span>
 												{/if}
+												{#each vorgemerkt(cv.vehicle.id) as t (t.id)}<span class="tag" title="Biegt mit dieser Gruppe ab">⑂ {t.name}</span>{/each}
 											</div>
 										</div>
 										<div class="veh-rechts">
@@ -2304,6 +2420,7 @@
 										<span class="tag">{WP_TYPE_LABELS[wp.type] ?? wp.type}</span>
 										{#if wp.halt_purpose && wp.halt_purpose !== 'technical'}<span class="tag orange">{haltegrundText(wp.halt_purpose)}</span>{/if}
 										{#if wp.hold_duration_min > 0}<span class="tag">{wp.hold_duration_min} min</span>{/if}
+										{#if wp.wartezeit_min}<span class="tag" title="Bis die Gruppe da ist, zusätzlich zur Haltezeit">wartet {dauer(wp.wartezeit_min)}</span>{/if}
 										{#if wp.abfahrt_fest}<span class="tag" title="Feste Abfahrt, die Haltezeit folgt aus der Ankunft">ab {zeitpunkt(wp.abfahrt_fest)}</span>{/if}
 										{#if zuSpaet(wp)}<span class="tag veraltet" title="Ankunft nach der festen Abfahrt – der Verband fährt ohne Halt weiter">zu spät</span>{/if}
 										<HaltVermerk eintraege={haltVermerke.get(wp.id)} haltMin={wp.hold_duration_min} />
@@ -2318,10 +2435,13 @@
 									<div class="wp-actions">
 										<button class="btn-small" onclick={() => startEditWp(wp)} title="Bearbeiten">✎</button>
 										{#if wp.lat != null && wp.lon != null}
+											{#if darfTeilungPlanen}<button class="btn-small" onclick={() => (plantTeilung = { wegpunkt: wp })} title="Hier teilen" aria-label="An {wp.name} teilen">⑂</button>{/if}
 											<button class="btn-small" onclick={(e) => kartenLinksOeffnen(e, wp.name, wp.lat, wp.lon)} title="In einer Karten-App öffnen" aria-label="In einer Karten-App öffnen" aria-haspopup="menu">🗺</button>
 										{/if}
 										<button class="btn-small danger" onclick={() => deleteWaypoint(wp.id)}>✕</button>
 									</div>
+									{#each anWegpunkt(wp.id) as t (t.id)}{@render teilungBlock(t)}{/each}
+									{#each zurueckAn(wp.id) as t (t.id)}{@render treffpunktBlock(t)}{/each}
 									{#if editingWpId === wp.id}
 										<div class="wp-edit-form">
 											<input bind:value={editWpForm.name} placeholder="Name" />
@@ -2376,7 +2496,7 @@
 									{/if}
 									{#each selected.waypoints as wp}
 										<tr>
-											<td>{wp.name} {#if wp.type === 'technical_stop'}<span class="tag orange">Techn.</span>{/if} <HaltVermerk eintraege={haltVermerke.get(wp.id)} haltMin={wp.hold_duration_min} />{#if zuSpaet(wp)} <span class="tag veraltet" title="Feste Abfahrt {zeitpunkt(wp.abfahrt_fest!)}">zu spät</span>{/if}</td>
+											<td>{wp.name} {#if wp.type === 'technical_stop'}<span class="tag orange">Techn.</span>{/if} <HaltVermerk eintraege={haltVermerke.get(wp.id)} haltMin={wp.hold_duration_min} />{#each anWegpunkt(wp.id) as t (t.id)} <span class="tag">⑂ {t.name}</span>{/each}{#each zurueckAn(wp.id) as t (t.id)} <span class="tag">⑃ {t.name}{t.ankunft ? ` an ${formatTime(t.ankunft)}` : ''}</span>{/each}{#if wp.wartezeit_min} <span class="tag">wartet {dauer(wp.wartezeit_min)}</span>{/if}{#if zuSpaet(wp)} <span class="tag veraltet" title="Feste Abfahrt {zeitpunkt(wp.abfahrt_fest!)}">zu spät</span>{/if}</td>
 											<td>{formatTime(wp.planned_arrival)}</td>
 											<td>{formatTime(wp.planned_departure)}</td>
 										</tr>
@@ -2451,7 +2571,7 @@
 						<div data-tour="tracking">
 							<div class="section-header" style="margin-top:1rem"><strong>Live-Tracking</strong></div>
 							<div style="margin-bottom:.5rem">
-								<KonvoiStatusSchalter convoy={selected} darf={darfKonvoiStatus} onchange={konvoiStatusGeaendert} />
+								{#if !selected.teilung_geplant}<KonvoiStatusSchalter convoy={selected} darf={darfKonvoiStatus} onchange={konvoiStatusGeaendert} />{/if}
 							</div>
 							<div class="export-grid">
 								<a class="btn-export" href="/o/{page.params.slug}/tracking/{selected.id}" target="_blank">🔴 Tracking-Ansicht öffnen</a>
@@ -2632,6 +2752,7 @@
 			flowGeojson={showFlow ? flow : null}
 			fahrtGeojson={fahrtGeojson}
 			fahrtPlanGeojson={fahrtPlanGeojson}
+			gruppenGeojson={gruppenGeojson}
 			onMapClick={handleMapClick}
 			onMapMove={handleMapMove}
 			umrissLaden={() => loadPlanungsUmriss(kartengebietApi.get)}
@@ -2644,6 +2765,41 @@
   Ziehliste (sie lassen sich nicht umsortieren), nur mit dem Knopf 🗺 — setzen
   geht weiter über 📍/🏁 im Reiter Plan und über das Menü.
 -->
+{#snippet teilungBlock(t: Teilung)}
+	{@const gruppe = convoyList.find((c) => c.id === t.gruppe_id)}
+	<div class="teilung" data-testid="teilung" style:border-left-color={gruppenFarbe(t.gruppe_id)}>
+		<p><strong>⑂ {t.name}</strong>
+			{#if t.geteilt_at}<span class="tag">{t.zusammengefuehrt_at ? 'zurück' : 'geteilt'}</span>{/if}
+			{t.abfahrt ? `ab ${zeitpunkt(t.abfahrt)}` : ''} {t.ziel ? `→ ${t.ziel.name}` : ''}</p>
+		{#if !t.geteilt_at}
+			<p>{t.fahrzeuge.map((id) => selected?.convoy_vehicles.find((cv) => cv.vehicle.id === id)?.vehicle.name).filter(Boolean).join(', ') || 'Noch keine Fahrzeuge vorgemerkt'}</p>
+		{/if}
+		{#if gruppe?.waypoints.length && !t.geteilt_at}
+			<ul>
+				{#each [...gruppe.waypoints].sort((a, b) => a.order_index - b.order_index) as w (w.id)}
+					<li>{w.name}{w.planned_arrival ? ` · an ${zeitpunkt(w.planned_arrival)}` : ''}{w.hold_duration_min ? ` · ${w.hold_duration_min} min` : ''}</li>
+				{/each}
+			</ul>
+		{/if}
+		{#if t.route_veraltet && !t.geteilt_at}<p class="warnung">Strecke noch nicht berechnet – „Route berechnen“ rechnet sie mit.</p>{/if}
+		<div class="teilung-knoepfe">
+			{#if gruppe}<button class="btn-small" onclick={() => selectConvoy(gruppe)}>Öffnen</button>{/if}
+			{#if darfTeilungPlanen && !t.geteilt_at}
+				<button class="btn-small" onclick={() => (plantTeilung = { wegpunkt: selected!.waypoints.find((w) => w.id === t.wegpunkt_id)!, teilung: t })}>Ändern</button>
+				<button class="btn-small" onclick={() => (teiltGeplant = t)}>Jetzt teilen</button>
+				<button class="btn-small danger" onclick={() => teilungEntfernen(t)}>Teilung entfernen</button>
+			{/if}
+		</div>
+	</div>
+{/snippet}
+
+{#snippet treffpunktBlock(t: Teilung)}
+	<div class="teilung" data-testid="treffpunkt" style:border-left-color={gruppenFarbe(t.gruppe_id)}>
+		<p><strong>⑃ {t.name}</strong> {t.zusammengefuehrt_at ? 'ist zurück' : t.ankunft ? `kommt ${zeitpunkt(t.ankunft)} an` : 'kommt hier zurück'}{t.warten.length ? ` · ${wartetText(t)}` : ''}</p>
+		{#each t.hinweise as h}<p class="warnung">⚠ {h}</p>{/each}
+	</div>
+{/snippet}
+
 {#snippet endpunktZeile(start: boolean, punkt: { lat: number; lon: number } | null | undefined)}
 	{#if punkt}
 		<div class="wp-endpunkt" use:kontextmenue={() => endpunktEintraege(start, punkt.lat, punkt.lon)}>
@@ -2922,6 +3078,14 @@
 	<KonvoiTeilenDialog konvoi={selected} istAdmin={$orgStore?.user_role === 'admin'} onGeteilt={nachTeilen} onClose={() => (zeigeTeilen = false)} />
 {/if}
 
+{#if plantTeilung && selected}
+	<TeilungDialog konvoi={selected} wegpunkt={plantTeilung.wegpunkt} teilung={plantTeilung.teilung} onGespeichert={nachPlanen} onClose={() => (plantTeilung = null)} />
+{/if}
+
+{#if teiltGeplant && selected}
+	<KonvoiTeilenDialog konvoi={selected} plan={teiltGeplant} istAdmin={$orgStore?.user_role === 'admin'} onGeteilt={nachGeplantTeilen} onClose={() => (teiltGeplant = null)} />
+{/if}
+
 {#if fuehrtZusammen && stammKonvoi && offeneGruppen.length}
 	<ZusammenfuehrenDialog
 		stamm={stammKonvoi}
@@ -2975,6 +3139,11 @@
 
 <style>
 	:global(body) { margin: 0; font-family: system-ui, sans-serif; }
+	.teilung { flex: 1 1 100%; margin: .35rem 0 0 .5rem; padding: .35rem .6rem; border-left: 3px solid var(--border); font-size: var(--text-xs); color: var(--text-2); }
+	.teilung p { margin: 0 0 .2rem; overflow-wrap: anywhere; }
+	.teilung ul { margin: 0 0 .2rem; padding-left: 1rem; }
+	.teilung .warnung { color: var(--hinweis-gelb); }
+	.teilung-knoepfe { display: flex; flex-wrap: wrap; gap: .3rem; }
 	.teilen-knopf { margin: .1rem 0 .4rem; }
 	.veh-rechts { display: flex; align-items: center; gap: .5rem; flex-shrink: 0; }
 	.gruppe-wechseln { min-width: 32px; min-height: 32px; }

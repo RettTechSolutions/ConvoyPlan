@@ -119,6 +119,8 @@ export interface Waypoint {
 	hold_duration_min: number; halt_purpose: string | null;
 	/** Feste Abfahrt (Ortszeit); `hold_duration_min` ist dann abgeleitet (Migration 0099). */
 	abfahrt_fest?: string | null;
+	/** Minuten, die der Konvoi hier auf eine Gruppe wartet, zusätzlich zur Haltezeit. */
+	wartezeit_min?: number;
 	notes: string | null; order_index: number;
 	// Von der Anwendung vorgeschlagen und noch nicht einsortiert — die nächste
 	// Routenberechnung gibt ihm seinen Platz entlang der Route.
@@ -166,6 +168,8 @@ export interface Convoy {
 	organization_id: string | null; parent_convoy_id: string | null;
 	/** Gesetzt, wenn der Konvoi durch Teilen entstand: Er ist eine Gruppe von `parent_convoy_id`. */
 	geteilt_at?: string | null;
+	/** Geplante Gruppe: Ihre Fahrzeuge stehen bis zur Teilung im Stamm. */
+	teilung_geplant?: boolean;
 	/** Alle Fahrzeuge der Gruppe sind zurück im Stamm; sie bleibt mit ihrer Strecke stehen. */
 	zusammengefuehrt_at?: string | null;
 	/** Bis dahin geht „Rückgängig“, auch wenn erst ein Teil der Fahrzeuge zurück ist. */
@@ -755,6 +759,50 @@ export interface TeilenSeite {
 	gesperrt: string | null;
 }
 
+/** Eine geplante Teilung (`GET …/teilungen`, Backend: `services/geplante_teilung.py`). */
+export interface Teilung {
+	id: string;
+	stamm_id: string;
+	gruppe_id: string;
+	name: string;
+	/** Beide am Stamm; ohne Treffpunkt kommt die Gruppe nicht zurück. */
+	wegpunkt_id: string;
+	treffpunkt_id: string | null;
+	ziel: (Point & { name: string }) | null;
+	fahrzeuge: string[];
+	/** Am Teilungspunkt bzw. am Ende der Gruppe, Ortszeit. */
+	abfahrt: string | null;
+	ankunft: string | null;
+	/** Wer am Treffpunkt wie lange wartet. */
+	warten: { name: string; minuten: number }[];
+	hinweise: string[];
+	route_veraltet: boolean;
+	teilung_erreicht_at: string | null;
+	geteilt_at: string | null;
+	treffpunkt_erreicht_at: string | null;
+	zusammengefuehrt_at: string | null;
+}
+
+export interface TeilungDaten {
+	name: string;
+	fahrzeuge: string[];
+	ziel: Point & { name: string };
+	/** Ein späterer Wegpunkt, ein neuer Ort oder keiner. */
+	treffpunkt: string | (Point & { name: string }) | null;
+}
+
+/** Ein erreichter Punkt, an dem noch niemand entschieden hat. */
+export interface ErreichterPunkt {
+	id: string;
+	art: 'teilung' | 'treffpunkt';
+	stamm_id: string;
+	stamm: string;
+	gruppe_id: string;
+	gruppe: string;
+	ort: string;
+	seit: string;
+}
+
 // Convoys
 export const convoysApi = {
 	list: () => api.get<Convoy[]>('/api/convoys/'),
@@ -782,7 +830,18 @@ export const convoysApi = {
 	teilenVorschlag: (id: string, vehicle_ids: string[]) =>
 		api.post<{ wegpunkte: string[] }>(`/api/convoys/${id}/teilen/vorschlag`, { vehicle_ids }),
 	/** Nur Org-Admin (sonst 403). */
-	teilenSeiten: (id: string) => api.get<TeilenSeite[]>(`/api/convoys/${id}/teilen/seiten`),
+	teilenSeiten: (id: string, gruppe?: string) =>
+		api.get<TeilenSeite[]>(`/api/convoys/${id}/teilen/seiten${gruppe ? `?gruppe=${gruppe}` : ''}`),
+	teilungen: (id: string) => api.get<Teilung[]>(`/api/convoys/${id}/teilungen`),
+	teilungenErreicht: () => api.get<ErreichterPunkt[]>('/api/convoys/teilungen/erreicht'),
+	teilungAnlegen: (id: string, daten: TeilungDaten & { wegpunkt_id: string }) =>
+		api.post<Teilung[]>(`/api/convoys/${id}/teilungen`, daten),
+	teilungAendern: (id: string, plan: string, daten: TeilungDaten) =>
+		api.put<Teilung[]>(`/api/convoys/${id}/teilungen/${plan}`, daten),
+	teilungEntfernen: (id: string, plan: string) => api.delete(`/api/convoys/${id}/teilungen/${plan}`),
+	/** Die geplante Gruppe fährt los. */
+	teilungAusfuehren: (id: string, plan: string, daten: { vehicle_ids: string[]; aktionsseiten?: KonvoiTeilen['aktionsseiten'] }) =>
+		api.post<{ konvoi: Convoy; hinweise: string[] }>(`/api/convoys/${id}/teilungen/${plan}/teilen`, daten),
 	teilen: (id: string, daten: KonvoiTeilen) =>
 		api.post<{ konvoi: Convoy; hinweise: string[] }>(`/api/convoys/${id}/teilen`, daten),
 	/** Die Gruppe `id` zurück in ihren Stamm; `konvoi` in der Antwort ist der Stamm. */

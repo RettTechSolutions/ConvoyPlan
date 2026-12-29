@@ -1489,8 +1489,8 @@ Bedingung `geteilt_at` hält einen Fahrer-Link aus fremden Unterkonvois heraus. 
   eindeutig sein muss, gehört auf die Liste.
 
 **Zusammenführen** (`services/konvoi_zusammenfuehren.py`, Migration `0108`, Spec
-`docs/superpowers/specs/2026-12-28-konvoi-zusammenfuehren-und-planen-design.md`, Schritt 1; Schritt 2, Teilungen über Wegpunkte planen, ist
-offen): `_umziehen` rückwärts. Sind alle zurück, ist die Gruppe `completed` mit `zusammengefuehrt_at` und bleibt leer stehen. Fünf Dinge:
+`docs/superpowers/specs/2026-12-28-konvoi-zusammenfuehren-und-planen-design.md`, Schritt 1): `_umziehen` rückwärts. Sind alle zurück, ist die
+Gruppe `completed` mit `zusammengefuehrt_at` und bleibt leer stehen. Fünf Dinge:
 
 - **Wer wann in der Gruppe fuhr, steht nur in `gruppen_fahrten`** (gelesen über `gruppen_fahrten.laden`/`Familie.rollen`), nie in
   `convoy_vehicles`. Wer Fahrzeuge eines Konvois für Vergangenes braucht (Linie, Bilanz, Zahl), liest dort.
@@ -1505,6 +1505,25 @@ offen): `_umziehen` rückwärts. Sind alle zurück, ist die Gruppe `completed` m
 
 Tests: `tests/test_konvoi_zusammenfuehren.py`, `test_aktionsseite_zusammenfuehren.py`, `test_aktionsseite_bilanz_zusammenfuehren.py`,
 `frontend/e2e/konvoi-zusammenfuehren.spec.ts`. Anwenderdoku: `wiki/Konvoi-Planung.md`, „Gruppen wieder zusammenführen“.
+
+**Teilungen planen** (`services/geplante_teilung.py`, Migration `0110`, Schritt 2a der Spec; die Automatik `auto_teilen` ist 2b und offen): Eine
+**vorbereitete Gruppe** ist ein Unterkonvoi **ohne** `geteilt_at` und ohne Fahrzeuge, dazu eine Zeile `geplante_teilungen`. Sie gehört nicht zur
+Familie. Sieben Dinge:
+
+- **Gesperrt wird der Stamm** aus dem Plan (`_stamm`); `gruppen.sperren` mit der Kennung einer vorbereiteten Gruppe sperrte nur sie.
+- **Start, Ende und Abfahrt der Gruppe sind abgeleitet** (`abgleichen`, `zeitplan.nachziehen`), an ihr gesetzt sind sie 409. Wer einen Weg baut, der
+  Wegpunkte des Stamms ändert, ruft `_teilungen_nachfuehren`; wer einen löscht, fragt `punkt_gesperrt`.
+- **`zeitplan.nachziehen` rechnet die Familie**: Stamm, je Gruppe sie und wieder der Stamm. Warten steht in `waypoints.wartezeit_min`, nie in
+  `hold_duration_min`, sonst wüchse die Haltezeit bei jedem Lauf. Wer Halten zählt, zählt Warten mit.
+- **Meter kommen aus den Anweisungen** (`waypoint_order.staende`), nicht aus der nächsten Stelle der Linie: Über denselben Hafen fährt man zweimal.
+- **Geroutet wird nach allen, die noch zurückkommen** (`fahrzeuge_fuer_route`); `convoy_vehicles` einer vorbereiteten Gruppe ist leer, Ausdrucke nehmen
+  `fahrzeuge_im_ausdruck`.
+- **Am Punkt wird nicht geroutet** (`routen_verbund.verbinden`). Eine neue Liste an `Route` gehört dort hinein, sonst fehlt sie nach der Teilung.
+- **Gemeldet wird nur** (`services/teilung_punkte.py`, 15 s; `TeilungHinweis.svelte`). Die Aktionsseite zeigt die Gruppe erst ab Stichzeit ≥ `geteilt_at`;
+  ihr Ziel ist `ziel_wegpunkt_id`, nicht der Treffpunkt (`aktionsseite._ziel`).
+
+Tests: `tests/test_teilungen_planen.py`, `test_teilungen_am_punkt.py`, `frontend/e2e/teilungen-planen.spec.ts`. Anwenderdoku: `wiki/Konvoi-Planung.md`,
+„Teilungen schon vor der Abfahrt planen“.
 
 Tests zum Teilen: `tests/test_gruppen.py`, `test_konvoi_teilen*.py` (`…_kanal.py` am echten Kanal, samt gleichzeitigem Teilen),
 `test_aktionsseite_teilung.py`, `frontend/e2e/konvoi-teilen.spec.ts`, `fahrer-link-gruppe.spec.ts`, `tracking-gruppen.spec.ts`.

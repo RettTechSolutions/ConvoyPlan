@@ -134,9 +134,12 @@ async def teilen_vorschlag(
 
 @router.get("/{convoy_id}/teilen/seiten", response_model=list[SeiteDesStamms])
 async def teilen_seiten(
-    convoy_id: uuid.UUID, ctx: OrgCtx = Depends(get_org_context), db: AsyncSession = Depends(get_db)
+    convoy_id: uuid.UUID, gruppe: uuid.UUID | None = None,
+    ctx: OrgCtx = Depends(get_org_context), db: AsyncSession = Depends(get_db),
 ):
-    """Die Aktionsseiten, auf denen der Konvoi steht, mit seinem Eintrag dort."""
+    """Die Aktionsseiten, auf denen der Konvoi steht, mit seinem Eintrag dort.
+
+    Ohne die, auf denen die geplante *gruppe* schon einen eigenen Eintrag hat."""
     _, org, role = ctx
     seiten_routen._require_admin(role)
     await _konvoi(convoy_id, ctx, db)
@@ -145,6 +148,8 @@ async def teilen_seiten(
     jetzt = datetime.now(timezone.utc)
     zeilen = []
     for t in await konvoi_teilen.seiten(db, convoy_id, org.id):
+        if gruppe is not None and any(c.convoy_id == gruppe for c in t.convoys):
+            continue
         eintrag = next(c for c in t.convoys if c.convoy_id == convoy_id)
         zeilen.append({
             "tracker_id": t.id, "title": t.title, "aktiv": aktionsseite.ist_aktiv(t, jetzt),

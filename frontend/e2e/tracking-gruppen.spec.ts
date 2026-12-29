@@ -367,3 +367,15 @@ test('ein unbekannter Frame stört weder Karte noch spätere Positionen', async 
 	await expect(page.locator('.maplibregl-marker', { hasText: 'Florian 1/11' })).toBeVisible();
 	expect(fehler).toEqual([]);
 });
+
+test('am Teilungspunkt fragt auch die Tracking-Ansicht, aber nur für den eigenen Konvoi', async ({ page }) => {
+	const punkt = (id: string, stamm_id: string, gruppe: string) => ({
+		id, art: 'teilung', stamm_id, stamm: 'Verlegung Nord', gruppe_id: 'g', gruppe, ort: 'Hafen Durrës', seit: '2026-09-18T15:00:00Z',
+	});
+	await oeffnen(page, { stamm: [konvoiFahrzeug({ vehicle: LF })], gruppe: [konvoiFahrzeug({ vehicle: ELW })] });
+	await page.route('**/api/convoys/teilungen/erreicht', (r) =>
+		r.fulfill({ json: [punkt('t1', STAMM, 'Ost'), punkt('t2', 'fremd', 'West')] }));
+	await page.reload();
+	await expect(page.getByTestId('teilung-hinweis')).toHaveCount(1);
+	await expect(page.getByTestId('teilung-hinweis')).toContainText('„Ost“ jetzt teilen?');
+});

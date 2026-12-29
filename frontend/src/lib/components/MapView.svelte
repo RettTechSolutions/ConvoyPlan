@@ -56,6 +56,8 @@
 		 * während der Fahrt galten — grau gepunktet, neben der Live-Route.
 		 */
 		fahrtPlanGeojson?: FeatureCollection | null;
+		/** Strecken der übrigen Gruppen eines geteilten Konvois, je mit `properties.farbe`; nur zum Ansehen. */
+		gruppenGeojson?: FeatureCollection | null;
 		onMapClick?: (lat: number, lon: number) => void;
 		onMapMove?: (lat: number, lon: number) => void;
 		/** When true, every map click fires onMapClick regardless of mapMode */
@@ -110,6 +112,7 @@
 		flowGeojson = null,
 		fahrtGeojson = null,
 		fahrtPlanGeojson = null,
+		gruppenGeojson = null,
 		onMapClick,
 		onMapMove,
 		clickEnabled = false,
@@ -258,6 +261,16 @@
 					'line-width': 6,
 					'line-opacity': 0.7,
 				},
+			});
+
+			// Strecken der anderen Gruppen, unter der eigenen.
+			map.addSource('gruppen', { type: 'geojson', data: empty() });
+			map.addLayer({
+				id: 'gruppen-line',
+				type: 'line',
+				source: 'gruppen',
+				layout: { 'line-join': 'round', 'line-cap': 'round' },
+				paint: { 'line-color': ['get', 'farbe'], 'line-width': 4, 'line-opacity': 0.85 },
 			});
 
 			// Route layer
@@ -983,6 +996,15 @@
 		fahrtStand = { linien: fc.features.length, stuecke, punkte };
 	});
 
+	/** Zahl der Strecken am Container, für Tests wie bei `fahrtPlaene`. */
+	let gruppenLinien = $state(0);
+	$effect(() => {
+		if (!ready) return;
+		const fc = gruppenGeojson ?? empty();
+		(map.getSource('gruppen') as maplibregl.GeoJSONSource | undefined)?.setData(fc);
+		gruppenLinien = fc.features.length;
+	});
+
 	// Plan zur Fahrt; Zahl der Fassungen am Container wie bei den Linien.
 	let fahrtPlaene = $state(0);
 	$effect(() => {
@@ -1009,6 +1031,7 @@
 	data-fahrt-stuecke={fahrtStand.stuecke}
 	data-fahrt-punkte={fahrtStand.punkte}
 	data-fahrt-plaene={fahrtPlaene}
+	data-gruppen-linien={gruppenLinien}
 	data-route-anfang={routeStand.anfang}
 	data-route-ende={routeStand.ende}
 ></div>

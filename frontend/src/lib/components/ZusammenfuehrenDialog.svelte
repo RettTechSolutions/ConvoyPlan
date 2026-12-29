@@ -9,6 +9,7 @@
 		stamm,
 		gruppen,
 		fahrzeug,
+		geplant = false,
 		onZusammengefuehrt,
 		onVerschoben,
 		onClose,
@@ -18,6 +19,8 @@
 		gruppen: Convoy[];
 		/** Dieses Fahrzeug sollte verschoben werden; nur es ist vorausgewählt. */
 		fahrzeug?: { id: string; name: string };
+		/** Am geplanten Treffpunkt: Die Strecke danach steht schon im Konvoi. */
+		geplant?: boolean;
 		onZusammengefuehrt: (stamm: Convoy, hinweise: string[]) => void;
 		onVerschoben: (hinweise: string[]) => void;
 		onClose: () => void;
@@ -34,7 +37,7 @@
 	// svelte-ignore state_referenced_locally
 	let zurueck = $state(fahrzeug ? [fahrzeug.id] : wahl[0].convoy_vehicles.map((cv) => cv.vehicle.id));
 	let treffpunkt = $state<Ort | null>(null);
-	let ziel = $state<'start' | 'bleibt' | 'anderes'>(konvoi.start_point ? 'start' : 'bleibt');
+	let ziel = $state<'start' | 'bleibt' | 'anderes'>(konvoi.start_point && !geplant ? 'start' : 'bleibt');
 	let anderes = $state<Ort | null>(null);
 	let marschfolge = $state<'hinten' | 'vorher'>('hinten');
 	let fehler = $state('');
