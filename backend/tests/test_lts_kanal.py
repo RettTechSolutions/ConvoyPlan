@@ -7,7 +7,7 @@ wählbar, solange der Lizenzschlüssel ``lts_until`` trägt und das Datum nicht
 """
 
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, mock_open, patch
 
 import pytest
@@ -63,15 +63,19 @@ def test_linie_ohne_release():
 @pytest.mark.parametrize(
     ("valid", "lts_until", "erwartet"),
     [
-        (True, MORGEN, True),
-        (True, date.today().isoformat(), True),   # der letzte Tag zählt noch
-        (True, GESTERN, False),
+        (True, "2026-06-16", True),
+        (True, "2026-06-15", True),                # der letzte Tag zählt noch
+        (True, "2026-06-14", False),
         (True, "", False),
         (True, "irgendwann", False),
-        (False, MORGEN, False),                    # ungültige Lizenz schaltet nichts frei
+        (False, "2026-06-16", False),              # ungültige Lizenz schaltet nichts frei
     ],
 )
-def test_lts_freigabe(valid, lts_until, erwartet):
+def test_lts_freigabe(monkeypatch, valid, lts_until, erwartet):
+    # Feste Uhr: Ein Lauf über Mitternacht UTC ließ „heute" sonst zu gestern werden.
+    uhr = MagicMock(wraps=datetime)
+    uhr.now.return_value = datetime(2026, 6, 15, 23, 59, tzinfo=timezone.utc)
+    monkeypatch.setattr(lic_mod, "datetime", uhr)
     assert lic_mod.LicenseInfo(valid=valid, lts_until=lts_until).lts_active is erwartet
 
 
