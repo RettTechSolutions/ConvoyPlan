@@ -158,6 +158,11 @@ Für mehrstufige Marschverbände können Teilverbände angelegt werden.
 3. Name und Fahrzeuge des Teilverbandes eingeben.
 4. Der Teilverband ist dem übergeordneten Konvoi zugeordnet.
 
+Fährt ein Teil eines bestehenden Konvois woanders hin, nimm stattdessen [**Konvoi teilen**](Konvoi-Planung#konvoi-teilen): Die
+Gruppe übernimmt Fahrzeuge, Status und gefahrene Strecke, und der Fahrer-Link gilt weiter. Sie lässt sich später wieder
+[zusammenführen](Konvoi-Planung#gruppen-wieder-zusammenführen) oder schon
+[vor der Abfahrt planen](Konvoi-Planung#teilungen-schon-vor-der-abfahrt-planen).
+
 ---
 
 ## Export und Freigabe

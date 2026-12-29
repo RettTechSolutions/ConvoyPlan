@@ -528,6 +528,25 @@ Alle Endpunkte außer `mode` erfordern die Superadmin-Rolle. Aktivieren, Abholen
 | `GET` | `/api/convoys/{convoy_id}/teilen/seiten` | Aktionsseiten, auf denen der Konvoi steht (Rolle `admin`) |
 | `POST` | `/api/convoys/{convoy_id}/teilen` | Konvoi teilen: neue Gruppe mit Ziel, Fahrzeugen und gemeinsamen Wegpunkten (Rolle `admin`/`planer`; `aktionsseiten` nur `admin`) |
 | `POST` | `/api/convoys/{convoy_id}/vehicles/{vehicle_id}/verschieben` | Fahrzeug in eine andere Gruppe desselben geteilten Konvois verschieben (Rolle `admin`/`planer`) |
+| `POST` | `/api/convoys/{gruppe_id}/zusammenfuehren` | Gruppe zurück in den ursprünglichen Konvoi holen (Rolle `admin`/`planer`) |
+| `POST` | `/api/convoys/{gruppe_id}/zusammenfuehren/rueckgaengig` | Zusammenführen zurücknehmen, eine Stunde lang (Rolle `admin`/`planer`) |
+| `GET` | `/api/convoys/{convoy_id}/teilungen` | Geplante Teilungen des Konvois, an einer Gruppe die eigene |
+| `POST` | `/api/convoys/{convoy_id}/teilungen` | Teilung planen (Rolle `admin`/`planer`) |
+| `PUT` | `/api/convoys/{convoy_id}/teilungen/{plan_id}` | Geplante Teilung ändern (Rolle `admin`/`planer`) |
+| `DELETE` | `/api/convoys/{convoy_id}/teilungen/{plan_id}` | Geplante Teilung samt vorbereiteter Gruppe entfernen (Rolle `admin`/`planer`) |
+| `POST` | `/api/convoys/{convoy_id}/teilungen/{plan_id}/teilen` | Geplante Teilung jetzt ausführen (Rolle `admin`/`planer`; `aktionsseiten` nur `admin`) |
+| `POST` | `/api/convoys/{convoy_id}/teilungen/{plan_id}/rueckgaengig` | Ausgeführte Teilung zurücknehmen, eine Stunde lang (Rolle `admin`/`planer`) |
+| `GET` | `/api/convoys/teilungen/erreicht` | Erreichte Teilungs- und Treffpunkte der Organisation, dazu automatisch Ausgeführtes (Rolle `admin`/`planer`) |
+
+**Zusammenführen:** `vehicle_ids` (weglassen = alle Fahrzeuge der Gruppe), `treffpunkt` (`name`, `lat`, `lon`), `ziel`
+(`"start"`, eine Koordinate oder weglassen = unverändert) und `marschfolge` (`hinten` oder `vorher`). Die Antwort nennt den
+ursprünglichen Konvoi und `hinweise`.
+
+**Teilung planen:** `wegpunkt_id` (nur beim Anlegen), `name`, `fahrzeuge`, `ziel` (`name`, `lat`, `lon`) und `treffpunkt`:
+die ID eines späteren Wegpunkts, ein neuer Ort (`name`, `lat`, `lon`) oder `null`. `auto_teilen` schaltet das automatische
+Teilen und Zusammenführen für den ganzen Konvoi, auch über `PUT /api/convoys/{convoy_id}`. Anlegen, Ändern und Entfernen
+antworten mit der ganzen Liste. Was die Regeln verbieten, wird mit einem Grund in `detail` abgelehnt. Siehe
+[Konvoi-Planung → Konvoi teilen](Konvoi-Planung#konvoi-teilen).
 
 ### Export und Import
 
@@ -564,6 +583,7 @@ Mit `auto_aktivieren` (Anlegen, Aktualisieren, MCP `konvoi_aktualisieren`) aktiv
 | `GET` | `/api/convoys/share/{token}` | Öffentliche Routenansicht (kein Login) |
 | `GET/POST` | `/api/track/{slug}` | Öffentliche Tracking-App: Status abrufen / Position senden |
 | `POST` | `/api/track/{slug}/feedback` | Fehler oder Wunsch aus der Begleit-App melden, ohne Konto; bei Passwort-Links mit `X-Track-Token` (siehe [Meldungen](Meldungen)) |
+| `GET` | `/api/track/{slug}/ueberfahrten` | Fähren und Autozüge samt Fahrzeugen an Bord, geschätzt nach Fahrplan; nur lesend, für Fahrer- und Lese-Link |
 | `GET` | `/api/track/{slug}/gruppe?fahrzeug={id}` | Geteilter Konvoi, nur Fahrer-Link: Gruppe des Fahrzeugs und deren Positionen |
 | `WS` | `/api/ws/track/{slug}` | WebSocket der Tracking-App |
 
@@ -587,6 +607,9 @@ kann `m` direkt vergleichen — so nutzt es die ConvoyPlan Companion-App.
 | `GET` | `/api/convoys/{convoy_id}/positions` | Aktuelle Positionen aller Fahrzeuge |
 | `POST` | `/api/convoys/{convoy_id}/positions` | Eigene Position aktualisieren |
 | `PATCH` | `/api/convoys/{convoy_id}/vehicles/{vehicle_id}/status` | Fahrzeugstatus setzen |
+| `GET` | `/api/convoys/{convoy_id}/ueberfahrten` | Fähren und Autozüge der Route samt Fahrzeugen an Bord, geschätzt nach Fahrplan |
+| `PUT` | `/api/convoys/{convoy_id}/ueberfahrten` | Angaben je Überfahrt eintragen: Liste mit `nr`, `art`, `name`, `schiff`, `mmsi`, `ab`, `an` (Rolle `admin`/`planer`) |
+| `PUT` | `/api/convoys/{convoy_id}/vehicles/{vehicle_id}/ueberfahrt` | Fahrzeug an Bord (`an_bord`: `true`), nicht an Bord (`false`) oder automatisch (`null`), mit `nr` und `ab` (Rolle `admin`/`planer`) |
 
 **Fahrzeugstatus-Werte:** `planned`, `en_route`, `arrived`, `delayed`
 
@@ -843,6 +866,8 @@ Organization
 Convoy
 ├── parent_convoy_id        # Teilverband / Sub-Convoy
 ├── geteilt_at              # gesetzt, wenn durch Teilen entstanden
+├── zusammengefuehrt_at     # gesetzt, wenn die Gruppe zurück im ursprünglichen Konvoi ist
+├── GeplanteTeilungen       # Teilungs- und Treffpunkt, vorgemerkte Fahrzeuge
 ├── organization_id         # Mandant / Organisation
 ├── ConvoyVehicles          # Fahrzeugzuordnung inkl. Status
 ├── Waypoints               # Wegpunkte, Kontrollpunkte, Halte

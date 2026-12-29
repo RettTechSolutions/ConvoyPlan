@@ -41,6 +41,8 @@ Alle Rechte des Fahrers, zusätzlich:
 - **Konvois erstellen** und bearbeiten
 - **Wegpunkte** hinzufügen, verschieben, löschen
 - **Fahrzeuge** anlegen, bearbeiten und dem Konvoi zuweisen
+- **Konvoi teilen**, Teilungen planen und Gruppen **zusammenführen**, siehe [Konvoi-Planung](Konvoi-Planung#konvoi-teilen)
+- **Fahrplan** von Fähre und Autozug sowie „An Bord“ eintragen
 - **Marschbefehl-Felder** bearbeiten
 - **Exporte** (PDF, GPX, JSON) erstellen
 - **Fahrtaufzeichnung** ein- und ausschalten, ansehen und als GPX/PDF-Fahrtbericht exportieren

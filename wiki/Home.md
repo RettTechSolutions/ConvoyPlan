@@ -98,6 +98,7 @@ Retention-Container → periodischer Daten-Purge
 - Organisations- und Rollenmodell (Admin, Planer, Fahrer, Beobachter)
 - Fahrzeugverwaltung mit Funkrufname, Kennzeichen, Abmessungen und Kraftstoffdaten, mit Vorlagen für gängige Fahrzeugklassen
 - Teilverbände (Sub-Convoys) mit Parent-Konvoi-Zuordnung
+- Konvoi teilen und wieder zusammenführen, unterwegs oder vorab geplant
 - Tracking-Links ohne Login: als Viewer (nur ansehen) oder als Fahrer (Position und Status senden ohne Konto), optional passwortgeschützt und jederzeit widerrufbar
 
 ### Live, Lage und Export
