@@ -142,7 +142,7 @@
 	</p>
 	<p class="hint">
 		<strong>Wer den QR-Code hat, sieht, wo der Konvoi gerade ist:</strong> Beim Wählen des Orts zeigt die Karte die
-		gefahrene Strecke bis jetzt. Den Ausdruck also nicht offen aushängen und bei Verlust <strong>ersetzen</strong>.
+		gefahrene Strecke bis jetzt, auch die der anderen Konvois dieser Seite. Den Ausdruck also nicht offen aushängen und bei Verlust <strong>ersetzen</strong>.
 	</p>
 	{#if fehler || ladeFehler}
 		<p class="fehler" role="alert">{fehler || ladeFehler}</p>

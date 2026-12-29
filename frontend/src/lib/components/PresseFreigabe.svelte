@@ -139,7 +139,7 @@
 		try {
 			const strecke = await streckeLaden(b.id);
 			if (strecke.stellen.length || strecke.andere?.length) karteFuer = { id: b.id, strecke };
-			else fehler = 'Es ist noch keine Strecke öffentlich. Der Ort lässt sich erst danach ändern.';
+			else fehler = 'Vom Konvoi gibt es noch keine Strecke. Der Ort lässt sich erst danach ändern.';
 		} catch (e) {
 			if (!beiFehler?.(e)) fehler = e instanceof Error ? e.message : 'Strecke nicht geladen';
 		} finally {

@@ -3,13 +3,17 @@
 Ein Foto-Link gilt nach dem Teilen weiter; ein Foto aus dem Norden kommt deshalb
 womöglich über den Zugang des Stamms. Die Presse legt es auf den Weg der Gruppe.
 """
+import io
+import secrets
 import uuid
 
 import pytest
+from PIL import Image
 from sqlalchemy import delete, select, update
 
 from app.database import AsyncSessionLocal
 from app.models.public_tracker import PublicTracker, PublicTrackerConvoy, PublicTrackerPost
+from app.services import aktionsseite_foto_link as fl
 from app.services import aktionsseite_korrektur as ko
 from tests.aktionsseite_bilanz_fixtures import beitrag
 from tests.aktionsseite_fixtures import aktion, client, h, reset_db_engine, seite_anlegen  # noqa: F401
@@ -53,11 +57,13 @@ def _wo(konvois, foto) -> list[int]:
 
 async def test_die_karte_zeigt_die_wege_aller_konvois(reise):
     foto, _ = await _foto(reise, m(100))
-    s, g = await nutz(reise, WANN)
-    eigene, andere = await _wege(reise, foto, WANN)
-    assert (eigene.convoy_id, eigene.weg, eigene.name) == (reise.convoy_id, s["trail"], s["name"])
-    # Nie mehr als die Seite: dieselbe Linie wie dort.
-    assert (andere.convoy_id, andere.weg, andere.name) == (reise.gruppe, g["trail"], g["name"])
+    # Die Seite ist zwei Stunden zurück und kennt den Norden noch nicht, die Karte schon.
+    s, g = await nutz(reise, 250)
+    eigene, andere = await _wege(reise, foto, 250)
+    assert (eigene.convoy_id, eigene.name) == (reise.convoy_id, s["name"])
+    assert (andere.convoy_id, andere.name) == (reise.gruppe, g["name"])
+    assert nahe(g["trail"], NORDEN) > 20_000 and nahe(andere.weg, NORDEN) < 1000
+    assert nahe(eigene.weg, OSTEN) < 1000 and nahe(eigene.weg, NORDEN) > 20_000
     assert nahe([(x.lon, x.lat) for x in andere.stellen], UNTERWEGS) < 1500
 
 
@@ -116,6 +122,49 @@ async def test_faellt_der_konvoi_von_der_seite_steht_es_wieder_beim_alten(reise)
     await _sql(delete(PublicTrackerConvoy).where(PublicTrackerConvoy.convoy_id == reise.gruppe))
     assert await _gezeigt_bei(foto) is None
     assert _wo(await nutz(reise, WANN), foto) in ([0], [])
+
+
+# ── Foto-Link: derselbe Zugang, alle Konvois der Seite ─────────────────────
+
+
+async def _foto_link(db, f, wann):
+    seite = await _seite(db, f)
+    link, _ = await fl.anlegen(db, seite, f.convoy_id, name="", von=None, jetzt=wann)
+    await db.commit()
+    return seite, link
+
+
+async def _schicken(f, minute, gps, *, von_hand=True) -> PublicTrackerPost:
+    puffer = io.BytesIO()
+    Image.new("RGB", (64, 48)).save(puffer, format="JPEG")
+    async with AsyncSessionLocal() as db:
+        seite, link = await _foto_link(db, f, m(minute))
+        await fl.annehmen(
+            db, link, seite, geraet=secrets.token_urlsafe(32), upload_id=uuid.uuid4(), bilder=[puffer.getvalue()],
+            text=None, name=None, alter_s=0, gps=gps, jetzt=m(minute), ort_von_hand=von_hand,
+        )
+        return await db.scalar(select(PublicTrackerPost).where(PublicTrackerPost.foto_link_id == link.id))
+
+
+async def test_der_foto_link_zeigt_auch_die_gruppe(reise):
+    async with AsyncSessionLocal() as db:
+        _, link = await _foto_link(db, reise, m(250))
+        weg, hier, [(gruppe, andere)] = await fl.strecke(db, link, 0, m(250))
+    assert gruppe.convoy_id == reise.gruppe
+    assert nahe([(x, y) for y, x in weg], OSTEN) < 1000 and nahe([(x, y) for y, x in andere], NORDEN) < 1000
+    assert nahe([(hier[1], hier[0])], OSTEN) < 1000
+
+
+@pytest.mark.parametrize("von_hand", [True, False])
+async def test_foto_vom_weg_der_gruppe_steht_bei_ihr(reise, von_hand):
+    p = await _schicken(reise, 250, UNTERWEGS, von_hand=von_hand)
+    assert (p.convoy_id, p.gezeigt_bei) == (reise.convoy_id, reise.gruppe)
+    assert p.ort_quelle == ("hand" if von_hand else "gps") and m(160) < p.taken_at < m(220)
+
+
+async def test_foto_vom_gemeinsamen_stueck_bleibt_beim_konvoi(reise):
+    p = await _schicken(reise, 250, (48.0, 11.0))
+    assert (p.gezeigt_bei, p.ort_quelle) == (None, "hand")
 
 
 async def test_in_der_bilanz_auf_die_linie_der_gruppe(reise):

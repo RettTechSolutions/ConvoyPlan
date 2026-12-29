@@ -419,7 +419,7 @@ class AndererWeg(BaseModel):
 
 
 class StreckeZumBeitrag(BaseModel):
-    """Alles als [lon, lat] und nur, was öffentlich ist (``aktionsseite_korrektur``)."""
+    """Alles als [lon, lat], bis jetzt und unverzögert (``aktionsseite_korrektur``)."""
 
     weg: list[list[float]]
     stellen: list[list[float]]

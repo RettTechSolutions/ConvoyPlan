@@ -201,3 +201,16 @@ def test_stelle_ist_die_an_die_das_foto_ohne_gps_kommt():
 @pytest.mark.parametrize("alter", [-3600, 15 * 86400])
 def test_unmoegliches_alter_hat_keine_stelle(alter):
     assert o.weg_und_stelle([a.Punkt(T0, 48.0, 12.0)], T0, alter) == ([(48.0, 12.0)], None)
+
+
+def test_anderer_weg_nur_abseits_des_eigenen():
+    eigener = _fahrt()
+    parallel = [a.Punkt(p.t, p.lat + 0.01, p.lon) for p in eigener]  # rund 1,1 km daneben
+    dort = _ort(parallel[30])
+    # Das GPS des Fotos kann danebenliegen; eine Wahl von Hand meint die gezeichnete Linie.
+    assert o.anderer_weg(eigener, [parallel], dort, von_hand=False) is None
+    assert o.anderer_weg(eigener, [[], parallel], dort, von_hand=True) == 1
+    assert o.anderer_weg(eigener, [parallel], _ort(eigener[30]), von_hand=True) is None
+    assert o.anderer_weg([], [parallel], dort, von_hand=False) == 0
+    assert o.anderer_weg(eigener, [parallel], (50.0, 12.0), von_hand=True) is None
+    assert o.anderer_weg(eigener, [], (50.0, 12.0), von_hand=True) is None

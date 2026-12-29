@@ -126,6 +126,25 @@ def ort_bestimmen(
     return jetzt, "eingang"
 
 
+def anderer_weg(
+    eigener: list[Punkt], andere: list[list[Punkt]], gps: tuple[float, float], *, von_hand: bool
+) -> int | None:
+    """Welcher der ``andere`` an ``gps`` vorbeiführt, wenn es nicht der eigene ist.
+
+    Der Foto-Link gilt nach dem Teilen weiter, ein Foto der Gruppe kommt also über den
+    des Stamms. Auf gemeinsamer Strecke bleibt es beim eigenen Konvoi. Von Hand gewählt
+    wurde auf einer gezeichneten Linie: Dann gilt die nächste, auch wenn die eigene in
+    ``GPS_NAEHE_M`` liegt."""
+    def naehe(punkte: list[Punkt]) -> float:
+        return min((abstand_m(p.lat, p.lon, *gps) for p in punkte), default=math.inf)
+
+    eigene = naehe(eigener)
+    if eigene <= (STEHEN_RADIUS_M if von_hand else GPS_NAEHE_M):
+        return None
+    d, i = min(((naehe(w), i) for i, w in enumerate(andere)), default=(math.inf, 0))
+    return i if d <= GPS_NAEHE_M and d + STEHEN_RADIUS_M < eigene else None
+
+
 def weg_und_stelle(
     punkte: list[Punkt], jetzt: datetime, alter_s: float
 ) -> tuple[list[tuple[float, float]], tuple[float, float] | None]:

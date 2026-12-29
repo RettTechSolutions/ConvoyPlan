@@ -257,13 +257,13 @@ async def test_foto_am_gemeinsamen_halt_bleibt_am_parkplatz(fahrt):
     assert s["posts"] == [post]
     assert g["posts"][0]["position"] == post["position"]
 
-    # Die Karte, auf der die Presse den Ort richtet, rechnet genauso.
+    # Die Karte, auf der die Presse den Ort richtet, zeigt den Halt selbst.
     async with AsyncSessionLocal() as db:
         seite = await _seite(db, fahrt)
         for p in (await db.execute(
             select(PublicTrackerPost).where(PublicTrackerPost.tracker_id == seite.id))).scalars():
             st = (await aktionsseite_korrektur.strecken(db, seite, p, m(540)))[0]
-            assert {"lat": st.aktuell.lat, "lon": st.aktuell.lon} == post["position"]
+            assert abstand_m(st.aktuell.lat, st.aktuell.lon, *HALT) < 1000
 
 
 async def test_nur_die_gruppe_auf_der_seite(fahrt):

@@ -103,7 +103,8 @@ export const SEITE = {
 	videos: false as boolean | undefined,
 };
 
-type Strecke = { weg: [number, number][]; hier: [number, number] | null };
+type Weg = [number, number][];
+type Strecke = { weg: Weg; hier: [number, number] | null; andere?: { name: string; color: string | null; weg: Weg }[] };
 
 /**
  * Öffnet die Seite mit gestelltem Server. `antwort` bekommt die Nummer des

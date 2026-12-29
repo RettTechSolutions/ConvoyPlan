@@ -395,7 +395,7 @@ async def presse_beitrag_aendern(
 async def presse_beitrag_strecke(
     token: str, post_id: uuid.UUID, request: Request, db: AsyncSession = Depends(get_db)
 ):
-    """Nur die öffentliche Strecke: Der Link ist keine Ortung."""
+    """Die echte Strecke bis jetzt: Der Link zeigt damit, wo der Konvoi ist."""
     _, seite = await _link(request, db, token)
     return await strecke_antwort(db, seite, post_id)
 

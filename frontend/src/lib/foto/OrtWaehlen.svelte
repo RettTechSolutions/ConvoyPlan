@@ -4,9 +4,9 @@
 	 * die Karte darunter. Was die Nadel zeigt, gilt; ein eigener Schritt zum
 	 * Markieren entfällt.
 	 *
-	 * Zwei Aufrufer: Die Fahrerin (`laden`) sieht die echte Strecke bis jetzt und
-	 * wo der Konvoi zur Uhrzeit des Fotos war. Die Presse (`strecke`) bekommt nur,
-	 * was schon öffentlich ist, und ihre Wahl rastet darauf ein.
+	 * Zwei Aufrufer, beide sehen die echte Strecke bis jetzt, auch die der übrigen
+	 * Konvois der Seite. Die Fahrerin (`laden`) sieht dazu, wo der Konvoi zur Uhrzeit
+	 * des Fotos war; die Wahl der Presse (`strecke`) rastet auf der Strecke ein.
 	 *
 	 * MapLibre lädt erst hier, denn die meisten brauchen die Karte nie.
 	 */
@@ -146,6 +146,17 @@
 		});
 	}
 
+	/** Vor der eigenen Linie zeichnen, die liegt obenauf. Der Name steht am Ende des Wegs. */
+	function andereZeichnen(wege: FotoStrecke['andere'] = []) {
+		wege.forEach((w, i) => {
+			if (!w.weg.length) return;
+			const farbe = w.color ?? '#6a1b9a';
+			linieZeichnen(w.weg, `andere-${i}`, farbe);
+			const marke = neueMarke!(w.name, 'konvoi').setLngLat(w.weg[w.weg.length - 1]).addTo(karte!);
+			marke.getElement().style.background = farbe;
+		});
+	}
+
 	/** Die ganze Strecke im Bild: Wohin der Beitrag gehört, kann weit weg sein. */
 	function rahmen(weg: [number, number][]): Rahmen {
 		const [x, y] = [0, 1].map((i) => weg.map((p) => p[i]));
@@ -170,18 +181,18 @@
 			clearTimeout(uhr);
 		}
 		if (zu) return;
+		andereZeichnen(da.andere);
 		linieZeichnen(da.weg);
+		const alles = [da, ...(da.andere ?? [])].flatMap((w) => w.weg);
 		if (da.hier && !hinweisOrt) neueMarke!(hierText, 'hinweis').setLngLat(da.hier).addTo(karte!);
 		// Wer schon schiebt oder einen Ort hat, dem springt die Karte nicht weg.
 		if (angefasst || sucht || start) return;
 		if (da.hier) {
 			anker = { lat: da.hier[1], lon: da.hier[0] };
 			karte!.jumpTo({ center: da.hier, zoom: NAH });
-		} else if (da.weg.length) {
-			karte!.fitBounds(rahmen(da.weg), { ...IM_BILD, duration: 0 });
-			hinweis ||= 'Für diese Uhrzeit fehlt die Position des Konvois.';
 		} else {
-			hinweis ||= 'Vom Konvoi gibt es noch keine Strecke.';
+			if (alles.length) karte!.fitBounds(rahmen(alles), { ...IM_BILD, duration: 0 });
+			hinweis ||= da.weg.length ? 'Für diese Uhrzeit fehlt die Position des Konvois.' : 'Vom Konvoi gibt es noch keine Strecke.';
 		}
 		nachsehen();
 	}
@@ -278,8 +289,7 @@
 		});
 		wennStilBereit(karte, () => applyMapTheme(karte!, get(themeStore)));
 		if (strecke) {
-			// Die eigene zuletzt, also obenauf.
-			strecke.andere?.forEach((w, i) => linieZeichnen(w.weg, `andere-${i}`, w.color ?? '#6a1b9a'));
+			andereZeichnen(strecke.andere);
 			linieZeichnen(strecke.weg);
 			if (start) neueMarke('Bisher', 'hinweis').setLngLat([start.lon, start.lat]).addTo(karte);
 		} else if (hinweisOrt) {
@@ -311,7 +321,7 @@
 				{#if !bereit}
 					Karte lädt …
 				{:else if strecke}
-					Schieb die Karte, bis die Nadel am richtigen Ort steht. Er rastet auf der Strecke ein{strecke.andere?.length ? ', auch auf der eines anderen Konvois' : ''}. Zu sehen ist nur, was schon öffentlich ist.
+					Schieb die Karte, bis die Nadel am richtigen Ort steht. Er rastet auf der Strecke ein{strecke.andere?.length ? ', auch auf der eines anderen Konvois' : ''}. Auf der Seite erscheint er dort erst, wenn sie so weit ist.
 				{:else}
 					Schieb die Karte, bis die Nadel dort steht, wo die Fotos entstanden sind.
 				{/if}

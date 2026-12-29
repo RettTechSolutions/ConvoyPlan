@@ -14,8 +14,8 @@ Telegram beschreibt [Presse: Beiträge aus Telegram freigeben](Telegram-Presse-F
 ## Was ihr entscheidet — und was nicht
 
 **Ihr entscheidet**, *ob* ein Beitrag hinausgeht, *mit welchem Text* und
-gegebenenfalls *ab wann*. Liegt er auf der Karte falsch, könnt ihr ihn auf der schon
-öffentlichen Strecke [verschieben](#ort-ändern). Wie früh er erscheint, setzt
+gegebenenfalls *ab wann*. Liegt er auf der Karte falsch, könnt ihr ihn auf der
+gefahrenen Strecke [verschieben](#ort-ändern). Wie früh er erscheint, setzt
 ConvoyPlan — früher als die Verzögerung der Seite geht nie etwas hinaus, auch
 nicht für euch.
 
@@ -101,14 +101,18 @@ Zurückziehen nimmt einen Beitrag sofort von der Seite.
 
 ### Ort ändern
 
-**Ort ändern** öffnet eine Karte mit der Strecke, die auf der Aktionsseite schon zu sehen
-ist. Schiebt die Karte, bis die Nadel dort steht, wo der Beitrag liegen soll: Er rastet auf der Strecke ein.
+**Ort ändern** öffnet eine Karte mit der gefahrenen Strecke **bis jetzt**. Schiebt die Karte, bis die Nadel dort steht, wo der Beitrag liegen soll: Er rastet auf der Strecke ein.
 Auch die Wege der anderen Konvois der Seite sind zu sehen. Legt ihr ihn auf einen davon, steht er danach
 bei diesem Konvoi. Das hilft, wenn ein Konvoi geteilt wurde und ein Foto der Gruppe über den alten Foto-Link kam.
 **Übernehmen** speichert, am Beitrag steht danach „Ort von der Presse gesetzt“.
 
-- **Die Karte zeigt nie mehr als die Seite.** Wo der Konvoi gerade ist, seht ihr dort nicht.
-- **An einer Rast** liegt der Beitrag weiter versetzt, wie der Konvoi selbst.
+- **Die Karte zeigt mehr als die Seite:** wo die Konvois gerade sind, ohne Verzögerung und
+  ohne Versatz. **Gebt den Link deshalb nicht weiter** und veröffentlicht keine
+  Bildschirmfotos davon. Läuft die Seite nicht mehr, endet die Karte dort, wo die Seite endet.
+- **Auf der Seite** erscheint der Beitrag an der neuen Stelle erst, wenn sie dort angekommen
+  ist. Legt ihr einen schon sichtbaren weiter nach vorn, verschwindet er bis dahin.
+- **An und kurz vor oder nach einer Rast** liegt der Beitrag auf der Seite weiter versetzt,
+  wie der Konvoi selbst.
 - **Uhrzeit und Reihenfolge ändern sich mit**: Es gilt die Zeit, zu der der Konvoi dort war.
 - **Früher erscheint dadurch nichts.** Ein Foto von der jetzigen Rast wartet weiter bis zur
   Weiterfahrt, auch wenn ihr es an eine andere Stelle oder zu einem anderen Konvoi legt.

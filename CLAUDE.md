@@ -1689,8 +1689,10 @@ die Tabelle dahinter ist `aktionsseite_telegram.UEBERGAENGE`, dieselbe wie bei
 den Telegram-Knöpfen. `reviewed_by_*` setzt nur `aendern()`: ein Prüfer, die
 anderen werden geleert. **Ort ändern und Bilder löschen** (`services/aktionsseite_korrektur.py`, Spec
 `docs/superpowers/specs/2026-12-26-presse-korrekturen-design.md`, Migration `0104`), nur im Browser, nicht im Bot:
-Verschieben setzt `taken_at` (bei freigegebener Bilanz `bilanz_position`) auf eine Stelle, die die Seite **schon
-zeigt**; Linie, Stellen und eigener Ort in der Antwort nie mehr als das, sonst ortete der Presse-Link den Konvoi. Mit
+Verschieben setzt `taken_at` (bei freigegebener Bilanz `bilanz_position`) auf eine Stelle der **echten Strecke bis
+jetzt** (Entscheidung des Auftraggebers, Spec `2026-12-29-live-strecken-foto-und-presse-design.md`; der Presse-Link ortet
+damit die Konvois, nach dem Ende der Seite nur bis zu ihrer Stichzeit). Unter gleich nahen Fahrten gilt die mit
+`Stelle.genau`, sonst zeigte die Seite den Beitrag am Parkplatz eines nahen Halts. Mit
 `ort_quelle = 'presse'` zählt in **jedem** Kanal auch `created_at` (`aktionsseite.zeiten_fuer_sichtbarkeit`, die eine
 Stelle dafür), sonst erschiene ein Foto vom jetzigen Halt nach dem Verschieben sofort. Zur Wahl stehen die Wege **aller**
 Konvois der Seite (`strecken`): Ein Foto-Link gilt nach dem Teilen weiter, ein Foto der Gruppe kommt also über den Link des
@@ -1783,8 +1785,9 @@ Verlaufs **eines** Fahrzeugs, höchstens 2 km), dann Aufnahmezeit, dann Eingang;
 und heißt nur dann `hand`, wenn es den Ort bestimmt hat. Gespeichert werden nur `taken_at` und `ort_quelle`, die
 Koordinate nirgends, auch nicht im Log. **Die Karte zum Ort wählen zeigt die echte Strecke bis jetzt**
 (`GET /api/foto/strecke`, Entscheidung des Auftraggebers, Spec `2026-12-27-foto-ort-karte-design.md`): Fotos entstehen, bevor
-die öffentliche dort ankommt. Der QR-Code ist damit eine Ortung des Konvois — nur solange der Link annimmt, nie für ein
-gesperrtes Gerät, und Org-Admin und Wiki sagen es. Die Pressekarte zeigt weiter nur Öffentliches. `hier` (Konvoi zur Uhrzeit
+die öffentliche dort ankommt; dazu die Wege aller Konvois der Seite (`andere`). GPS auf einem davon setzt `gezeigt_bei`
+(`anderer_weg`), auf gemeinsamer Strecke bleibt es beim eigenen. Der QR-Code ist damit eine Ortung des Konvois — nur solange der Link annimmt, nie für ein
+gesperrtes Gerät, und Org-Admin und Wiki sagen es. `hier` (Konvoi zur Uhrzeit
 des Fotos) und `beitrag_position` rechnen mit derselben `stelle_zur_zeit`. In `OrtWaehlen.svelte` gilt, was unter der festen
 Nadel liegt; unverschoben übernommen ändert nichts. **Das Token steht im
 Fragment** (`/foto#<token>`) und geht als Bearer hinaus, landet also anders als beim Presse-Link in keinem

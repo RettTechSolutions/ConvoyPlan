@@ -3,13 +3,15 @@
 Spec: ``docs/superpowers/specs/2026-12-26-presse-korrekturen-design.md``.
 
 Ein Beitrag hat keinen eigenen Ort, sondern einen Zeitpunkt; ihn zu verschieben
-heißt, einen anderen Zeitpunkt zu wählen. Zur Wahl steht **nur, was die Seite
-schon zeigt**: Den Presse-Link haben Leute außerhalb der Organisation, und eine
-Karte mit mehr wäre eine Ortung des Konvois.
+heißt, einen anderen Zeitpunkt zu wählen. Zur Wahl steht die **echte Strecke bis
+jetzt**, wie auf der Karte des Foto-Links (Entscheidung des Auftraggebers, Spec
+2026-12-29): Fotos entstehen, bevor die öffentliche Strecke dort ankommt. Der
+Presse-Link zeigt damit, wo der Konvoi ist. Auf die Seite kommt ein Beitrag deshalb
+nicht früher und an einem Halt weiter nur an dessen Parkplatz (``beitrag_sichtbar``,
+``beitrag_position``).
 """
 import asyncio
 import uuid
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -43,6 +45,7 @@ WAHL_NAEHE_M = 2_000.0
 @dataclass(frozen=True)
 class Stelle:
     """Ein wählbarer Ort. ``von``/``bis``: So lange liegt alles an diesem Halt.
+    ``genau``: Die Seite zeigt ihn hier, nicht am Parkplatz eines Halts in der Nähe.
     Ohne ``t`` stammt sie aus der Bilanz, die keine Zeiten kennt."""
 
     lat: float
@@ -50,39 +53,38 @@ class Stelle:
     t: datetime | None = None
     von: datetime | None = None
     bis: datetime | None = None
+    genau: bool = True
 
 
-def stellen(
-    lg: Lage,
-    sichtbar: Callable[[datetime], bool],
-    position: Callable[[datetime], dict | None],
-    ende: datetime,
-) -> list[Stelle]:
-    """Wo ein Beitrag bis ``ende`` liegen darf, der Zeit nach.
+def _an_halt(s: Stelle, t: datetime) -> bool:
+    return s.von is not None and s.von <= t and (s.bis is None or t < s.bis)
 
-    ``sichtbar`` und ``position`` sind ``beitrag_sichtbar`` und
-    ``beitrag_position`` dieses Konvois: Was hier steht, legt die Seite genauso."""
+
+def stellen(lg: Lage) -> list[Stelle]:
+    """Wo ein Beitrag liegen darf, der Zeit nach: alles, was der Konvoi gefahren ist.
+    Wann und wie genau ihn die Seite dort zeigt, entscheidet sie selbst."""
+    n = len(lg.punkte)
+    halte = [h.halt for h in lg.haltungen if h.halt.anfang < n]
+    im_halt = {i for h in halte for i in range(h.anfang, h.ende + 1)}
     raus: list[Stelle] = []
-    for p in lg.punkte[: lg.linie_bis]:
-        if p.t > ende or aktionsseite.halt_bei(lg, p.t) is not None:
+    for i, p in enumerate(lg.punkte):
+        if i in im_halt:
             continue
         if raus and abstand_m(raus[-1].lat, raus[-1].lon, p.lat, p.lon) < STELLEN_ABSTAND_M:
             continue
-        raus.append(Stelle(round(p.lat, 5), round(p.lon, 5), p.t))
-    for h in lg.haltungen:
-        t = lg.alle[h.halt.anfang].t
-        # Überlappen sich zwei Schutzbereiche, gilt der erste.
-        if aktionsseite.halt_bei(lg, t) is not h or t > ende or not sichtbar(t):
-            continue
-        pos = position(t)
-        if pos is not None:
-            raus.append(Stelle(pos["lat"], pos["lon"], t, h.von, h.bis))
+        raus.append(Stelle(
+            round(p.lat, 5), round(p.lon, 5), p.t, genau=aktionsseite.halt_bei(lg, p.t) is None
+        ))
+    for h in halte:
+        von = lg.alle[h.anfang].t
+        bis = lg.alle[h.ende].t if h.ende + 1 < len(lg.alle) else None
+        raus.append(Stelle(round(h.lat, 5), round(h.lon, 5), von, von, bis, genau=False))
     return sorted(raus, key=lambda s: s.t)
 
 
 @dataclass(frozen=True)
 class Strecke:
-    """Der öffentliche Weg eines Konvois der Seite und was darauf wählbar ist."""
+    """Der Weg eines Konvois der Seite und was darauf wählbar ist."""
 
     convoy_id: uuid.UUID
     name: str
@@ -94,20 +96,21 @@ class Strecke:
 
 def waehlen(wege: list[Strecke], lat: float, lon: float, bisher: datetime) -> tuple[Strecke, Stelle] | None:
     """Die Stelle zum Tipp. Wo mehrere fast gleich nah liegen, bleibt der Beitrag bei
-    seinem Konvoi (dem ersten), und auf doppelt befahrener Strecke gilt die, die
-    zeitlich am nächsten am bisherigen Ort liegt."""
+    seinem Konvoi (dem ersten). Auf doppelt befahrener Strecke gilt die Fahrt, bei der
+    ihn auch die Seite dort zeigt, sonst die zeitlich nächste am bisherigen Ort."""
     nah = [(abstand_m(s.lat, s.lon, lat, lon), w, s) for w in wege for s in w.stellen]
     kleinster = min((d for d, *_ in nah), default=None)
     if kleinster is None or not kleinster <= WAHL_NAEHE_M:
         return None
     beste = [e for e in nah if e[0] <= kleinster + STEHEN_RADIUS_M]
     beste = [e for e in beste if e[1] is wege[0]] or beste
+    beste = [e for e in beste if e[2].genau] or beste
     _, weg, stelle = min(beste, key=lambda e: (abs(e[2].t - bisher) if e[2].t else timedelta(), e[0]))
     return weg, stelle
 
 
 def _weg(trail: list[list[float]], holes: list[dict]) -> list[list[float]]:
-    """Die öffentliche Linie als ein Zug, Funklöcher über die geplante Route."""
+    """Die Linie als ein Zug, Funklöcher über die geplante Route."""
     loch = {h["after"]: h["route"] for h in holes}
     raus = []
     for i, p in enumerate(trail):
@@ -130,7 +133,7 @@ def _aufgefuellt(weg: list[list[float]]) -> list[Stelle]:
 async def strecken(
     db: AsyncSession, seite: PublicTracker, post: PublicTrackerPost, jetzt: datetime
 ) -> list[Strecke]:
-    """Die öffentlichen Wege aller Konvois der Seite; der, bei dem der Beitrag steht, zuerst.
+    """Die Wege aller Konvois der Seite; der, bei dem der Beitrag steht, zuerst.
 
     Alle, weil der Zugang nicht sagt, wo ein Foto entstand: Ein Foto-Link gilt nach
     dem Teilen weiter, und so kommt ein Foto der Gruppe über den Link des Stamms."""
@@ -153,32 +156,20 @@ async def _strecke_von(
         weg, pos = _weg(tc.bilanz["trail"], tc.bilanz["holes"]), aktionsseite_bilanz.ort(seite, tc, post)
         return Strecke(*kopf, weg, _aufgefuellt(weg), Stelle(pos["lat"], pos["lon"]) if pos else None)
 
-    stich = aktionsseite.stichzeit(jetzt, seite.delay_minutes)
-    an = await aktionsseite.ansicht(db, seite, tc, stich, jetzt)
-    r, kandidaten = an.r, an.kandidaten
-    zeiten = aktionsseite.zeiten_fuer_sichtbarkeit(post)
+    # Bis jetzt nur, solange die Seite läuft: Der Presse-Link gilt danach noch Tage.
+    ende = jetzt if aktionsseite.ist_aktiv(seite, jetzt) else aktionsseite.stichzeit(jetzt, seite.delay_minutes)
+    an = await aktionsseite.ansicht(db, seite, tc, ende, jetzt)
 
     def rechnen() -> Strecke:
-        wie = an.wie(jetzt)
-        lg_karte, lg = an.lagen(stich, jetzt)
-        if lg_karte is None or lg is None:
+        lg, _ = an.lagen(ende, jetzt)
+        if lg is None:
             return Strecke(*kopf, [], [], None)
-
-        def sichtbar(t: datetime) -> bool:
-            return aktionsseite.beitrag_sichtbar(kandidaten, t, stich, r.ziel, lg=lg, **wie)
-
-        def position(t: datetime) -> dict | None:
-            return aktionsseite.beitrag_position(kandidaten, t, stich, r.ziel, lg=lg, **wie)
-
-        stand = aktionsseite.konvoi(kandidaten, an.stich, r.ziel, lg=lg_karte, **wie)
-        # Nur, was die Seite zeigen dürfte: Sonst verriete ein wartendes Foto,
-        # wo der Konvoi gerade hält.
-        pos = position(post.taken_at) if all(map(sichtbar, zeiten)) else None
-        return Strecke(
-            *kopf, _weg(stand["trail"], stand["holes"]),
-            stellen(lg, sichtbar, position, an.stich) if stand["trail"] else [],
-            Stelle(pos["lat"], pos["lon"]) if pos else None,
-        )
+        linie, nach = aktionsseite.linie_mit_loechern(lg.punkte)
+        wahl = stellen(lg)
+        aktuell = next((s for s in wahl if _an_halt(s, post.taken_at)), None)
+        if aktuell is None and (wo := aktionsseite.stelle_zur_zeit(lg.punkte, post.taken_at)):
+            aktuell = Stelle(*wo)
+        return Strecke(*kopf, _weg(linie, aktionsseite.loecher(linie, nach, an.r.strecke)), wahl, aktuell)
 
     # Zwei Wochen Verlauf und viele Fahrzeuge: nicht in der Event-Loop.
     return await asyncio.to_thread(rechnen)
@@ -236,9 +227,7 @@ async def ort_setzen(
     umgelegt = weg is not wege[0]
     if wahl.t is None:
         post.bilanz_position = {"lat": wahl.lat, "lon": wahl.lon, "coarse": False}
-    elif umgelegt or not (wahl.von is not None and wahl.von <= post.taken_at and (
-        wahl.bis is None or post.taken_at < wahl.bis
-    )):
+    elif umgelegt or not _an_halt(wahl, post.taken_at):
         # Sonst liegt er schon an diesem Halt, und seine Uhrzeit stimmt genauer.
         post.taken_at = wahl.t
     if umgelegt:

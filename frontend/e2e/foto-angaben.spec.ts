@@ -337,6 +337,25 @@ test('fehlt die Position zur Uhrzeit, ist die ganze Strecke zu sehen, und zu gro
 	expect(Number(uploads[0].felder.lon)).toBeLessThan(13);
 });
 
+test('auch die Wege der anderen Konvois sind zu sehen, mit Namen', async ({ page }) => {
+	const ost: [number, number][] = [[12.5, 48.1], [12.6, 47], [12.7, 46]];
+	const { uploads } = await oeffnen(page, {
+		strecke: { weg: WEG, hier: null, andere: [{ name: 'Gruppe Ost', color: '#2e7d32', weg: ost }] },
+	});
+	await galerie(page).setInputFiles([foto('a.jpg', 70)]);
+	await karteOeffnen(page);
+	await expect(marke(page)).toHaveText('Gruppe Ost');
+	// Beide Wege sind eingepasst: Das Ende der Gruppe liegt im Bild und lässt sich antippen.
+	const k = (await karte(page).locator('canvas').boundingBox())!;
+	const m = (await marke(page).boundingBox())!;
+	expect(m.y + 8).toBeLessThan(k.y + k.height);
+	await page.touchscreen.tap(m.x + 8, m.y + 8);
+	await knopf(page, 'Übernehmen').click();
+	await senden(page);
+	expect(Number(uploads[0].felder.lat)).toBeCloseTo(46, 1);
+	expect(Number(uploads[0].felder.lon)).toBeCloseTo(12.7, 1);
+});
+
 test('ohne Netz für die Strecke lässt sich der Ort trotzdem wählen', async ({ page }) => {
 	await oeffnen(page, { strecke: 'kein Netz' });
 	await galerie(page).setInputFiles([foto('a.jpg', 70)]);

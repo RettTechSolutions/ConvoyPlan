@@ -336,8 +336,12 @@ die [privaten Freigabekarten](#private-freigabekarten-in-telegram) eingeschaltet
   gefahrene Strecke bis jetzt, ohne die Verzögerung und Vergröberung der Aktionsseite,
   damit Fahrer die Stelle ihrer Fotos wiederfinden. Behandelt den QR-Code deshalb wie
   einen Zugang: nicht offen aushängen, bei Verlust **Ersetzen**. Die Karte gibt es nur,
-  solange der Link Fotos annimmt, und nicht für gesperrte Geräte. Fahrzeuge, Namen und
-  Uhrzeiten der Strecke stehen nicht darin.
+  solange der Link Fotos annimmt, und nicht für gesperrte Geräte. Zu sehen sind alle
+  Konvois der Aktionsseite mit ihrem öffentlichen Namen; Fahrzeuge und Uhrzeiten der
+  Strecke stehen nicht darin.
+- **Der Presse-Link zeigt es ebenso.** „Ort ändern“ zeigt der Pressestelle die gefahrenen
+  Strecken bis jetzt, solange die Seite läuft, danach nur bis zum Stand der Seite. Wer den
+  Link hat, kann die Konvois damit orten: nur an Vertraute geben, bei Verlust **sperren**.
 - **Karte zum Ort wählen:** Sie öffnet sich nur auf Knopfdruck und lädt ihre Kacheln
   über die eigene Instanz ([siehe oben](#kartenkacheln-über-die-eigene-instanz)). In
   deren Zugriffsprotokoll steht deshalb wie bei jeder Karte in ConvoyPlan, welcher

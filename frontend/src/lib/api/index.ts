@@ -2928,7 +2928,7 @@ export interface AktionsseiteBeitrag {
     geraet_gesperrt?: boolean;
 }
 
-/** Zum Verschieben eines Beitrags, alles als [lon, lat] und nur, was schon öffentlich ist. */
+/** Zum Verschieben eines Beitrags, alles als [lon, lat]: die Strecke bis jetzt, unverzögert. */
 export interface BeitragStrecke {
     weg: [number, number][];
     /** Hier darf er liegen. */

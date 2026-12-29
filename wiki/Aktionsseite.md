@@ -277,7 +277,7 @@ Die Presse gibt sie dort frei; erst dann erscheinen sie auf der Aktionsseite —
 - Im Org-Admin stehen alle Beiträge mit Zähler („3 warten …") und denselben
   Aktionen — für den Fall, dass in Telegram gerade niemand erreichbar ist.
 - **Nachträglich richten:** Im Org-Admin und über den Presse-Link lässt sich ein Beitrag auf
-  der öffentlichen Strecke [verschieben](Presse-Link#ort-ändern) und ein
+  der gefahrenen Strecke [verschieben](Presse-Link#ort-ändern) und ein
   [einzelnes Bild einer Serie löschen](Presse-Link#einzelne-bilder-löschen).
 - **Presse-Link:** Unter *Fotos von unterwegs → Presse-Links* legt der Admin
   einen Link an (Name, Ablauf, optional E-Mail-Adressen für den Hinweis). Er
@@ -340,7 +340,8 @@ Telefonnummer. Es braucht weder Bot noch Meta-Konto. Alles Weitere steht unter
   „Sichtbar bis“ der Seite, ohne Ende 90 Tage. Verlängert ihr die Seite, gilt der alte
   Ablauf weiter: **Ersetzen …** und den neuen QR-Code verteilen.
 - **Der QR-Code verrät, wo der Konvoi gerade ist.** Beim Wählen des Orts sehen Fahrer die
-  gefahrene Strecke bis jetzt, ohne Verzögerung und Versatz. Die Aktionsseite selbst bleibt
+  gefahrene Strecke bis jetzt, ohne Verzögerung und Versatz, auch die der anderen Konvois der
+  Seite. Dasselbe gilt für den [Presse-Link](Presse-Link#ort-ändern). Die Aktionsseite selbst bleibt
   verzögert. Den Ausdruck deshalb innen im Fahrzeug und von außen nicht lesbar anbringen
   und nicht weitergeben ([mehr](Foto-Link#link-anlegen-und-qr-code-drucken)).
 - **Ort und Zeit** kommen hier aus dem Foto, wenn sie darin stehen, oder vom Fahrer. Das
