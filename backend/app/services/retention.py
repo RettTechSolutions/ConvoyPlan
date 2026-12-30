@@ -17,6 +17,7 @@ from app.models.oauth_code import OAuthCode
 from app.models.oauth_refresh_token import OAuthRefreshToken
 from app.models.convoy import Convoy
 from app.models.fahrtaufzeichnung import FahrtPlan, FahrtPunkt
+from app.models.verbindungsprotokoll import VerbindungsEreignis
 from app.models.organization import Organization
 from app.models.public_tracker import PublicTrackerCode, PublicTrackerPost, VehiclePositionTrail
 from app.models.share_link import ConvoyShareLink
@@ -82,6 +83,14 @@ async def purge_fahrten(db: AsyncSession) -> int:
     # Plan ohne Punkte (Konvoi nie gefahren) bleibt bis zum Löschen des Konvois.
     await db.execute(delete(FahrtPlan).where(FahrtPlan.convoy_id.in_(faellig)))
     result = await db.execute(delete(FahrtPunkt).where(FahrtPunkt.convoy_id.in_(faellig)))
+    return result.rowcount or 0
+
+
+async def purge_verbindungen(db: AsyncSession, max_age_days: int) -> int:
+    """Verbindungsprotokoll nach Ablauf der Frist löschen."""
+    result = await db.execute(
+        delete(VerbindungsEreignis).where(VerbindungsEreignis.zeit < _cutoff(days=max_age_days))
+    )
     return result.rowcount or 0
 
 
@@ -390,6 +399,7 @@ async def run_all(db: AsyncSession) -> dict[str, int]:
             db, settings.retention_position_trail_days
         ),
         "fahrten": await purge_fahrten(db),
+        "verbindungen": await purge_verbindungen(db, settings.retention_verbindung_days),
         "beitraege": await purge_old_beitraege(db, settings.retention_position_trail_days),
         "beitrag_codes": await purge_expired_beitrag_codes(db),
         "audit_logs": await purge_old_audit_logs(db, settings.retention_audit_days),

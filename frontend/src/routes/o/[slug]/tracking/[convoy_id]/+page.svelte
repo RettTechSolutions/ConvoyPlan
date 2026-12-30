@@ -50,6 +50,7 @@
 	import { ART_ICON, mitSchaetzung, staendeAnBord, ueberfahrtName } from '$lib/tracking/ueberfahrt';
 	import AnBordForm from '$lib/components/AnBordForm.svelte';
 	import UeberfahrtForm from '$lib/components/UeberfahrtForm.svelte';
+	import VerbindungsprotokollDialog from '$lib/components/VerbindungsprotokollDialog.svelte';
 	import { prefetchRouteTiles } from '$lib/tracking/tileCache';
 	import { Fortschritt, restLinie } from '$lib/tracking/restroute';
 	import { vermerkeJeWegpunkt } from '$lib/route/halte';
@@ -258,6 +259,8 @@
 		if (convoy) convoy = { ...convoy, status: c.status, start_time: c.start_time, auto_aktivieren: c.auto_aktivieren };
 	}
 	const darfKonvoiStatus = $derived(['planer', 'admin'].includes($orgStore?.user_role ?? ''));
+	/** Verbindungsprotokoll offen, mit dem Fahrzeug, für das es aufging. */
+	let verbindungOffen = $state<{ vehicleId: string | null } | null>(null);
 
 	// ── Fahrtaufzeichnung ────────────────────────────────────────────
 	// Der Hinweis gilt für alle (auch Beobachter), die Ebene nur für Planer
@@ -1182,6 +1185,7 @@
 			meins && pos && { label: 'Karte folgt meinem Fahrzeug', art: 'schalter', an: followMyVehicle, aktion: () => (followMyVehicle = !followMyVehicle) },
 			TRENNER,
 			darfUeberfahrt && { label: 'Überfahrt eintragen', icon: '⛴', aktion: () => { activeTab = 'fahrzeuge'; sidebarOpen = true; staerkeOffenFuer = vehicleId; } },
+			darfKonvoiStatus && { label: 'Verbindungsprotokoll', icon: '📶', aktion: () => { verbindungOffen = { vehicleId }; } },
 			kopieren('Funkrufname kopieren', cv.vehicle.callsign),
 			pos && kopieren('Position kopieren', koordinatenText(pos.lat, pos.lon)),
 		];
@@ -1580,6 +1584,9 @@
 								<span class="vs-offen">{gesamtStaerke.offen} ohne Meldung</span>
 							{/if}
 						</div>
+						{#if darfKonvoiStatus}
+							<button class="link-btn" onclick={() => (verbindungOffen = { vehicleId: null })}>📶 Verbindungsprotokoll</button>
+						{/if}
 					{/if}
 					{#each ueberfahrt.ueberfahrten as u (u.nr)}
 						{@const bord = ueberfahrt.fahrzeuge.filter((f) => f.nr === u.nr)}
@@ -2050,6 +2057,10 @@
 		/>
 	</main>
 </div>
+
+{#if verbindungOffen}
+	<VerbindungsprotokollDialog {convoyId} vehicleId={verbindungOffen.vehicleId} onClose={() => (verbindungOffen = null)} />
+{/if}
 
 <style>
 	:global(body) { margin: 0; font-family: system-ui, sans-serif; }

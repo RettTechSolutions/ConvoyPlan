@@ -230,6 +230,8 @@ class Settings(BaseSettings):
     # Positionsverlauf der Aktionsseiten. Eine Fahrt dauert Tage; danach bleibt
     # der Verlauf noch einen Monat für Rückfragen und geht dann.
     retention_position_trail_days: int = 45
+    # Verbindungsprotokoll der Fahrzeuge (services/verbindungsprotokoll.py).
+    retention_verbindung_days: int = 14
     # Kontaktangaben aus dem Demo-Start (demo_leads). Länger als die Sitzung,
     # weil daran die Nachfrage und ein etwaiges Vertriebsgespräch hängen — aber
     # nicht dauerhaft.

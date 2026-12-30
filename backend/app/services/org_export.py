@@ -71,6 +71,7 @@ from app.models.system_metric import UserActivityDay
 from app.models.user import User
 from app.models.vehicle import Vehicle
 from app.models.vehicle_position import VehiclePosition
+from app.models.verbindungsprotokoll import VerbindungsEreignis
 from app.models.waypoint import Waypoint
 from app.models.geplante_teilung import GeplanteTeilung
 from app.models.zusammenfuehrung import GruppenFahrt, Zusammenfuehrung
@@ -98,6 +99,8 @@ _GEHEIM: dict[str, frozenset[str]] = {
         # Foto-Link: Kennungen von Fahrern und ihren Sendungen.
         "foto_link_id", "foto_geraet_id", "upload_id",
     }),
+    # Prüfwert des Telefons einer Besatzung.
+    "verbindungs_ereignisse": frozenset({"geraet", "ereignis_id"}),
     # Kein Geheimnis, aber Bytes: die Vorlage geht als Datei hinaus
     # (``vorlagen/marschbefehl.docx``), nicht als Zahlenkolonne im JSON.
     "marschbefehl_vorlagen": frozenset({"daten"}),
@@ -114,7 +117,7 @@ EXPORTIERT = frozenset({
     "user_activity_days", "audit_logs",
     "public_trackers", "public_tracker_convoys", "vehicle_position_trail",
     "fahrt_punkte", "fahrt_plaene", "zusammenfuehrungen", "gruppen_fahrten",
-    "geplante_teilungen",
+    "geplante_teilungen", "verbindungs_ereignisse",
     "ortungsgeraete", "public_tracker_posts", "public_tracker_photos",
     "public_tracker_videos", "marschbefehl_vorlagen",
 })
@@ -295,6 +298,14 @@ async def build_org_export(db: AsyncSession, org: Organization) -> dict:
                 select(FahrtPlan)
                 .where(FahrtPlan.convoy_id.in_(convoy_ids))
                 .order_by(FahrtPlan.convoy_id, FahrtPlan.gueltig_ab),
+            )
+        ],
+        "verbindungsprotokoll": [
+            zeile(v) for v in await _alle(
+                db,
+                select(VerbindungsEreignis)
+                .where(VerbindungsEreignis.convoy_id.in_(convoy_ids))
+                .order_by(VerbindungsEreignis.convoy_id, VerbindungsEreignis.zeit),
             )
         ],
         "zusammenfuehrungen": [

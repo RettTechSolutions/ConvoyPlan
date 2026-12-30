@@ -933,11 +933,28 @@ export const fahrtApi = {
 };
 
 // V3: Tracking
+/** Was `GET …/verbindung` je Ereignis liefert (backend/app/schemas/verbindung.py). Nie ein Ort. */
+export interface VerbindungsEreignis {
+	zeit: string;
+	art: string;
+	grund: string | null;
+	dauer_s: number | null;
+	geraet: number | null;
+	app: string | null;
+}
+export interface VerbindungAntwort {
+	aufbewahrung_tage: number;
+	fahrzeuge: { vehicle_id: string; name: string; ereignisse: VerbindungsEreignis[] }[];
+}
+
 export const trackingApi = {
 	getPositions: (convoyId: string) => api.get<VehiclePosition[]>(`/api/convoys/${convoyId}/positions`),
 	// Akku und Empfang der Tracker an den Fahrzeugen dieses Konvois.
 	getTracker: (convoyId: string, signal?: AbortSignal) =>
 		api.get<TrackerAmFahrzeug[]>(`/api/convoys/${convoyId}/tracker`, 'seite', signal),
+	/** Verbindungsprotokoll der Fahrzeuge; nur admin/planer. */
+	getVerbindung: (convoyId: string, signal?: AbortSignal) =>
+		api.get<VerbindungAntwort>(`/api/convoys/${convoyId}/verbindung`, 'seite', signal),
 	/** Fähren und Autozüge: Fahrplan und wer an Bord ist. */
 	getUeberfahrten: (convoyId: string, signal?: AbortSignal) =>
 		api.get<UeberfahrtAntwort>(`/api/convoys/${convoyId}/ueberfahrten`, 'seite', signal),

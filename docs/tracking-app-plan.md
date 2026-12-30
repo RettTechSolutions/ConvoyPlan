@@ -96,6 +96,22 @@ Ein Fahrer-Link führt nach dem Teilen in mehrere Gruppen. Senden und Belegen ge
 Beide Frames bekommen nur Verbindungen mit `client=`, am angemeldeten Kanal (`/api/ws/tracking/…`) zusätzlich nur mit
 `gruppen=1`. Felder nur hinzufügen.
 
+#### Verbindungsprotokoll (Merkmal `protokoll` in `hello`)
+
+```jsonc
+// Client → Server
+{ "type": "protokoll", "vehicle_id": "…", "app": "iOS 1.4.0",
+  "ereignisse": [{ "id": "…", "art": "ortung_stumm", "dauer_s": 240, "alter_ms": 5000 }] }
+// Server → Absender: Diese muss er nicht noch einmal schicken
+{ "type": "protokoll_ok", "ids": ["…"] }
+```
+
+- Höchstens 50 Ereignisse je Frame; `id` aus `[A-Za-z0-9_-]`, 1–32 Zeichen, je Gerät eindeutig (eine Wiederholung zählt
+  einmal); `alter_ms` wie bei den Meldungen; `app` höchstens 40 Zeichen. `grund` und `dauer_s` sind optional.
+- Arten und Gründe: `APP_ARTEN` in `services/verbindungsprotokoll.py`. Unbekanntes wird verworfen und trotzdem bestätigt.
+  Kann der Server gerade nicht speichern, ist `ids` leer.
+- Keine Koordinaten in diesem Frame. Er belegt das Fahrzeug nicht.
+
 #### Zweitgerät und Meldezeit (nur mit `client=`)
 
 Ein Fahrzeug kann von **höchstens zwei** Geräten gehalten werden; das zweite ist

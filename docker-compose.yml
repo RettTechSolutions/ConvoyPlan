@@ -88,6 +88,8 @@ services:
       # hat die Bilder nicht. 0 = nie löschen.
       RETENTION_ENABLED: ${RETENTION_ENABLED:-true}
       RETENTION_FEEDBACK_DAYS: ${RETENTION_FEEDBACK_DAYS:-365}
+      # Gelöscht wird im retention-Container; das Backend nennt die Frist im Protokoll.
+      RETENTION_VERBINDUNG_DAYS: ${RETENTION_VERBINDUNG_DAYS:-14}
       # Name dieses Servers im Verbund mehrerer (backend/app/services/knoten.py).
       # Leer = Hostname des Containers.
       NODE_ID: ${NODE_ID:-}
@@ -211,6 +213,7 @@ services:
       RETENTION_AUDIT_DAYS: ${RETENTION_AUDIT_DAYS:-365}
       RETENTION_SHARE_LINKS_DAYS: ${RETENTION_SHARE_LINKS_DAYS:-30}
       RETENTION_POSITION_TRAIL_DAYS: ${RETENTION_POSITION_TRAIL_DAYS:-45}
+      RETENTION_VERBINDUNG_DAYS: ${RETENTION_VERBINDUNG_DAYS:-14}
       RETENTION_DEMO_LEADS_DAYS: ${RETENTION_DEMO_LEADS_DAYS:-180}
       RETENTION_EMAIL_SPERREN_DAYS: ${RETENTION_EMAIL_SPERREN_DAYS:-365}
       # MCP/OAuth: die Karenz für tote Refresh-Tokens und die Frist, nach der
