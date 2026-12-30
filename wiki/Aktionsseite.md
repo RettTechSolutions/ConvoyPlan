@@ -10,7 +10,7 @@ mitfiebern, aber niemand wissen soll, wo die beladenen Lkw gerade stehen.
 |---|---|
 | ein Punkt je Konvoi, die gefahrene Strecke | einzelne Fahrzeuge, Rufnamen, Kennzeichen |
 | die Zahl der eingeplanten Fahrzeuge (nicht der gerade fahrenden) | alles Weitere aus den Fahrzeugen |
-| Status: noch nicht los, unterwegs, Pause, angekommen | Stärke, Betriebsstoff, Alarme, Telefonnummern |
+| Status: noch nicht los, unterwegs, Pause, angekommen, auf dem Rückweg | Stärke, Betriebsstoff, Alarme, Telefonnummern |
 | gefahrene und verbleibende Kilometer | der interne Konvoiname |
 | Ziel als Text, auf Wunsch als grober Punkt | die geplante Route und die Wegpunkte (Ausnahme: geglättete Stücke während der Pause und in Funklöchern, siehe unten) |
 
@@ -171,7 +171,8 @@ Die Presse gibt sie dort frei; erst dann erscheinen sie auf der Aktionsseite —
   wenn der Konvoi auf der Seite wieder fährt, und dann an seinem versetzten
   Punkt. Mit „Ort ändern“ kann die Presse sie genau auf die schon gezeigte
   Strecke legen. Ein Foto zeigt den Ort auch ohne Koordinate — Ortsschild, Rastplatz,
-  Kirchturm. Am Ziel kommen die Übergabefotos, sobald er angekommen ist.
+  Kirchturm. Am Ziel kommen die Übergabefotos, sobald er angekommen ist. Fotos von
+  kurz nach der Abfahrt dort warten, bis er auf der Seite ein Stück weiter ist.
 - **Nichts über die Absender.** Auf der Seite steht der Konvoi und die Uhrzeit,
   nicht wer das Foto geschickt hat. Hinaus geht nur der Text, den die Presse
   freigegeben hat. Intern nennt die Karte des Bots den Absender („von Jonas“),
