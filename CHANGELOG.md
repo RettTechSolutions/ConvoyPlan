@@ -23,6 +23,9 @@ ursprünglichen SemVer-Nummern.
 
 ### Hinzugefügt
 
+- **Update-Hinweis in der Begleit-App.** Die Instanz holt die neueste Fassung der App und nennt sie ihr (`GET /api/version/app`),
+  die App weist ab ihrer nächsten Fassung darauf hin. Sie fragt dafür nur ihre Instanz. Abschaltbar mit leerem
+  `COMPANION_FASSUNG_URL`.
 - **Verbindungsprotokoll: warum von einem Fahrzeug keine Position kam.** Admins und Planer sehen in der Tracking-Ansicht je
   Fahrzeug, wann es verbunden war, wann Positionen ausblieben und woran es lag: kein Netz, keine Ortung, App beendet. Was am
   Telefon war, meldet die Begleit-App ab ihrer nächsten Fassung. Ohne Orte, gelöscht nach 14 Tagen (`RETENTION_VERBINDUNG_DAYS`).

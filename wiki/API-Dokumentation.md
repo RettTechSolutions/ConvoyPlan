@@ -728,6 +728,7 @@ Hintergrund: [Benutzerhandbuch](Benutzerhandbuch#zentraler-leitstellen-katalog-s
 |---|---|---|
 | `GET` | `/api/version` | Build-Version, Commit-SHA und Update-Hinweis |
 | `GET` | `/api/version/changelog` | Release-Notes der laufenden Version (gecacht) |
+| `GET` | `/api/version/app` | Neueste Fassung der Begleit-App je Plattform, für deren Update-Hinweis; ohne Anmeldung |
 | `GET` | `/health` | Health-Check mit Versionsangabe |
 | `GET` | `/api/status` | Technischer Dienststatus inkl. Latenzen und Kartenausschnitt |
 | `GET` | `/api/status/public` | Funktionsstatus für die öffentliche Statusseite `/status` |

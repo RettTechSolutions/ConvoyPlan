@@ -259,6 +259,7 @@ eingeordnet. Bestandsaufnahme vom 2026-12-01 (`grep` über `backend/app`):
 | Zustand der Konvois für die Fahrtaufzeichnung (Status, Schalter, Abschluss) | `fahrtaufzeichnung._zustand` | Schalter an/aus, Statuswechsel — sonst zeichnet ein anderer Knoten bis zu 60 s weiter bzw. zu spät auf |
 | Welche Gruppe eines geteilten Konvois zu welchem Stamm gehört | `gruppen._staemme` | Teilen, Löschen eines Konvois — sonst führt ein anderer Knoten Belegung und Quittungen einer neuen Gruppe unter ihr statt unter dem Stamm, bis eine Abfrage den Eintrag nachträgt |
 | Letzte Position je Fahrzeug fürs Verbindungsprotokoll | `verbindungsprotokoll._zuletzt` | keiner nötig: fehlt der Eintrag, entscheidet die Datenbank; ein alter kostet höchstens eine Abfrage |
+| Neueste Fassung der Begleit-App | `app_fassung.quelle` | keiner nötig: Zwischenspeicher einer öffentlichen Datei, jeder Knoten holt sie selbst |
 
 Ein Kanal `invalidieren:<name>` per Pub/Sub; jeder Knoten leert lokal. Wichtig, weil
 `CLAUDE.md` zusagt, dass ein Entzug **sofort** wirkt.

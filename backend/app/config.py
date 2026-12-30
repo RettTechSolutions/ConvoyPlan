@@ -138,6 +138,11 @@ class Settings(BaseSettings):
     # Firmware-Ablage für Tracker (services/firmware_angebot.py): ein statisches
     # HTTPS-Verzeichnis je Kanal mit manifest.json. Leer = keine Updates anbieten.
     tracker_firmware_url: str = "https://firmware.convoyplan.de"
+    # Neueste Fassung der Begleit-App (services/app_fassung.py). Die App fragt nur
+    # ihre Instanz. Leer = kein Update-Hinweis in der App.
+    companion_fassung_url: str = (
+        "https://raw.githubusercontent.com/RettTechSolutions/ConvoyPlan/app-fassung/companion.json"
+    )
     # Bot-API für die Beiträge der Aktionsseiten (Fotos aus Telegram). Nur in
     # Tests anders; ein eigener Bot-API-Server ginge auch.
     telegram_api_url: str = "https://api.telegram.org"
