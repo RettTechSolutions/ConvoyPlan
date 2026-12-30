@@ -44,6 +44,7 @@ from app.api.routes import fahrt as fahrt_router
 from app.api.routes import geplante_teilung as geplante_teilung_router
 from app.api.routes import konvoi_teilen as konvoi_teilen_router
 from app.api.routes import ueberfahrten as ueberfahrten_router
+from app.api.routes import verbindung as verbindung_router
 from app.api.routes import kartengebiet as kartengebiet_router
 from app.api.routes import aktionsseite as aktionsseite_router
 from app.api.routes import aktionsseite_bilanz as aktionsseite_bilanz_router
@@ -419,6 +420,7 @@ app.include_router(konvoi_teilen_router.router, prefix="/api")
 app.include_router(geplante_teilung_router.router, prefix="/api")
 app.include_router(fahrt_router.router, prefix="/api")
 app.include_router(ueberfahrten_router.router, prefix="/api")
+app.include_router(verbindung_router.router, prefix="/api")
 app.include_router(fahrt_router.org_router, prefix="/api")
 app.include_router(routing.router, prefix="/api")
 app.include_router(organizations.router, prefix="/api")

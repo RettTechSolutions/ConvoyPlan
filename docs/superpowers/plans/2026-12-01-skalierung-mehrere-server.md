@@ -244,7 +244,7 @@ eingeordnet. Bestandsaufnahme vom 2026-12-01 (`grep` über `backend/app`):
 | Fahrzeugbelegung, letzter Halter (Nahfunk-Schlüssel!) | `belegung.belegungen` | Key mit TTL, atomar (`SET NX`) |
 | Positionsquelle (Tracker hat Vorrang) | `positionsquelle.positionsquellen` | Key mit TTL |
 | Passkey-Challenges | `passkey._offen` | Key mit TTL, `GETDEL` (einmalig!) |
-| Rate-Limit Anmeldung, Presse- und Foto-Link (am Foto-Link je Link und Gerät sowie je Link und Adresse) | `rate_limit` | Zähler mit Fenster |
+| Rate-Limit Anmeldung, Presse- und Foto-Link (am Foto-Link je Link und Gerät sowie je Link und Adresse), Verbindungsprotokoll je Fahrzeug | `rate_limit` | Zähler mit Fenster |
 | Kontingente Routing/Geocode/Verkehr | `api/quota.py` | Zähler mit Fenster |
 | Aktivität, Fahrer-Links, Online-Anzeige | `activity`, `anwesenheit.fahrer_links`, `users._connections` | Hash je Knoten + Summe |
 | MCP-Subscriptions | `mcp/subscriptions._bus` | hängt am Tracking-Pub/Sub |
@@ -258,6 +258,7 @@ eingeordnet. Bestandsaufnahme vom 2026-12-01 (`grep` über `backend/app`):
 | Aktive Konvois für Positionsverlauf | `positionsverlauf._aktiv` | Seite an/aus |
 | Zustand der Konvois für die Fahrtaufzeichnung (Status, Schalter, Abschluss) | `fahrtaufzeichnung._zustand` | Schalter an/aus, Statuswechsel — sonst zeichnet ein anderer Knoten bis zu 60 s weiter bzw. zu spät auf |
 | Welche Gruppe eines geteilten Konvois zu welchem Stamm gehört | `gruppen._staemme` | Teilen, Löschen eines Konvois — sonst führt ein anderer Knoten Belegung und Quittungen einer neuen Gruppe unter ihr statt unter dem Stamm, bis eine Abfrage den Eintrag nachträgt |
+| Letzte Position je Fahrzeug fürs Verbindungsprotokoll | `verbindungsprotokoll._zuletzt` | keiner nötig: fehlt der Eintrag, entscheidet die Datenbank; ein alter kostet höchstens eine Abfrage |
 
 Ein Kanal `invalidieren:<name>` per Pub/Sub; jeder Knoten leert lokal. Wichtig, weil
 `CLAUDE.md` zusagt, dass ein Entzug **sofort** wirkt.

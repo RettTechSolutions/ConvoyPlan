@@ -421,6 +421,7 @@ Der `retention`-Container purgt periodisch abgelaufene Daten:
 | `RETENTION_AUDIT_DAYS` | `365` | Audit-Log-Einträge älter als … löschen |
 | `RETENTION_SHARE_LINKS_DAYS` | `30` | Widerrufene Share-Links älter als … löschen |
 | `RETENTION_POSITION_TRAIL_DAYS` | `45` | Positionsverlauf und freigegebene Beiträge der Aktionsseiten älter als … löschen (Ausnahme: [Bilanz](#bilanz-der-aktionsseite)) |
+| `RETENTION_VERBINDUNG_DAYS` | `14` | [Verbindungsprotokoll](#verbindungsprotokoll) älter als … löschen |
 | `RETENTION_DEMO_LEADS_DAYS` | `180` | Kontaktangaben aus dem Demo-Start älter als … löschen |
 | `RETENTION_EMAIL_SPERREN_DAYS` | `365` | Nach Rückläufern gesperrte Adressen … nach dem letzten Rückläufer wieder freigeben ([E-Mail-Versand](E-Mail-Versand)) |
 | `RETENTION_FEEDBACK_DAYS` | `365` | Abgeschlossene [Meldungen](Meldungen) samt Bild … nach der letzten Bearbeitung löschen (`0` = nie; läuft im Backend, weil nur dort die Bilder liegen) |
@@ -446,6 +447,18 @@ Optional und je Konvoi: Ein Planer oder Admin schaltet **Fahrt aufzeichnen** ein
 - **Was gespeichert wird:** je Fahrzeug Zeit, Breite und Länge (ausgedünnt: etwa alle 50 m oder bei einer Kursänderung, im Stand alle fünf Minuten), dazu Fahrzeugname und -farbe, ob die Position vom Tracker oder vom Telefon kam, und eine Kopie der geplanten Route samt Wegpunkten zum Zeitpunkt der Fahrt. Gespeichert wird nur, solange der Konvoi aktiv oder laufend ist (nachgereichte Tracker-Positionen noch bis 24 Stunden nach dem Abschluss).
 - **Wie lange:** nach der Frist der Organisation (Org-Admin → GPS-Freigaben, 7 bis 730 Tage, Vorgabe 90), gezählt ab dem letzten Punkt der Fahrt. Admins können eine Aufzeichnung jederzeit löschen. Sie liegt in der Datenbank und damit im Backup und im Organisations-Export.
 - **Wer sie sieht:** nur *Admin* und *Planer* der Organisation – in der Karte, als GPX und als PDF-Fahrtbericht. Beobachter, Fahrer, Fahrer-, Lese- und Share-Links sowie die KI-Schnittstelle kommen nicht an die Strecke heran. Die öffentliche Aktionsseite ist davon unabhängig (verzögert und vergröbert).
+
+---
+
+## Verbindungsprotokoll
+
+Zur Fehlersuche hält die Instanz fest, warum von einem Fahrzeug keine Position kam ([Live-Tracking](Live-Tracking#verbindungsprotokoll-warum-keine-position-kam)). Es läuft immer mit, sobald ein Gerät über einen Fahrer-Link sendet.
+
+- **Was gespeichert wird:** je Fahrzeug Zeitpunkt, Dauer und Stichwort (verbunden, getrennt, Lücke; von der Begleit-App: Übertragung begonnen oder beendet, App vorn oder im Hintergrund, App beendet, Ortung stumm, Freigabe fehlt), Betriebssystem und Fassung der App und ein Kürzel, das zwei Geräte im selben Konvoi unterscheidet. **Keine Koordinaten, kein Tempo, keine Angaben zu anderen Apps.**
+- **Wie lange:** 14 Tage (`RETENTION_VERBINDUNG_DAYS`), mit dem Konvoi oder Fahrzeug früher. Es liegt im Backup und ohne das Gerätekürzel im Organisations-Export.
+- **Wer es sieht:** nur *Admin* und *Planer* der Organisation. Beobachter, Fahrer, Links und die KI-Schnittstelle nicht.
+
+> Aus den Einträgen lässt sich mittelbar ablesen, wann jemand die App offen hatte. Wer Beschäftigte oder Helfer damit fahren lässt, nennt das Protokoll in seiner Datenschutzinformation und nutzt es nur zur Fehlersuche, nicht zur Kontrolle.
 
 ---
 

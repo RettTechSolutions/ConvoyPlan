@@ -2294,6 +2294,22 @@ Tests: `tests/test_ueberfahrt.py` (Regel), `test_ueberfahrt_api.py` (auch die Li
 `frontend/e2e/ueberfahrt.spec.ts` (Rechnung), `ueberfahrt-im-tracking.spec.ts`, `ueberfahrt-im-fahrer-link.spec.ts`,
 `faehre.spec.ts`, `prognose.spec.ts`. Anwenderdoku: `wiki/Live-Tracking.md`, „Auf Fähre und Autozug".
 
+### Verbindungsprotokoll: warum keine Position kam
+
+`services/verbindungsprotokoll.py`, Tabelle `verbindungs_ereignisse` (Migration `0113`), Spec
+`docs/superpowers/specs/2026-12-30-verbindungsprotokoll-design.md`. Der Server hält je Fahrer-Link `verbunden`, `getrennt` und
+`luecke` fest, die App reicht mit dem Frame `protokoll` nach, was am Telefon war. Fünf Dinge:
+
+- **Nie Koordinaten, Tempo, Slug oder Gerätekennung** (nur ein Hash je Konvoi-Familie). Lesen nur `admin`/`planer`, kein MCP.
+- **Es darf keine Position kosten**: eigene Transaktion, nach der Position, Fehler nur im Log. `letzte_position` fragt die
+  Datenbank nur, wenn dieser Prozess `LUECKE_S` lang keine sah (`test_je_meldung_hoechstens_eine_abfrage_mehr`).
+- **`LUECKE_S` (180) ist `FUNKSTILLE_MS`** im Frontend. Kein Eintrag, wenn nach der letzten Position ein `ende` steht.
+- **Auch Unbrauchbares wird bestätigt** (`protokoll_ok`), sonst schickte die App es ewig; nur ein Fehler der Datenbank nicht.
+- Eine neue Art gehört in `APP_ARTEN`, in `$lib/tracking/verbindung.ts` und in `packages/track-api` der Begleit-App.
+
+Tests: `tests/test_verbindungsprotokoll.py`, `frontend/e2e/verbindungsprotokoll.spec.ts`. Anwenderdoku: `wiki/Live-Tracking.md`,
+„Verbindungsprotokoll“, `wiki/Sicherheit-und-Datenschutz.md`.
+
 ### Alarmquittung: die Führung quittiert am Server
 
 Ein technischer Halt oder Ausfall löst `alert` aus; **quittiert** wird er seit

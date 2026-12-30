@@ -250,6 +250,8 @@ export async function mockOrgPortal(
 		tracker?: object[];
 		/** Fähren und wer an Bord ist (`GET …/ueberfahrten`); eine Funktion bekommt auch die Eintragungen (`PUT`). */
 		ueberfahrten?: (eintrag: { pfad: string; koerper: unknown } | null) => object;
+		/** Verbindungsprotokoll (`GET …/verbindung`); ohne Angabe scheitert der Abruf. */
+		verbindung?: () => object | null;
 		/** Die berechnete Route (`GET …/route`); ohne Angabe keine. */
 		route?: object;
 		/** Wegpunkte des Marschverbands; ohne Angabe keine. */
@@ -300,6 +302,10 @@ export async function mockOrgPortal(
 		if (pfad.endsWith('/ueberfahrten') || pfad.endsWith('/ueberfahrt')) {
 			const eintrag = route.request().method() === 'PUT' ? { pfad, koerper: route.request().postDataJSON() } : null;
 			return void route.fulfill({ json: opts.ueberfahrten?.(eintrag) ?? { ueberfahrten: [], fahrzeuge: [], von_hand: {} } });
+		}
+		if (pfad.endsWith('/verbindung')) {
+			const stand = opts.verbindung?.() ?? null;
+			return void route.fulfill(stand ? { json: stand } : { status: 500, json: { detail: 'kaputt' } });
 		}
 		if (pfad.endsWith('/tracker')) return void route.fulfill({ json: opts.tracker ?? [] });
 		if (pfad.endsWith('/betriebsstoff')) {

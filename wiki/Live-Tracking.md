@@ -583,6 +583,22 @@ zurück ist oder die Seite wieder in den Vordergrund kommt. Ein widerrufener
 Link führt zu einem Hinweis statt zu endlosen Versuchen; bei einem abgelaufenen
 Passwortlink erscheint wieder die Passwortabfrage.
 
+### Verbindungsprotokoll: warum keine Position kam
+
+Admins und Planer öffnen in der Tracking-Ansicht im Reiter **Fahrzeuge** das **📶 Verbindungsprotokoll**. Es zeigt je
+Fahrzeug, wann es über den Fahrer-Link verbunden war und wann mindestens drei Minuten keine Position kam, das Neueste oben.
+
+| Im Protokoll | Was es heißt | Was hilft |
+|---|---|---|
+| Keine Position, **die Verbindung war weg** | Funkloch, App angehalten oder beendet | Steht „Telefon lieferte keinen Standort“ oder „App beendet“ daneben, lag es am Telefon, sonst am Netz |
+| Keine Position, **obwohl die Verbindung stand** | Das Telefon hat nicht geortet, oder die Übertragung war aus | Standortfreigabe und Ortungsdienste prüfen, Stromsparmodus aus |
+| **App beendet** während der Übertragung | Das System oder jemand hat die App geschlossen | App öffnen, „Übertragung fortsetzen“ |
+| **Ortungsdienste aus**, **Standortfreigabe fehlt**, **nur ungefährer Standort** | Einstellung am Telefon | In den Einstellungen des Telefons erlauben |
+
+Die Angaben vom Telefon selbst liefert die Begleit-App in einer aktuellen Fassung. Bei älteren Fassungen und beim Fahrer-Link
+im Browser steht da, was der Server sieht. Orte enthält das Protokoll nicht; es wird nach 14 Tagen gelöscht
+([Datenschutz](Sicherheit-und-Datenschutz#verbindungsprotokoll)).
+
 ---
 
 ## Tracking als Planer / Beobachter

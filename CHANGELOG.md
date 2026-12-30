@@ -21,6 +21,12 @@ ursprünglichen SemVer-Nummern.
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Verbindungsprotokoll: warum von einem Fahrzeug keine Position kam.** Admins und Planer sehen in der Tracking-Ansicht je
+  Fahrzeug, wann es verbunden war, wann Positionen ausblieben und woran es lag: kein Netz, keine Ortung, App beendet. Was am
+  Telefon war, meldet die Begleit-App ab ihrer nächsten Fassung. Ohne Orte, gelöscht nach 14 Tagen (`RETENTION_VERBINDUNG_DAYS`).
+
 ## [2026.12.38] – 2026-12-29
 
 ### Behoben

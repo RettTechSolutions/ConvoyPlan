@@ -51,6 +51,7 @@ from app.services import share_links as share_links_svc
 from app.services import staerke as staerke_svc
 from app.services import ueberfahrt_lauf
 from app.services import vehicle_status as vs
+from app.services import verbindungsprotokoll
 from app.services.tracking import tracking_manager
 
 logger = logging.getLogger(__name__)
@@ -353,6 +354,7 @@ async def _ingest_driver_position(
     ws: WebSocket | None = None,
     mit_kennung: bool = False,
     kennung: str | None = None,
+    verbunden_seit: datetime | None = None,
 ) -> None:
     """Persist + broadcast a position sent by a "driver" share-link holder.
 
@@ -388,6 +390,7 @@ async def _ingest_driver_position(
             str(convoy_uuid), str(vehicle_id), cv.tracker_uebersteuert_at, mit_kennung, kennung
         )
         if erlaubt:
+            vorher = await verbindungsprotokoll.letzte_position(db, ziel, vehicle_id)
             stmt = (
                 pg_insert(VehiclePosition)
                 .values(
@@ -423,6 +426,9 @@ async def _ingest_driver_position(
             "type": "status_update", "vehicle_id": str(vehicle_id),
             "vehicle_status": auto_status, "status_level": None, "status_note": None,
         })
+    await verbindungsprotokoll.luecke_merken(
+        ziel, vehicle_id, kennung if mit_kennung else None, vorher, verbunden_seit
+    )
 
 
 def _rejected(reason: str) -> dict:
@@ -576,7 +582,7 @@ async def _ingest_driver_staerke(convoy_uuid: uuid.UUID, msg: dict) -> dict:
 HELLO = {
     "type": "hello",
     "protocol": 2,
-    "features": ["ack", "ack-betriebsstoff", "alarm-quittung", "nahfunk", "zweitgeraet", "meldezeit", "gruppen"],
+    "features": ["ack", "ack-betriebsstoff", "alarm-quittung", "nahfunk", "zweitgeraet", "meldezeit", "gruppen", "protokoll"],
 }
 
 # Welche Frames eine Quittung bekommen, und wer sie verarbeitet.
@@ -834,6 +840,10 @@ async def track_ws(
     # Der Raum, in dem die Verbindung gerade hört: der Konvoi des Links, nach dem Teilen die
     # Gruppe des eigenen Fahrzeugs.
     raum = convoy_id
+    # Fürs Verbindungsprotokoll: seit wann, und für welches Fahrzeug diese Verbindung sendet.
+    verbunden_seit = datetime.now(timezone.utc)
+    fahrzeug: str | None = None
+    ende: str | None = None
     await tracking_manager.connect(raum, ws, mit_kennung=durchsetzen, link=slug)
     # Ein verbundener Fahrer-Link hält automatische Updates zurück
     # (services/anwesenheit.py), solange sein Konvoi läuft. Nur Fahrer: ein
@@ -873,6 +883,11 @@ async def track_ws(
                 if client_id is not None:
                     await ws.send_json(_ack(client_id, kind, ergebnis))
                 continue
+            if kind == "protokoll":
+                await ws.send_json(await verbindungsprotokoll.buendel_annehmen(
+                    convoy_uuid, kennung if durchsetzen else None, raw
+                ))
+                continue
             vehicle_id = _fahrzeug_aus(raw)
             if vehicle_id is None:
                 if client_id is not None:
@@ -880,6 +895,8 @@ async def track_ws(
                 continue
             if kind == "freigeben":
                 await belegung.freigeben(convoy_id, vehicle_id, kennung)
+                if vehicle_id == fahrzeug:
+                    fahrzeug = None
                 if raum != convoy_id and not belegung.belegungen.gehalten(convoy_id, kennung):
                     # Ohne Fahrzeug zeigt die Seite den Konvoi des Links, nicht mehr die Gruppe.
                     raum = raum_wechseln(ws, raum, convoy_uuid, kennung, fahrer_link=True)
@@ -909,6 +926,11 @@ async def track_ws(
             if str(ziel) != raum:
                 raum = raum_wechseln(ws, raum, ziel, kennung, fahrer_link=True)
                 await umzug_melden(ws, ziel, vehicle_id, kennung, durchsetzen)
+            if vehicle_id != fahrzeug:
+                fahrzeug = vehicle_id
+                await verbindungsprotokoll.merken(
+                    ziel, uuid.UUID(vehicle_id), kennung if durchsetzen else None, "verbunden"
+                )
             if kind == "belegen":
                 if durchsetzen:
                     await _nahfunk_senden(ws, vehicle_id)
@@ -922,12 +944,18 @@ async def track_ws(
             elif kind == "betriebsstoff":
                 await _ingest_driver_betriebsstoff(convoy_uuid, raw)
             else:
-                await _ingest_driver_position(convoy_uuid, raw, ws, durchsetzen, kennung)
-    except WebSocketDisconnect:
-        pass
+                await _ingest_driver_position(convoy_uuid, raw, ws, durchsetzen, kennung, verbunden_seit)
+    except WebSocketDisconnect as getrennt:
+        ende = verbindungsprotokoll.trennungsgrund(getrennt.code)
     except Exception as exc:
+        ende = "abgerissen"
         logger.warning("track_ws error for slug %s: %s", slug, exc)
     finally:
         tracking_manager.disconnect(raum, ws)
         if is_driver:
             anwesenheit.fahrer_links.getrennt(kennung, raum)
+        if ende is not None and fahrzeug is not None:
+            await verbindungsprotokoll.merken(
+                uuid.UUID(raum), uuid.UUID(fahrzeug), kennung if durchsetzen else None, "getrennt", ende,
+                int((datetime.now(timezone.utc) - verbunden_seit).total_seconds()),
+            )
