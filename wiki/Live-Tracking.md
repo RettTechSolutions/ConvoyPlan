@@ -516,6 +516,15 @@ verdient (Halt oder Ausfall, Abweichung vom Soll, knapper Betriebsstoff,
 schwacher Akku), steht hervorgehoben. Die Blase bleibt aktuell, solange sie
 offen ist.
 
+### Update-Hinweis in der Begleit-App
+
+Gibt es eine neuere Fassung der App, zeigt sie auf dem Startbildschirm und in den Einstellungen **Neue Fassung verfügbar**.
+**Aktualisieren** öffnet TestFlight, Google Play oder den App Store, **Später** blendet den Hinweis auf dem Startbildschirm
+sieben Tage aus. Während einer Übertragung erscheint er nie, denn ein Update beendet die App.
+
+Die App fragt dafür nur ihre ConvoyPlan-Instanz. Diese holt die Angabe höchstens stündlich bei GitHub; mit leerem
+`COMPANION_FASSUNG_URL` in der `.env` tut sie es nicht, dann gibt es keinen Hinweis. Ältere Fassungen der App kennen ihn nicht.
+
 ### Die Karte in der Begleit-App
 
 Die Begleit-App hat einen Reiter **Karte**. Er zeigt dieselbe Karte wie dieser Link, aber nur die

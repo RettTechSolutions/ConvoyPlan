@@ -127,6 +127,14 @@ def keine_firmware_ablage(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def keine_app_fassung(monkeypatch):
+    """Die Fassung der Begleit-App nicht aus dem Netz holen."""
+    from app.services import app_fassung
+
+    monkeypatch.setattr(app_fassung, "quelle", app_fassung.Quelle(""))
+
+
+@pytest.fixture(autouse=True)
 def keine_weiterleitung_an_den_hersteller():
     """Meldungen nicht an den zentralen Server weiterleiten.
 

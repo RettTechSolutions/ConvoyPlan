@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import TokenData, get_optional_token_data
 from app.config import settings
 from app.database import get_db
+from app.services import app_fassung
 from app.services.update_check import fetch_update_state, read_deployed, resolve_channel
 
 logger = logging.getLogger(__name__)
@@ -69,6 +70,19 @@ class VersionResponse(BaseModel):
     latest: str | None           # latest release tag on GitHub, e.g. "2026.1.2"
     update_available: bool       # True when latest is newer than version
     app_oauth: AppOAuthInfo | None = None
+
+
+class AppFassung(BaseModel):
+    """Der neueste Build der Begleit-App, den man jetzt laden kann."""
+    build: int
+    version: str
+    wo: str                      # "beta" (TestFlight, geschlossener Test) oder "store"
+    apple_id: str | None = None  # Kennung im App Store, erst mit dem Store-Eintrag
+
+
+class AppFassungen(BaseModel):
+    ios: AppFassung | None = None
+    android: AppFassung | None = None
 
 
 class ChangelogResponse(BaseModel):
@@ -173,6 +187,13 @@ async def get_version(
         update_available=update_available,
         app_oauth=_app_oauth_info(),
     )
+
+
+@router.get("/app", response_model=AppFassungen)
+async def get_app_fassung() -> AppFassungen:
+    """Die neueste Fassung der Begleit-App, ohne Anmeldung: Die App vergleicht
+    mit ihrer eigenen Buildnummer und schickt sie nicht mit."""
+    return AppFassungen(**await app_fassung.neueste())
 
 
 def _app_oauth_info() -> AppOAuthInfo | None:

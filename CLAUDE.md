@@ -2310,6 +2310,14 @@ Tests: `tests/test_ueberfahrt.py` (Regel), `test_ueberfahrt_api.py` (auch die Li
 Tests: `tests/test_verbindungsprotokoll.py`, `frontend/e2e/verbindungsprotokoll.spec.ts`. Anwenderdoku: `wiki/Live-Tracking.md`,
 „Verbindungsprotokoll“, `wiki/Sicherheit-und-Datenschutz.md`.
 
+### Update-Hinweis in der Begleit-App: die Instanz nennt die Fassung
+
+`services/app_fassung.py`, `GET /api/version/app`, Spec `docs/superpowers/specs/2026-12-30-app-update-hinweis-design.md`. Die App
+fragt nur ihre Instanz; die liest `companion.json` vom Zweig **`app-fassung`** dieses Repos (nicht löschen, nicht mergen), den
+die Freigabe-Workflows im Companion-Repo schreiben. Zwei Dinge: Mit einem Store-Eintrag zählt nur noch der, auch vor seinem `ab`.
+Und die Links stehen in der App, nie in der Datei. Das Format schreibt `tools/release/fassung.mjs` dort; wer es ändert, zieht
+beide mit, Felder nur hinzufügen. Test: `tests/test_app_fassung.py`.
+
 ### Alarmquittung: die Führung quittiert am Server
 
 Ein technischer Halt oder Ausfall löst `alert` aus; **quittiert** wird er seit
