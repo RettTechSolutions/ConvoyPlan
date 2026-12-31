@@ -42,6 +42,11 @@ nicht in öffentliche Kanäle stellen.
 (stündlich, auch bei ausgeschaltetem WhatsApp), **30 Tage nachdem er gesperrt
 oder abgelaufen ist** — bis dahin bleibt er im Org-Admin sichtbar.
 
+**Seit Version 2026.12.37** zeigt „Ort ändern“ die gefahrenen Strecken aller Konvois der
+Seite bis jetzt, auch über Links, die ihr vorher verteilt habt. Solange die
+Seite läuft, sieht damit jeder mit dem Link, wo die Konvois gerade sind. Prüft, wer ihn
+noch hat; im Zweifel **sperren** und einen neuen anlegen.
+
 ### Wann der Link gilt
 
 - Er gilt, bis er **gesperrt** oder **abgelaufen** ist.

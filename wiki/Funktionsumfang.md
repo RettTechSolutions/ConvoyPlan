@@ -84,7 +84,7 @@ Vollständige Feature-Übersicht von ConvoyPlan mit Umsetzungsstatus. Eine kompa
 | Aktionsseite | Konvois öffentlich zeigen, mindestens eine Stunde verzögert und an Halten versetzt, erst ab dem Aktivieren des Konvois; Fotos und Videos von unterwegs per QR-Code im Browser ([Foto-Link](Foto-Link)), dazu Links per Telegram oder WhatsApp ([Details](Aktionsseite)) | ✅ |
 | Bilanz der Aktionsseite | Nach der Rückkehr zeigt dieselbe Adresse Kilometer, Lkw, Länder, Tage, eigene Zahlen und ausgewählte Fotos; ConvoyPlan schlägt vor, der Org-Admin prüft und veröffentlicht ([Details](Aktionsseite#bilanz-nach-der-rückkehr)) | ✅ |
 | Private Freigabekarten | Je Aktionsseite zuschaltbar (Standard aus): Die Presse bekommt wartende Beiträge aus Foto-Link und WhatsApp als Karte mit Bild und Knöpfen im Privatchat mit dem Telegram-Bot ([Details](Telegram-Presse-Freigabe#private-karten-foto-link-und-whatsapp)) | ✅ |
-| Presse-Link | Die Pressestelle gibt Beiträge im Browser frei, verschiebt sie auf der öffentlichen Strecke und löscht einzelne Bilder — ohne Konto und ohne Telegram; Hinweis per Mail ohne den Link selbst ([Details](Presse-Link)) | ✅ |
+| Presse-Link | Die Pressestelle gibt Beiträge im Browser frei, verschiebt sie frei auf der gefahrenen Strecke und löscht einzelne Bilder — ohne Konto und ohne Telegram; Hinweis per Mail ohne den Link selbst ([Details](Presse-Link)) | ✅ |
 | PWA | Installierbare Web-App mit Tile-Caching | ✅ |
 | Native Wrapper | Capacitor-Konfiguration für Android und iOS | ✅ |
 

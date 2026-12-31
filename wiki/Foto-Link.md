@@ -216,8 +216,9 @@ bekommt die eingetragene Presse wartende Beiträge als
   wenn ein Ausdruck verloren ging oder Fremde den Code haben. Auf Wunsch lehnt
   ConvoyPlan dabei alles ab, was von neuen Geräten noch wartet.
 
-**Seit Version 2026.12.30** zeigt die Karte zum Ort wählen die Strecke bis jetzt, auch bei
-Links, die ihr vorher verteilt habt. Hängt so ein Ausdruck offen oder ist er in fremden
+**Seit Version 2026.12.30** zeigt die Karte zum Ort wählen die Strecke bis jetzt, seit
+2026.12.37 auch die der anderen Konvois der Seite. Das gilt auch für Links, die ihr vorher
+verteilt habt. Hängt so ein Ausdruck offen oder ist er in fremden
 Händen, ersetzt den Link.
 
 Nach dem Ersetzen brauchen alle Fahrer den neuen Ausdruck, und **jedes Telefon zählt
