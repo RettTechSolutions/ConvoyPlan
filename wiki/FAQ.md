@@ -59,6 +59,11 @@ Wegpunkte in der Liste können per **Drag & Drop** umsortiert werden. Die Route 
 
 ---
 
+**Warum kam von einem Fahrzeug zeitweise keine Position?**
+Das zeigt Admins und Planern das **📶 Verbindungsprotokoll** in der Tracking-Ansicht, Reiter **Fahrzeuge**: Funkloch, Standortfreigabe, beendete App. Was die Einträge heißen und was hilft, steht unter [Live-Tracking](Live-Tracking#verbindungsprotokoll-warum-keine-position-kam).
+
+---
+
 **Kann ich ein Fahrzeug mehreren Konvois zuweisen?**
 Ja. Ein Fahrzeug kann in verschiedenen Konvois eingesetzt werden. Jede Zuweisung ist unabhängig und kann unterschiedliche Sonderfunktionen und Positionen haben.
 

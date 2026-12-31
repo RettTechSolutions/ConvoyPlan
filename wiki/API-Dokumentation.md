@@ -610,6 +610,7 @@ kann `m` direkt vergleichen — so nutzt es die ConvoyPlan Companion-App.
 | `GET` | `/api/convoys/{convoy_id}/ueberfahrten` | Fähren und Autozüge der Route samt Fahrzeugen an Bord, geschätzt nach Fahrplan |
 | `PUT` | `/api/convoys/{convoy_id}/ueberfahrten` | Angaben je Überfahrt eintragen: Liste mit `nr`, `art`, `name`, `schiff`, `mmsi`, `ab`, `an` (Rolle `admin`/`planer`) |
 | `PUT` | `/api/convoys/{convoy_id}/vehicles/{vehicle_id}/ueberfahrt` | Fahrzeug an Bord (`an_bord`: `true`), nicht an Bord (`false`) oder automatisch (`null`), mit `nr` und `ab` (Rolle `admin`/`planer`) |
+| `GET` | `/api/convoys/{convoy_id}/verbindung` | [Verbindungsprotokoll](Live-Tracking#verbindungsprotokoll-warum-keine-position-kam): je Fahrzeug die neuesten 200 Ereignisse mit `zeit`, `art`, `grund`, `dauer_s`, `geraet` und `app`, dazu `aufbewahrung_tage`; ohne Koordinaten (Rolle `admin`/`planer`) |
 
 **Fahrzeugstatus-Werte:** `planned`, `en_route`, `arrived`, `delayed`
 
