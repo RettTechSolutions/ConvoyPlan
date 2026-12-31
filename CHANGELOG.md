@@ -30,6 +30,12 @@ ursprünglichen SemVer-Nummern.
   Fahrzeug, wann es verbunden war, wann Positionen ausblieben und woran es lag: kein Netz, keine Ortung, App beendet. Was am
   Telefon war, meldet die Begleit-App ab ihrer nächsten Fassung. Ohne Orte, gelöscht nach 14 Tagen (`RETENTION_VERBINDUNG_DAYS`).
 
+### Sicherheit
+
+- `aiosmtplib` 6.0.0: STARTTLS wird auch erkannt, wenn die erste Zeile der EHLO-Antwort leer ist. Vorher konnte eine
+  Verbindung samt Anmeldung unverschlüsselt bleiben. ConvoyPlan erzwingt STARTTLS und war davon nicht betroffen; das
+  Update ist Vorsorge.
+
 ## [2026.12.38] – 2026-12-29
 
 ### Behoben
