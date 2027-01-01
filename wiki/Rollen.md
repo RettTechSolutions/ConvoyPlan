@@ -46,6 +46,7 @@ Alle Rechte des Fahrers, zusätzlich:
 - **Marschbefehl-Felder** bearbeiten
 - **Exporte** (PDF, GPX, JSON) erstellen
 - **Fahrtaufzeichnung** ein- und ausschalten, ansehen und als GPX/PDF-Fahrtbericht exportieren
+- **Verbindungsprotokoll** der Fahrzeuge ansehen, siehe [Live-Tracking](Live-Tracking#verbindungsprotokoll-warum-keine-position-kam)
 - **Freigabelinks** generieren
 - Lage-Ebenen und Kartendaten verwalten
 

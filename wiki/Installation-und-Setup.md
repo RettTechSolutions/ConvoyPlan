@@ -1027,6 +1027,7 @@ Eine vollständige Vorlage liegt in `.env.example`. Die wichtigsten Variablen:
 | `APP_BASE_URL` | `https://convoyplan.example.com` | Öffentliche App-Origin (Fallback für CORS in Produktion) |
 | `CORS_ORIGINS` | *(leer)* | Komma-getrennte Allowlist oder `*`; leer = App-Origin aus `APP_BASE_URL`. `*` nur in Entwicklung |
 | `NODE_ID` | *(Hostname des Containers)* | Name dieses Servers in der [Systemübersicht](Systemuebersicht#live-verbindungen-und-knoten) und in `/health`. Auf einem einzelnen Server ohne Belang; mehrere Backends hinter einem Load Balancer werden noch nicht unterstützt |
+| `COMPANION_FASSUNG_URL` | `https://raw.githubusercontent.com/RettTechSolutions/ConvoyPlan/app-fassung/companion.json` | Woher die Instanz die neueste Fassung der Begleit-App erfährt, höchstens stündlich, für den [Update-Hinweis](Live-Tracking#update-hinweis-in-der-begleit-app) in der App. Leer (`COMPANION_FASSUNG_URL=`) = kein Hinweis, etwa ohne Verbindung nach draußen |
 
 Sicheren JWT-Secret generieren (die Installer tun das automatisch):
 
