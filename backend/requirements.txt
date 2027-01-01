@@ -38,7 +38,7 @@ python-multipart==0.0.37
 bcrypt==5.1.0
 httpx==0.29.0
 gpxpy==1.6.2
-fpdf2==2.9.0
+fpdf2==2.9.1
 # Übersichtskarte im Roadbook (services/static_map.py). Kam schon als
 # Abhängigkeit von fpdf2 mit; gepinnt, weil der Code es jetzt direkt benutzt.
 Pillow==13.0.0
