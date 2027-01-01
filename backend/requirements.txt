@@ -1,4 +1,4 @@
-fastapi==0.170.7
+fastapi==0.170.9
 # starlette is pulled in by fastapi; pin to >=1.3.1 to clear PYSEC-2026-161,
 # CVE-2024-47874, CVE-2025-54121, CVE-2026-54282 and CVE-2026-54283
 # (all <0.47.2/<1.3.1 are vulnerable). fastapi 0.136.3 allows starlette>=0.46.0.
@@ -52,7 +52,10 @@ pyotp==2.12.5
 # checks the STARTTLS certificate against a hostname and no longer treats the
 # display name of a multi-part Header as an address. services/email.py passes a
 # hostname and plain-string headers, so neither 5.1.5 issue was reachable here.
-aiosmtplib==5.1.5
+# 6.0.0 no longer misses STARTTLS when the first line of the EHLO response is
+# blank (the connection, login included, then stayed unencrypted with automatic
+# STARTTLS). services/email.py forces start_tls=True, so this was not reachable.
+aiosmtplib==6.0.0
 pytest>=9.2.0
 pytest-asyncio>=1.5.0
 
