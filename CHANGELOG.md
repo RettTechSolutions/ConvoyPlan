@@ -35,6 +35,8 @@ ursprünglichen SemVer-Nummern.
 - `aiosmtplib` 6.0.0: STARTTLS wird auch erkannt, wenn die erste Zeile der EHLO-Antwort leer ist. Vorher konnte eine
   Verbindung samt Anmeldung unverschlüsselt bleiben. ConvoyPlan erzwingt STARTTLS und war davon nicht betroffen; das
   Update ist Vorsorge.
+- `Pillow` 13.1.0: behebt CVE-2026-137940 (`ImageMath`, von ConvoyPlan nicht benutzt) und weitere Lücken, darunter
+  JPEG-Bilder, die einen Prozess minutenlang beschäftigen konnten. Die Ausnahme in der CI entfällt.
 
 ## [2026.12.38] – 2026-12-29
 
